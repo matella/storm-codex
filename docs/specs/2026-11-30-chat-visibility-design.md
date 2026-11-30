@@ -46,7 +46,7 @@ the server does not have. `unaccent` is out for the same reason, so `chat_fold` 
 with `translate`/`replace` and matches the front-end's `core::matchdetail::fold` character for
 character (verified on `Déjà Vu`, `Zapomniałem`, `Grüße`, `Ørn`, Cyrillic).
 
-### The decision left to the operator
+### The decision — **A, taken by the operator on 2026-12-01**
 
 With no text index, the search is a scan. Measured on a synthetic archive of the real shape
 (3,330 games / 119,021 messages), the **p95 holds for short searches and breaks for long ones**:
@@ -56,7 +56,12 @@ method in `docs/spec/01-architecture.md`. Note also an **unexplained gap**: the 
 in 15–37 ms inside PostgreSQL and 18–37 ms through the axum stack in-process, so the 200–265 ms seen
 over HTTP is not accounted for by the query itself and was not diagnosed.
 
-Three ways out, yours to pick:
+Three ways out were put to the operator, who chose **A**: ship the substring scan and accept the
+relaxed budget for this one route, with the diagnosis below still owed. The reasoning recorded with
+the decision: an index only attacks the PostgreSQL share of the response (15–30 ms of a 200–265 ms
+request), so until the rest of that time is explained, B or C would buy a migration — and, for B, a
+real loss of substring matching — without any certainty of bringing the endpoint under budget. The
+common short search is already inside it.
 
 | | What it costs | Search behaviour | Measured |
 |---|---|---|---|
@@ -64,9 +69,14 @@ Three ways out, yours to pick:
 | **B. Built-in tsvector GIN index** | a new migration; no extension | word and prefix only — `ort` would stop finding `report` | 3.2 ms counting the same hits |
 | **C. `pg_trgm` GIN index** | lifting the "no CREATE EXTENSION" rule of migration 0011, on the box **and** in the standalone app's embedded Postgres | substring, unchanged | not measured (extension not installable here) |
 
-My recommendation is **B**, with the substring scan kept as the fallback when a query matches no
-token, if you accept the extra complexity; otherwise **A** for now, since your own archive is the
-size measured here and the common short search is already inside the budget.
+**Still owed, and the next step on this route**: diagnose the gap before reconsidering an index.
+The cheapest decisive experiment is to time the `fetch_one` call inside the handler and compare it
+with the total request time — if the query call is ~200 ms the cost is the round trip (and the
+`EXPLAIN ANALYZE` figures above were taken in different session state); if it is ~20 ms the cost is
+in the axum or response path, where no index would ever help. Only then is B or C worth buying, and
+if it is, **B before C**: C needs `pg_trgm` present in the box's Postgres *and* in the standalone
+app's embedded one, and a migration that fails at first start is the same class of fault as the
+accented-profile bug fixed on 2026-11-30.
 
 Not done: the tier 4 policy calls, and the `💬` count on the match-list rows — now cheap to add
 (`count(*)` per page row against the `(match_id, seq)` primary key), but it is another contract on

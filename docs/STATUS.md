@@ -50,10 +50,13 @@ operator**: how to index the search. Details below.
   (verified identical to the front-end's `core::matchdetail::fold`) and lives in a STORED generated
   column, `text_fold`; its migration number is 0025, not the 0010 that spec proposed (taken by
   scouting).
-- **Budget not met for every query shape.** On a synthetic archive of the real shape (3,330 games /
-  119,021 messages): `q=gg` p95 91.7 ms, `q=deja` 95.1 ms, `q=gg&player=…` 8.0 ms — but
+- **Budget not met for every query shape, and the relaxed budget was accepted** (operator,
+  2026-12-01, option A: ship the substring scan). On a synthetic archive of the real shape (3,330
+  games / 119,021 messages): `q=gg` p95 91.7 ms, `q=deja` 95.1 ms, `q=gg&player=…` 8.0 ms — but
   `q=report him` 205.8 ms and a no-hit needle 265.0 ms. Cost grows with the needle length, not the
-  hit count. Options A/B/C with numbers are in the dated spec; **the operator picks**.
+  hit count. An index was **not** bought, because it only attacks the PostgreSQL share (15–30 ms of
+  a 200–265 ms request) and the rest is unexplained; B (tsvector, no extension, loses substring) and
+  C (`pg_trgm`, needs the extension on the box *and* in the standalone app) stay on the table.
 - **Unexplained, not diagnosed**: the same statement is 15–37 ms inside PostgreSQL and 18–37 ms
   through the axum stack in-process, so the 200–265 ms over HTTP is not accounted for by the query.
   Worth a look before accepting option A.
@@ -65,9 +68,12 @@ could not run on the root workspace**: sqlx 0.9 requires rustc ≥ 1.94 and this
 1.91, so the server was checked with `cargo +nightly check` (nightly 1.100) instead — CI's stable
 clippy has not seen this code.
 
-**Still owed by the operator**: the indexing decision above, and the four policy questions at the end
-of the dated spec (observer messages, chat in exported images, the evidence/report letter,
-translation).
+**Next step on this route**: diagnose that gap — time the handler's `fetch_one` against the total
+request time. If the query call is ~200 ms the cost is the round trip; if it is ~20 ms it is in the
+axum or response path, where no index helps. The accepted budget is conditional on that diagnosis
+happening before any index is added.
+**Still owed by the operator**: the four policy questions at the end of the dated spec (observer
+messages, chat in exported images, the evidence/report letter, translation).
 
 ## Fix — `initdb` fails under an accented Windows profile (2026-11-30)
 
