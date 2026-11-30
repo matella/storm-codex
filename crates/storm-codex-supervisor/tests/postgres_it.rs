@@ -378,6 +378,22 @@ fn binaries_outside_the_ansi_code_page_work() {
     full_cycle(&bin, &data, &pg);
 }
 
+/// The failure of the first clean install under an accented Windows profile
+/// (`C:\Users\Stéphanie\AppData\Local\Programs\Storm Codex`): the accent fits a Western code
+/// page, so nothing was rewritten, but `initdb` copies the `share/` files through SQL the
+/// bootstrap backend reads as UTF-8, and its own path reached it as `0xe9` —
+/// `FATAL: invalid byte sequence for encoding "UTF8": 0xe9 0x70 0x68` (upstream bug #16926).
+/// The binaries must therefore be started by an all-ASCII path even when the accent "fits".
+#[test]
+fn binaries_under_an_accented_path_work() {
+    let Some(bin) = bin_dir() else { return };
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let profile = tmp.path().join("Stéphanie");
+    let accented_bin = copy_postgres(&bin, &profile.join("Programs").join("Storm Codex"));
+    let (data, pg) = layout(&profile.join("AppData").join("Local"), accented_bin);
+    full_cycle(&bin, &data, &pg);
+}
+
 /// Volumes without 8.3 names: the tools go through a private junction. The cluster stays in
 /// the data root (the same files with or without the junction), and a cluster made through the
 /// junction is then run through short names, and back, with nothing lost.

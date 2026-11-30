@@ -1,5 +1,35 @@
 # STATUS — read first, update last
 
+## Fix — `initdb` fails under an accented Windows profile (2026-11-30)
+
+Field report, clean install of desktop v0.1.7 under `C:\Users\Stéphanie`: the app refused to start
+with `Postgres: `initdb` failed (exit code: 1): … FATAL:  invalid byte sequence for encoding "UTF8":
+0xe9 0x70 0x68`. `0xe9 0x70 0x68` is `éph` of `Stéphanie` in code page 1252.
+
+Cause (upstream PostgreSQL bug #16926, still open — the project declined a Windows-only fix):
+`initdb` derives `share/` from its own narrow module path and loads the share files through SQL the
+bootstrap backend reads as **UTF-8** (`COPY information_schema.sql_features FROM E'<share>/sql_features.txt'`,
+same for the description files). An accent fits a Western code page perfectly, so `ToolPaths` left the
+path alone — and the perfectly valid `0xe9` is not valid UTF-8. Only the **binaries** path matters
+(`…\AppData\Local\Programs\Storm Codex`): an accented *data* root never reaches the backend and keeps
+working as before (IT `data_dir_with_spaces_and_accents_works`).
+
+Fix (`crates/storm-codex-supervisor`): `ToolPaths` now has two entry points instead of one.
+`map` (unchanged rule: survive the ANSI code page) for a path a tool *opens*; `map_tool`
+(code-page bytes must also be valid UTF-8, i.e. plain ASCII unless the ANSI code page is UTF-8)
+for the path a tool is *started by*, used by `Postgres::command`. The existing cascade is reused as
+is: path kept → 8.3 short form → private junction in `%ProgramData%\StormCodex-<SID>`. Spec:
+`docs/spec/09-operations.md`, "Paths the Postgres tools cannot take".
+
+Checks run (macOS): `cargo fmt`, `cargo clippy -p storm-codex-supervisor --all-targets -D warnings`
+for both `x86_64-apple-darwin` and `x86_64-pc-windows-msvc`, `cargo test -p storm-codex-supervisor`
+(19 passed, 7 ignored without `PG_BIN_DIR`). **Not run here:** the `toolpath` unit tests are
+`#[cfg(all(test, windows))]` and the Postgres ITs need `PG_BIN_DIR`, so the two new cases —
+`an_accented_path_is_kept_for_data_and_made_ascii_for_the_tools` and IT
+`binaries_under_an_accented_path_work` — have only been compiled, never executed. **Next step:**
+run the `desktop` CI job (Windows + `PG_BIN_DIR`), then confirm on a real clean install under an
+accented profile before cutting the next desktop release.
+
 ## Desktop version bump to 0.1.7 (2026-11-23)
 
 Version bump for the next release (`chore(desktop): bump version to 0.1.7`): `desktop/tauri.conf.json`,

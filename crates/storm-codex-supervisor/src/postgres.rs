@@ -2,6 +2,9 @@
 //! database creation, dump/restore. Every tool is run with `std::process::Command` (no shell)
 //! from `bin_dir`; on Windows no console window is shown.
 //!
+//! Paths: every path given to a tool, the executable included, goes through `ToolPaths`
+//! (`toolpath.rs`), which rewrites what the narrow-char tools cannot read.
+//!
 //! Authentication: `initdb` sets `scram-sha-256` for every connection, with a random password
 //! generated once and stored in `pg-password` next to (not inside) the cluster directory. The
 //! password is a secret: it is passed to child tools through `PGPASSWORD`, never as an
@@ -171,6 +174,13 @@ impl Postgres {
     /// `path` in a form Postgres' narrow-char tools can read (see `toolpath.rs`).
     fn tool_path(&self, path: &Path) -> Result<PathBuf, PgError> {
         Ok(self.tool_paths.map(path)?)
+    }
+
+    /// The executable `path` in a form a tool can both be started by and derive `share/` from
+    /// (see `toolpath.rs`): all-ASCII, because `initdb` puts that `share/` path into the SQL the
+    /// bootstrap backend reads as UTF-8.
+    fn tool_exe(&self, path: &Path) -> Result<PathBuf, PgError> {
+        Ok(self.tool_paths.map_tool(path)?)
     }
 
     /// Runs `initdb` unless the data directory already holds a cluster. Refuses a cluster of
@@ -754,9 +764,9 @@ impl Postgres {
         if !exe.is_file() {
             return Err(PgError::MissingBinary(exe));
         }
-        // The tool finds `share/` from its own (narrow) module path: start it by a path that
-        // fits the ANSI code page.
-        let mut cmd = Command::new(self.tool_path(&exe)?);
+        // The tool finds `share/` from its own (narrow) module path and `initdb` copies the
+        // `share/` files through SQL read as UTF-8: start it by an all-ASCII path.
+        let mut cmd = Command::new(self.tool_exe(&exe)?);
         for var in PG_ENV_VARS {
             cmd.env_remove(var);
         }

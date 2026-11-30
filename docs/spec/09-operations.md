@@ -193,21 +193,21 @@ Postgres folder resolves all of its imports. The Tauri shell already links the C
 `std::process::Command` (no shell, no console window on Windows, inherited `PG*` variables removed,
 `LC_MESSAGES=C`), each with a wall-clock limit (pg_ctl 90 s, psql/createdb 60 s, dump/restore
 30 min) after which the process is killed and `PgError::Timeout` is returned.
-- **Paths outside the ANSI code page (`toolpath.rs`, `ToolPaths`).** Postgres for Windows is a
+- **Paths the Postgres tools cannot take (`toolpath.rs`, `ToolPaths`).** Postgres for Windows is a
   narrow-char program: its `argv` is converted to the system ANSI code page and it finds `share/`
   through its own module path, so a Windows user named in a script outside that code page
   (Cyrillic on a Western Windows) put both the installed binaries and the data root out of reach
   (`initdb` failed: "could not open file …\????…\pg-password", or "invalid binary"). Every path
-  given to a Postgres tool, **the executable included**, goes through `ToolPaths::map`. It first
+  given to a Postgres tool, **the executable included**, goes through `ToolPaths`. It first
   drops a Win32 verbatim prefix (`\\?\C:\…` → `C:\…`, `\\?\UNC\srv\share\…` → `\\srv\share\…`):
   the installed app can get its resource folder in that form, and `initdb` started by it ran
   `"//?/C:/…/postgres.exe" -V` through the shell, which cannot open it ("program \"postgres\" is
   needed by initdb but was not found"; first installer, 2026-11-18; IT
-  `verbatim_bin_and_data_paths_work`). Then: (1) kept when every character fits the code page (`WideCharToMultiByte`, `WC_NO_BEST_FIT_CHARS`; an
-  ANSI code page of UTF-8 fits everything); (2) else its 8.3 short form (`GetShortPathNameW` of
-  the deepest existing ancestor + the missing tail); (3) else (8.3 names disabled on the volume,
+  `verbatim_bin_and_data_paths_work`). Then: (1) kept when it already meets the need below; (2)
+  else its 8.3 short form (`GetShortPathNameW` of the deepest existing ancestor + the missing
+  tail), which is ASCII and so meets either need; (3) else (8.3 names disabled on the volume,
   or the folder created while they were) a **directory junction** `%ProgramData%\StormCodex-<user
-  SID>\<16 hex FNV-1a of the folder>` → the deepest folder whose name does not fit, plus the rest
+  SID>\<16 hex FNV-1a of the folder>` → the deepest folder whose name does not do, plus the rest
   of the path. That alias folder is created by the app with owner = the user and a **protected
   DACL** (the user and SYSTEM only), and refused ("not this user's private folder") if it exists
   with another owner or an inherited DACL, so no other account can plant or redirect a junction; a
@@ -215,10 +215,27 @@ Postgres folder resolves all of its imports. The Tauri shell already links the C
   dumps and archive stay in the data root, so export/import, the uninstaller's delete-data option
   and a later change between the three forms (e.g. 8.3 names turned off) see the same files.
   Ownership (`postmaster.pid`) compares canonical paths, which resolve short names and junctions:
-  a postmaster started through either form is still recognised as ours. Tests: `toolpath`
-  unit tests (short form, forced junction, reuse, replacement, refused non-private alias folder)
-  and ITs `data_root_outside_the_ansi_code_page_works`, `binaries_outside_the_ansi_code_page_work`
-  (binaries copied under a Cyrillic folder), `without_short_names_a_junction_alias_is_used_and_modes_can_switch`.
+  a postmaster started through either form is still recognised as ours.
+  **Two needs, two entry points.** A path a tool only *opens* (data directory, `pg-password`,
+  dump, log) goes through `ToolPaths::map` and need only survive the code page
+  (`WideCharToMultiByte`, `WC_NO_BEST_FIT_CHARS`; an ANSI code page of UTF-8 holds everything).
+  The path a tool is *started by* goes through `ToolPaths::map_tool` and must do more: its
+  code-page **bytes must themselves be valid UTF-8**, i.e. plain ASCII unless the ANSI code page
+  is UTF-8. Reason: `initdb` derives `share/` from its own module path and loads the share files
+  through SQL the bootstrap backend reads as UTF-8
+  (`COPY information_schema.sql_features FROM E'<share>/sql_features.txt'`, same for the
+  description files). An accented profile fits a Western code page perfectly (`é` → `0xe9`), so
+  nothing was rewritten, and the first clean install under `C:\Users\Stéphanie\AppData\Local\Programs\Storm Codex`
+  died on `initdb` with `FATAL: invalid byte sequence for encoding "UTF8": 0xe9 0x70 0x68`
+  (2026-11-30, desktop v0.1.7; upstream PostgreSQL bug #16926, open — the project declined a
+  Windows-only fix, so the path has to be ASCII on our side). Tests: `toolpath`
+  unit tests (ASCII path untouched for both needs, accented path kept for data and made ASCII for
+  the tools with short names *and* with a forced junction, short form, forced junction, reuse,
+  replacement, refused non-private alias folder) and ITs `data_root_outside_the_ansi_code_page_works`,
+  `binaries_outside_the_ansi_code_page_work` (binaries copied under a Cyrillic folder),
+  `binaries_under_an_accented_path_work` (the clean-install failure above),
+  `data_dir_with_spaces_and_accents_works` (an accented data root stays as it is),
+  `without_short_names_a_junction_alias_is_used_and_modes_can_switch`.
   The NSIS hooks pass `pg_ctl` and the cluster as short paths too (`GetFullPathName /SHORT`; with
   8.3 names disabled they fall back to the long path, which fails for such names: the app's next
   start still recovers the cluster).

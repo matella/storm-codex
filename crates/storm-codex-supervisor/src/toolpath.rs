@@ -7,20 +7,35 @@
 //! own path points nowhere. Rust starts the process with the full Unicode path, but every path
 //! the tool reads from its arguments or derives from its location must survive the code page.
 //!
-//! [`ToolPaths::map`] returns, for an absolute path, a form that does:
-//! 1. the path itself when every character fits the ANSI code page (the usual case);
+//! Surviving the code page is enough for a path a tool only **opens** (the data directory, the
+//! password file, a dump, a log). The path a tool is **started by** must do more: `initdb`
+//! derives `share/` from its own module path and splices that path into the SQL it feeds the
+//! bootstrap backend (`COPY information_schema.sql_features FROM E'<share>/sql_features.txt'`,
+//! and the same for the description files). The backend reads that SQL as UTF-8, so the path's
+//! code-page bytes must themselves be valid UTF-8 — true of plain ASCII, and of anything when
+//! the ANSI code page *is* UTF-8, but not of a character a Western code page holds perfectly
+//! well: a user named `Stéphanie` gives `0xe9` for `é`, and the first start died on
+//! `FATAL: invalid byte sequence for encoding "UTF8": 0xe9 0x70 0x68` (upstream PostgreSQL bug
+//! #16926, open: the project declined a Windows-only fix).
+//!
+//! So [`ToolPaths::map`] returns a form that fits the code page, and [`ToolPaths::map_tool`] one
+//! whose bytes are also valid UTF-8. Both return, for an absolute path, the first form that
+//! meets that need:
+//! 1. the path itself when it already meets it (the usual case);
 //! 2. otherwise its **8.3 short form** (`GetShortPathNameW` on the deepest existing ancestor,
-//!    the missing tail appended as is), when that fits;
+//!    the missing tail appended as is — so the result is checked against the need in turn: the
+//!    short names are ASCII, the tail is whatever we were given);
 //! 3. otherwise (8.3 names disabled on the volume, or created after the folder) an **alias**:
-//!    a directory junction `<alias base>\<hash>` pointing at the deepest folder of the path whose
-//!    name does not fit, followed by the rest of the path. The junction holds no data; the files
-//!    stay where they are, so the data root, exports, imports, the uninstaller's "delete data"
-//!    option and a later switch between the three forms all see the same files.
+//!    a directory junction `<alias base>\<hash>` pointing at the deepest folder of the path
+//!    whose name does not meet the need, followed by the rest of the path. The junction holds
+//!    no data; the files stay where they are, so the data root, exports, imports, the
+//!    uninstaller's "delete data" option and a later switch between the three forms all see the
+//!    same files.
 //!
 //! The default alias base is `%ProgramData%\StormCodex-<user SID>`: outside the user profile
-//! (whose path is the one that does not fit), created by this process with a **protected DACL**
-//! (only the user and SYSTEM) and refused when it exists with another owner or an inherited
-//! DACL, so no other local account can create or redirect a junction in it.
+//! (whose path is the one that does not meet the need), created by this process with a
+//! **protected DACL** (only the user and SYSTEM) and refused when it exists with another owner
+//! or an inherited DACL, so no other local account can create or redirect a junction in it.
 
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -29,10 +44,14 @@ use std::path::{Component, Path, PathBuf};
 #[derive(Debug, thiserror::Error)]
 pub enum ToolPathError {
     #[error(
-        "the folder {path} cannot be passed to Postgres (its name does not fit the Windows \
-         ANSI code page) and no alias could be made: {reason}"
+        "the folder {path} cannot be passed to Postgres ({need}) and no alias could be \
+         made: {reason}"
     )]
-    NoAlias { path: PathBuf, reason: String },
+    NoAlias {
+        path: PathBuf,
+        need: &'static str,
+        reason: String,
+    },
     #[error(
         "the alias folder {0} already exists but is not this user's private folder; \
          remove it (or ask an administrator to) and start Storm Codex again"
@@ -108,36 +127,49 @@ impl ToolPaths {
         }
     }
 
-    /// A form of `path` every character of which fits the ANSI code page, naming the same file.
+    /// A form of `path` every character of which fits the ANSI code page, naming the same file:
+    /// for a path a tool **opens** (data directory, password file, dump, log).
     pub fn map(&self, path: &Path) -> Result<PathBuf, ToolPathError> {
+        self.map_for(path, Need::CodePage)
+    }
+
+    /// A form of `path` whose code-page bytes are also valid UTF-8, naming the same file: for the
+    /// path a tool is **started by**, which `initdb` turns into `share/` and puts in the SQL the
+    /// bootstrap backend reads as UTF-8 (see the module documentation).
+    pub fn map_tool(&self, path: &Path) -> Result<PathBuf, ToolPathError> {
+        self.map_for(path, Need::Utf8Bytes)
+    }
+
+    fn map_for(&self, path: &Path, need: Need) -> Result<PathBuf, ToolPathError> {
         let path = std::path::absolute(path).map_err(|source| ToolPathError::Io {
             path: path.to_path_buf(),
             source,
         })?;
         let path = plain_form(&path);
-        if fits_ansi(&path) {
+        if need.met_by(&path) {
             return Ok(path);
         }
         if self.short_names {
             if let Some(short) = short_form(&path) {
-                if fits_ansi(&short) {
+                if need.met_by(&short) {
                     return Ok(short);
                 }
             }
         }
-        self.alias(&path)
+        self.alias(&path, need)
     }
 
-    fn alias(&self, path: &Path) -> Result<PathBuf, ToolPathError> {
+    fn alias(&self, path: &Path, need: Need) -> Result<PathBuf, ToolPathError> {
         let no_alias = |reason: String| ToolPathError::NoAlias {
             path: path.to_path_buf(),
+            need: need.requirement(),
             reason,
         };
-        // Anchor = the path up to its last component that does not fit; the rest fits.
+        // Anchor = the path up to its last component that does not meet it; the rest does.
         let parts: Vec<Component<'_>> = path.components().collect();
         let last_bad = parts
             .iter()
-            .rposition(|c| !fits_ansi(Path::new(c.as_os_str())))
+            .rposition(|c| !need.met_by(Path::new(c.as_os_str())))
             .ok_or_else(|| no_alias("no component needs an alias".into()))?;
         let anchor: PathBuf = parts[..=last_bad].iter().collect();
         let rest: PathBuf = parts[last_bad + 1..].iter().collect();
@@ -148,16 +180,45 @@ impl ToolPaths {
             Some(base) => base.clone(),
             None => default_alias_base().map_err(no_alias)?,
         };
-        if !fits_ansi(&base) {
+        if !need.met_by(&base) {
             return Err(no_alias(format!(
-                "the alias folder {} does not fit either",
+                "the alias folder {} does not meet it either",
                 base.display()
             )));
         }
         ensure_private_dir(&base)?;
         let link = base.join(format!("{:016x}", path_hash(&anchor)));
-        ensure_junction(&link, &anchor)?;
+        ensure_junction(&link, &anchor, need.requirement())?;
         Ok(link.join(rest))
+    }
+}
+
+/// What a path must satisfy to be usable by a Postgres tool (see the module documentation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Need {
+    /// Every character survives the ANSI code page: enough for a path a tool opens.
+    CodePage,
+    /// The code-page bytes are valid UTF-8 as well (plain ASCII, or an ANSI code page that is
+    /// itself UTF-8): required of the path a tool is started by, which ends up in UTF-8 SQL.
+    Utf8Bytes,
+}
+
+impl Need {
+    /// ASCII survives every Windows code page, and a UTF-8 code page holds everything, so
+    /// `Utf8Bytes` implies `CodePage`: it needs no code-page check of its own.
+    fn met_by(self, path: &Path) -> bool {
+        match self {
+            Self::CodePage => fits_ansi(path),
+            Self::Utf8Bytes => sys::bytes_are_utf8(path),
+        }
+    }
+
+    /// What such a path could not meet, for the error message.
+    fn requirement(self) -> &'static str {
+        match self {
+            Self::CodePage => "its name does not fit the Windows ANSI code page",
+            Self::Utf8Bytes => "Postgres' tools must be started by an all-ASCII path",
+        }
     }
 }
 
@@ -228,8 +289,9 @@ fn ensure_private_dir(dir: &Path) -> Result<(), ToolPathError> {
     }
 }
 
-/// Makes `link` a junction to `target` (replacing a junction that points elsewhere).
-fn ensure_junction(link: &Path, target: &Path) -> Result<(), ToolPathError> {
+/// Makes `link` a junction to `target` (replacing a junction that points elsewhere); `need`
+/// only labels the failure, which is reported as "no alias could be made".
+fn ensure_junction(link: &Path, target: &Path, need: &'static str) -> Result<(), ToolPathError> {
     if std::fs::symlink_metadata(link).is_ok() {
         if same_target(link, target) {
             return Ok(());
@@ -245,6 +307,7 @@ fn ensure_junction(link: &Path, target: &Path) -> Result<(), ToolPathError> {
     } else {
         Err(ToolPathError::NoAlias {
             path: target.to_path_buf(),
+            need,
             reason: format!("{} does not lead to it", link.display()),
         })
     }
@@ -301,9 +364,21 @@ mod sys {
         s.encode_wide().chain(std::iter::once(0)).collect()
     }
 
-    pub fn fits_ansi(path: &Path) -> bool {
+    /// Whether the system's ANSI code page is UTF-8 ("Beta: Use Unicode UTF-8"): the tools then
+    /// receive the path's UTF-8 form, which both holds every character and is valid UTF-8.
+    fn acp_is_utf8() -> bool {
         // SAFETY: plain query, no pointers.
-        if unsafe { GetACP() } == CP_UTF8 {
+        unsafe { GetACP() == CP_UTF8 }
+    }
+
+    /// Whether the bytes a tool receives for `path` are valid UTF-8, so a tool started by it can
+    /// splice it into the SQL the bootstrap backend reads as UTF-8.
+    pub fn bytes_are_utf8(path: &Path) -> bool {
+        acp_is_utf8() || path.as_os_str().encode_wide().all(|unit| unit < 0x80)
+    }
+
+    pub fn fits_ansi(path: &Path) -> bool {
+        if acp_is_utf8() {
             return true;
         }
         let text: Vec<u16> = path.as_os_str().encode_wide().collect();
@@ -579,6 +654,9 @@ mod sys {
     pub fn fits_ansi(_path: &Path) -> bool {
         true
     }
+    pub fn bytes_are_utf8(_path: &Path) -> bool {
+        true
+    }
     pub fn short_path(_path: &Path) -> Option<PathBuf> {
         None
     }
@@ -603,6 +681,8 @@ mod tests {
 
     const CYRILLIC: &str = "Пользователь";
 
+    const ACCENTED: &str = "Stéphanie";
+
     /// The tests need a code page that cannot hold Cyrillic (true on Western Windows and CI).
     fn cyrillic_does_not_fit() -> bool {
         let fits = fits_ansi(Path::new(CYRILLIC));
@@ -612,13 +692,68 @@ mod tests {
         !fits
     }
 
+    /// The accent tests need the Western situation the bug comes from: a code page that holds
+    /// `é` (so the path is usable as is by a tool that only opens it) in a byte that is not
+    /// valid UTF-8 (so a tool started by it feeds the backend an invalid byte).
+    fn accents_fit_but_are_not_utf8() -> bool {
+        let path = Path::new(ACCENTED);
+        let ok = fits_ansi(path) && !sys::bytes_are_utf8(path);
+        if !ok {
+            eprintln!("this machine's ANSI code page is UTF-8 or has no accents: test skipped");
+        }
+        ok
+    }
+
     #[test]
-    fn ascii_and_accented_paths_are_unchanged() {
+    fn an_ascii_path_is_unchanged_for_both_needs() {
         let tmp = tempfile::tempdir().expect("tempdir");
+        if !sys::bytes_are_utf8(tmp.path()) {
+            eprintln!("the temp folder itself is not ASCII: test skipped");
+            return;
+        }
         let tp = ToolPaths::new(true, tmp.path().join("alias"));
-        let plain = tmp.path().join("Zoë Müller").join("pg");
+        let plain = tmp.path().join("Storm Codex").join("pg");
         assert_eq!(tp.map(&plain).expect("map"), plain);
+        assert_eq!(tp.map_tool(&plain).expect("map_tool"), plain);
         assert!(!tmp.path().join("alias").exists(), "no alias made");
+    }
+
+    /// An accented profile fits a Western code page (`é` → `0xe9`), so a path a tool only opens
+    /// may keep it. The path a tool is **started by** may not: `initdb` derives `share/` from it
+    /// and copies those files through SQL the bootstrap backend reads as UTF-8, where `0xe9` is
+    /// `FATAL: invalid byte sequence for encoding "UTF8"` (upstream bug #16926). A clean install
+    /// under `C:\Users\Stéphanie` died there.
+    #[test]
+    fn an_accented_path_is_kept_for_data_and_made_ascii_for_the_tools() {
+        if !accents_fit_but_are_not_utf8() {
+            return;
+        }
+        let tmp = tempfile::tempdir().expect("tempdir");
+        if !sys::bytes_are_utf8(tmp.path()) {
+            eprintln!("the temp folder itself is not ASCII: test skipped");
+            return;
+        }
+        let dir = tmp.path().join(ACCENTED).join("Storm Codex");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+
+        for tp in [
+            ToolPaths::new(true, tmp.path().join("alias-short")),
+            // 8.3 names disabled: the junction must anchor on the accented folder too
+            ToolPaths::new(false, tmp.path().join("alias-junction")),
+        ] {
+            let data = dir.join("pg");
+            assert_eq!(tp.map(&data).expect("map"), data, "opened paths are kept");
+
+            let exe = dir.join("initdb.exe");
+            let mapped = tp.map_tool(&exe).expect("map_tool");
+            assert!(sys::bytes_are_utf8(&mapped), "{mapped:?}");
+            assert!(mapped.ends_with("initdb.exe"), "tail kept: {mapped:?}");
+            assert_eq!(
+                std::fs::canonicalize(mapped.parent().expect("parent")).expect("canon mapped"),
+                std::fs::canonicalize(&dir).expect("canon dir"),
+                "{mapped:?} must name the same folder"
+            );
+        }
     }
 
     /// The installed app's resource folder can come back as `\\?\C:\…` (seen on the first
