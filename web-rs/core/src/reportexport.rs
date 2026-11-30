@@ -84,7 +84,7 @@ pub(crate) fn slug(name: &str) -> String {
 }
 
 /// Latin letter without its accent (what `normalize("NFD")` + stripping combining marks leaves).
-pub(crate) fn deaccent(c: char) -> char {
+pub fn deaccent(c: char) -> char {
     match c {
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
         'ç' | 'ć' | 'č' => 'c',

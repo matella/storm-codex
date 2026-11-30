@@ -197,7 +197,7 @@ pub fn MatchInsightsSections(
         let camp_sub = format!("{n_camps} camps · timing only, captures carry no position");
 
         view! {
-            <section class="ds-sec">
+            <section class="ds-sec" id="sec-fights">
                 <SecHead num=first title="Team fights" sub=summary />
                 {if fights.is_empty() {
                     view! { <div class="ds-empty">"No team fight (two deaths or more, close in time and place)."</div> }.into_any()
@@ -212,7 +212,7 @@ pub fn MatchInsightsSections(
                     }.into_any()
                 }}
             </section>
-            <section class="ds-sec">
+            <section class="ds-sec" id="sec-window">
                 <SecHead num=first + 1 title="Time window" sub="click a fight, or pick a range" />
                 <div class="ds-filterbar">
                     <label>"from "<input class="ds-input" style="width: 70px" placeholder="m:ss" prop:value=move || a_txt.get() on:input=move |e| a_txt.set(event_target_value(&e)) /></label>
@@ -231,7 +231,7 @@ pub fn MatchInsightsSections(
                     None => view! { <div class="ds-empty">"No window selected."</div> }.into_any(),
                 }}
             </section>
-            <section class="ds-sec">
+            <section class="ds-sec" id="sec-camps">
                 <SecHead num=first + 2 title="Camps" sub=camp_sub />
                 {if n_camps == 0 {
                     view! { <div class="ds-empty">"No camp taken."</div> }.into_any()

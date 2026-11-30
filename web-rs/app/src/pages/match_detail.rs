@@ -5,7 +5,7 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use leptos::prelude::*;
+use leptos::{prelude::*, task::spawn_local, web_sys};
 use leptos_router::hooks::use_params_map;
 use serde_json::Value;
 use storm_web_core::{
@@ -14,10 +14,11 @@ use storm_web_core::{
     herodetail::{decamelize, DimTalent},
     insights::MatchInsights,
     matchdetail::{
-        announce_label, arr, ban_hero, ban_phase, bar_width, col_maxes, count, fmt_clock, fmt_k,
-        get, idx, is_num, level_adv, num, num_eq, pings, score_rows, some, target, text,
-        timeline_events, timeline_max, truthy, xp_lines, EvKind, Mark, COLS, MSG_ANNOUNCE,
-        MSG_CHAT, MSG_PING,
+        announce_label, arr, ban_hero, ban_phase, bar_width, chat_count, chat_counts_by_toon,
+        chat_shown, chat_transcript, col_maxes, count, fmt_clock, fmt_k, get, idx, is_num,
+        level_adv, num, num_eq, pings, score_rows, some, target, text, timeline_events,
+        timeline_max, truthy, xp_lines, ChatFilter, EvKind, Mark, COLS, MSG_ANNOUNCE, MSG_CHAT,
+        MSG_PING,
     },
     net,
     route::uri_component,
@@ -32,6 +33,21 @@ use crate::{
         use_talents, Link, Portrait, SecHead, Tone,
     },
 };
+
+/// `id` of the chat section: the section chip, the header count and the scoreboard badges all
+/// scroll to it, so the anchor is named once.
+const CHAT_ANCHOR: &str = "sec-chat";
+
+/// Scrolls a section of the page into view. `.ds-sec { scroll-margin-top }` keeps the heading clear
+/// of the sticky top bar and of the section chips.
+fn scroll_to(anchor: &str) {
+    if let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(anchor))
+    {
+        el.scroll_into_view_with_bool(true);
+    }
+}
 
 fn pill(on: bool) -> &'static str {
     if on {
@@ -83,6 +99,10 @@ fn ScoreTable(
     me_toon: Option<String>,
     maxes: Vec<f64>,
     talents: RwSignal<HashMap<String, DimTalent>>,
+    /// Chat messages per toon handle, for the badge that opens the feed on that player.
+    chat: Arc<HashMap<String, usize>>,
+    /// Called with a toon handle when its badge is pressed.
+    pick: Callback<String>,
 ) -> impl IntoView {
     let refs: Vec<&Value> = players.iter().collect();
     let rows = score_rows(&refs, team);
@@ -134,6 +154,14 @@ fn ScoreTable(
                                 </tr>
                             }
                         });
+                        // Only a player who spoke gets a badge: a `0` on eight rows would be noise.
+                        let said = chat.get(&r.toon).copied().unwrap_or(0);
+                        let (badge_toon, badge_name) = (r.toon.clone(), r.name.clone());
+                        let badge = (said > 0).then(|| view! {
+                            <button type="button" class="ds-pill ds-chatbadge"
+                                title=format!("{said} chat message{} from {badge_name} — opens the chat on this player", if said > 1 { "s" } else { "" })
+                                on:click=move |_| pick.run(badge_toon.clone())>{format!("\u{1f4ac} {said}")}</button>
+                        });
                         view! {
                             <tr class=if me { "me" } else { "" }>
                                 <td>
@@ -142,6 +170,7 @@ fn ScoreTable(
                                         <div><strong>{r.hero.clone()}</strong><em>{r.name.clone()}</em></div>
                                         <AwardTag raw=r.award.clone() />
                                     </Link>
+                                    {badge}
                                 </td>
                                 <td class="ds-kda">{r.kills}<i>"/"</i>{r.deaths}<i>"/"</i>{r.assists}</td>
                                 {cells}
@@ -206,7 +235,7 @@ fn MatchTimeline(m: Arc<Value>, players: Arc<Value>, n: u32) -> impl IntoView {
         }
     }).collect_view();
     Some(view! {
-        <section class="ds-sec">
+        <section class="ds-sec" id="sec-timeline">
             <SecHead num=n title="Timeline" sub=sub />
             <div class="ds-panel">
                 <div class="ds-track"><div class="base"></div>{marks}</div>
@@ -218,37 +247,192 @@ fn MatchTimeline(m: Arc<Value>, players: Arc<Value>, n: u32) -> impl IntoView {
 }
 
 #[component]
-fn ChatLog(m: Arc<Value>, players: Arc<Value>, n: u32) -> impl IntoView {
-    let show_pings = RwSignal::new(false);
-    let show_announces = RwSignal::new(false);
-    let all: Vec<Value> = arr(get(&m, "messages")).to_vec();
-    let count_of = |t: i64| all.iter().filter(|x| num_eq(get(x, "type"), t)).count();
-    let (chat, ping, announce) = (
-        count_of(MSG_CHAT),
-        count_of(MSG_PING),
-        count_of(MSG_ANNOUNCE),
-    );
-    let all = Arc::new(all);
+fn ChatLog(
+    m: Arc<Value>,
+    players: Arc<Value>,
+    n: u32,
+    /// Shared with the scoreboard badges, which open the feed on one player.
+    filter: RwSignal<ChatFilter>,
+    /// Context line of the copy exports (map, date, duration): the transcript lines do not carry it.
+    header: String,
+    /// Called with a message's time in seconds: shows that moment in the Replay 2D tab.
+    on_seek: Callback<f64>,
+) -> impl IntoView {
+    let msgs = Arc::new(get(&m, "messages").clone());
+    let total = chat_count(&msgs);
+    let kind_count = |t: i64| {
+        arr(&msgs)
+            .iter()
+            .filter(|x| num_eq(get(x, "type"), t))
+            .count()
+    };
+    let (ping, announce) = (kind_count(MSG_PING), kind_count(MSG_ANNOUNCE));
+    // Speakers only — blue team first, then the loudest: a silent player gets no chip at all.
+    let mut speakers: Vec<(String, String, i64, usize)> = chat_counts_by_toon(&msgs)
+        .into_iter()
+        .map(|(toon, said)| {
+            let p = get(&players, &toon);
+            let name = text(get(p, "name")).unwrap_or(&toon).to_string();
+            let team = if is_num(get(p, "team"), 1.0) { 1 } else { 0 };
+            (toon, name, team, said)
+        })
+        .collect();
+    speakers.sort_by(|a, b| a.2.cmp(&b.2).then(b.3.cmp(&a.3)).then(a.1.cmp(&b.1)));
+    // Only the recipients the replay carries get a chip: observer messages are discarded by the
+    // parser, so an `obs` chip would never match anything.
+    let recipients: Vec<i64> = [0_i64, 1, 4]
+        .into_iter()
+        .filter(|r| {
+            arr(&msgs)
+                .iter()
+                .any(|x| num_eq(get(x, "type"), MSG_CHAT) && is_num(get(x, "recipient"), *r as f64))
+        })
+        .collect();
+    let toast = RwSignal::new(None::<(String, bool)>);
+    let flash = Callback::new(move |t: String| {
+        let bad = t.starts_with('\u{2717}');
+        toast.set(Some((t, bad)));
+        net::after_ms(6000, move || toast.set(None));
+    });
+    let copy = {
+        let (msgs, players, header) = (msgs.clone(), players.clone(), header);
+        move |markdown: bool| {
+            let out = chat_transcript(&msgs, &players, &filter.get_untracked(), &header, markdown);
+            spawn_local(async move {
+                if out.trim().is_empty() {
+                    flash.run(
+                        "\u{2717} nothing to copy \u{2014} the filter hides every message".into(),
+                    );
+                    return;
+                }
+                let lines = out.lines().filter(|l| l.starts_with('[')).count();
+                flash.run(match net::copy_text(&out).await {
+                    Ok(()) => format!(
+                        "\u{2713} {lines} line{} copied",
+                        if lines == 1 { "" } else { "s" }
+                    ),
+                    Err(_) => {
+                        "\u{2717} could not copy \u{2014} the browser refused the clipboard".into()
+                    }
+                });
+            });
+        }
+    };
+    let (copy_plain, copy_md) = (copy.clone(), copy);
+    // Keeping the kinds out of `reset` is deliberate: pings and callouts are what the feed shows,
+    // not a filter over it, and the counter stays quiet for them.
+    let reset = move || {
+        filter.update(|f| {
+            *f = ChatFilter {
+                pings: f.pings,
+                announces: f.announces,
+                ..Default::default()
+            }
+        })
+    };
+    let toggle_team =
+        move |t: i64| filter.update(|f| f.team = if f.team == Some(t) { None } else { Some(t) });
+    let toggle_recipient = move |r: i64| {
+        filter.update(|f| {
+            f.recipient = if f.recipient == Some(r) {
+                None
+            } else {
+                Some(r)
+            }
+        })
+    };
+    let toggle_player = move |toon: String| {
+        filter.update(|f| match f.players.iter().position(|p| *p == toon) {
+            Some(i) => {
+                f.players.remove(i);
+            }
+            None => f.players.push(toon),
+        })
+    };
+    let (feed_msgs, feed_players) = (msgs.clone(), players.clone());
+    let counter_msgs = msgs.clone();
     view! {
-        <section class="ds-sec">
-            <SecHead num=n title="Match chat" />
+        <section class="ds-sec" id=CHAT_ANCHOR>
+            <SecHead num=n title="Match chat" sub="search it, or click a player to read only them" />
             <div class="ds-panel flush">
                 <div class="ds-panel-hd ds-pills">
-                    <span class="ds-pill on">{format!("{chat} messages")}</span>
-                    <button type="button" class=move || pill(show_pings.get()) aria-pressed=move || show_pings.get().to_string() on:click=move |_| show_pings.update(|p| *p = !*p)>{format!("pings ({ping})")}</button>
-                    <button type="button" class=move || pill(show_announces.get()) aria-pressed=move || show_announces.get().to_string() on:click=move |_| show_announces.update(|p| *p = !*p)>{format!("callouts ({announce})")}</button>
+                    <span class="ds-pill on">{move || {
+                        let f = filter.get();
+                        if !f.narrows() {
+                            return format!("{total} messages");
+                        }
+                        // Count messages against messages: pings and callouts are extra lines with
+                        // their own pills, so letting them into the numerator could print `105 / 98`.
+                        let shown = chat_shown(&counter_msgs, &f)
+                            .into_iter()
+                            .filter(|x| num_eq(get(x, "type"), MSG_CHAT))
+                            .count();
+                        format!("{shown} / {total} messages")
+                    }}</span>
+                    {(ping > 0).then(|| view! {
+                        <button type="button" class=move || pill(filter.get().pings) aria-pressed=move || filter.get().pings.to_string()
+                            on:click=move |_| filter.update(|f| f.pings = !f.pings)>{format!("pings ({ping})")}</button>
+                    })}
+                    {(announce > 0).then(|| view! {
+                        <button type="button" class=move || pill(filter.get().announces) aria-pressed=move || filter.get().announces.to_string()
+                            on:click=move |_| filter.update(|f| f.announces = !f.announces)>{format!("callouts ({announce})")}</button>
+                    })}
+                    {[0_i64, 1].map(|t| {
+                        let label = if t == 0 { "blue only" } else { "red only" };
+                        view! {
+                            <button type="button" class=move || pill(filter.get().team == Some(t)) aria-pressed=move || (filter.get().team == Some(t)).to_string()
+                                on:click=move |_| toggle_team(t)>{label}</button>
+                        }
+                    }).collect_view()}
+                    {recipients.into_iter().map(|r| {
+                        let label = target(&Value::from(r as f64)).unwrap_or("?");
+                        view! {
+                            <button type="button" class=move || pill(filter.get().recipient == Some(r)) aria-pressed=move || (filter.get().recipient == Some(r)).to_string()
+                                title=format!("only messages sent to {label}")
+                                on:click=move |_| toggle_recipient(r)>{format!("to {label}")}</button>
+                        }
+                    }).collect_view()}
+                    <button type="button" class="ds-btn" title="Copy the shown messages as plain text" on:click=move |_| copy_plain(false)>"Copy text"</button>
+                    <button type="button" class="ds-btn" title="Copy the shown messages as Markdown, ready to paste into Discord or a forum" on:click=move |_| copy_md(true)>"Copy Markdown"</button>
+                    {move || filter.get().narrows().then(|| view! {
+                        <button type="button" class="ds-pill" on:click=move |_| reset()>"reset filters"</button>
+                    })}
                 </div>
+                {(!speakers.is_empty()).then(|| view! {
+                    <div class="ds-panel-hd ds-pills">
+                        <input class="ds-input" type="search" style="padding: 6px 10px; font-size: 12px; min-width: 170px"
+                            placeholder="search the chat" aria-label="Search the chat"
+                            prop:value=move || filter.get().q
+                            on:input=move |e| { let v = event_target_value(&e); filter.update(|f| f.q = v); } />
+                        {speakers.into_iter().map(|(toon, name, team, said)| {
+                            let side = if team == 1 { "red" } else { "blue" };
+                            let (on_toon, cls_toon, aria_toon) = (toon.clone(), toon.clone(), toon);
+                            view! {
+                                <button type="button" class=move || pill(filter.get().players.contains(&cls_toon))
+                                    aria-pressed=move || filter.get().players.contains(&aria_toon).to_string()
+                                    title=format!("{name} \u{2014} {side} team, {said} message{}", if said == 1 { "" } else { "s" })
+                                    on:click=move |_| toggle_player(on_toon.clone())>{format!("{name} ({said})")}</button>
+                            }
+                        }).collect_view()}
+                    </div>
+                })}
                 {move || {
-                    let (pings, announces) = (show_pings.get(), show_announces.get());
-                    let mut shown: Vec<&Value> = all.iter().filter(|x| {
-                        let t = get(x, "type");
-                        num_eq(t, MSG_CHAT) || (pings && num_eq(t, MSG_PING)) || (announces && num_eq(t, MSG_ANNOUNCE))
-                    }).collect();
-                    shown.sort_by(|a, b| num(get(a, "loop")).total_cmp(&num(get(b, "loop"))));
-                    let empty = shown.is_empty().then(|| view! { <div class="ds-empty-row">"no message"</div> });
-                    let rows = shown.into_iter().map(|msg| {
+                    let f = filter.get();
+                    let shown = chat_shown(&feed_msgs, &f);
+                    if shown.is_empty() {
+                        // Say which of the two empties this is: a quiet game, or a filter that hides everything.
+                        return if total == 0 && ping == 0 && announce == 0 {
+                            view! { <div class="ds-empty-row">"No chat in this replay. Observer messages are discarded when the replay is parsed (hots-parser parity), so a game played with an observer can look silent."</div> }.into_any()
+                        } else if f.narrows() {
+                            view! { <div class="ds-empty-row">"No message matches the filter. "
+                                <button type="button" class="ds-pill" on:click=move |_| reset()>"reset filters"</button></div> }.into_any()
+                        } else {
+                            view! { <div class="ds-empty-row">"No message."</div> }.into_any()
+                        };
+                    }
+                    shown.into_iter().map(|msg| {
                         let toon = text(get(msg, "player")).unwrap_or("");
-                        let p = get(&players, toon);
+                        let p = get(&feed_players, toon);
                         let team = get(msg, "team");
                         let who_class = if is_num(team, 0.0) { "who ds-us" } else if is_num(team, 1.0) { "who ds-them" } else { "who muted" };
                         let name = text(get(p, "name")).unwrap_or(toon).to_string();
@@ -266,9 +450,12 @@ fn ChatLog(m: Arc<Value>, players: Arc<Value>, n: u32) -> impl IntoView {
                             };
                             view! { <span class="muted" style="font-size: 11px; padding-top: 3px">{label}</span> }.into_any()
                         };
+                        let at = num(get(msg, "time"));
+                        let clock = fmt_clock(at);
                         view! {
-                            <div class="ds-chat-row">
-                                <span class="t">{fmt_clock(num(get(msg, "time")))}</span>
+                            <div class="ds-chat-row" id=format!("msg-{}", num(get(msg, "loop")) as i64)>
+                                <button type="button" class="t" title=format!("Show {clock} in the Replay 2D viewer")
+                                    on:click=move |_| on_seek.run(at)>{clock.clone()}</button>
                                 {match hero {
                                     Some(h) => view! { <Portrait hero=h size=22 tone=tone_of(if is_num(team, 1.0) { 1 } else { 0 }) /> }.into_any(),
                                     None => view! { <span style="width: 22px"></span> }.into_any(),
@@ -277,10 +464,10 @@ fn ChatLog(m: Arc<Value>, players: Arc<Value>, n: u32) -> impl IntoView {
                                 {body}
                             </div>
                         }
-                    }).collect_view();
-                    view! { {empty}{rows} }
+                    }).collect_view().into_any()
                 }}
             </div>
+            {move || toast.get().map(|(t, bad)| view! { <div class=if bad { "ds-toast bad" } else { "ds-toast" } role="status">{t}</div> })}
         </section>
     }
 }
@@ -317,7 +504,7 @@ fn BmTable(players: Arc<Vec<Value>>, m: Arc<Value>, n: u32) -> impl IntoView {
         }
     }).collect_view();
     Some(view! {
-        <section class="ds-sec">
+        <section class="ds-sec" id="sec-bm">
             <SecHead num=n title="Taunts & pings" />
             <div class="ds-panel flush scroll">
                 <table class="ds-table">
@@ -594,6 +781,13 @@ fn header_and_tabs(
     let raw_href = format!("/api/matches/{}/raw?stream=tracker", ctx.id);
     let tab_ctx = ctx.clone();
     let card_ctx = ctx.clone();
+    // A moment of the game the page asks the viewer to show. Set by a chat message's clock, which
+    // also brings the Replay 2D tab forward.
+    let seek = RwSignal::new(None::<f64>);
+    let goto = Callback::new(move |at: f64| {
+        seek.set(Some(at));
+        replay.set(true);
+    });
     view! {
         <div class="ds-page">
             <header class="ds-mhead" style=header_style>
@@ -606,6 +800,7 @@ fn header_and_tabs(
                     <div><span class="ds-label">"First objective"</span><strong class=side_cls(first_obj)>{ctx.side(first_obj)}</strong></div>
                     <div><span class="ds-label">"First fort"</span><strong class=side_cls(first_fort)>{ctx.side(first_fort)}</strong></div>
                     {first_keep.as_f64().is_some_and(|k| k >= 0.0).then(|| view! { <div><span class="ds-label">"First keep"</span><strong class=side_cls(first_keep)>{ctx.side(first_keep)}</strong></div> })}
+                    <div><span class="ds-label">"Chat"</span><strong>{chat_count(get(m, "messages"))}</strong></div>
                 </div>
             </header>
 
@@ -617,9 +812,9 @@ fn header_and_tabs(
             </div>
 
             {move || if replay.get() {
-                view! { <div style="margin-top: 16px"><crate::replay::Replay2D id=ctx.id.to_string() /></div> }.into_any()
+                view! { <div style="margin-top: 16px"><crate::replay::Replay2D id=ctx.id.to_string() seek=seek /></div> }.into_any()
             } else {
-                score_tab(tab_ctx.clone(), adv, talents, attrs).into_any()
+                score_tab(tab_ctx.clone(), adv, talents, attrs, goto).into_any()
             }}
         </div>
     }
@@ -631,6 +826,7 @@ fn score_tab(
     adv: RwSignal<bool>,
     talents: RwSignal<HashMap<String, DimTalent>>,
     attrs: LocalResource<Result<HashMap<String, String>, String>>,
+    on_seek: Callback<f64>,
 ) -> impl IntoView {
     let m = &ctx.m;
     let order = ctx.order();
@@ -639,6 +835,21 @@ fn score_tab(
     let picks_v = get(m, "picks");
     let length = num(get(m, "length"));
     let players = Arc::new(ctx.players.clone());
+    // One filter shared by the chat section and the scoreboard badges, so pressing a badge opens
+    // the feed on that player instead of leaving the operator to find them in the list.
+    let chat_filter = RwSignal::new(ChatFilter::default());
+    let chat_counts = Arc::new(chat_counts_by_toon(get(m, "messages")));
+    let pick_chat = Callback::new(move |toon: String| {
+        chat_filter.update(|f| {
+            *f = ChatFilter {
+                players: vec![toon],
+                pings: f.pings,
+                announces: f.announces,
+                ..Default::default()
+            }
+        });
+        scroll_to(CHAT_ANCHOR);
+    });
     let refs: Vec<&Value> = ctx.players.iter().collect();
     let maxes = col_maxes(&refs);
     let fort = {
@@ -681,8 +892,8 @@ fn score_tab(
         sec
     };
 
-    let draft = has_draft.then(|| {
-        let n = next();
+    let draft_n = has_draft.then(&mut next);
+    let draft = draft_n.map(|n| {
         let first_pick = get(m, "firstPickWin");
         let sub = format!("bans struck through · picks in team order{}", if some(first_pick) { format!(" · first pick {}", if first_pick.as_bool().unwrap_or(false) { "won" } else { "lost" }) } else { String::new() });
         let sides = order.iter().map(|&t| {
@@ -731,7 +942,7 @@ fn score_tab(
             }
         }).collect_view();
         view! {
-            <section class="ds-sec">
+            <section class="ds-sec" id="sec-draft">
                 <SecHead num=n title="Draft" sub=sub />
                 <div class="ds-draft">{sides}</div>
             </section>
@@ -739,30 +950,30 @@ fn score_tab(
     });
     let board_n = next();
     let tables = order.iter().map(|&t| view! {
-        <ScoreTable players=players.clone() team=t as i64 label=ctx.team_label(t as i64) adv=adv me_toon=ctx.me_toon.clone() maxes=maxes.clone() talents=talents />
+        <ScoreTable players=players.clone() team=t as i64 label=ctx.team_label(t as i64) adv=adv me_toon=ctx.me_toon.clone() maxes=maxes.clone() talents=talents chat=chat_counts.clone() pick=pick_chat />
     }).collect_view();
+    let level_n = (arr(get(m, "levelAdvTimeline")).len() > 1).then(&mut next);
     let level = {
         let tl = arr(get(m, "levelAdvTimeline"));
-        (tl.len() > 1).then(|| {
-            let n = next();
+        level_n.map(|n| {
             let side_team = if ctx.my_team == Some(1) { 1 } else { 0 };
             let sub = if ctx.my_team.is_none() { "above the line = blue team ahead" } else { "above the line = you are ahead" };
             let svg = level_adv(tl, length, side_team, &marks);
             view! {
-                <section class="ds-sec">
+                <section class="ds-sec" id="sec-level">
                     <SecHead num=n title="Level advantage" sub=sub />
                     <div class="ds-panel">{svg.map(|svg| view! { <LevelAdvantage svg=svg /> })}</div>
                 </section>
             }
         })
     };
+    let xp_n = (arr(get(m, "XPBreakdown")).len() > 1).then(&mut next);
     let xp = {
         let data = arr(get(m, "XPBreakdown"));
-        (data.len() > 1).then(|| {
-            let n = next();
+        xp_n.map(|n| {
             let (blue, red) = xp_lines(data).unwrap_or_default();
             view! {
-                <section class="ds-sec">
+                <section class="ds-sec" id="sec-xp">
                     <SecHead num=n title="Team XP">
                         <span class="ds-us">"blue"</span>" / "<span class="ds-them">"red"</span>
                     </SecHead>
@@ -800,10 +1011,41 @@ fn score_tab(
     let kills_total = count(get(m, "takedowns"));
     let blue_wins = is_num(winner, 0.0);
     let raw_href = format!("/api/matches/{}/raw?stream=tracker", ctx.id);
+    let chat_total = chat_count(get(m, "messages"));
+    // Context line of the chat exports: the transcript lines carry a clock, not a game.
+    let chat_header = format!(
+        "{} \u{2014} {} \u{2014} {}",
+        text(get(m, "map")).unwrap_or("Unknown map"),
+        net::fmt_time(text(get(m, "date"))),
+        fmt_dur(Some(length))
+    );
+    // One chip per section of the tab, in the same order and with the same numbers: an 11-section
+    // dossier is otherwise navigable only by scrolling, which is what hid the chat.
+    let chips: Vec<(String, &'static str)> = [
+        draft_n.map(|n| (format!("{n:02} Draft"), "sec-draft")),
+        Some((format!("{board_n:02} Scoreboard"), "sec-board")),
+        level_n.map(|n| (format!("{n:02} Level advantage"), "sec-level")),
+        xp_n.map(|n| (format!("{n:02} Team XP"), "sec-xp")),
+        Some((format!("{insights_n:02} Team fights"), "sec-fights")),
+        Some((format!("{:02} Time window", insights_n + 1), "sec-window")),
+        Some((format!("{:02} Camps", insights_n + 2), "sec-camps")),
+        Some((format!("{timeline_n:02} Timeline"), "sec-timeline")),
+        Some((format!("{chat_n:02} Chat ({chat_total})"), CHAT_ANCHOR)),
+        Some((format!("{bm_n:02} Taunts & pings"), "sec-bm")),
+        Some((format!("{full_n:02} Full data"), "sec-full")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let (mm, by_toon) = (Arc::new(ctx.m.clone()), Arc::new(ctx.by_toon.clone()));
     view! {
+        <nav class="ds-nav" aria-label="Match sections">
+            {chips.into_iter().map(|(label, anchor)| view! {
+                <button type="button" on:click=move |_| scroll_to(anchor)>{label}</button>
+            }).collect_view()}
+        </nav>
         {draft}
-        <section class="ds-sec">
+        <section class="ds-sec" id="sec-board">
             <SecHead num=board_n title="Scoreboard">
                 <button type="button" class=move || pill(adv.get()) on:click=move |_| adv.update(|a| *a = !*a)>{move || if adv.get() { "− basic stats" } else { "+ advanced stats" }}</button>
             </SecHead>
@@ -813,9 +1055,9 @@ fn score_tab(
         {xp}
         <MatchInsightsSections id=ctx.id my_team=ctx.my_team who=who first=insights_n />
         <MatchTimeline m=mm.clone() players=by_toon.clone() n=timeline_n />
-        <ChatLog m=mm.clone() players=by_toon n=chat_n />
+        <ChatLog m=mm.clone() players=by_toon n=chat_n filter=chat_filter header=chat_header on_seek=on_seek />
         <BmTable players=players m=mm n=bm_n />
-        <section class="ds-sec">
+        <section class="ds-sec" id="sec-full">
             <SecHead num=full_n title="Full data" />
             <div class="ds-panel flush">
                 <div class="ds-kv"><span>"Winner"</span><span class=if blue_wins { "ds-us" } else { "ds-them" }>{if blue_wins { "Blue team" } else { "Red team" }}</span></div>

@@ -399,7 +399,14 @@ fn TalentStrip2D(
 }
 
 #[component]
-pub fn Replay2D(#[prop(into)] id: String) -> impl IntoView {
+pub fn Replay2D(
+    #[prop(into)] id: String,
+    /// A time in seconds another part of the page asks the viewer to show (the match chat does it
+    /// when a message's clock is pressed). Taken once and cleared; `None` leaves playback alone,
+    /// which is what every other caller gets.
+    #[prop(optional)]
+    seek: Option<RwSignal<Option<f64>>>,
+) -> impl IntoView {
     let model = {
         let url = format!("/api/matches/{id}/replay2d");
         fetch_reference::<Model>(move || url.clone())
@@ -417,7 +424,7 @@ pub fn Replay2D(#[prop(into)] id: String) -> impl IntoView {
         None => view! { <div class="empty">"loading…"</div> }.into_any(),
         Some(Err(_)) => view! { <div class="empty">"replay unavailable"</div> }.into_any(),
         Some(Ok(data)) => {
-            view! { <Viewer id=id.clone() data=Arc::new(data) match_data=match_data settings=settings talents=talents dim=dim /> }.into_any()
+            view! { <Viewer id=id.clone() data=Arc::new(data) match_data=match_data settings=settings talents=talents dim=dim seek=seek /> }.into_any()
         }
     }
     }
@@ -433,6 +440,8 @@ fn Viewer(
     settings: MatchRes,
     talents: RwSignal<HashMap<String, storm_web_core::herodetail::DimTalent>>,
     dim: RwSignal<storm_web_core::heroes::Dim>,
+    /// Forwarded from `Replay2D`: `None` when nothing on the page asks for a seek.
+    seek: Option<RwSignal<Option<f64>>>,
 ) -> impl IntoView {
     let duration = data.meta.duration_sec;
     let map = data.meta.map_name.clone();
@@ -586,6 +595,17 @@ fn Viewer(
     let canvas_ref = NodeRef::<html::Canvas>::new();
     let redraw = RwSignal::new(0u32); // bumped when a portrait or the background finishes loading
     let playing = RwSignal::new(false);
+    // A seek asked for elsewhere on the page: pause and show that moment. The request is cleared
+    // once honoured, so the same timestamp can be pressed again and a later mount does not re-seek.
+    if let Some(seek) = seek {
+        Effect::new(move |_| {
+            if let Some(at) = seek.get() {
+                playing.set(false);
+                t.set(at.max(0.0));
+                seek.set(None);
+            }
+        });
+    }
     let speed = RwSignal::new(1.0_f64);
     let clip_start = RwSignal::new(None::<f64>);
     let clip_end = RwSignal::new(None::<f64>);

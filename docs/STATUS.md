@@ -1,5 +1,49 @@
 # STATUS — read first, update last
 
+## Match chat — discoverability, filters and exports (2026-11-30, branch `feat/chat-visibility`)
+
+Spec `docs/specs/2026-11-30-chat-visibility-design.md`, written from the real code plus an
+exploration of `hotsreplay.com` (a chat-first replay viewer: per-player counts with click-to-filter,
+Markdown/image/share exports, a report-letter generator, AI translation; **no in-app social layer**,
+so nothing there argues for comments or a community feed in a single-operator app). The operator
+approved tiers 0–2; **tier 3 is deferred**, see below.
+
+Shipped (front-end only, no contract beyond `08-frontend.md`): a **sticky section bar** on
+`/match/:id` — the page was the only dossier without one, which is what buried the chat as section
+09 of 11 — with a `Chat (N)` chip; a `Chat` message count in the match header; a `💬 N` badge on each
+scoreboard row of a player who spoke, which opens the feed filtered on them; chat **search**
+(case/accent-insensitive, stroke letters folded), **player / team / recipient chips** with counts,
+a `shown / total` counter and `reset filters`; **Copy text** and **Copy Markdown** of the shown
+messages; and a message's **clock as a button** that shows that moment in the Replay 2D tab
+(`Replay2D`/`Viewer` gained an optional `seek` signal, cleared once honoured — default behaviour
+unchanged). Two honest empty states, one of which names the discarded observer messages.
+
+Pure rules and tests in `core/matchdetail.rs` (`chat_count`, `chat_counts_by_toon`, `fold`,
+`ChatFilter`, `chat_matches`, `chat_shown`, `chat_transcript`). `reportexport::deaccent` became
+`pub` and is unchanged; `fold` adds the stroke letters NFD does not decompose, so export slugs keep
+their current output.
+
+**Checks run**: `cargo fmt --all -- --check` green; `cargo clippy -p storm-web-core --all-targets
+-- -D warnings` green; `cargo clippy -p storm-web-app --target wasm32-unknown-unknown --all-targets
+-- -D warnings` green (test targets compiled too); `cargo test` in `web-rs` **219 passed, 0 failed**
+(216 core, including 6 new chat cases, + 3 overlay wire).
+**Not run, and why**: `trunk build --release` and therefore the **bundle size budget** — `trunk`
+could not be installed, `index.crates.io` is unreachable from this machine (`rustup target add
+wasm32-unknown-unknown` did work). **No browser check on real data**: the `.cjs` Playwright
+harnesses need a release bundle. Both are required by `10-developpement.md` for a front-end change,
+so this is **not "done"** until they are run where the toolchain exists. `cargo test --workspace`
+in `web-rs` fails natively on `storm_web_core::net` for `app`/`sources` — pre-existing (those
+crates are wasm-only), unrelated to this branch.
+
+**Deferred — tier 3** (its own commit, needs a reachable Postgres): migration `0025_match_messages`
++ `pg_trgm` with a backfill from `matches.data->'messages'`, `GET /api/chat` (p95 < 100 ms measured),
+a `/chat` route **in the Stats nav group** — the only change that makes the feature visible to
+someone reading the top bar — and `💬` counts in the match lists, which `GET /api/matches` cannot
+serve today. Note for whoever picks it up: the 2026-09-08 spec's proposed `0010_match_messages.sql`
+collides (0010 is scouting) and its React/vitest/TanStack references are stale.
+**Still owed by the operator**: the four policy questions at the end of the dated spec (observer
+messages, chat in exported images, the evidence/report letter, translation).
+
 ## Fix — `initdb` fails under an accented Windows profile (2026-11-30)
 
 Field report, clean install of desktop v0.1.7 under `C:\Users\Stéphanie`: the app refused to start
@@ -1824,7 +1868,11 @@ a design decision is approved before coding).
 - `docs/specs/2026-09-08-chat-de-match-design.md` — 4 parts: chat ↔ 2D viewer link (the
   pings' `point{x,y}` have always been decoded and never shown), search and
   filters, game context in the feed, cross-match search (migration `0010 match_messages`
-  + `pg_trgm`, route `GET /api/chat`).
+  + `pg_trgm`, route `GET /api/chat`). **Partly superseded on 2026-11-30**: its part B (search and
+  filters) and part A1 (message → 2D viewer) shipped through
+  `docs/specs/2026-11-30-chat-visibility-design.md`; A2 stays unproven, part C untouched, part D
+  deferred. Its file references (React, vitest, TanStack) and its migration number are stale —
+  re-issue it before implementing what is left.
 - **Open questions** listed at the end of each spec (privacy of the static sharing, observer
   messages discarded by the parser).
 
