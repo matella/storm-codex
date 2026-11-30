@@ -35,14 +35,39 @@ so this is **not "done"** until they are run where the toolchain exists. `cargo 
 in `web-rs` fails natively on `storm_web_core::net` for `app`/`sources` — pre-existing (those
 crates are wasm-only), unrelated to this branch.
 
-**Deferred — tier 3** (its own commit, needs a reachable Postgres): migration `0025_match_messages`
-+ `pg_trgm` with a backfill from `matches.data->'messages'`, `GET /api/chat` (p95 < 100 ms measured),
-a `/chat` route **in the Stats nav group** — the only change that makes the feature visible to
-someone reading the top bar — and `💬` counts in the match lists, which `GET /api/matches` cannot
-serve today. Note for whoever picks it up: the 2026-09-08 spec's proposed `0010_match_messages.sql`
-collides (0010 is scouting) and its React/vitest/TanStack references are stale.
-**Still owed by the operator**: the four policy questions at the end of the dated spec (observer
-messages, chat in exported images, the evidence/report letter, translation).
+**Tier 3 — shipped in the same branch** (migration `0025_match_messages`, `GET /api/chat`, `/chat`
+page in the **Stats** nav group, hit → `/match/:id#msg-<loop>`), with **one decision left to the
+operator**: how to index the search. Details below.
+
+- The table is a derived read table (no `PARSER_VERSION` bump), fed by `project::index_messages` and
+  backfilled by the migration. **Backfill verified**: expected 221 = actual 221 rows, 0 mismatched
+  matches, after a clean re-apply at server startup on the dev Postgres. An earlier 6-row disagreement
+  was two matches left by a *failed* run of the new test, not a migration bug.
+- **`pg_trgm` is NOT used**, and neither is `unaccent`: migration 0011 already records that these
+  migrations run at startup against the box's shared Postgres — now also the standalone app's
+  embedded one — where `CREATE EXTENSION` needs rights the server does not have. The 2026-09-08
+  part-D spec assumed otherwise. So `chat_fold` spells the accent fold out with `translate`/`replace`
+  (verified identical to the front-end's `core::matchdetail::fold`) and lives in a STORED generated
+  column, `text_fold`; its migration number is 0025, not the 0010 that spec proposed (taken by
+  scouting).
+- **Budget not met for every query shape.** On a synthetic archive of the real shape (3,330 games /
+  119,021 messages): `q=gg` p95 91.7 ms, `q=deja` 95.1 ms, `q=gg&player=…` 8.0 ms — but
+  `q=report him` 205.8 ms and a no-hit needle 265.0 ms. Cost grows with the needle length, not the
+  hit count. Options A/B/C with numbers are in the dated spec; **the operator picks**.
+- **Unexplained, not diagnosed**: the same statement is 15–37 ms inside PostgreSQL and 18–37 ms
+  through the axum stack in-process, so the 200–265 ms over HTTP is not accounted for by the query.
+  Worth a look before accepting option A.
+
+**Checks for tier 3**: `cargo +nightly test -p storm-codex-server chat_search` green (a new
+integration test covering the grouping, the context lines, `X-Total-Count`, every filter, paging,
+accent-insensitivity and the two 400s); the migration applied twice from scratch. **`cargo clippy`
+could not run on the root workspace**: sqlx 0.9 requires rustc ≥ 1.94 and this machine's stable is
+1.91, so the server was checked with `cargo +nightly check` (nightly 1.100) instead — CI's stable
+clippy has not seen this code.
+
+**Still owed by the operator**: the indexing decision above, and the four policy questions at the end
+of the dated spec (observer messages, chat in exported images, the evidence/report letter,
+translation).
 
 ## Fix — `initdb` fails under an accented Windows profile (2026-11-30)
 

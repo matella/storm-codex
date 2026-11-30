@@ -110,7 +110,10 @@ fn view_transition_click(
     let Some(start) = start_view_transition_fn() else {
         return;
     };
-    let path = format!("{}{}", app_path(&a.pathname()), a.search());
+    // The fragment is part of the destination: `/match/42#msg-4821` comes from the chat search and
+    // names a row of that match's chat feed. Dropping it here would navigate to the page and lose
+    // the anchor, which is why it is carried over with the search string.
+    let path = format!("{}{}{}", app_path(&a.pathname()), a.search(), a.hash());
     ev.prevent_default();
     let cb = wasm_bindgen::closure::Closure::wrap(Box::new(move || {
         navigate(&path, Default::default());

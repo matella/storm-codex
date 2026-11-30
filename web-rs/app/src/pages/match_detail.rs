@@ -351,6 +351,16 @@ fn ChatLog(
     };
     let (feed_msgs, feed_players) = (msgs.clone(), players.clone());
     let counter_msgs = msgs.clone();
+    // Arriving from the chat search: `#msg-<loop>` names a row of this feed. The rows only exist
+    // once the match JSON has loaded and this component is built, so the scroll is attempted from
+    // here rather than on page load, and only for that one anchor shape.
+    if let Some(id) = web_sys::window()
+        .and_then(|w| w.location().hash().ok())
+        .and_then(|h| h.strip_prefix('#').map(str::to_string))
+        .filter(|id| id.starts_with("msg-"))
+    {
+        net::after_ms(60, move || scroll_to(&id));
+    }
     view! {
         <section class="ds-sec" id=CHAT_ANCHOR>
             <SecHead num=n title="Match chat" sub="search it, or click a player to read only them" />

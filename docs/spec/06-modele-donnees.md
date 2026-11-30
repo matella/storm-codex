@@ -27,6 +27,33 @@ a non-null FK explicitly pins that match to a manual window. When reprocessing r
 with the same replay fingerprint, the projection transaction moves the override to the new match ID.
 Editing an assignment does not rewrite replay data, the projection, or statistics.
 
+## Chat search (0025)
+
+`match_messages` is a **derived read table**, not a source of truth: every row is recomputable from
+`matches.data->'messages'`, so adding it bumps no `PARSER_VERSION` and re-decodes no replay. One row
+per **chat** message (`type` = 0; a ping or a callout has no text to search), keyed
+`(match_id, seq)` where `seq` is the index in the **whole** `messages` array — pings included — so a
+search result can link to the `#msg-<loop>` row the match page's chat feed renders. `match_id` is a
+FK to `matches` with `ON DELETE CASCADE`, which is what keeps re-projection idempotent: the
+projection deletes the old match row first and its messages go with it (`project::index_messages`
+writes them back, the one Rust definition of that projection; migration 0025 repeats it once as the
+backfill of the rows that already existed). Columns: `toon_handle`, `team`, `recipient` (0 all /
+1 allies / 4 obs), `loop`, `time_s`, `text`, plus `text_fold`.
+
+`text_fold` is `GENERATED ALWAYS AS (chat_fold(text)) STORED`: the search key, computed once at
+write time. `chat_fold(TEXT)` is an `IMMUTABLE` SQL function that lower-cases and folds accents with
+`translate`, plus `replace` for the letters that spell out in ASCII (ß → ss, æ → ae, œ → oe,
+þ → th) — the same mapping as the front-end's `core::matchdetail::fold`. **Changing `chat_fold`
+does not recompute the existing rows**: that needs a new migration rebuilding the column.
+
+**No extension**, for the reason migration 0011 already records: these migrations run at startup
+against the box's shared Postgres and the standalone app's embedded one, where installing an
+extension needs rights the server does not have. So the `pg_trgm` + GIN trigram index the
+2026-09-08 part-D spec sketched is **not** what is built, and neither is `unaccent`. The only index
+is a plain B-tree on `toon_handle` (the `player` filter); there is none on `text_fold`, because a
+B-tree cannot serve `LIKE '%x%'` anyway. The measurements behind that choice, and the budget it does
+not yet meet, are in `01-architecture.md`.
+
 ## Manual definitions (0001, 0004)
 
 `teams` (roster JSONB of ToonHandles + `league` text column — 0004), `leagues` (legacy,

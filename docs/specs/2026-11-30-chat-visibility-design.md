@@ -1,8 +1,9 @@
 # Match chat — discoverability and ideas from hotsreplay.com
 
-Date: 2026-11-30 · Status: **tiers 0–2 approved by the operator and implemented** (2026-11-30);
-tier 3 approved in principle, **not started** (needs a database to apply and measure against);
-tier 4 still open — see "Open questions for the operator".
+Date: 2026-11-30 · Status: **tiers 0–3 approved by the operator and implemented** (2026-11-30);
+tier 3 ships with **one open decision for the operator** (how to index the search — see
+"Tier 3: what was built, and the one decision left"); tier 4 still open — see
+"Open questions for the operator".
 
 ## Decision and delivery (2026-11-30)
 
@@ -22,8 +23,54 @@ change. Delivered here, all front-end:
   conditional on first proving that `m_point` shares the frame of reference of hero positions, which
   needs a real replay in a browser. Not proven, so not built — as that spec instructs.
 
-Not done, and why: tier 3 (`match_messages`, `GET /api/chat`, `/chat` route and nav entry, `💬`
-badges in the match lists) and the tier 4 policy calls.
+## Tier 3: what was built, and the one decision left (2026-11-30)
+
+Built: migration `0025_match_messages` (derived read table + the `chat_fold` search key as a STORED
+generated column), `project::index_messages` feeding it on every projection, `GET /api/chat`
+(`q`, `player`, `mode`, `from`/`to`, `limit`/`offset`, `X-Total-Count`, each hit carrying its game,
+its resolved author and its neighbouring messages), and a `/chat` page **in the Stats group of the
+top nav** — the entry point that makes the feature exist for someone reading the top bar. A hit
+links to `/match/:id#msg-<loop>`, which the match feed scrolls to on arrival; the layout's
+click interceptor now carries a link's fragment, which it used to drop.
+
+**Verified**: the migration applied at server startup on the dev Postgres, and the backfill
+reconciles exactly against `matches.data` (**expected 221 = actual 221 rows, 0 mismatched matches**,
+30 games). A first run disagreed by 6 rows; that was traced to two matches left behind by an earlier
+*failed* run of the new test, not to the migration, and a clean re-apply reconciles.
+
+**Two things the part-D spec got wrong, corrected here**: its migration number `0010` is taken
+(scouting), so this is `0025`; and its `pg_trgm` + GIN trigram index cannot be used, because
+migration 0011 already records that these migrations run at startup against the box's shared
+Postgres — now also the standalone app's embedded one — where creating an extension needs rights
+the server does not have. `unaccent` is out for the same reason, so `chat_fold` spells the fold out
+with `translate`/`replace` and matches the front-end's `core::matchdetail::fold` character for
+character (verified on `Déjà Vu`, `Zapomniałem`, `Grüße`, `Ørn`, Cyrillic).
+
+### The decision left to the operator
+
+With no text index, the search is a scan. Measured on a synthetic archive of the real shape
+(3,330 games / 119,021 messages), the **p95 holds for short searches and breaks for long ones**:
+`q=gg` 91.7 ms, `q=deja` 95.1 ms, `q=gg&player=…` 8.0 ms, but `q=report him` 205.8 ms and a
+no-hit needle 265.0 ms. Cost grows with the **needle length**, not the hit count. Full numbers and
+method in `docs/spec/01-architecture.md`. Note also an **unexplained gap**: the same statement runs
+in 15–37 ms inside PostgreSQL and 18–37 ms through the axum stack in-process, so the 200–265 ms seen
+over HTTP is not accounted for by the query itself and was not diagnosed.
+
+Three ways out, yours to pick:
+
+| | What it costs | Search behaviour | Measured |
+|---|---|---|---|
+| **A. Ship as is** | nothing | substring everywhere (`ort` finds `report`) | p95 92 ms short, 265 ms long — needs you to accept a relaxed budget for this one route |
+| **B. Built-in tsvector GIN index** | a new migration; no extension | word and prefix only — `ort` would stop finding `report` | 3.2 ms counting the same hits |
+| **C. `pg_trgm` GIN index** | lifting the "no CREATE EXTENSION" rule of migration 0011, on the box **and** in the standalone app's embedded Postgres | substring, unchanged | not measured (extension not installable here) |
+
+My recommendation is **B**, with the substring scan kept as the fallback when a query matches no
+token, if you accept the extra complexity; otherwise **A** for now, since your own archive is the
+size measured here and the common short search is already inside the budget.
+
+Not done: the tier 4 policy calls, and the `💬` count on the match-list rows — now cheap to add
+(`count(*)` per page row against the `(match_id, seq)` primary key), but it is another contract on
+`GET /api/matches` and was left out of this change rather than slipped in.
 
 > Two axes asked for by the operator: (1) what is worth taking from `hotsreplay.com`, (2) the chat
 > feature is not visible enough. This document is the written proposal; per rule no. 0 no code and

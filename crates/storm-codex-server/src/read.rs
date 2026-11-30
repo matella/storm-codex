@@ -14,6 +14,7 @@ use sqlx::{Postgres, QueryBuilder};
 
 type Resp = Result<Json<J>, (StatusCode, Json<J>)>;
 
+pub mod chat;
 mod filter;
 #[cfg(test)]
 mod tests;
