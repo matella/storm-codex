@@ -77,7 +77,7 @@ class TestPseudo(unittest.TestCase):
     def test_real_catalog_placeholders_are_preserved_as_a_multiset(self):
         # An independent, deliberately simple extraction over the real data: a wrong generator regex cannot pass it.
         simple = re.compile(r"\{\w*\}")
-        en = json.loads((Path(__file__).resolve().parent.parent / "web-rs/core/i18n/en.json").read_text())
+        en = json.loads((Path(__file__).resolve().parent.parent / "web-rs/i18n/en.json").read_text())
         found = 0
         for key, value in en.items():
             want = collections.Counter(simple.findall(value))
@@ -86,7 +86,7 @@ class TestPseudo(unittest.TestCase):
         self.assertGreater(found, 0)
 
     def test_generated_catalog_covers_the_real_english_keys(self):
-        en = Path(__file__).resolve().parent.parent / "web-rs/core/i18n/en.json"
+        en = Path(__file__).resolve().parent.parent / "web-rs/i18n/en.json"
         with tempfile.TemporaryDirectory() as tmp:
             dst = Path(tmp) / "qps.json"
             gen.generate(en, dst)

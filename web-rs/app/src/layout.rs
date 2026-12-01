@@ -4,7 +4,7 @@
 use leptos::{prelude::*, wasm_bindgen, wasm_bindgen::JsCast, web_sys};
 use leptos_router::{components::Outlet, hooks::use_location, hooks::use_navigate};
 use storm_web_core::{
-    i18n::{self, Locale, SwitchOutcome},
+    i18n::{self, ChipNotice, Locale, SwitchOutcome},
     live::{effects, reopen_effects, Effects},
     net,
     route::{app_base, app_href, app_path, is_app_route, page_title, tab_active, NavEntry, NAV},
@@ -369,6 +369,7 @@ fn LangChip() -> impl IntoView {
         }
         match i18n::switch_outcome(target, i18n::store_locale(target)) {
             SwitchOutcome::Reload => {
+                blocked.set(false);
                 if let Some(w) = web_sys::window() {
                     let loc = w.location();
                     let cleaned = loc.href().ok().and_then(|h| i18n::href_without_lang(&h));
@@ -380,12 +381,32 @@ fn LangChip() -> impl IntoView {
                 }
             }
             SwitchOutcome::Blocked => blocked.set(true),
+            // Unreachable today: `pick` returns early when `target == active()`, which is exactly the
+            // case `switch_outcome` maps to `NoChange`. The arm stays so the match is exhaustive and
+            // stays correct if that early return is ever removed; do not delete it as dead code.
             SwitchOutcome::NoChange => {}
         }
     };
+    // What the user asked for, read once at startup: the stored choice and the `?lang=` override.
+    let search = web_sys::window()
+        .and_then(|w| w.location().search().ok())
+        .unwrap_or_default();
+    let stored = net::storage_get(i18n::LANG_KEY);
+    // Ruling R33: a silent fallback must tell the user it happened. The decision is
+    // `i18n::chip_notice`; this only renders it.
+    let notice = move || match i18n::chip_notice(
+        &search,
+        stored.as_deref(),
+        i18n::shipped(),
+        i18n::active(),
+        blocked.get(),
+    ) {
+        ChipNotice::None => String::new(),
+        ChipNotice::StorageBlocked => i18n::t("lang.blocked"),
+        ChipNotice::CatalogUnavailable => i18n::t("lang.unavailable"),
+    };
     view! {
-        <span class="ds-lang" role="group" aria-label=i18n::t("lang.switch")
-            title=move || blocked.get().then(|| i18n::t("lang.blocked"))>
+        <span class="ds-lang" role="group" aria-label=i18n::t("lang.switch")>
             {i18n::shipped()
                 .iter()
                 .map(|&l| {
@@ -397,6 +418,9 @@ fn LangChip() -> impl IntoView {
                     }
                 })
                 .collect_view()}
+            // Always in the DOM so a screen reader registers the live region before its text changes.
+            // Visible text (not `title`), so touch and keyboard users see it too; styled only when non-empty.
+            <span class="ds-lang-note" role="status" aria-live="polite">{notice}</span>
         </span>
     }
 }

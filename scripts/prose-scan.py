@@ -13,6 +13,7 @@ Usage: python3 scripts/prose-scan.py --mode inventory <dir>...
 """
 
 import argparse
+import collections
 import json
 import re
 import sys
@@ -311,8 +312,28 @@ def read_allowlist(path) -> list[tuple[str, bool]]:
     return entries
 
 
+_PLACEHOLDER = re.compile(r"\{[^{}]*\}")
+
+
+def _placeholders(value) -> collections.Counter:
+    """The multiset of `{name}` placeholders in a catalog value (non-strings have none)."""
+    return collections.Counter(_PLACEHOLDER.findall(value if isinstance(value, str) else ""))
+
+
+def _show(counter: collections.Counter) -> str:
+    return "[" + ", ".join(sorted(counter.elements())) + "]"
+
+
+def _plural_partner(key: str):
+    """The sibling a plural key needs (`x.one` -> `x.other`, `x.other` -> `x.one`), else None."""
+    for have, need in ((".one", ".other"), (".other", ".one")):
+        if key.endswith(have) and len(key) > len(have):
+            return key[: -len(have)] + need
+    return None
+
+
 def lint(dirs, catalog, translation, allowlist) -> tuple[int, list[str]]:
-    """Run the five independent i18n checks; returns (exit code, messages). Never stops at the first.
+    """Run the seven independent i18n checks; returns (exit code, messages). Never stops at the first.
 
     1. A prose literal in a source file that matches no allowlist prefix (it is not wrapped in a lookup).
     2. A `t()`/`t_args()` key used in source (outside tests) that `catalog` (en.json) does not define.
@@ -321,6 +342,12 @@ def lint(dirs, catalog, translation, allowlist) -> tuple[int, list[str]]:
        prose literal left: the area is done, so the line must go. This is what makes the queue shrink.
     5. A hardcoded BCP 47 tag (`"en-GB"`, `"fr-FR"`) in any scanned file but `core/src/i18n.rs`: formatting
        must take its locale from `active().bcp47()`. Literals inside `#[cfg(test)]` blocks are ignored.
+    6. A key whose `{name}` placeholders (as a multiset) differ between `catalog` and `translation`: a value
+       that drops `{count}` renders a sentence without its number, one that adds `{foo}` renders `{foo}`
+       literally, because `t_args` leaves an unmatched placeholder as written.
+    7. A plural sibling key without its partner, in `catalog` or `translation`: `x.one` needs `x.other` and
+       the reverse. Plural keys are built at runtime (`format!("{base}.{}", plural(n, loc))`), so check 2 cannot
+       see them and `t` would render the bare key for a missing sibling.
     Scan directories that are missing, or a scan that finds no file, are reported too.
     """
     messages: list[str] = []
@@ -351,6 +378,19 @@ def lint(dirs, catalog, translation, allowlist) -> tuple[int, list[str]]:
     for key in en:
         if key not in fr:
             messages.append(f"{Path(translation).as_posix()}: key {key!r} is in {Path(catalog).as_posix()} but missing here")
+    for key, value in en.items():
+        if key in fr:
+            wanted, got = _placeholders(value), _placeholders(fr[key])
+            if wanted != got:
+                messages.append(
+                    f"{Path(translation).as_posix()}: key {key!r} has placeholders {_show(got)} "
+                    f"but {Path(catalog).as_posix()} has {_show(wanted)}"
+                )
+    for label, cat in ((catalog, en), (translation, fr)):
+        for key in cat:
+            partner = _plural_partner(key)
+            if partner is not None and partner not in cat:
+                messages.append(f"{Path(label).as_posix()}: plural key {key!r} has no sibling {partner!r}")
     for prefix, permanent in entries:
         if permanent:
             continue

@@ -31,5 +31,6 @@
   "lang.fr": "Français",
   "lang.switch": "Changer de langue",
   "lang.blocked": "La langue n'a pas pu être enregistrée dans ce navigateur",
+  "lang.unavailable": "La langue choisie n'a pas pu être chargée. Affichage en anglais.",
   "error.generic": "Une erreur s'est produite ({code})"
 }

@@ -110,7 +110,7 @@ fn english_catalog() -> &'static Catalog {
     static EN: OnceLock<Catalog> = OnceLock::new();
     EN.get_or_init(|| {
         // The bundled file is validated by the unit tests; an invalid one degrades to keys rendering as themselves.
-        Catalog::from_json(include_str!("../i18n/en.json")).unwrap_or_default()
+        Catalog::from_json(include_str!("../../i18n/en.json")).unwrap_or_default()
     })
 }
 
@@ -286,6 +286,39 @@ pub fn switch_outcome(target: Locale, stored_ok: bool) -> SwitchOutcome {
     }
 }
 
+/// What the language chip must tell the user, beyond which button is pressed. A silent fallback is a bug:
+/// each variant is a state in which the chip would otherwise look healthy while the user's intent was not met.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChipNotice {
+    /// Nothing to report.
+    None,
+    /// A switch was attempted and the choice could not be persisted (`SwitchOutcome::Blocked`).
+    StorageBlocked,
+    /// The locale the user chose (stored, or `?lang=`) is not the one in force: its catalog failed to load
+    /// (404, timeout, malformed body), so the page fell back to English.
+    CatalogUnavailable,
+}
+
+/// Decides the chip's degraded state. `blocked` is the outcome of the latest switch attempt. Otherwise the
+/// locale the user asked for is what `resolve_locale` yields for `search` and `stored` (so an explicit
+/// `?lang=en` over a stored `fr` is a request for English, not a failure); if the locale in force differs,
+/// the catalog did not load. Pure so the decision is testable natively; `LangChip` only renders it.
+pub fn chip_notice(
+    search: &str,
+    stored: Option<&str>,
+    shipped: &[Locale],
+    in_force: Locale,
+    blocked: bool,
+) -> ChipNotice {
+    if blocked {
+        ChipNotice::StorageBlocked
+    } else if resolve_locale(search, stored, shipped) != in_force {
+        ChipNotice::CatalogUnavailable
+    } else {
+        ChipNotice::None
+    }
+}
+
 /// The href with every `lang` query parameter removed, other parameters and the fragment kept in order;
 /// `None` when there was none. A chip click uses it because `?lang=` outranks storage: reloading the same
 /// URL would resolve the old language again.
@@ -444,6 +477,61 @@ mod tests {
     }
 
     #[test]
+    fn chip_is_quiet_when_the_locale_in_force_is_the_one_asked_for() {
+        let sh = RELEASE_LOCALES;
+        assert_eq!(
+            chip_notice("", None, sh, Locale::En, false),
+            ChipNotice::None
+        );
+        assert_eq!(
+            chip_notice("", Some("fr"), sh, Locale::Fr, false),
+            ChipNotice::None
+        );
+        // An unknown stored value was never a choice, so English is not a fallback from it.
+        assert_eq!(
+            chip_notice("", Some("xx"), sh, Locale::En, false),
+            ChipNotice::None
+        );
+        // An explicit ?lang= wins over storage: English in force is what was asked for.
+        assert_eq!(
+            chip_notice("?lang=en", Some("fr"), sh, Locale::En, false),
+            ChipNotice::None
+        );
+    }
+
+    #[test]
+    fn chip_reports_a_stored_choice_whose_catalog_did_not_load() {
+        // localStorage says fr, the fetch failed, English is in force: the chip must not look healthy.
+        let sh = RELEASE_LOCALES;
+        assert_eq!(
+            chip_notice("", Some("fr"), sh, Locale::En, false),
+            ChipNotice::CatalogUnavailable
+        );
+        assert_eq!(
+            chip_notice("?lang=fr", None, sh, Locale::En, false),
+            ChipNotice::CatalogUnavailable
+        );
+    }
+
+    #[test]
+    fn chip_reports_blocked_storage_and_it_outranks_the_fallback() {
+        let sh = RELEASE_LOCALES;
+        assert_eq!(
+            chip_notice("", None, sh, Locale::En, true),
+            ChipNotice::StorageBlocked
+        );
+        assert_eq!(
+            chip_notice("", Some("fr"), sh, Locale::En, true),
+            ChipNotice::StorageBlocked
+        );
+        // A later successful attempt clears the flag, which clears the notice.
+        assert_eq!(
+            chip_notice("", None, sh, Locale::En, false),
+            ChipNotice::None
+        );
+    }
+
+    #[test]
     fn switching_to_the_active_locale_does_nothing() {
         reset();
         assert_eq!(switch_outcome(Locale::En, true), SwitchOutcome::NoChange);
@@ -528,7 +616,7 @@ mod tests {
 
     #[test]
     fn bundled_english_catalog_parses_and_has_the_pinned_keys() {
-        assert!(Catalog::from_json(include_str!("../i18n/en.json")).is_ok());
+        assert!(Catalog::from_json(include_str!("../../i18n/en.json")).is_ok());
         assert_eq!(english("matches.one"), "{count} match on {map}");
         assert_eq!(english("error.generic"), "Something went wrong ({code})");
         assert_eq!(english("lang.fr"), "Français");
@@ -734,7 +822,7 @@ mod tests {
         // RELEASE_LOCALES, not shipped(): Task 7 adds a debug-only locale to shipped(), and the
         // manifest describes what a release ships.
         let m: Vec<String> =
-            serde_json::from_str(include_str!("../../app/i18n/manifest.json")).unwrap();
+            serde_json::from_str(include_str!("../../i18n/manifest.json")).unwrap();
         let mut want: Vec<String> = RELEASE_LOCALES
             .iter()
             .map(|l| l.code().to_string())

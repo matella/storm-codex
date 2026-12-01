@@ -8,7 +8,7 @@ string, and a stretched label shows a fixed width.
 
 `qps` is a debug-only locale: the `Locale::Qps` variant exists only under `debug_assertions`, and the
 output file is git-ignored. Run `python3 scripts/gen-pseudo-locale.py`, then open the app with `?lang=qps`.
-Delete `web-rs/app/i18n/qps.json` before a release build: Trunk copies that whole folder into `dist`.
+Delete `web-rs/i18n/qps.json` before a release build: Trunk copies that whole folder into `dist`.
 """
 
 import json
@@ -18,8 +18,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "web-rs/core/i18n/en.json"
-OUTPUT = ROOT / "web-rs/app/i18n/qps.json"
+SOURCE = ROOT / "web-rs/i18n/en.json"
+OUTPUT = ROOT / "web-rs/i18n/qps.json"
 
 # Substituted by name at runtime: must reach the output byte for byte.
 PLACEHOLDER = re.compile(r"(\{[^{}]*\})")

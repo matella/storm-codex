@@ -196,6 +196,37 @@ class LintTest(unittest.TestCase):
         code, messages = self.run_lint({"a.rs": other}, {}, {}, allow=["a.rs"])
         self.assertEqual((code, messages), (0, []))
 
+    def test_check6_flags_a_translation_that_drops_or_adds_a_placeholder(self):
+        en = {"a": "{count} matches", "b": "Hello", "c": "{n} of {total}"}
+        fr = {"a": "des parties", "b": "Bonjour {foo}", "c": "{n} sur {total}"}
+        code, messages = self.run_lint({"a.rs": "// none"}, en, fr)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 2, messages)
+        self.assertTrue(any("'a'" in m and "[]" in m and "[{count}]" in m for m in messages), messages)
+        self.assertTrue(any("'b'" in m and "[{foo}]" in m for m in messages), messages)
+
+    def test_check6_compares_multisets_not_sets(self):
+        code, messages = self.run_lint({"a.rs": "// none"}, {"a": "{n} / {n}"}, {"a": "{n}"})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1, messages)
+
+    def test_check6_passes_on_reordered_placeholders(self):
+        code, messages = self.run_lint({"a.rs": "// none"}, {"a": "{x} then {y}"}, {"a": "{y} puis {x}"})
+        self.assertEqual((code, messages), (0, []))
+
+    def test_check7_flags_a_plural_key_without_its_sibling_in_either_catalog(self):
+        en = {"matches.one": "{count} match", "matches.other": "{count} matches", "maps.one": "{count} map"}
+        fr = {"matches.other": "{count} parties", "maps.other": "{count} cartes", "maps.one": "{count} carte"}
+        code, messages = self.run_lint({"a.rs": "// none"}, en, fr)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("en.json" in m and "'maps.one'" in m and "'maps.other'" in m for m in messages), messages)
+        self.assertTrue(any("fr.json" in m and "'matches.other'" in m and "'matches.one'" in m for m in messages), messages)
+
+    def test_check7_passes_on_complete_pairs_and_ignores_other_keys(self):
+        en = {"x.one": "{n} a", "x.other": "{n} b", "one": "z", "nav.other_things": "y"}
+        code, messages = self.run_lint({"a.rs": "// none"}, en, dict(en))
+        self.assertEqual((code, messages), (0, []))
+
     def test_lint_reports_every_failure_not_just_the_first(self):
         src = 'view! { <p>"Hello world"</p> <b>{t("nav.gone")}</b> }'
         code, messages = self.run_lint({"a.rs": src}, {"only.en": "x"}, {})

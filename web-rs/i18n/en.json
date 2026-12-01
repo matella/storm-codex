@@ -31,5 +31,6 @@
   "lang.fr": "Français",
   "lang.switch": "Switch language",
   "lang.blocked": "Language could not be saved in this browser",
+  "lang.unavailable": "The chosen language could not be loaded. Showing English.",
   "error.generic": "Something went wrong ({code})"
 }

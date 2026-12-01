@@ -32,4 +32,4 @@ backups/
 /.superpowers/
 
 # qps pseudo-locale: generated on demand by scripts/gen-pseudo-locale.py, debug only, never committed
-/web-rs/app/i18n/qps.json
+/web-rs/i18n/qps.json

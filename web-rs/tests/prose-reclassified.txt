@@ -1,0 +1,9 @@
+# Baseline strings the scanner deliberately stopped calling prose (scripts/prose-baseline-check.py).
+# One `string<TAB>reason` per line. A baseline string that is gone from source and catalog and is not
+# prose any more FAILS the check unless it is listed here: adding a line is a reviewed decision, and the
+# diff is how a filter that wrongly drops a real UI string gets noticed.
+top	CSS edge keyword of the inline-style builder in core/src/route.rs (scanner filter class 6)
+bottom	CSS edge keyword of the inline-style builder in core/src/route.rs (scanner filter class 6)
+left	CSS edge keyword of the inline-style builder in core/src/route.rs (scanner filter class 6)
+right	CSS edge keyword of the inline-style builder in core/src/route.rs (scanner filter class 6)
+{k}:{v}px	inline-style declaration template in core/src/route.rs (scanner filter class 6)

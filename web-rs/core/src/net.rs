@@ -146,7 +146,7 @@ pub fn observe_width(id: &str, on_width: impl Fn(f64) + 'static) {
     cb.forget();
 }
 
-/// `fmtTime`: `dd/mm hh:mm` in the viewer's local time, in the active locale.
+/// `fmtTime`: `dd/mm, hh:mm` (en-GB; the comma is part of the output) in the viewer's local time, in the active locale.
 pub fn fmt_time(iso: Option<&str>) -> String {
     let Some(iso) = iso else { return "—".into() };
     let opts = js_sys::Object::new();
