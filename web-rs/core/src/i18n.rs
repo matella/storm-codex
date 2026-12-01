@@ -217,6 +217,52 @@ pub fn store_locale(l: Locale) -> bool {
     crate::net::storage_get(LANG_KEY).as_deref() == Some(l.code())
 }
 
+/// The locales this build can load. A release ships `RELEASE_LOCALES`; debug-only locales extend this later.
+pub fn shipped() -> &'static [Locale] {
+    RELEASE_LOCALES
+}
+
+/// Where a locale's catalog is served (Trunk copies `i18n/` under the app's `public_url`). Built from the
+/// fixed `Locale::code()` only, never from a caller-supplied string.
+fn catalog_url(l: Locale) -> String {
+    format!("/v2/app/i18n/{}.json", l.code())
+}
+
+/// Installs a fetched catalog body for `l` and returns the locale in force. `None` (the fetch failed) or any
+/// body that is not a valid catalog keeps English active and returns `Locale::En`.
+pub fn install_fetched(l: Locale, body: Option<&str>) -> Locale {
+    match body.map(Catalog::from_json) {
+        Some(Ok(catalog)) => {
+            set_active(l, Some(catalog));
+            l
+        }
+        _ => {
+            set_active(Locale::En, None);
+            Locale::En
+        }
+    }
+}
+
+/// Fetches and installs the catalog for `l`, returning the locale in force (`En` on any failure, so the page
+/// always renders). English is compiled in and is never fetched.
+#[cfg(target_arch = "wasm32")]
+pub async fn load_active_catalog(l: Locale) -> Locale {
+    if l == Locale::En {
+        return install_fetched(l, None);
+    }
+    install_fetched(l, fetch_catalog_text(&catalog_url(l)).await.as_deref())
+}
+
+/// `GET` of a catalog; `None` on a network error or any non-2xx status.
+#[cfg(target_arch = "wasm32")]
+async fn fetch_catalog_text(path: &str) -> Option<String> {
+    let r = gloo_net::http::Request::get(path).send().await.ok()?;
+    if !r.ok() {
+        return None;
+    }
+    r.text().await.ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -431,5 +477,43 @@ mod tests {
             resolve_locale("?x=1&lang=fr&y=2", None, SHIPPED),
             Locale::Fr
         );
+    }
+
+    #[test]
+    fn catalog_url_is_built_only_from_a_shipped_code() {
+        assert_eq!(catalog_url(Locale::Fr), "/v2/app/i18n/fr.json");
+        assert_eq!(catalog_url(Locale::En), "/v2/app/i18n/en.json");
+    }
+
+    #[test]
+    fn a_failed_or_malformed_fetch_leaves_english_active() {
+        reset();
+        // install_fetched is the seam the async fetch calls; None = network failure
+        assert_eq!(install_fetched(Locale::Fr, None), Locale::En);
+        assert_eq!(install_fetched(Locale::Fr, Some("{")), Locale::En);
+        assert_eq!(install_fetched(Locale::Fr, Some("[]")), Locale::En);
+        assert_eq!(active(), Locale::En);
+        assert_eq!(
+            install_fetched(Locale::Fr, Some(r#"{"nav.live":"En direct"}"#)),
+            Locale::Fr
+        );
+        assert_eq!(t("nav.live"), "En direct");
+        reset();
+    }
+
+    #[test]
+    fn manifest_matches_the_release_locales() {
+        // RELEASE_LOCALES, not shipped(): Task 7 adds a debug-only locale to shipped(), and the
+        // manifest describes what a release ships.
+        let m: Vec<String> =
+            serde_json::from_str(include_str!("../../app/i18n/manifest.json")).unwrap();
+        let mut want: Vec<String> = RELEASE_LOCALES
+            .iter()
+            .map(|l| l.code().to_string())
+            .collect();
+        want.sort();
+        let mut got = m.clone();
+        got.sort();
+        assert_eq!(got, want);
     }
 }

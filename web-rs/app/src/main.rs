@@ -99,6 +99,15 @@ fn main() {
         .get_element_by_id("root")
         .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
     if let Some(root) = root {
-        mount_to(root, App).forget();
+        // Load the chosen catalog before mounting so the page never flashes English; any failure keeps English.
+        leptos::task::spawn_local(async move {
+            let locale = storm_web_core::i18n::resolve_locale(
+                &storm_web_core::net::search(),
+                storm_web_core::net::storage_get(storm_web_core::i18n::LANG_KEY).as_deref(),
+                storm_web_core::i18n::shipped(),
+            );
+            storm_web_core::i18n::load_active_catalog(locale).await;
+            mount_to(root, App).forget();
+        });
     }
 }
