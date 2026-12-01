@@ -1,6 +1,8 @@
 """Tests for scripts/prose-scan.py. Run: python3 -m unittest discover -s scripts -p 'test_prose_scan.py'"""
 
+import contextlib
 import importlib.util
+import io
 import sys
 import tempfile
 import unittest
@@ -33,7 +35,7 @@ class LiteralsTest(unittest.TestCase):
         self.assertEqual(self.scan(src), ["Live now"])
 
     def test_aria_label_and_title_are_prose_other_aria_is_not(self):
-        src = 'view! { <b aria-label="Close dialog" aria-hidden="true" title="Open the menu">"x"</b> }'
+        src = 'view! { <b aria-label="Close dialog" aria-hidden="true" title="Open the menu">{n}</b> }'
         self.assertEqual(self.scan(src), ["Close dialog", "Open the menu"])
 
     def test_skips_comments_logs_and_test_modules(self):
@@ -49,6 +51,39 @@ class LiteralsTest(unittest.TestCase):
         src = r"""fn f<'a>(x: &'a str) { let c = '"'; let _ = ("Say \"hi\" now", r#"Raw "quoted" text"#); }"""
         self.assertEqual(self.scan(src), ['Say "hi" now', 'Raw "quoted" text'])
 
+    def test_html_fragment_filter(self):
+        # markup built in Rust is not prose; the text around it is
+        src = 'const A: &str = "<div class=x>{items}</div>"; const B: &str = "Kept text";'
+        self.assertEqual(self.scan(src), ["Kept text"])
+
+    def test_camel_case_single_token_filter(self):
+        # an internal capital marks a key or type name; plain capitalised words stay
+        src = 'const A: [&str; 4] = ["MostCoinsPaid", "HTMLCanvasElement", "Boolean", "Heroes"];'
+        self.assertEqual(self.scan(src), ["Boolean", "Heroes"])
+
+    def test_css_declaration_filter_is_narrow(self):
+        src = (
+            'const A: &str = "--s: 4px; color: red"; const B: &str = "800 26px Big, serif";'
+            'const C: &str = "sign-in required: retry"; const D: &str = "no-data here";'
+        )
+        self.assertEqual(self.scan(src), ["sign-in required: retry", "no-data here"])
+
+    def test_format_only_filter(self):
+        src = 'const A: &str = "{} · {}"; const B: &str = "{:.1}%"; const C: &str = "{} kills";'
+        self.assertEqual(self.scan(src), ["{} kills"])
+
+    def test_lowercase_single_words_are_prose(self):
+        src = 'view! { <button class="pill">"skip"</button> <span>"bans"</span> }'
+        self.assertEqual(self.scan(src), ["skip", "bans"])
+
+    def test_variable_named_like_a_log_macro_hides_nothing(self):
+        src = 'fn f(error: bool) { if error { x("recent heroes unavailable (error)") } else if info { y("other text") } }'
+        self.assertEqual(self.scan(src), ["recent heroes unavailable (error)", "other text"])
+
+    def test_non_prose_macros_and_calls_are_skipped(self):
+        src = 'fn f() { info!("log line here"); x.expect("must exist here"); let _ = "Shown text"; }'
+        self.assertEqual(self.scan(src), ["Shown text"])
+
 
 class InventoryTest(unittest.TestCase):
     def test_inventory_is_unique_and_sorted(self):
@@ -56,6 +91,14 @@ class InventoryTest(unittest.TestCase):
             (Path(tmp) / "a.rs").write_text('const A: &str = "Zebra crossing"; const B: &str = "Apple pie";')
             (Path(tmp) / "b.rs").write_text('const A: &str = "Apple pie";')
             self.assertEqual(prose_scan.inventory([Path(tmp)]), ["Apple pie", "Zebra crossing"])
+
+    def test_main_prints_one_string_per_line_with_newlines_escaped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "a.rs").write_text(r'const A: &str = "First line\nsecond line"; const B: &str = "Apple pie";')
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(prose_scan.main(["--mode", "inventory", tmp]), 0)
+        self.assertEqual(out.getvalue().splitlines(), ["Apple pie", r"First line\nsecond line"])
 
 
 if __name__ == "__main__":

@@ -24,26 +24,39 @@ NON_PROSE_ATTRS = {
     "rel", "role", "d", "viewBox", "fill", "stroke", "width", "height", "xmlns", "action",
     "method", "autocomplete", "lang", "key", "loading", "inputmode", "enctype", "download",
 }
-# Macros / calls whose string arguments are developer-facing or non-UI, never prose.
-NON_PROSE_CALLS = {
+# Macros whose string arguments are developer-facing or non-UI, never prose. A name counts only
+# when written as a macro (`name!`), so a variable called `error` or `info` never hides anything.
+NON_PROSE_MACROS = {
     "println", "eprintln", "print", "eprint", "panic", "assert", "assert_eq", "assert_ne",
     "debug_assert", "debug_assert_eq", "debug_assert_ne", "unreachable", "todo", "unimplemented",
     "trace", "debug", "info", "warn", "error", "include_str", "include_bytes", "include",
-    "concat", "env", "option_env", "stringify", "cfg", "cfg_attr", "derive", "expect",
-    "get_element_by_id", "query_selector", "query_selector_all", "set_attribute",
-    "remove_attribute", "get_attribute", "get_item", "set_item", "remove_item", "add_event_listener_with_callback",
-    "from_str", "from_static", "new_with_str", "dispatch_event",
+    "concat", "env", "option_env", "stringify", "cfg", "cfg_attr", "derive",
+}
+# Plain calls whose string argument is a DOM id, storage key, selector or similar. Applied only to
+# the `(` of a call, never to a `{` or `[` block that merely follows a same-named variable.
+NON_PROSE_FNS = {
+    "expect", "get_element_by_id", "query_selector", "query_selector_all", "set_attribute",
+    "remove_attribute", "get_attribute", "get_item", "set_item", "remove_item",
+    "add_event_listener_with_callback", "from_str", "from_static", "new_with_str", "dispatch_event",
 }
 
-# A single token with no whitespace is prose only if it reads like a capitalised word.
-_WORD = re.compile(r"^[A-Z][A-Za-z'’…\-.!?:%+&/]*$")
-# A multi-word value made only of css/ident-looking tokens (ds-btn ds-btn--primary) is not prose.
-_CSS_TOKEN = re.compile(r"^[a-z0-9_\-:\[\]./#%()]+$")
-_FORMAT_ONLY = re.compile(r"^(\{[^}]*\}|[\s.,:;/()\-%])*$")
-
+# Filter class 1: an HTML fragment (a literal starting with `<`) is markup, not prose.
+# Filter class 2: a single token with an internal capital (MostCoinsPaid, HTMLCanvasElement) is a key
+# or type name. A plain capitalised or lowercase word ("Heroes", "skip") is kept: it is UI text.
 _CAMEL = re.compile(r"[a-z][A-Z]|[A-Z]{2,}[a-z]")
-_CSS_DECL = re.compile(r"(^|;)\s*-{0,2}[a-z][\w-]*\s*:\s*\S.*(;|$)")
-_CSS_FONT = re.compile(r"\b\d+px\b.*,")
+# Filter class 3: a CSS declaration ("--s: 4px; color: red") or font shorthand ("800 26px 'X', serif").
+# Only genuine property names match, so prose such as "sign-in required: retry" never does.
+_CSS_PROPS = (
+    r"--[\w-]+|color|background(?:-[a-z]+)?|width|height|(?:min|max)-(?:width|height)|margin(?:-[a-z]+)?|"
+    r"padding(?:-[a-z]+)?|font(?:-[a-z]+)?|line-height|letter-spacing|text-[a-z]+|display|position|"
+    r"top|left|right|bottom|border(?:-[a-z-]+)?|opacity|transform|transition|animation(?:-[a-z]+)?|"
+    r"flex(?:-[a-z]+)?|grid(?:-[a-z-]+)?|gap|z-index|overflow(?:-[xy])?|cursor|box-shadow|content|"
+    r"pointer-events|visibility|justify-[a-z]+|align-[a-z]+|fill|stroke(?:-[a-z]+)?"
+)
+_CSS_DECL = re.compile(r"(?:^|;)\s*(?:" + _CSS_PROPS + r")\s*:\s*\S")
+_CSS_FONT = re.compile(r"^\d{3}\s+\d+px\s")
+# Filter class 4: nothing but {..} placeholders and punctuation ("{} · {}g") has no translatable prose.
+_FORMAT_ONLY = re.compile(r"^(\{[^}]*\}|[\s.,:;/()\-%·×])*$")
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z][A-Za-z0-9_]*)*")
 _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "\\": "\\", '"': '"', "'": "'"}
@@ -129,40 +142,35 @@ def _tokenize(src: str):
 
 
 def _is_prose(text: str) -> bool:
+    """True when a literal is kept: it has a letter and falls in none of the four filter classes."""
     if not any(ch.isalpha() for ch in text):
         return False
-    if text.lstrip().startswith("<"):  # an HTML fragment, markup rather than prose
+    # Required by the brief ("/live" is a route, not prose): a single token that is a path or URL.
+    if not re.search(r"\s", text) and (text.startswith("/") or "://" in text):
         return False
-    if _CSS_DECL.search(text) or _CSS_FONT.search(text):  # CSS declarations and font shorthands
+    if text.lstrip().startswith("<"):
         return False
-    if not re.search(r"\s", text) and _CAMEL.search(text):  # PascalCase/camelCase key or type name
+    if _CSS_DECL.search(text) or _CSS_FONT.search(text):
         return False
-    if _FORMAT_ONLY.match(text):  # a bare format specifier or punctuation
+    if not re.search(r"\s", text) and _CAMEL.search(text):
         return False
-    if re.search(r"\s", text):
-        words = text.split()
-        # css-class-like or ident-like lists: every word lowercase/ident-ish and one carries - _ : /
-        if all(_CSS_TOKEN.match(w) for w in words) and any(re.search(r"[-_:/]", w) for w in words):
-            return False
-        return True
-    return len(text) >= 3 and bool(_WORD.match(text))
+    return not _FORMAT_ONLY.match(text)
 
 
 def literals(path) -> list[str]:
     """Prose string literals of one Rust file, in source order (duplicates kept)."""
     toks = list(_tokenize(Path(path).read_text(encoding="utf-8")))
-    stack: list[str | None] = []  # head of each open bracket: macro/call name, '#', '__test__', or None
+    stack: list[str | None] = []  # per open bracket: a skip marker ('#' attribute, non-prose macro/call, '__test__') or None
     found: list[str] = []
     pending_test = False
     for idx, (kind, text) in enumerate(toks):
         prev = toks[idx - 1] if idx else (None, None)
         if kind == "punct" and text in "([{":
             head = None
-            if prev[0] == "ident":
-                head = prev[1]
-            elif prev[1] == "!" and idx >= 2 and toks[idx - 2][0] == "ident":
-                head = toks[idx - 2][1]
-            elif prev[1] == "[" and idx >= 2 and toks[idx - 2][1] == "#":
+            if prev[1] == "!" and idx >= 2 and toks[idx - 2][0] == "ident":
+                if toks[idx - 2][1] in NON_PROSE_MACROS:
+                    head = "#"  # reuse the "skip everything below" marker
+            elif prev[0] == "ident" and text == "(" and prev[1] in NON_PROSE_FNS:
                 head = "#"
             if text == "[" and prev[1] in ("#", "!") and head is None:
                 head = "#"  # #[...] and #![...]
@@ -177,7 +185,7 @@ def literals(path) -> list[str]:
         elif kind == "ident" and text == "test" and prev[1] == "(" and idx >= 2 and toks[idx - 2][1] == "cfg":
             pending_test = True  # #[cfg(test)] -> the next `{` opens a test-only block
         elif kind == "str":
-            if any(h in NON_PROSE_CALLS or h in ("#", "__test__") for h in stack if h):
+            if any(stack):
                 continue
             if _in_attribute_position(toks, idx):
                 continue
