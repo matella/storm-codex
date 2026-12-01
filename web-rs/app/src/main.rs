@@ -100,7 +100,9 @@ fn main() {
         .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
     if let Some(root) = root {
         // Load the chosen catalog before mounting so the page never flashes English; any failure keeps English.
-        leptos::task::spawn_local(async move {
+        // Not `leptos::task::spawn_local`: `mount_to` is what installs Leptos's executor, so that spawner
+        // would panic here before anything is mounted.
+        wasm_bindgen_futures::spawn_local(async move {
             let locale = storm_web_core::i18n::resolve_locale(
                 &storm_web_core::net::search(),
                 storm_web_core::net::storage_get(storm_web_core::i18n::LANG_KEY).as_deref(),
