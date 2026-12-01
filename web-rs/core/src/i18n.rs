@@ -139,12 +139,32 @@ pub fn active() -> Locale {
     ACTIVE.with(|a| a.borrow().locale)
 }
 
-/// Marks a catalog key held in a `const` table. The catalog is resolved at runtime, so a const cannot hold
-/// a translation: it holds the key, and the render site calls [`t`] on it. `const fn` and the identity
-/// make this free; the point is that the i18n lint recognises `t_key("..")` like `t("..")`, so the key is
-/// not reported as prose and is checked against both catalogs.
-pub const fn t_key(key: &'static str) -> &'static str {
-    key
+/// A catalog key held in a `const` table. Opaque on purpose: it has a private field and no `Display`,
+/// `Deref` or public accessor, so a consumer cannot render it by accident. The only route from a `Key` to text
+/// is [`tk`], which goes through the catalog; forgetting the lookup is a compile error, not a raw
+/// `nav.live` on screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Key(&'static str);
+
+impl Key {
+    /// The raw key, for this crate's own tests. Not public: `app` must go through [`tk`].
+    #[cfg(test)]
+    pub(crate) fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
+/// Marks a catalog key held in a `const` table (the catalog is resolved at runtime, so a const cannot hold a
+/// translation). The i18n lint recognises `t_key("..")` like `t("..")`: the literal is not reported as prose
+/// and is checked against both catalogs.
+pub const fn t_key(key: &'static str) -> Key {
+    Key(key)
+}
+
+/// Translates a [`Key`] from a const table: [`t`] on its text. A separate function rather than a generic `t`,
+/// so `t("literal")` call sites and the lint's key detection stay as they are.
+pub fn tk(key: Key) -> String {
+    t(key.0)
 }
 
 /// Translates `key`: active catalog, then English, then the key itself.

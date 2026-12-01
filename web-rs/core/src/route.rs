@@ -1,7 +1,7 @@
 //! Which source a `/v2/...` URL shows, and the few query parameters the sources read (`?me=`, `?mini`, `?reveal`,
 //! `?skin=`). Pure, so it is tested natively.
 
-use crate::i18n::t_key;
+use crate::i18n::{t_key, Key};
 
 /// One page of the overlay bundle (the OBS sources).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -258,7 +258,7 @@ pub fn uri_component(s: &str) -> String {
 /// Top-bar tabs of the app: (path, label catalog key). Same order as `Layout.tsx`. Labels are `nav.*`
 /// catalog keys marked with `t_key`, never display text: the catalog is resolved at runtime, so the render
 /// site calls `t(key)`.
-pub const TABS: [(&str, &str); 15] = [
+pub const TABS: [(&str, Key); 15] = [
     ("/", t_key("nav.session")),
     ("/live", t_key("nav.live")),
     ("/matches", t_key("nav.matches")),
@@ -280,11 +280,11 @@ pub const TABS: [(&str, &str); 15] = [
 /// labelled category (its label is a catalog key too) whose tabs live in a dropdown. Covers every `TABS` entry exactly once, so the
 /// top bar stays at a handful of items instead of 14 flat links.
 pub enum NavEntry {
-    Top(&'static str, &'static str),
-    Group(&'static str, &'static [(&'static str, &'static str)]),
+    Top(&'static str, Key),
+    Group(Key, &'static [(&'static str, Key)]),
 }
 
-pub const NAV_STATS: [(&str, &str); 10] = [
+pub const NAV_STATS: [(&str, Key); 10] = [
     ("/matches", t_key("nav.matches")),
     ("/chat", t_key("nav.chat")),
     ("/players", t_key("nav.players")),
@@ -297,7 +297,7 @@ pub const NAV_STATS: [(&str, &str); 10] = [
     ("/leagues", t_key("nav.leagues")),
 ];
 
-pub const NAV_TOOLS: [(&str, &str); 2] = [
+pub const NAV_TOOLS: [(&str, Key); 2] = [
     ("/cast", t_key("nav.cast")),
     ("/scouting", t_key("nav.scouting")),
 ];
@@ -324,8 +324,8 @@ pub fn tab_active(pathname: &str, to: &str) -> bool {
 
 /// A6: per-route `document.title` (was always "Storm Codex"). Matches a top-bar tab first (longest
 /// prefix wins, so `/match/:id` under `/matches` still resolves to its own label below), then a few
-/// sub-routes that have no tab of their own. Returns a catalog key (`nav.*`), not display text.
-pub fn page_title(pathname: &str) -> &'static str {
+/// sub-routes that have no tab of their own. Returns a catalog [`Key`] (`nav.*`), not display text.
+pub fn page_title(pathname: &str) -> Key {
     let p = pathname.trim_end_matches('/');
     if p.is_empty() {
         return t_key("nav.session");
@@ -378,7 +378,10 @@ mod tests {
         for path in ["/overlay/custom", "/v2/overlay/custom/"] {
             assert_eq!(page_of(path), Some(Page::CustomOverlay));
         }
-        assert_eq!(page_title("/overlay-builder"), "nav.overlay_builder");
+        assert_eq!(
+            page_title("/overlay-builder").as_str(),
+            "nav.overlay_builder"
+        );
     }
 
     #[test]
@@ -508,30 +511,30 @@ mod tests {
 
     #[test]
     fn page_titles_cover_tabs_and_sub_routes() {
-        assert_eq!(page_title("/"), "nav.session");
-        assert_eq!(page_title("/matches"), "nav.matches");
-        assert_eq!(page_title("/matches/"), "nav.matches");
-        assert_eq!(page_title("/match/2746"), "nav.match");
-        assert_eq!(page_title("/player/matella#1234"), "nav.player");
-        assert_eq!(page_title("/hero/Li-Ming"), "nav.hero");
-        assert_eq!(page_title("/patch/abc"), "nav.patch");
-        assert_eq!(page_title("/scouting/3"), "nav.scouting_report");
-        assert_eq!(page_title("/scouting"), "nav.scouting");
-        assert_eq!(page_title("/compare"), "nav.compare");
-        assert_eq!(page_title("/welcome"), "nav.setup");
-        assert_eq!(page_title("/unknown"), "nav.storm_codex");
+        assert_eq!(page_title("/").as_str(), "nav.session");
+        assert_eq!(page_title("/matches").as_str(), "nav.matches");
+        assert_eq!(page_title("/matches/").as_str(), "nav.matches");
+        assert_eq!(page_title("/match/2746").as_str(), "nav.match");
+        assert_eq!(page_title("/player/matella#1234").as_str(), "nav.player");
+        assert_eq!(page_title("/hero/Li-Ming").as_str(), "nav.hero");
+        assert_eq!(page_title("/patch/abc").as_str(), "nav.patch");
+        assert_eq!(page_title("/scouting/3").as_str(), "nav.scouting_report");
+        assert_eq!(page_title("/scouting").as_str(), "nav.scouting");
+        assert_eq!(page_title("/compare").as_str(), "nav.compare");
+        assert_eq!(page_title("/welcome").as_str(), "nav.setup");
+        assert_eq!(page_title("/unknown").as_str(), "nav.storm_codex");
     }
 
     #[test]
     fn every_nav_and_title_key_is_in_the_english_catalog() {
         // The tables hold catalog keys; `t` falls back to the key itself, so a key missing from en.json
         // would silently render as "nav.xyz". Fail here instead.
-        let mut keys: Vec<&str> = TABS.iter().map(|(_, k)| *k).collect();
+        let mut keys: Vec<Key> = TABS.iter().map(|(_, k)| *k).collect();
         for entry in &NAV {
             match entry {
-                NavEntry::Top(_, k) => keys.push(k),
+                NavEntry::Top(_, k) => keys.push(*k),
                 NavEntry::Group(k, items) => {
-                    keys.push(k);
+                    keys.push(*k);
                     keys.extend(items.iter().map(|(_, k)| *k));
                 }
             }
@@ -551,13 +554,18 @@ mod tests {
             keys.push(page_title(path));
         }
         for key in keys {
-            assert_ne!(crate::i18n::t(key), key, "{key} missing from en.json");
+            assert_ne!(
+                crate::i18n::tk(key),
+                key.as_str(),
+                "{} missing from en.json",
+                key.as_str()
+            );
         }
     }
 
     #[test]
     fn nav_covers_every_tab_exactly_once() {
-        let mut flattened: Vec<(&str, &str)> = vec![];
+        let mut flattened: Vec<(&str, Key)> = vec![];
         for entry in &NAV {
             match entry {
                 NavEntry::Top(to, label) => flattened.push((*to, *label)),

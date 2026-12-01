@@ -441,12 +441,15 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   (`{count}`), and plurals are sibling keys (`matches.one` / `matches.other`), not ICU syntax.
 - **Navigation labels** (`core/src/route.rs`). `TABS`, `NAV`, `NAV_STATS` and `NAV_TOOLS` are `const` tables, but
   `t()` returns a `String` resolved at runtime, so a table cannot hold a translation: it holds the **catalog key**, written
-  `t_key("nav.matches")` (`i18n::t_key`, a `const fn` identity), and the render site calls `t(key)` (`NavGroup` and the top
-  bar in `layout.rs`). Paths and structure stay in the table. `page_title` returns a key as well and `layout.rs` resolves
-  it for `document.title`. The i18n lint treats `t_key("..")` like `t("..")`: the literal is not reported as prose and the
-  key is checked against `en.json` and `fr.json`. Keys follow `nav.<slug>` (`nav.patches`, `nav.scouting_report`); English
-  values are the former labels verbatim. A native test (`every_nav_and_title_key_is_in_the_english_catalog`) fails on a key
-  missing from `en.json`, because a lookup of an unknown key renders the key itself. Not extracted yet: the other
+  `t_key("nav.matches")` (`i18n::t_key`, a `const fn`). It returns an **opaque `i18n::Key`** (private field, no `Display`,
+  `Deref` or public accessor), so a table label cannot be rendered by accident: the only route to text is
+  `i18n::tk(key)` (`NavGroup` and the top bar in `layout.rs`), and forgetting it is a compile error rather than a raw
+  `nav.live` on screen. `NavEntry` and the tables carry `Key` (paths and structure unchanged). `page_title` returns a `Key`
+  as well and `layout.rs` resolves it for `document.title`. The i18n lint treats `t_key("..")` like `t("..")`: the literal is
+  not reported as prose and the key is checked against `en.json` and `fr.json`. Keys follow `nav.<slug>` (`nav.patches`,
+  `nav.scouting_report`); English values are the former labels verbatim. A native test
+  (`every_nav_and_title_key_is_in_the_english_catalog`, using the test-only `Key::as_str`) fails on a key missing from
+  `en.json`, because a lookup of an unknown key renders the key itself. Not extracted yet: the other
   literals of `layout.rs` (brand, "Overlay Builder" and "Import" links, the help and online strings), still on the work queue.
   The scanner also ignores the lowercase CSS edge names and the `{k}:{v}px` template of `route.rs`'s inline-style builder
   (filter class 6), and `scripts/prose-baseline-check.py` compares the committed baseline with the live inventory and

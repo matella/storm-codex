@@ -233,7 +233,7 @@ pub fn Layout() -> impl IntoView {
 
     // Grouped/dropdown nav: which category (if any) is currently open. Closed on outside
     // click, Escape, leaving the group with focus, or picking an item.
-    let nav_open = RwSignal::new(None::<&'static str>);
+    let nav_open = RwSignal::new(None::<i18n::Key>);
     Effect::new(move |_| {
         let Some(document) = web_sys::window().and_then(|w| w.document()) else {
             return;
@@ -288,7 +288,7 @@ pub fn Layout() -> impl IntoView {
     // A6: per-route document.title (was always "Storm Codex"), and focus moved to the page heading so
     // screen readers and keyboard users get a cue that the route changed.
     Effect::new(move |_| {
-        let title = i18n::t(page_title(app_path(&loc.pathname.get())));
+        let title = i18n::tk(page_title(app_path(&loc.pathname.get())));
         if let Some(document) = web_sys::window().and_then(|w| w.document()) {
             document.set_title(&format!("{title} · Storm Codex"));
             if let Ok(Some(h)) = document.query_selector("#main h1, #main .ds-title") {
@@ -312,7 +312,7 @@ pub fn Layout() -> impl IntoView {
                         .iter()
                         .map(|entry| match entry {
                             NavEntry::Top(to, label) => {
-                                let (to, label) = (*to, i18n::t(label));
+                                let (to, label) = (*to, i18n::tk(*label));
                                 let on = move || tab_active(app_path(&loc.pathname.get()), to);
                                 view! {
                                     <a href=app_href(to) class=move || if on() { "on".to_string() } else { String::new() }
@@ -409,9 +409,9 @@ fn LangChip() -> impl IntoView {
 /// item is handled by the caller (`Layout`) via the shared `open` signal.
 #[component]
 fn NavGroup(
-    label: &'static str,
-    items: &'static [(&'static str, &'static str)],
-    open: RwSignal<Option<&'static str>>,
+    label: i18n::Key,
+    items: &'static [(&'static str, i18n::Key)],
+    open: RwSignal<Option<i18n::Key>>,
     new_patch: RwSignal<bool>,
 ) -> impl IntoView {
     let loc = use_location();
@@ -421,11 +421,8 @@ fn NavGroup(
         let p = app_path(&pathname);
         items.iter().any(|&(to, _)| tab_active(p, to))
     };
-    // The label is a catalog key (`nav.stats`); the DOM id keeps the slug after the dot.
-    let menu_id = format!(
-        "ds-navgroup-{}",
-        label.rsplit('.').next().unwrap_or(label).to_lowercase()
-    );
+    // The label is an opaque catalog key; the DOM id is built from its text in the active language.
+    let menu_id = format!("ds-navgroup-{}", i18n::tk(label).to_lowercase());
     let group = NodeRef::<leptos::html::Div>::new();
     view! {
         <div class="ds-navgroup" node_ref=group on:focusout=move |ev: web_sys::FocusEvent| {
@@ -444,7 +441,7 @@ fn NavGroup(
                 aria-controls=menu_id.clone()
                 on:click=move |_| open.update(|o| *o = if *o == Some(label) { None } else { Some(label) })
             >
-                {i18n::t(label)}
+                {i18n::tk(label)}
                 <i class="ds-navgroup-caret" aria-hidden="true">"▾"</i>
             </button>
             <ul class="ds-navmenu" id=menu_id hidden=move || !is_open()>
@@ -457,7 +454,7 @@ fn NavGroup(
                                 <a href=app_href(to) class=move || if on() { "on".to_string() } else { String::new() }
                                     aria-current=move || on().then_some("page")
                                     on:click=move |_| open.set(None)>
-                                    {i18n::t(item_label)}
+                                    {i18n::tk(item_label)}
                                     {(to == "/patches").then(|| view! {
                                         <Show when=move || new_patch.get()>
                                             <i class="dot" title="new patch"></i>
