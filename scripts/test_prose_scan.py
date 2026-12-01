@@ -69,8 +69,31 @@ class LiteralsTest(unittest.TestCase):
         self.assertEqual(self.scan(src), ["sign-in required: retry", "no-data here"])
 
     def test_format_only_filter(self):
-        src = 'const A: &str = "{} · {}"; const B: &str = "{:.1}%"; const C: &str = "{} kills";'
-        self.assertEqual(self.scan(src), ["{} kills"])
+        src = 'const A: &str = "{} · {}"; const B: &str = "{:.1}%"; const C: &str = "{} kills"; const D: &str = "{} · {}g";'
+        self.assertEqual(self.scan(src), ["{} kills", "{} · {}g"])
+
+    def test_path_and_url_token_filter(self):
+        # a single route or URL token is navigation data; a phrase or bare word is not
+        src = 'const A: [&str; 4] = ["/live", "https://example.com/x", "/live now", "live"];'
+        self.assertEqual(self.scan(src), ["/live now", "live"])
+
+    def test_vec_and_matches_brackets_keep_their_strings(self):
+        self.assertEqual(self.scan('fn f() { let _ = vec!["network error".to_string()]; }'), ["network error"])
+        self.assertEqual(self.scan('fn f() { let _ = matches!["Some text"]; }'), ["Some text"])
+
+    def test_format_macro_literal_is_collected(self):
+        self.assertEqual(self.scan('fn f() { let _ = format!("literal {}", x); }'), ["literal {}"])
+
+    def test_non_prose_macro_is_not_collected(self):
+        self.assertEqual(self.scan('fn f() { println!("some text"); }'), [])
+        self.assertEqual(self.scan('fn f() { println!["some text"]; }'), [])
+
+    def test_expect_call_is_not_collected(self):
+        self.assertEqual(self.scan('fn f() { x.expect("some text"); }'), [])
+
+    def test_attributes_are_not_collected(self):
+        self.assertEqual(self.scan('#[doc = "some text"]\nfn f() {}'), [])
+        self.assertEqual(self.scan('#![doc = "some text"]\nfn f() {}'), [])
 
     def test_lowercase_single_words_are_prose(self):
         src = 'view! { <button class="pill">"skip"</button> <span>"bans"</span> }'

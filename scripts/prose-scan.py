@@ -55,7 +55,8 @@ _CSS_PROPS = (
 )
 _CSS_DECL = re.compile(r"(?:^|;)\s*(?:" + _CSS_PROPS + r")\s*:\s*\S")
 _CSS_FONT = re.compile(r"^\d{3}\s+\d+px\s")
-# Filter class 4: nothing but {..} placeholders and punctuation ("{} · {}g") has no translatable prose.
+# Filter class 4: nothing but {..} placeholders and punctuation ("{} · {}") has no translatable prose.
+# A letter outside a placeholder ("{} · {}g", a unit) is text and is kept.
 _FORMAT_ONLY = re.compile(r"^(\{[^}]*\}|[\s.,:;/()\-%·×])*$")
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z][A-Za-z0-9_]*)*")
@@ -142,10 +143,11 @@ def _tokenize(src: str):
 
 
 def _is_prose(text: str) -> bool:
-    """True when a literal is kept: it has a letter and falls in none of the four filter classes."""
+    """True when a literal is kept: it has a letter and falls in none of the five filter classes."""
     if not any(ch.isalpha() for ch in text):
         return False
-    # Required by the brief ("/live" is a route, not prose): a single token that is a path or URL.
+    # Filter class 5: a single token that is a route or URL ("/live", "https://x") is navigation
+    # data, not UI text. A phrase containing spaces or a bare word is never caught by this.
     if not re.search(r"\s", text) and (text.startswith("/") or "://" in text):
         return False
     if text.lstrip().startswith("<"):
@@ -157,26 +159,40 @@ def _is_prose(text: str) -> bool:
     return not _FORMAT_ONLY.match(text)
 
 
+def _suppresses(toks, idx: int, test_block_pending: bool) -> bool:
+    """True when the bracket at toks[idx] opens a block whose strings are not UI prose.
+
+    This is the COMPLETE list of suppressing constructs; every other bracket suppresses nothing,
+    whatever token precedes it (`vec![..]`, `if error {..}`, `view! {..}` all keep their strings):
+      1. `name ! (..)`, `name ! [..]`, `name ! {..}` where name is in NON_PROSE_MACROS.
+      2. `name (..)` where name is in NON_PROSE_FNS (call parentheses only).
+      3. `#[..]` and `#![..]` attributes, recognised by the `#`.
+      4. the `{` right after `#[cfg(test)]`, i.e. a test-only block.
+    """
+    open_ = toks[idx][1]
+    one = toks[idx - 1] if idx >= 1 else (None, None)
+    two = toks[idx - 2] if idx >= 2 else (None, None)
+    if one[1] == "!" and two[0] == "ident" and two[1] in NON_PROSE_MACROS:
+        return True
+    if open_ == "(" and one[0] == "ident" and one[1] in NON_PROSE_FNS:
+        return True
+    if open_ == "[" and (one[1] == "#" or (one[1] == "!" and two[1] == "#")):
+        return True
+    return open_ == "{" and test_block_pending
+
+
 def literals(path) -> list[str]:
     """Prose string literals of one Rust file, in source order (duplicates kept)."""
     toks = list(_tokenize(Path(path).read_text(encoding="utf-8")))
-    stack: list[str | None] = []  # per open bracket: a skip marker ('#' attribute, non-prose macro/call, '__test__') or None
+    stack: list[bool] = []  # one flag per open bracket: does it suppress the strings inside?
     found: list[str] = []
     pending_test = False
     for idx, (kind, text) in enumerate(toks):
         prev = toks[idx - 1] if idx else (None, None)
         if kind == "punct" and text in "([{":
-            head = None
-            if prev[1] == "!" and idx >= 2 and toks[idx - 2][0] == "ident":
-                if toks[idx - 2][1] in NON_PROSE_MACROS:
-                    head = "#"  # reuse the "skip everything below" marker
-            elif prev[0] == "ident" and text == "(" and prev[1] in NON_PROSE_FNS:
-                head = "#"
-            if text == "[" and prev[1] in ("#", "!") and head is None:
-                head = "#"  # #[...] and #![...]
-            if text == "{" and pending_test:
-                head, pending_test = "__test__", False
-            stack.append(head)
+            stack.append(_suppresses(toks, idx, pending_test))
+            if text == "{":
+                pending_test = False
         elif kind == "punct" and text in ")]}":
             if stack:
                 stack.pop()
@@ -185,9 +201,7 @@ def literals(path) -> list[str]:
         elif kind == "ident" and text == "test" and prev[1] == "(" and idx >= 2 and toks[idx - 2][1] == "cfg":
             pending_test = True  # #[cfg(test)] -> the next `{` opens a test-only block
         elif kind == "str":
-            if any(stack):
-                continue
-            if _in_attribute_position(toks, idx):
+            if any(stack) or _in_attribute_position(toks, idx):
                 continue
             if _is_prose(text):
                 found.append(text)

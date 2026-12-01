@@ -77,6 +77,7 @@
  — switch the picker to 
  — {s}
  — “My heroes” keeps only your accounts.
+#06070b
 #0b0c11
 #181a22
 #1a1500
@@ -111,6 +112,7 @@
 +{} more
 , create a token, then run the uploader on your PC pointing here (server URL + token + your HotS replays folder). It backfills and watches new games automatically.
 , paste it into your LLM, then 
+-moz-binding
 . Link players in the rail (Find) to get their recent heroes.
 . Other overlays, optional:
 . The numbers below come straight from the replays.
@@ -141,12 +143,14 @@
 ?from={}&to={}
 ?swap=1
 ?{q}
+@import
 A
 A backup holds your database and your replays. Importing one replaces all Storm Codex data on this PC.
 A decider map is already set.
 A filter value is not valid.
 A game counts when 3+ roster players are on one side, otherwise the anchor's side (⚓).
 A new version of Storm Codex is ready to install.
+A rough stretch, sir. Let's keep a clear head.
 A session is already open. Reloaded the session list.
 A team
 A won
@@ -199,6 +203,7 @@ Archive
 Arrange widgets on a 1920 × 1080 canvas. OBS uses the last saved layout.
 Assists
 At a glance
+Aucune mort. Une partie de maître, monsieur.
 Aug
 Authorization
 Auto
@@ -243,10 +248,12 @@ Before series
 Before the first game winner: recent heroes; after that: heroes played in this series
 Behavior
 Best
+Best KDA of the night, sir. We're trending up.
 Best game
 Best map · 5+ games
 Best of
 Between games
+Bien joué, monsieur. On enchaîne ?
 Blackheart's Bay
 Blue
 Blue lvl {}
@@ -298,6 +305,7 @@ Check your connection to Storm Codex and try again.
 Checking for reference updates…
 Checking…
 Choose grouping…
+Clean win. {h} did the job.
 Clear
 Clear any player’s hero filter
 Clear hero filter
@@ -308,6 +316,7 @@ Clip export
 Clip export isn't supported in this browser (missing MediaRecorder / captureStream)
 Clipboard unavailable. Select and copy the OBS URL above.
 Close
+Close loss. {h} deserved better.
 Collections
 Comebacks
 Community notes
@@ -372,6 +381,7 @@ Detail
 Detailed hero page (by mode), richer player page, Synergies page.
 Diablo
 Discard unsaved layout changes?
+Dominant. {h} was unstoppable.
 Download canceled because player names were turned off.
 Download started: {}
 Draft
@@ -393,6 +403,8 @@ Drop an opposing team's replays, get their draft habits as numbers, hand the pac
 Drop one or more .StormReplay files
 Drop replays here
 Duration
+Défaite serrée. {h} méritait mieux.
+Démonstration. {h} était intenable.
 ENTR.
 EXPERIENCE ADVANTAGE OVER TIME
 Each HotS game build is a patch: how you did on it, how much was played, blue-side win rate and game length.
@@ -403,10 +415,12 @@ End
 End session
 Enemy
 Enemy team
+Enfin. {h} a fait tomber la némésis ce soir.
 English
 Enter
 Enter the path of a folder.
 Escape
+Et de {streak}, monsieur. La soirée vous appartient.
 Even night
 Every
 Every word said in your games. A hit opens the match on that message.
@@ -428,6 +442,7 @@ Failures by class
 Fearless
 Fearless — picks of earlier games are unavailable
 Feb
+Finally. {h} put the nemesis down tonight.
 Find
 First fort
 First fort: {}
@@ -547,6 +562,7 @@ LOSS
 LOST
 LOW
 LV 
+La défaite n'enlève rien à votre MVP.
 Last game
 Last session
 Last {} results · newest left
@@ -557,6 +573,7 @@ Layout deleted.
 Layout editor
 Layout name
 Layout not found
+Le compte est réglé, monsieur. Némésis vaincue.
 Lead
 Leagues
 Length ≤ {} min
@@ -595,11 +612,17 @@ MID
 MID BAN
 MIXED
 MVP
+MVP avec {h}. Rien à ajouter, monsieur.
+MVP in a losing effort — my compliments, sir.
+MVP malgré la défaite, mes hommages, monsieur.
+MVP on {h}. Nothing more to say, sir.
 MVP on {map}, even in defeat. Hats off, sir.
 MVP on {map}, sir. One for the highlight reel.
 MVP sur {map}, monsieur. Une partie pour les annales.
 MVP sur {map}, même dans la défaite. Chapeau, monsieur.
 MVP · {}
+MVP. Le trophée vous revient ce soir.
+MVP. The crown's yours tonight.
 Main
 Manage teams in Admin ›
 Manual
@@ -617,6 +640,7 @@ Map pool
 Map to start
 MapNotChosen: this map is not picked or decider in the pool, or it is already played.
 Maps
+Maps & games
 Maps · session vs usual
 Mar
 Mark the maps of this series as picked or decider in the pool first: a replay becomes a game of a picked map.
@@ -629,6 +653,7 @@ Matches
 May
 Me + scoreboard
 MediaRecorder failed
+Meilleure KDA de la soirée, monsieur. On progresse.
 Mercs
 Messages
 Minions / camps
@@ -675,6 +700,7 @@ No chat in this replay. Observer messages are discarded when the replay is parse
 No content for this patch.
 No data.
 No dated names yet.
+No deaths. A masterclass, sir.
 No draft plan imported yet — the numbers come straight from the replays.
 No draft plan imported yet.
 No draft plan yet — 
@@ -720,6 +746,8 @@ Not enough free disk space to import your replays: {} free, {} needed. Free up s
 Not enough games ({}) for chat habits.
 Not found.
 Not the same person
+Not this time — but the night is young.
+Nothing was changed.
 Nothing yet.
 Nov
 Némésis vaincue sur {map}. Douce revanche, monsieur.
@@ -735,8 +763,10 @@ Oct
 Off
 Official HotS patch notes — {} patches. Open one for details, or browse the changes hero by hero.
 Official notes ↗
+On rebondit à la prochaine, monsieur.
 On this page
 On-screen badge: BO {} · GAME {} · {}{}
+One more for the tally.
 Only the last game can be changed or removed.
 Only the map strip: load the shown game's Custom replay to add the post-game breakdown.
 Open 
@@ -758,6 +788,7 @@ PICK
 PLAYING
 POST
 PUT
+Pas cette fois — mais la nuit est jeune.
 Paste the LLM's whole reply (the JSON block can be surrounded by text), or load it from a file.
 Patch
 Patch (build)
@@ -820,6 +851,7 @@ Recent games
 Record
 Record de la soirée sur {map} — difficile de faire mieux.
 Record flash
+Record personnel de la soirée, monsieur.
 Recording clip
 Records
 Records, top heroes, and every game they shared.
@@ -896,6 +928,7 @@ Saving…
 Scanned folders — found automatically or under your extra folders
 Scene (selects the working tab; the button puts it on air)
 Score
+Score settled, sir. The nemesis falls.
 Scoreboard
 Scorecard
 Scouted team
@@ -985,6 +1018,8 @@ Stream hero pool
 Structure destroyed: {team} {} at {time}
 Swap sides for {n2}
 Synergies
+Série de {streak}. Difficile de faire mieux.
+Série difficile, monsieur. Gardons la tête froide.
 TAKEDOWNS
 TB
 TEAM LEVEL
@@ -1020,10 +1055,12 @@ Teamfight taken*
 Teammates
 Teams
 Teams & lineups
+Teams & players
 Teams saved
 Tell Storm Codex which accounts are yours in Admin → operator names.
 Temple
 That saved layout no longer exists.
+That's {streak}, sir. The night is yours.
 The active series is managed from the series rail (New series there resets the draft too)
 The best single games
 The draft plan was written on facts v{}; replays or roster changed since (now v{}). Copy the pack again and re-import to refresh it.
@@ -1032,6 +1069,7 @@ The import could not start. Restart Storm Codex; if it happens again, report the
 The import screen is only available in the Storm Codex desktop app.
 The live feed is unreachable — is the server running?
 The live view fills in once the uploader sends the first block of an in-progress game.
+The loss takes nothing away from that MVP.
 The series changed while the replay was decoding. Load the replay again.
 The series is running: edit teams and score in the rail.
 The series' Blue team played as the replay's second team
@@ -1074,6 +1112,8 @@ Tomb of the Spider Queen
 Tonight
 Tonight's best, on {map} no less — hard to top.
 Tonight's games
+Tonight's personal best, sir.
+Too many deaths, sir. Let's breathe before the next one.
 Tools
 Top 3 recent heroes per linked player (before any game)
 Top 5 per stat across every game here. Click a game to open it.
@@ -1082,6 +1122,7 @@ Towers of Doom
 Traded for an objective
 Trends
 Triglav
+Trop de morts, monsieur. On respire au prochain.
 Type at least {MIN_CHARS} characters.
 UD
 UPDATE
@@ -1091,6 +1132,7 @@ Unable to load manual sessions.
 Unable to load session
 Unable to save the session change. Check your connection and try again.
 Unassigned
+Une de plus au compteur.
 Une victoire de plus sur {map}, monsieur.
 Unknown
 Unknown map
@@ -1113,6 +1155,7 @@ VICTORY
 VS
 VS IA
 Value
+Victoire nette. {h} a fait le travail.
 Visibility
 Vitals
 Voice
@@ -1128,10 +1171,12 @@ Waiting for live preview…
 Warcraft
 Warhead Junction
 We ban
+We bounce back next one, sir.
 We pick
 Webweaver
 Welcome
 Welcome to Storm Codex
+Well played, sir. Shall we go again?
 What they faced
 What's new
 When
@@ -1177,7 +1222,9 @@ Your win %
 Your win rate
 Zerg wave
 Zerg wave{units} at {time}
+Zero deaths — cleanly done.
 Zéro mort sur {map}. Une leçon, monsieur.
+Zéro mort — proprement exécuté.
 [{}] {who}: {body}
 __TAURI__
 __cal
@@ -1267,6 +1314,7 @@ battlefield-of-eternity
 bdg {}
 before
 before_objective
+behavior
 behavior callout
 behind
 blackhearts-bay
@@ -1308,6 +1356,7 @@ ce héros
 center
 chat
 check_for_update_now
+claims
 class
 click
 click a fight, or pick a range
@@ -1468,6 +1517,7 @@ experience
 explicit
 export cancelled
 export_data
+expression
 failed
 failed · {}
 fc-cold
@@ -1478,6 +1528,7 @@ figure
 filled
 final data — game length {clock}
 first
+first fort · {} {}
 first_pick
 fix
 flash-loss
@@ -1496,6 +1547,7 @@ from lobby
 from={}
 game
 game over
+games
 games played today
 games · win rate · avg K/D/T
 games_today
@@ -1589,6 +1641,7 @@ invalid download link
 invoke
 it
 it sec
+javascript:
 k-{}{}
 kbd
 key presses, not confirmed casts · IDs not named yet · last 3 min
@@ -1673,6 +1726,7 @@ math
 max
 max_
 max_len
+max_{next}
 max_{prev}
 mc {}{}
 me
@@ -1687,6 +1741,7 @@ middle
 min
 min_
 min_len
+min_{next}
 min_{prev}
 mine
 mine=1
@@ -1893,11 +1948,14 @@ result={}
 results
 rgba(12,14,22,0.30)
 rgba(127,119,221,0.18)
+rgba(127,119,221,0.30)
+rgba(14,16,22,0.78)
 rgba(18,20,29,0.85)
 rgba(226,75,74,0.20)
 rgba(250,199,117,0.16)
 rgba(255, 255, 255, {flash})
 rgba(255,255,255,.1)
+rgba(6,7,11,0.55)
 rgba(93,202,165,0.16)
 right
 role
@@ -1977,6 +2035,7 @@ state
 stats up to {clock}
 status
 step {} / {}
+storm-codex
 storm-overlay-preview
 storm-overlay-preview-ready
 storm-overlay-simulate
@@ -1994,6 +2053,7 @@ tab
 table
 tactical
 tagline
+take it
 takedown
 takedowns
 takedowns / deaths
@@ -2010,6 +2070,7 @@ td
 team
 team name
 team not found
+team takes it
 team {sid}
 teams
 team{t}Takedowns
@@ -2067,13 +2128,16 @@ unauthorized — set the admin token in Admin
 undefined
 unknown hero
 unknown map
+unknown_ids
 unlink
 unlinked
 unreadable
+unsupported
 upd
 update_status
 upload failed
 uploading…
+url(
 url(#lvl-dn)
 url(#lvl-up)
 url(#pg-dn)
@@ -2171,12 +2235,16 @@ zerg_wave
 {conf} confidence
 {current}{} · {}g
 {day}T00:00:00
+{deaths} deaths — caution will pay off next time.
+{deaths} morts — la prudence paiera la prochaine fois.
 {excluded} replay{} left out: the target team wasn't found (fewer than 3 roster players and no anchor).
 {failed}: unknown error
 {first} – {last}
 {full_n:02} Full data
 {games} game{}
 {hero_txt}, tier {tier}: {}
+{h} just posted the session's best ratio.
+{h} signe le meilleur ratio de la session.
 {insights_n:02} Team fights
 {k}:{v}px
 {k}={}
@@ -2226,10 +2294,15 @@ zerg_wave
 {sid} player {}
 {sid} record
 {sid} team name
+{streak} d'affilée — je note la domination.
 {streak} d'affilée, la dernière sur {map} — je note la domination.
+{streak} in a row — domination noted.
 {streak} in a row, the latest on {map} — domination noted.
+{streak}-game streak. Hard to top that.
 {takedowns} participations sur {map}. Une masterclass, monsieur.
+{takedowns} participations — la carte vous a appartenu.
 {takedowns} takedowns on {map}. A masterclass, sir.
+{takedowns} takedowns — you owned the map.
 {text} won
 {timeline_n:02} Timeline
 {title} · Storm Codex
@@ -2268,6 +2341,7 @@ zerg_wave
 {} killed{}
 {} kills in {} games
 {} level{} {}
+{} losses in a row — maybe a short break?
 {} lost
 {} maps
 {} matches
@@ -2282,6 +2356,7 @@ zerg_wave
 {} recommendations · {} unsupported · {} unknown fact ids
 {} recurring
 {} replay{}{}
+{} revers d'affilée — une pause, peut-être ?
 {} steps
 {} takedowns
 {} team wins
@@ -2340,6 +2415,7 @@ zerg_wave
 ✓ Backup saved.
 ✓ Saved.
 ✓ cleared
+✓ imported — {} recommendations, {} unsupported, {} unknown fact ids
 ✓ pack copied ({} k characters) — paste it into ChatGPT, Claude or your local model
 ✓ rescan queued
 ✓ saved
@@ -2355,6 +2431,7 @@ zerg_wave
 ✗ export failed
 ✗ invalid kind or target
 ✗ invalid voice
+✗ network error
 ✗ network error — server unreachable
 ✗ nothing to copy — the filter hides every message
 ✗ save failed (HTTP {s})
@@ -2362,6 +2439,7 @@ zerg_wave
 ✗ unauthorized — check the admin token
 ✗ unauthorized — set the admin token in Admin
 ✗ {e}
+✗ {why}
 ❚❚ Pause
 ⟲ Reset
 🆕 new patch — {}
