@@ -271,31 +271,44 @@ def _rust_files(dirs):
         yield from sorted(Path(d).rglob("*.rs"))
 
 
-def read_allowlist(path) -> list[str]:
-    """Path prefixes, one per line; `#` starts a comment, blank lines are ignored."""
-    prefixes = []
+def read_allowlist(path) -> list[tuple[str, bool]]:
+    """(path prefix, permanent) per line. `#` starts a comment; a `@permanent` tag before it marks an
+    entry that holds data or developer text and is never extracted; blank lines are ignored."""
+    entries = []
     for line in Path(path).read_text(encoding="utf-8").splitlines():
-        entry = line.split("#", 1)[0].strip()
-        if entry:
-            prefixes.append(entry)
-    return prefixes
+        words = line.split("#", 1)[0].split()
+        if words:
+            entries.append((words[0], "@permanent" in words[1:]))
+    return entries
 
 
 def lint(dirs, catalog, translation, allowlist) -> tuple[int, list[str]]:
-    """Run the three independent i18n checks; returns (exit code, messages). Never stops at the first.
+    """Run the four independent i18n checks; returns (exit code, messages). Never stops at the first.
 
     1. A prose literal in a source file that matches no allowlist prefix (it is not wrapped in a lookup).
     2. A `t()`/`t_args()` key used in source (outside tests) that `catalog` (en.json) does not define.
     3. A key of `catalog` that `translation` (fr.json) does not define.
+    4. A work-queue (non-permanent) allowlist entry that matches no scanned file, or only files with no
+       prose literal left: the area is done, so the line must go. This is what makes the queue shrink.
+    Scan directories that are missing, or a scan that finds no file, are reported too.
     """
     messages: list[str] = []
-    prefixes = read_allowlist(allowlist)
+    entries = read_allowlist(allowlist)
     en = json.loads(Path(catalog).read_text(encoding="utf-8"))
     fr = json.loads(Path(translation).read_text(encoding="utf-8"))
-    for path in _rust_files(dirs):
+    for d in dirs:
+        if not Path(d).is_dir():
+            messages.append(f"{Path(d).as_posix()}: scan path is not a directory")
+    files = list(_rust_files(dirs))
+    if not files:
+        messages.append("scan found no .rs files: check the directories passed to --mode lint")
+    live: dict[str, int] = {}  # file name -> number of prose literals
+    for path in files:
         name = path.as_posix()
-        if not any(name.startswith(prefix) for prefix in prefixes):
-            for text in dict.fromkeys(literals(path)):  # unique per file, in source order
+        found = literals(path)
+        live[name] = len(found)
+        if not any(name.startswith(prefix) for prefix, _ in entries):
+            for text in dict.fromkeys(found):  # unique per file, in source order
                 shown = text.replace("\n", "\\n")
                 messages.append(f"{name}: unwrapped string {shown!r}: wrap it in t()/t_args() or allowlist the file")
         for key in dict.fromkeys(catalog_keys(path)):
@@ -304,6 +317,14 @@ def lint(dirs, catalog, translation, allowlist) -> tuple[int, list[str]]:
     for key in en:
         if key not in fr:
             messages.append(f"{Path(translation).as_posix()}: key {key!r} is in {Path(catalog).as_posix()} but missing here")
+    for prefix, permanent in entries:
+        if permanent:
+            continue
+        counts = [n for name, n in live.items() if name.startswith(prefix)]
+        if not counts:
+            messages.append(f"stale allowlist entry {prefix!r}: it matches no scanned file, delete this line")
+        elif not any(counts):
+            messages.append(f"stale allowlist entry {prefix!r}: the file has no unwrapped strings left, delete this line")
     return (1 if messages else 0), messages
 
 

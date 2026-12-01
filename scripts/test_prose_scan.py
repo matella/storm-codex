@@ -128,14 +128,17 @@ class InventoryTest(unittest.TestCase):
 class LintTest(unittest.TestCase):
     """lint() returns (exit_code, messages); each test builds a throwaway tree."""
 
-    def run_lint(self, files: dict[str, str], en: dict, fr: dict, allow: list[str] | None = None):
+    def run_lint(self, files: dict[str, str], en: dict, fr: dict, allow: list[str] | None = None,
+                 permanent: list[str] | None = None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for name, source in files.items():
                 (root / name).write_text(source)
             (root / "en.json").write_text(json.dumps(en))
             (root / "fr.json").write_text(json.dumps(fr))
-            lines = ["# comment line", "", *(f"{root.as_posix()}/{a}  # area" for a in (allow or []))]
+            lines = ["# comment line", ""]
+            lines += [f"{root.as_posix()}/{a}  # area" for a in (allow or [])]
+            lines += [f"{root.as_posix()}/{a}  @permanent  # data" for a in (permanent or [])]
             (root / "allow.txt").write_text("\n".join(lines))
             return prose_scan.lint([root], root / "en.json", root / "fr.json", root / "allow.txt")
 
@@ -146,7 +149,7 @@ class LintTest(unittest.TestCase):
         self.assertEqual((code, messages), (0, []))
 
     def test_lint_fails_on_an_unwrapped_literal_outside_the_allowlist(self):
-        code, messages = self.run_lint({"a.rs": self.UNWRAPPED, "b.rs": "// none"}, {}, {}, allow=["b.rs"])
+        code, messages = self.run_lint({"a.rs": self.UNWRAPPED, "b.rs": self.UNWRAPPED}, {}, {}, allow=["b.rs"])
         self.assertEqual(code, 1)
         self.assertEqual(len(messages), 1)
         self.assertIn("a.rs", messages[0])
@@ -180,6 +183,37 @@ class LintTest(unittest.TestCase):
         # "not.a.key" is prose-shaped, so allowlist the file: only the key check is under test here
         code, messages = self.run_lint({"a.rs": src}, {"real.key": "x"}, {"real.key": "y"}, allow=["a.rs"])
         self.assertEqual((code, messages), (0, []))
+
+    def test_stale_work_queue_entry_matching_no_file_fails(self):
+        code, messages = self.run_lint({"a.rs": self.UNWRAPPED}, {}, {}, allow=["a.rs", "gone.rs"])
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1)
+        self.assertIn("stale allowlist entry", messages[0])
+        self.assertIn("gone.rs", messages[0])
+
+    def test_stale_work_queue_entry_whose_file_has_no_literals_fails(self):
+        code, messages = self.run_lint({"a.rs": "// clean"}, {}, {}, allow=["a.rs"])
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1)
+        self.assertIn("stale allowlist entry", messages[0])
+        self.assertIn("delete this line", messages[0])
+
+    def test_permanent_entry_without_literals_does_not_fire(self):
+        code, messages = self.run_lint({"a.rs": "// clean", "b.rs": "// clean"}, {}, {}, permanent=["a.rs", "gone.rs"])
+        self.assertEqual((code, messages), (0, []))
+
+    def test_missing_scan_directory_and_empty_scan_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "en.json").write_text("{}")
+            (root / "fr.json").write_text("{}")
+            (root / "allow.txt").write_text("")
+            code, messages = prose_scan.lint(
+                [root / "nope"], root / "en.json", root / "fr.json", root / "allow.txt"
+            )
+        self.assertEqual(code, 1)
+        self.assertTrue(any("not a directory" in m for m in messages))
+        self.assertTrue(any("no .rs files" in m for m in messages))
 
     def test_main_lint_mode_prints_problems_and_returns_nonzero(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -2,14 +2,16 @@
 # matching no entry is linted. Spec: docs/spec/08-frontend.md, section Internationalisation.
 #
 # Two kinds of entry, never mixed:
-#   PERMANENT  the file holds data or developer-facing text, not UI copy. It is never extracted.
+#   PERMANENT  tagged `@permanent`: the file holds data or developer-facing text, not UI copy. Never
+#              extracted, never reported stale.
 #   WORK QUEUE the file still holds unwrapped UI strings. Extracting an area deletes its lines, and
-#              the list only ever shrinks. Do not add a work-queue line to make a change pass.
+#              the list only ever shrinks. The lint reports a work-queue line whose file has no strings left
+#              as stale: delete it. Do not add a work-queue line to make a change pass.
 
 # --- PERMANENT ---
-web-rs/core/src/sanitize.rs  # HTML tag/attribute allowlist of the sanitizer: data, not UI text
-web-rs/app/src/card.rs  # canvas API keywords and developer error strings of the card renderer: data, not UI text
-web-rs/core/src/i18n.rs  # catalog-loader diagnostics and CLDR plural category names: developer-facing, cannot be translated
+web-rs/core/src/sanitize.rs  @permanent  # HTML tag/attribute allowlist of the sanitizer: data, not UI text
+web-rs/app/src/card.rs  @permanent  # canvas API keywords and developer error strings of the card renderer: data, not UI text
+web-rs/core/src/i18n.rs  @permanent  # catalog-loader diagnostics and CLDR plural category names: developer-facing, cannot be translated
 
 # --- WORK QUEUE (shrinks as each area is extracted) ---
 web-rs/app/src/clip.rs  # app shell: clip

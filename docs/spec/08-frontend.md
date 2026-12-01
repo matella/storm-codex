@@ -451,19 +451,19 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   dist folder, so catalogs are outside the size gate and a language costs no wasm bytes. Measured: app bundle 1,142,593 before i18n;
   1,146,704 bytes brotli with the catalog layer, the language chip and a complete second language. Do not make that script recurse.
 - **CI.** Two steps. The `prose scanner` step runs `python3 -m unittest discover -s scripts -p 'test_prose_scan.py'`.
-  The `i18n lint` step (end of the `web-rs` job) runs `python3 scripts/prose-scan.py --mode lint` over
+  The `i18n lint` step (in the `web-rs` job, before the clippy and trunk steps, so it fails fast) runs `python3 scripts/prose-scan.py --mode lint` over
   `web-rs/{app,core,sources,overlay}/src` with `--catalog web-rs/core/i18n/en.json`, `--translation web-rs/app/i18n/fr.json`
-  and `--allowlist web-rs/i18n-allowlist.txt`. It runs three independent checks and reports every problem before exiting
+  and `--allowlist web-rs/i18n-allowlist.txt`. It runs four independent checks and reports every problem before exiting
   non-zero: (1) a prose literal in a file the allowlist does not cover (a user-visible string not wrapped in a lookup);
   (2) a `t("..")` / `t_args("..", ..)` key used in source (outside `#[cfg(test)]`) and absent from `en.json`; (3) a key of
-  `en.json` absent from `fr.json`. The key check sees only literal keys: a key held in a variable is invisible to it. There
+  `en.json` absent from `fr.json`; (4) a stale work-queue allowlist entry, one that matches no scanned file or only files with no prose literal left (the line must be deleted, which is what makes the queue shrink). A scan directory that is missing, or a scan that finds no `.rs` file, is also an error. The key check sees only literal keys: a key held in a variable is invisible to it. There
   is no browser job in CI, so this static scan is the proof that every string goes through a catalog.
   The committed prose baseline is `web-rs/tests/prose-baseline.txt` (2,451 strings, captured before the catalog layer).
 - **Allowlist** (`web-rs/i18n-allowlist.txt`). One path prefix per line, each with a comment naming its area; a file matching
   no entry is linted. It has two sections. **Permanent** entries are files that hold data or developer-facing text, not UI
-  copy (`core/src/sanitize.rs`, `app/src/card.rs`, `core/src/i18n.rs`): they are never extracted. The **work queue** is every
-  other file that still holds unwrapped UI strings; extracting an area deletes its lines, so the list only shrinks and a
-  change must never add a work-queue line to pass.
+  copy (`core/src/sanitize.rs`, `app/src/card.rs`, `core/src/i18n.rs`), tagged `@permanent` before the comment: they are never extracted and never reported stale. The **work queue** is every
+  other file that still holds unwrapped UI strings; extracting an area deletes its lines, so the list only shrinks (check 4 enforces the deletion) and a
+  change must never add a work-queue line to pass; growth is visible only as a diff of the file.
 
 ## Loading (bundles)
 
