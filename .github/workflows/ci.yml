@@ -167,6 +167,12 @@ jobs:
         run: |
           sudo apt-get install -y brotli
           SIZE_CODEC=br sh scripts/check-web-rs-size.sh web-rs/dist/app 1250000
+      - name: i18n lint (unwrapped prose, catalog key parity)
+        run: >
+          python3 scripts/prose-scan.py --mode lint
+          web-rs/app/src web-rs/core/src web-rs/sources/src web-rs/overlay/src
+          --catalog web-rs/core/i18n/en.json --translation web-rs/app/i18n/fr.json
+          --allowlist web-rs/i18n-allowlist.txt
   # storm-codex image on ghcr.io: only on push (main or tag v*), only if everything is green.
   # Tags: `latest` (main), `sha-<commit>` (rollback possible), and the git tag name.
   publish:

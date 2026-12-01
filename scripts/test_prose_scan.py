@@ -3,6 +3,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 import sys
 import tempfile
 import unittest
@@ -122,6 +123,77 @@ class InventoryTest(unittest.TestCase):
             with contextlib.redirect_stdout(out):
                 self.assertEqual(prose_scan.main(["--mode", "inventory", tmp]), 0)
         self.assertEqual(out.getvalue().splitlines(), ["Apple pie", r"First line\nsecond line"])
+
+
+class LintTest(unittest.TestCase):
+    """lint() returns (exit_code, messages); each test builds a throwaway tree."""
+
+    def run_lint(self, files: dict[str, str], en: dict, fr: dict, allow: list[str] | None = None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, source in files.items():
+                (root / name).write_text(source)
+            (root / "en.json").write_text(json.dumps(en))
+            (root / "fr.json").write_text(json.dumps(fr))
+            lines = ["# comment line", "", *(f"{root.as_posix()}/{a}  # area" for a in (allow or []))]
+            (root / "allow.txt").write_text("\n".join(lines))
+            return prose_scan.lint([root], root / "en.json", root / "fr.json", root / "allow.txt")
+
+    UNWRAPPED = 'view! { <p>"Hello world"</p> }'
+
+    def test_lint_passes_when_the_file_is_allowlisted(self):
+        code, messages = self.run_lint({"a.rs": self.UNWRAPPED}, {"k": "x"}, {"k": "y"}, allow=["a.rs"])
+        self.assertEqual((code, messages), (0, []))
+
+    def test_lint_fails_on_an_unwrapped_literal_outside_the_allowlist(self):
+        code, messages = self.run_lint({"a.rs": self.UNWRAPPED, "b.rs": "// none"}, {}, {}, allow=["b.rs"])
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1)
+        self.assertIn("a.rs", messages[0])
+        self.assertIn("Hello world", messages[0])
+
+    def test_lint_fails_on_a_key_used_in_a_view_but_absent_from_en(self):
+        src = 'view! { <p>{i18n::t("nav.gone")}</p> <b>{t_args("also.gone", &[])}</b> }'
+        code, messages = self.run_lint({"a.rs": src}, {"k": "x"}, {"k": "y"})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 2)
+        self.assertTrue(all("missing from" in m for m in messages))
+
+    def test_lint_fails_on_a_key_in_en_but_missing_from_fr(self):
+        code, messages = self.run_lint({"a.rs": "// none"}, {"a": "x", "b": "y"}, {"a": "x"})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1)
+        self.assertIn("'b'", messages[0])
+
+    def test_lint_reports_every_failure_not_just_the_first(self):
+        src = 'view! { <p>"Hello world"</p> <b>{t("nav.gone")}</b> }'
+        code, messages = self.run_lint({"a.rs": src}, {"only.en": "x"}, {})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 3)
+
+    def test_keys_in_tests_methods_and_definitions_are_not_checked(self):
+        src = (
+            "fn t(key: &str) -> String { key.to_string() }\n"
+            'fn f(r: Row) { let _ = r.t("not.a.key"); let _ = t("real.key"); }\n'
+            '#[cfg(test)] mod tests { fn g() { t("test.only"); } }'
+        )
+        # "not.a.key" is prose-shaped, so allowlist the file: only the key check is under test here
+        code, messages = self.run_lint({"a.rs": src}, {"real.key": "x"}, {"real.key": "y"}, allow=["a.rs"])
+        self.assertEqual((code, messages), (0, []))
+
+    def test_main_lint_mode_prints_problems_and_returns_nonzero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.rs").write_text(self.UNWRAPPED)
+            (root / "en.json").write_text("{}")
+            (root / "fr.json").write_text("{}")
+            (root / "allow.txt").write_text("")
+            out = io.StringIO()
+            argv = ["--mode", "lint", str(root), "--catalog", str(root / "en.json"),
+                    "--translation", str(root / "fr.json"), "--allowlist", str(root / "allow.txt")]
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(prose_scan.main(argv), 1)
+        self.assertIn("1 problem(s)", out.getvalue())
 
 
 if __name__ == "__main__":

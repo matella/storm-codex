@@ -9,9 +9,11 @@ This is a heuristic lexer, not a Rust parser. It is meant to back a lint: a fals
 by an allowlist and a false negative by a later pass, so it is deliberately not chasing perfection.
 
 Usage: python3 scripts/prose-scan.py --mode inventory <dir>...
+       python3 scripts/prose-scan.py --mode lint <dir>... --catalog en.json --translation fr.json --allowlist FILE
 """
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -181,16 +183,28 @@ def _suppresses(toks, idx: int, test_block_pending: bool) -> bool:
     return open_ == "{" and test_block_pending
 
 
-def literals(path) -> list[str]:
-    """Prose string literals of one Rust file, in source order (duplicates kept)."""
-    toks = list(_tokenize(Path(path).read_text(encoding="utf-8")))
-    stack: list[bool] = []  # one flag per open bracket: does it suppress the strings inside?
-    found: list[str] = []
+def _is_key(toks, idx: int) -> bool:
+    """True when toks[idx] is the literal first argument of a `t(..)` / `t_args(..)` lookup call.
+
+    A method call (`row.t(..)`) and a definition (`fn t(..)`) are not lookups.
+    """
+    if idx < 2 or toks[idx - 1][1] != "(" or toks[idx - 2][0] != "ident" or toks[idx - 2][1] not in ("t", "t_args"):
+        return False
+    return (toks[idx - 3][1] if idx >= 3 else None) not in (".", "fn")
+
+
+def _walk(toks):
+    """Yield (idx, kind, text, suppressed, in_test) for every token.
+
+    `suppressed` is true inside any suppressing construct (see `_suppresses`); `in_test` is true only
+    inside a `#[cfg(test)]` block, the one region the key check also ignores.
+    """
+    stack: list[tuple[bool, bool]] = []  # one (suppresses, is_test) pair per open bracket
     pending_test = False
     for idx, (kind, text) in enumerate(toks):
         prev = toks[idx - 1] if idx else (None, None)
         if kind == "punct" and text in "([{":
-            stack.append(_suppresses(toks, idx, pending_test))
+            stack.append((_suppresses(toks, idx, pending_test), text == "{" and pending_test))
             if text == "{":
                 pending_test = False
         elif kind == "punct" and text in ")]}":
@@ -200,12 +214,31 @@ def literals(path) -> list[str]:
             pending_test = False
         elif kind == "ident" and text == "test" and prev[1] == "(" and idx >= 2 and toks[idx - 2][1] == "cfg":
             pending_test = True  # #[cfg(test)] -> the next `{` opens a test-only block
-        elif kind == "str":
-            if any(stack) or _in_attribute_position(toks, idx):
-                continue
-            if _is_prose(text):
-                found.append(text)
+        yield idx, kind, text, any(f[0] for f in stack), any(f[1] for f in stack)
+
+
+def literals(path) -> list[str]:
+    """Prose string literals of one Rust file, in source order (duplicates kept)."""
+    toks = list(_tokenize(Path(path).read_text(encoding="utf-8")))
+    found: list[str] = []
+    for idx, kind, text, suppressed, _in_test in _walk(toks):
+        if kind == "str" and not suppressed and not _in_attribute_position(toks, idx) and not _is_key(toks, idx) and _is_prose(text):
+            found.append(text)
     return found
+
+
+def catalog_keys(path) -> list[str]:
+    """Literal keys of `t("..")` / `t_args("..", ..)` calls in one Rust file, outside test blocks.
+
+    A method call (`row.t()`), a definition (`fn t(`) and a non-literal key are not matched: a key held
+    in a variable is invisible to this check.
+    """
+    toks = list(_tokenize(Path(path).read_text(encoding="utf-8")))
+    keys: list[str] = []
+    for idx, kind, text, _suppressed, in_test in _walk(toks):
+        if kind == "str" and not in_test and _is_key(toks, idx):
+            keys.append(text)
+    return keys
 
 
 def _in_attribute_position(toks, idx: int) -> bool:
@@ -233,11 +266,63 @@ def inventory(dirs) -> list[str]:
     return sorted(seen)
 
 
+def _rust_files(dirs):
+    for d in dirs:
+        yield from sorted(Path(d).rglob("*.rs"))
+
+
+def read_allowlist(path) -> list[str]:
+    """Path prefixes, one per line; `#` starts a comment, blank lines are ignored."""
+    prefixes = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        entry = line.split("#", 1)[0].strip()
+        if entry:
+            prefixes.append(entry)
+    return prefixes
+
+
+def lint(dirs, catalog, translation, allowlist) -> tuple[int, list[str]]:
+    """Run the three independent i18n checks; returns (exit code, messages). Never stops at the first.
+
+    1. A prose literal in a source file that matches no allowlist prefix (it is not wrapped in a lookup).
+    2. A `t()`/`t_args()` key used in source (outside tests) that `catalog` (en.json) does not define.
+    3. A key of `catalog` that `translation` (fr.json) does not define.
+    """
+    messages: list[str] = []
+    prefixes = read_allowlist(allowlist)
+    en = json.loads(Path(catalog).read_text(encoding="utf-8"))
+    fr = json.loads(Path(translation).read_text(encoding="utf-8"))
+    for path in _rust_files(dirs):
+        name = path.as_posix()
+        if not any(name.startswith(prefix) for prefix in prefixes):
+            for text in dict.fromkeys(literals(path)):  # unique per file, in source order
+                shown = text.replace("\n", "\\n")
+                messages.append(f"{name}: unwrapped string {shown!r}: wrap it in t()/t_args() or allowlist the file")
+        for key in dict.fromkeys(catalog_keys(path)):
+            if key not in en:
+                messages.append(f"{name}: key {key!r} is used but missing from {Path(catalog).as_posix()}")
+    for key in en:
+        if key not in fr:
+            messages.append(f"{Path(translation).as_posix()}: key {key!r} is in {Path(catalog).as_posix()} but missing here")
+    return (1 if messages else 0), messages
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--mode", choices=["inventory"], default="inventory")
+    parser.add_argument("--mode", choices=["inventory", "lint"], default="inventory")
+    parser.add_argument("--catalog", type=Path, help="lint: the English catalog (en.json)")
+    parser.add_argument("--translation", type=Path, help="lint: a translated catalog that must cover every English key")
+    parser.add_argument("--allowlist", type=Path, help="lint: path prefixes whose files are not linted")
     parser.add_argument("dirs", nargs="+", type=Path)
     args = parser.parse_args(argv)
+    if args.mode == "lint":
+        if not (args.catalog and args.translation and args.allowlist):
+            parser.error("--mode lint needs --catalog, --translation and --allowlist")
+        code, messages = lint(args.dirs, args.catalog, args.translation, args.allowlist)
+        for message in messages:
+            print(message)
+        print(f"i18n lint: {len(messages)} problem(s)" if messages else "i18n lint: ok")
+        return code
     for line in inventory(args.dirs):
         # One string per line: a newline inside a string is written as the two characters \\n so the
         # file stays line-oriented. Those lines are not corruption.
