@@ -142,11 +142,18 @@ pub fn active() -> Locale {
 /// A catalog key held in a `const` table. Opaque on purpose: it has a private field and no `Display`,
 /// `Deref` or public accessor, so a consumer cannot render it by accident. The only route from a `Key` to text
 /// is [`tk`], which goes through the catalog; forgetting the lookup is a compile error, not a raw
-/// `nav.live` on screen.
+/// `nav.live` on screen. A label used as an identity or DOM string (an `id`, `aria-controls`, a map key) goes
+/// through [`Key::dom_slug`], never through `tk`: translated text changes with the language and may contain spaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Key(&'static str);
 
 impl Key {
+    /// A stable ASCII identifier derived from the key (`"nav.stats"` -> `"stats"`), for DOM ids and anything
+    /// else that must not change with the language. NEVER user-visible text: for display use [`tk`].
+    pub fn dom_slug(self) -> &'static str {
+        self.0.rsplit('.').next().unwrap_or(self.0)
+    }
+
     /// The raw key, for this crate's own tests. Not public: `app` must go through [`tk`].
     #[cfg(test)]
     pub(crate) fn as_str(self) -> &'static str {

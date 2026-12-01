@@ -444,7 +444,9 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   `t_key("nav.matches")` (`i18n::t_key`, a `const fn`). It returns an **opaque `i18n::Key`** (private field, no `Display`,
   `Deref` or public accessor), so a table label cannot be rendered by accident: the only route to text is
   `i18n::tk(key)` (`NavGroup` and the top bar in `layout.rs`), and forgetting it is a compile error rather than a raw
-  `nav.live` on screen. `NavEntry` and the tables carry `Key` (paths and structure unchanged). `page_title` returns a `Key`
+  `nav.live` on screen. A label used as an identity or DOM string (an `id`, `aria-controls`) uses `Key::dom_slug()`
+  (`nav.stats` -> `stats`, ASCII, language-independent: the group menu id is `ds-navgroup-stats` in every language),
+  never translated text. `NavEntry` and the tables carry `Key` (paths and structure unchanged). `page_title` returns a `Key`
   as well and `layout.rs` resolves it for `document.title`. The i18n lint treats `t_key("..")` like `t("..")`: the literal is
   not reported as prose and the key is checked against `en.json` and `fr.json`. Keys follow `nav.<slug>` (`nav.patches`,
   `nav.scouting_report`); English values are the former labels verbatim. A native test

@@ -564,6 +564,26 @@ mod tests {
     }
 
     #[test]
+    fn group_dom_ids_are_stable_ascii_slugs() {
+        let ids: Vec<String> = NAV
+            .iter()
+            .filter_map(|e| match e {
+                NavEntry::Group(k, _) => Some(format!("ds-navgroup-{}", k.dom_slug())),
+                NavEntry::Top(..) => None,
+            })
+            .collect();
+        assert_eq!(ids, ["ds-navgroup-stats", "ds-navgroup-tools"]);
+        for key in TABS
+            .iter()
+            .map(|(_, k)| *k)
+            .chain([t_key("nav.scouting_report")])
+        {
+            let slug = key.dom_slug();
+            assert!(!slug.is_empty() && slug.chars().all(|c| c.is_ascii_lowercase() || c == '_'));
+        }
+    }
+
+    #[test]
     fn nav_covers_every_tab_exactly_once() {
         let mut flattened: Vec<(&str, Key)> = vec![];
         for entry in &NAV {

@@ -421,8 +421,9 @@ fn NavGroup(
         let p = app_path(&pathname);
         items.iter().any(|&(to, _)| tab_active(p, to))
     };
-    // The label is an opaque catalog key; the DOM id is built from its text in the active language.
-    let menu_id = format!("ds-navgroup-{}", i18n::tk(label).to_lowercase());
+    // The id comes from the key's stable slug (`ds-navgroup-stats` in every language), never from the
+    // translated label: that changes with the language and may contain spaces, which break `aria-controls`.
+    let menu_id = format!("ds-navgroup-{}", label.dom_slug());
     let group = NodeRef::<leptos::html::Div>::new();
     view! {
         <div class="ds-navgroup" node_ref=group on:focusout=move |ev: web_sys::FocusEvent| {
