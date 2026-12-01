@@ -744,8 +744,9 @@ git commit -m "fix(web-rs): format numbers, dates and times in the active locale
 
 - [ ] **Step 1: Write the vendoring script**
 
-Pinned Fontsource versions, resolved 2026-12-01: **`noto-sans@v42`**, **`oswald@v57`**,
-**`jetbrains-mono@v24`**. Fetch from
+Pinned Fontsource versions, resolved 2026-12-01: **`noto-sans@5.3.0`**, **`oswald@5.3.0`**,
+**`jetbrains-mono@5.3.0`** (corrected during execution: `v42`/`v57`/`v24` are the Fontsource API's
+*typeface* versions and 404 on the CDN, which serves npm package versions). Fetch from
 `https://cdn.jsdelivr.net/fontsource/fonts/<font>@<version>/cyrillic-<weight>-normal.woff2`, write a
 `fonts/SHA256SUMS` manifest, and **fail on any checksum mismatch**. The script also regenerates
 `fonts.css` from a table of (family, weight, subset, file) so nobody hand-edits it — the existing header
