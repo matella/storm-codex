@@ -108,7 +108,12 @@ fn main() {
                 storm_web_core::net::storage_get(storm_web_core::i18n::LANG_KEY).as_deref(),
                 storm_web_core::i18n::shipped(),
             );
-            storm_web_core::i18n::load_active_catalog(locale).await;
+            // The locale actually in force: English when the catalog failed to load.
+            let in_force = storm_web_core::i18n::load_active_catalog(locale).await;
+            // Screen readers, translation offers and spellcheck read `<html lang>`. Set once: a language change reloads.
+            if let Some(el) = leptos::prelude::document().document_element() {
+                let _ = el.set_attribute("lang", in_force.bcp47());
+            }
             mount_to(root, App).forget();
         });
     }

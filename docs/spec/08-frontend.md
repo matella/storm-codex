@@ -442,6 +442,9 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
 - **Startup.** `main.rs` resolves the locale, awaits `load_active_catalog`, then mounts, so there is no English flash. The
   fetch is raced against a 2 s timeout. A network failure, a non-2xx status, a timeout, a malformed body, JSON that is not
   an object or a non-string value all keep English: the page always mounts.
+- **Document language.** At startup, before mount, `main.rs` sets `<html lang>` to the BCP 47 tag of the locale in force
+  (`en-GB` / `fr-FR`; English when a catalog failed to load), so screen readers, translation offers and spellcheck follow
+  the UI. Set once: a language change reloads the page.
 - **Asset path.** `/v2/app/i18n/<code>.json` (plus `manifest.json`, the list of release locale codes), copied by Trunk with
   `rel="copy-dir"` from `web-rs/app/i18n/`. The prefix must agree with `public_url` in `web-rs/app/Trunk.toml`.
   **It is a subdirectory, and that is load-bearing:** `scripts/check-web-rs-size.sh` measures only top-level files of each
