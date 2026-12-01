@@ -6,7 +6,7 @@ The previous React/Vite front-end (`web/`) was removed once the Rust one covered
 design (spec `docs/specs/2026-09-27-design-dossier-app-design.md`): tokens in `web-rs/app/theme.css`, global `ds-` classes in
 `web-rs/app/ds.css`. **Self-hosted** fonts (`app/fonts/`, Fontsource files, SIL OFL: Big Shoulders Display, Figtree, JetBrains
 Mono, `unicode-range`) — no Google Fonts request from the app. The `body` keeps its original font: OBS sources do not change.
-UI language: **English**.
+UI language: **English and French**, chosen per browser (see "Internationalisation" below).
 
 ## Production UI audit fixes (0.1.4)
 
@@ -423,6 +423,27 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   download (both bases), a bare `/api/` link, and leaving Players (search debounce), a scouting report (upload),
   Welcome (manual-names save) and the cast draft replay panel (key shortcuts) mid-flight; each scenario then
   checks for a panic and that router navigation still works.
+
+## Internationalisation
+
+- **Language choice.** English or French, stored per browser under the `lang` key of `localStorage`. A `?lang=` query
+  parameter overrides it; it is matched by exact equality against the codes of the shipped locales (`resolve_locale`), so
+  an unknown, encoded or padded value is ignored and never overrides the stored choice. Changing the language reloads the
+  page once.
+- **Catalog layer** (`web-rs/core/src/i18n.rs`). English (`web-rs/core/i18n/en.json`) is compiled into the wasm with
+  `include_str!` and is always present as the fallback. Other locales are fetched as JSON at startup. A key missing (or
+  empty) in the active catalog falls back to English per key, then to the key itself. Placeholders are named
+  (`{count}`), and plurals are sibling keys (`matches.one` / `matches.other`), not ICU syntax.
+- **Startup.** `main.rs` resolves the locale, awaits `load_active_catalog`, then mounts, so there is no English flash. The
+  fetch is raced against a 2 s timeout. A network failure, a non-2xx status, a timeout, a malformed body, JSON that is not
+  an object or a non-string value all keep English: the page always mounts.
+- **Asset path.** `/v2/app/i18n/<code>.json` (plus `manifest.json`, the list of release locale codes), copied by Trunk with
+  `rel="copy-dir"` from `web-rs/app/i18n/`. The prefix must agree with `public_url` in `web-rs/app/Trunk.toml`.
+  **It is a subdirectory, and that is load-bearing:** `scripts/check-web-rs-size.sh` measures only top-level files of each
+  dist folder, so catalogs are outside the size gate and a language costs no wasm bytes. Measured: app bundle 1,142,593 to
+  1,143,590 bytes brotli (+997, including the 2 s fetch timeout) for a complete second language. Do not make that script recurse.
+- **CI.** The `prose scanner` step runs `python3 -m unittest discover -s scripts -p 'test_prose_scan.py'`. The committed
+  prose baseline is `web-rs/tests/prose-baseline.txt` (2,451 strings).
 
 ## Loading (bundles)
 

@@ -224,6 +224,10 @@ pub fn shipped() -> &'static [Locale] {
 
 /// Where a locale's catalog is served (Trunk copies `i18n/` under the app's `public_url`). Built from the
 /// fixed `Locale::code()` only, never from a caller-supplied string.
+///
+/// The `/v2/app/` prefix must agree with `public_url` in `web-rs/app/Trunk.toml`; changing one without the
+/// other silently breaks the fetch (and so every non-English locale falls back to English).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // only the wasm fetch and the tests call it
 fn catalog_url(l: Locale) -> String {
     format!("/v2/app/i18n/{}.json", l.code())
 }
@@ -243,14 +247,28 @@ pub fn install_fetched(l: Locale, body: Option<&str>) -> Locale {
     }
 }
 
-/// Fetches and installs the catalog for `l`, returning the locale in force (`En` on any failure, so the page
-/// always renders). English is compiled in and is never fetched.
+/// How long startup waits for a catalog before giving up and keeping English. The catalog is a small static
+/// file served from the same origin, normally ready in tens of milliseconds, so two seconds is generous; if
+/// it ever fires the wait is already noticeable, which is the point: a hung request must cost a short delay,
+/// never a page that does not mount.
+#[cfg(target_arch = "wasm32")]
+const FETCH_TIMEOUT_MS: u32 = 2_000;
+
+/// Fetches and installs the catalog for `l`, returning the locale in force (`En` on any failure or timeout,
+/// so the page always renders). English is compiled in and is never fetched.
 #[cfg(target_arch = "wasm32")]
 pub async fn load_active_catalog(l: Locale) -> Locale {
     if l == Locale::En {
         return install_fetched(l, None);
     }
-    install_fetched(l, fetch_catalog_text(&catalog_url(l)).await.as_deref())
+    let url = catalog_url(l);
+    let fetch = std::pin::pin!(fetch_catalog_text(&url));
+    let timeout = std::pin::pin!(gloo_timers::future::TimeoutFuture::new(FETCH_TIMEOUT_MS));
+    let body = match futures_util::future::select(fetch, timeout).await {
+        futures_util::future::Either::Left((body, _)) => body,
+        futures_util::future::Either::Right(_) => None,
+    };
+    install_fetched(l, body.as_deref())
 }
 
 /// `GET` of a catalog; `None` on a network error or any non-2xx status.
