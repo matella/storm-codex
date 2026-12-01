@@ -20,5 +20,7 @@
   "matches.other": "{count} matches on {map}",
   "lang.en": "English",
   "lang.fr": "Français",
+  "lang.switch": "Switch language",
+  "lang.blocked": "Language could not be saved in this browser",
   "error.generic": "Something went wrong ({code})"
 }

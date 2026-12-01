@@ -347,6 +347,10 @@ dialog.ds-modal::backdrop { background: rgba(0,0,0,.65); backdrop-filter: blur(3
 .ds-live { display: flex; gap: 6px; align-items: center; font: 600 10px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--win); white-space: nowrap; }
 .ds-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--win); box-shadow: 0 0 10px var(--win); }
 .ds-live.off { color: var(--kicker); } .ds-live.off i { background: var(--kicker); box-shadow: none; }
+.ds-lang { display: flex; gap: 2px; align-items: center; font: 600 10px var(--mono); letter-spacing: .1em; }
+.ds-lang button { appearance: none; background: none; border: 1px solid transparent; border-radius: 4px; padding: 3px 6px; font: inherit; letter-spacing: inherit; color: var(--kicker); cursor: pointer; }
+.ds-lang button:hover { color: var(--text); }
+.ds-lang button[aria-pressed="true"] { color: var(--win); border-color: var(--line-2); cursor: default; }
 .ds-shell { max-width: 1180px; margin: 0 auto; padding: 0 28px 60px; }
 .ds-flash { margin: 14px 0 0; padding: 9px 14px; border-radius: 10px; font: 12px var(--mono); background: var(--panel-2); border: 1px solid var(--line-2); color: var(--win); }
 @media (max-width: 860px) { .ds-top { padding: 0 16px; gap: 16px; } .ds-shell { padding: 0 16px 50px; } .ds-live { display: none; } }

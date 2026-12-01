@@ -428,8 +428,13 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
 
 - **Language choice.** English or French, stored per browser under the `lang` key of `localStorage`. A `?lang=` query
   parameter overrides it; it is matched by exact equality against the codes of the shipped locales (`resolve_locale`), so
-  an unknown, encoded or padded value is ignored and never overrides the stored choice. Changing the language reloads the
-  page once.
+  an unknown, encoded or padded value is ignored and never overrides the stored choice. The top bar carries a **language chip**
+  (`LangChip` in `layout.rs`, `.ds-lang` in `ds.css`, beside the help button and the online indicator): one button per
+  shipped locale, driven by `shipped()` and labelled with the locale's own code (`EN`, `FR`), `aria-pressed` on the active
+  one, the group labelled by `lang.switch`. Choosing another language stores it (`store_locale`, which reads the write back)
+  and reloads the page once; choosing the active one does nothing. When the write does not stick (private window, blocked
+  site data, full storage) the page does **not** reload (`switch_outcome` returns `Blocked`): the chip stays on the active
+  language and its `title` explains (`lang.blocked`), so a click never loops through reloads that resolve the old language.
 - **Catalog layer** (`web-rs/core/src/i18n.rs`). English (`web-rs/core/i18n/en.json`) is compiled into the wasm with
   `include_str!` and is always present as the fallback. Other locales are fetched as JSON at startup. A key missing (or
   empty) in the active catalog falls back to English per key, then to the key itself. Placeholders are named

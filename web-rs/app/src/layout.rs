@@ -4,6 +4,7 @@
 use leptos::{prelude::*, wasm_bindgen, wasm_bindgen::JsCast, web_sys};
 use leptos_router::{components::Outlet, hooks::use_location, hooks::use_navigate};
 use storm_web_core::{
+    i18n::{self, Locale, SwitchOutcome},
     live::{effects, reopen_effects, Effects},
     net,
     route::{app_base, app_href, app_path, is_app_route, page_title, tab_active, NavEntry, NAV},
@@ -339,6 +340,7 @@ pub fn Layout() -> impl IntoView {
                     </Show>
                 </nav>
                 <button type="button" class="ds-help" title="Help / what's new" aria-label="Help / what's new" on:click=move |_| tour.set(true)>"?"</button>
+                <LangChip />
                 <span class=move || if online.get() { "ds-live" } else { "ds-live off" }>
                     <i></i>
                     {move || if online.get() { "online" } else { "offline" }}
@@ -361,6 +363,43 @@ pub fn Layout() -> impl IntoView {
 /// list of tabs. The trigger highlights when the current route is one of its items, so users still
 /// know where they are with the group collapsed. Closing on outside click/Escape and on picking an
 /// item is handled by the caller (`Layout`) via the shared `open` signal.
+/// Language chip: one button per shipped locale. Switching persists the choice and reloads once (the catalog
+/// is resolved at startup); when storage is blocked it stays put and explains why instead of looping.
+#[component]
+fn LangChip() -> impl IntoView {
+    let blocked = RwSignal::new(false);
+    let pick = move |target: Locale| {
+        if target == i18n::active() {
+            return;
+        }
+        match i18n::switch_outcome(target, i18n::store_locale(target)) {
+            SwitchOutcome::Reload => {
+                if let Some(w) = web_sys::window() {
+                    let _ = w.location().reload();
+                }
+            }
+            SwitchOutcome::Blocked => blocked.set(true),
+            SwitchOutcome::NoChange => {}
+        }
+    };
+    view! {
+        <span class="ds-lang" role="group" aria-label=i18n::t("lang.switch")
+            title=move || blocked.get().then(|| i18n::t("lang.blocked"))>
+            {i18n::shipped()
+                .iter()
+                .map(|&l| {
+                    view! {
+                        <button type="button" aria-pressed=(l == i18n::active()).to_string()
+                            on:click=move |_| pick(l)>
+                            {l.code().to_uppercase()}
+                        </button>
+                    }
+                })
+                .collect_view()}
+        </span>
+    }
+}
+
 #[component]
 fn NavGroup(
     label: &'static str,

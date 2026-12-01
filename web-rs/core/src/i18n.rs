@@ -217,6 +217,29 @@ pub fn store_locale(l: Locale) -> bool {
     crate::net::storage_get(LANG_KEY).as_deref() == Some(l.code())
 }
 
+/// What the language chip does after a click.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SwitchOutcome {
+    /// The target is already active: nothing to do.
+    NoChange,
+    /// The choice was persisted: reload once so the new locale is resolved at startup.
+    Reload,
+    /// The choice could not be persisted: do not reload, or the next startup would resolve the old locale
+    /// again and the user would click forever.
+    Blocked,
+}
+
+/// Decides what a click on `target` does, given whether `store_locale` stuck.
+pub fn switch_outcome(target: Locale, stored_ok: bool) -> SwitchOutcome {
+    if target == active() {
+        SwitchOutcome::NoChange
+    } else if stored_ok {
+        SwitchOutcome::Reload
+    } else {
+        SwitchOutcome::Blocked
+    }
+}
+
 /// The locales this build can load. A release ships `RELEASE_LOCALES`; debug-only locales extend this later.
 pub fn shipped() -> &'static [Locale] {
     RELEASE_LOCALES
@@ -289,6 +312,21 @@ mod tests {
     /// English state resets it first instead of trusting what an earlier test left behind.
     fn reset() {
         set_active(Locale::En, None);
+    }
+
+    #[test]
+    fn switching_without_working_storage_does_not_ask_for_a_reload() {
+        // A write that cannot stick must not reload, or the chip loops forever.
+        reset();
+        assert_eq!(switch_outcome(Locale::Fr, false), SwitchOutcome::Blocked);
+        assert_eq!(switch_outcome(Locale::Fr, true), SwitchOutcome::Reload);
+    }
+
+    #[test]
+    fn switching_to_the_active_locale_does_nothing() {
+        reset();
+        assert_eq!(switch_outcome(Locale::En, true), SwitchOutcome::NoChange);
+        assert_eq!(switch_outcome(Locale::En, false), SwitchOutcome::NoChange);
     }
 
     #[test]
