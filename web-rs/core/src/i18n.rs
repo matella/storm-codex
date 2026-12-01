@@ -507,6 +507,18 @@ mod tests {
         assert_eq!(Locale::Fr.bcp47(), "fr-FR");
     }
 
+    /// `net.rs` is wasm-only so the native suite cannot exercise it; this reads the source instead.
+    #[test]
+    fn net_rs_holds_no_hardcoded_locale() {
+        let src = include_str!("net.rs");
+        for tag in ["fr-FR", "en-GB", "en-US"] {
+            assert!(
+                !src.contains(&format!("\"{tag}\"")),
+                "net.rs still hardcodes {tag}; use active().bcp47()"
+            );
+        }
+    }
+
     #[test]
     fn set_active_round_trips() {
         set_active(Locale::En, None);

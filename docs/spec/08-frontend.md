@@ -445,6 +445,15 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
 - **Document language.** At startup, before mount, `main.rs` sets `<html lang>` to the BCP 47 tag of the locale in force
   (`en-GB` / `fr-FR`; English when a catalog failed to load), so screen readers, translation offers and spellcheck follow
   the UI. Set once: a language change reloads the page.
+- **Number, date and time formatting.** The `Intl` helpers in `web-rs/core/src/net.rs` (`fmt_n`, `fmt_time`, `hhmm`,
+  `long_date`, `fmt_date_short`, `date_block`, the queue-panel day label) take their locale from `active().bcp47()`, so
+  formatting follows the language in force: English is `en-GB`, French `fr-FR`. `net.rs` holds no literal locale tag
+  (guard test `net_rs_holds_no_hardcoded_locale`, which reads the source because `net.rs` is wasm-only). **Behaviour change
+  for existing English users:** numbers were previously always formatted `fr-FR` (a narrow no-break space as thousands
+  separator, comma decimal, `1 234,5`) and times `fr-FR` while dates were `en-GB`, a mix inherited from the removed React
+  front-end. English now gets `en-GB` throughout (`1,234.5`, comma grouping, point decimal). This is intended and
+  release-note-worthy; it is the one exemption to "every page matches the baseline". The `Intl` option objects are
+  unchanged.
 - **Asset path.** `/v2/app/i18n/<code>.json` (plus `manifest.json`, the list of release locale codes), copied by Trunk with
   `rel="copy-dir"` from `web-rs/app/i18n/`. The prefix must agree with `public_url` in `web-rs/app/Trunk.toml`.
   **It is a subdirectory, and that is load-bearing:** `scripts/check-web-rs-size.sh` measures only top-level files of each
