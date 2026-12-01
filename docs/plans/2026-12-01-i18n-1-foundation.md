@@ -37,8 +37,11 @@ plan builds. Write each as it becomes next; do not write them ahead of their pre
 
 - **Rule no. 0:** a file carrying a contract (endpoint, migration, projection, event, page/route, env,
   CI, perf budget) may not change without its `docs/spec/` section changing **in the same commit**.
-- App bundle ≤ **1,250,000 bytes Brotli** (1,118,011 at `46bd1dc`); `sources` and `overlay` ≤ **300,000
-  bytes gzip** (262,565 and 217,757 at `46bd1dc`).
+- App bundle ≤ **1,250,000 bytes Brotli**; `sources` and `overlay` ≤ **300,000 bytes gzip**. The
+  spec's figures (1,118,011 / 262,565 / 217,757) were measured at `46bd1dc`; this branch is based on
+  **`ca98204`**, three commits later, which includes a feature (#108). **Measure all three at the
+  branch base before Task 4 and record them in the ledger**; those recorded numbers, not the spec's,
+  are what later tasks report deltas against.
 - **Never "fix" `scripts/check-web-rs-size.sh` to recurse into subdirectories.** Its top-level-only loop
   is what keeps catalogs and fonts outside the gate, and goal 1 of the spec depends on it.
 - Docs, code comments, log and error messages, commit messages and UI copy are in **English**.
@@ -46,6 +49,10 @@ plan builds. Write each as it becomes next; do not write them ahead of their pre
 - Leptos 0.8, CSR, wasm, Trunk. Already-applied SQL migrations are never edited.
 - **Context7 was not authorised when the spec was drafted.** Before pinning any crate API, re-verify
   against current docs; if Context7 is still unavailable, say so rather than coding from memory.
+- **Python tooling follows the project's existing pattern**, not pytest (which is not installed):
+  tests live at `scripts/test_<name>.py`, use `unittest`, load the hyphenated script through
+  `importlib.util.spec_from_file_location` (copy the preamble from `scripts/test_build_pages.py`), and
+  run as `python3 -m unittest discover -s scripts -p 'test_<name>.py'`.
 - Checks, run from the repo root unless stated: `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace`; and in `web-rs/`: `cargo clippy -- -D warnings`, `cargo test`,
   `cargo clippy --target wasm32-unknown-unknown -- -D warnings`, and `trunk build --release` in
@@ -100,39 +107,51 @@ is exactly what the D5 lint must compute anyway. One scanner, two consumers.
 **Files:**
 - Create: `scripts/prose-scan.py`
 - Create: `web-rs/tests/prose-baseline.txt`
-- Test: `scripts/tests/test_prose_scan.py`
+- Test: `scripts/test_prose_scan.py`
 
 **Interfaces:**
 - Consumes: nothing.
-- Produces: `prose-scan.py --mode inventory <dir>...` prints one `sha1:text` line per unique prose
-  string, sorted, to stdout. `--mode lint <dir>... --catalog <en.json> --allowlist <file>` exits
+- Produces: `prose-scan.py --mode inventory <dir>...` prints **one raw prose string per line**, unique
+  and sorted, to stdout — no hash, no prefix, no path, so the file diffs readably and Task 10 can
+  compare it against catalog values directly. `--mode lint <dir>... --catalog <en.json> --allowlist <file>` exits
   non-zero with a report. Task 6 consumes the lint mode; Task 10 consumes the inventory mode.
 
 - [ ] **Step 1: Write the failing test**
 
 ```python
-# scripts/tests/test_prose_scan.py
-def test_extracts_prose_from_view_macro(tmp_path):
-    src = tmp_path / "a.rs"
-    src.write_text('view! { <p>"Hello world"</p> <b>{count}</b> }')
-    assert prose_scan.literals(src) == ["Hello world"]
+# scripts/test_prose_scan.py — unittest, and the module is loaded through importlib
+# because `prose-scan.py` has a hyphen. Copy the loader preamble from
+# scripts/test_build_pages.py verbatim; it is the project's established pattern.
 
-def test_skips_non_prose_literals(tmp_path):
-    # class names, hrefs, keys, idents and single tokens are not UI prose
-    src = tmp_path / "a.rs"
-    src.write_text('view! { <a class="ds-top" href="/hero" id="x">"Heroes"</a> }')
-    assert prose_scan.literals(src) == ["Heroes"]
+class TestLiterals(unittest.TestCase):
+    def one(self, source: str) -> list[str]:
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a.rs"
+            f.write_text(source, encoding="utf-8")
+            return ps.literals(f)
 
-def test_collects_const_label_tables(tmp_path):
-    src = tmp_path / "a.rs"
-    src.write_text('const NAV: [(&str, &str); 1] = [("/live", "Live now")];')
-    assert prose_scan.literals(src) == ["Live now"]
+    def test_extracts_prose_from_view_macro(self):
+        got = self.one('view! { <p>"Hello world"</p> <b>{count}</b> }')
+        self.assertEqual(got, ["Hello world"])
+
+    def test_skips_non_prose_literals(self):
+        # class names, hrefs, ids and route paths are not UI prose
+        got = self.one('view! { <a class="ds-top" href="/hero" id="x">"Heroes"</a> }')
+        self.assertEqual(got, ["Heroes"])
+
+    def test_aria_label_and_title_are_prose(self):
+        got = self.one('view! { <button aria-label="Help / what\'s new" title="Open help">"?"</button> }')
+        self.assertEqual(sorted(got), ["Help / what\'s new", "Open help"])
+
+    def test_collects_const_label_tables(self):
+        got = self.one('const NAV: [(&str, &str); 1] = [("/live", "Live now")];')
+        self.assertEqual(got, ["Live now"])
 ```
 
 - [ ] **Step 2: Run the test to verify it fails**
 
-Run: `python3 -m pytest scripts/tests/test_prose_scan.py -v`
-Expected: FAIL, `prose_scan` not importable.
+Run: `python3 -m unittest discover -s scripts -p 'test_prose_scan.py' -v`
+Expected: FAIL — `prose-scan.py` does not exist yet, so the importlib preamble raises.
 
 - [ ] **Step 3: Implement `literals(path) -> list[str]` and the two modes in `scripts/prose-scan.py`**
 
@@ -144,31 +163,36 @@ false positive is fixed by the allowlist and a false negative by a later pass.
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python3 -m pytest scripts/tests/test_prose_scan.py -v`
-Expected: PASS.
+Run: `python3 -m unittest discover -s scripts -p 'test_prose_scan.py' -v`
+Expected: PASS, 4 tests, no warnings.
 
-- [ ] **Step 5: Capture the baseline at `46bd1dc`**
+- [ ] **Step 5: Capture the baseline at the branch base (`ca98204`)**
+
+The base is `ca98204`, **not** the spec's `46bd1dc`: three commits later, and one of them (#108, match
+chat) adds UI and therefore prose. Capturing at `46bd1dc` would leave #108's strings invisible to the
+lint. The branch base is already checked out, so nothing needs to be fetched or re-checked-out:
 
 ```bash
-git stash list >/dev/null
-git worktree add /tmp/baseline-46bd1dc 46bd1dc
 python3 scripts/prose-scan.py --mode inventory \
-  /tmp/baseline-46bd1dc/web-rs/app/src /tmp/baseline-46bd1dc/web-rs/core/src \
-  /tmp/baseline-46bd1dc/web-rs/sources/src /tmp/baseline-46bd1dc/web-rs/overlay/src \
+  web-rs/app/src web-rs/core/src web-rs/sources/src web-rs/overlay/src \
   > web-rs/tests/prose-baseline.txt
-git worktree remove /tmp/baseline-46bd1dc
 wc -l web-rs/tests/prose-baseline.txt
 ```
 
-Expected: on the order of 1,030 lines (969 in `app` + `core`, 39 in `sources`, 24 in `overlay`, minus
-duplicates across bundles). Record the exact number in the commit message; it is the figure every later
-task is measured against.
+Expected: **2,451 lines** (measured; the figure every later task compares against). The spec's "969 in `app` + `core`" counted only literals inside `view!`
+macros and attributes; it undercounts by roughly 1.9x, because `format!` strings, toast and error text
+and `core/`'s const label tables are all user-visible prose too. Those belong in the baseline — spec
+goal 2 is "every user-visible string", and a `view!`-only net would let a French UI ship with English
+error messages. Three classes are **not** prose and are filtered out: HTML fragment literals,
+PascalCase single tokens with no space, and CSS declaration strings. Record the exact number in the
+commit message; it is the figure every later task is measured against. Run this **before** making any other edit, so
+the file describes the base and nothing else.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add scripts/prose-scan.py scripts/tests/test_prose_scan.py web-rs/tests/prose-baseline.txt
-git commit -m "test(web-rs): prose scanner and the English text baseline at 46bd1dc"
+git add scripts/prose-scan.py scripts/test_prose_scan.py web-rs/tests/prose-baseline.txt .github/workflows/ci.yml
+git commit -m "test(web-rs): prose scanner and the English text baseline at ca98204"
 ```
 
 ---
@@ -189,6 +213,8 @@ git commit -m "test(web-rs): prose scanner and the English text baseline at 46bd
     `pub fn get(&self, key: &str) -> Option<&str>`.
   - `pub fn t(key: &str) -> String`, `pub fn t_args(key: &str, args: &[(&str, &str)]) -> String`,
     `pub fn plural(n: i64, locale: Locale) -> &'static str` returning `"one"` or `"other"`.
+  - `pub const RELEASE_LOCALES: &[Locale] = &[Locale::En, Locale::Fr]` — the locales a release build
+    ships. Task 4 tests `manifest.json` against it; Task 7 adds a debug-only locale beside it.
   - `pub fn set_active(locale: Locale, catalog: Option<Catalog>)` — Task 4 calls it after the fetch —
     and `pub fn active() -> Locale`, which Task 8 formats against.
 
@@ -275,8 +301,9 @@ for the tests.
 
 - [ ] **Step 4: Seed `web-rs/core/i18n/en.json`**
 
-The keys this plan needs, flat and dot-namespaced: `nav.*` for the top-bar labels in `layout.rs`,
-`matches.one` / `matches.other`, and `lang.en` / `lang.fr` (`"English"`, `"Français"` — a language is
+The keys this plan needs, flat and dot-namespaced: `nav.*` for the top-bar labels in `layout.rs`;
+`matches.one` = `"{count} match on {map}"` and `matches.other` = `"{count} matches on {map}"` — pinned
+verbatim, because this task's own tests assert on that exact text; and `lang.en` / `lang.fr` (`"English"`, `"Français"` — a language is
 always named in its own language, never translated). Plus `error.generic` =
 `"Something went wrong ({code})"` for the D3 consumer in plan 2.
 
@@ -417,9 +444,11 @@ fn a_failed_or_malformed_fetch_leaves_english_active() {
 }
 
 #[test]
-fn manifest_matches_the_shipped_catalogs() {
+fn manifest_matches_the_release_locales() {
+    // RELEASE_LOCALES, not shipped(): Task 7 adds a debug-only locale to shipped(), and the
+    // manifest describes what a release ships.
     let m: Vec<String> = serde_json::from_str(include_str!("../../app/i18n/manifest.json")).unwrap();
-    let mut want: Vec<String> = shipped().iter().map(|l| l.code().to_string()).collect();
+    let mut want: Vec<String> = RELEASE_LOCALES.iter().map(|l| l.code().to_string()).collect();
     want.sort();
     let mut got = m.clone(); got.sort();
     assert_eq!(got, want);
@@ -499,7 +528,9 @@ Expected: FAIL, `switch_outcome` not found.
 
 `pub enum SwitchOutcome { NoChange, Reload, Blocked }`. The chip calls `store_locale` then
 `switch_outcome`, and only reloads on `Reload` (`window().location().reload()`). On `Blocked` it leaves
-the chip on the active language and sets `title` to `t("lang.blocked")` — add that key to both catalogs.
+the chip on the active language and sets `title` to `t("lang.blocked")`. Add **both** `lang.blocked` and
+`lang.switch` (used in step 4) to `en.json` **and** `fr.json` — Task 6's key-presence check covers every
+file, allowlisted or not, so a key used here and missing from either catalog fails CI.
 
 - [ ] **Step 4: Add the chip to the header**
 
@@ -530,7 +561,7 @@ git commit -m "feat(web-rs): language chip in the top bar, persisting and reload
 - Modify: `scripts/prose-scan.py` (the `lint` mode)
 - Create: `web-rs/i18n-allowlist.txt`
 - Modify: `.github/workflows/ci.yml` (a step after the existing size checks, around line 167)
-- Test: `scripts/tests/test_prose_scan.py`
+- Test: `scripts/test_prose_scan.py`
 
 **Interfaces:**
 - Consumes: `literals()` from Task 1; `en.json`, `fr.json`.
@@ -539,17 +570,19 @@ git commit -m "feat(web-rs): language chip in the top bar, persisting and reload
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-def test_lint_passes_when_the_file_is_allowlisted(tmp_path): ...
-def test_lint_fails_on_an_unwrapped_literal_outside_the_allowlist(tmp_path): ...
-def test_lint_fails_on_a_key_used_in_a_view_but_absent_from_en(tmp_path): ...
-def test_lint_fails_on_a_key_in_en_but_missing_from_fr(tmp_path): ...
-def test_lint_reports_every_failure_not_just_the_first(tmp_path): ...
+# scripts/test_prose_scan.py, a second unittest.TestCase beside TestLiterals.
+# Each builds a temp tree and asserts on lint()'s return: (exit_code, [messages]).
+def test_lint_passes_when_the_file_is_allowlisted(self): ...        # exit 0
+def test_lint_fails_on_an_unwrapped_literal_outside_the_allowlist(self): ...  # exit 1
+def test_lint_fails_on_a_key_used_in_a_view_but_absent_from_en(self): ...     # exit 1
+def test_lint_fails_on_a_key_in_en_but_missing_from_fr(self): ...             # exit 1
+def test_lint_reports_every_failure_not_just_the_first(self): ...   # 3 messages, not 1
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python3 -m pytest scripts/tests/test_prose_scan.py -v`
-Expected: FAIL on the five new tests.
+Run: `python3 -m unittest discover -s scripts -p 'test_prose_scan.py' -v`
+Expected: the four `TestLiterals` tests still pass; the five new lint tests FAIL.
 
 - [ ] **Step 3: Implement the `lint` mode**
 
@@ -562,6 +595,8 @@ allowlist is one path prefix per line with a comment naming the plan-4 area that
 Seed it with every area except the one Task 10 extracts. In `ci.yml`:
 
 ```yaml
+      - name: prose scanner tests (scripts/prose-scan.py)
+        run: python3 -m unittest discover -s scripts -p 'test_prose_scan.py'
       - name: i18n lint
         run: python3 scripts/prose-scan.py --mode lint web-rs/app/src web-rs/core/src
              web-rs/sources/src web-rs/overlay/src
@@ -569,15 +604,18 @@ Seed it with every area except the one Task 10 extracts. In `ci.yml`:
              --allowlist web-rs/i18n-allowlist.txt
 ```
 
+Put the test step beside the existing `test_build_pages.py` / `test_release_notes.py` steps (ci.yml
+lines 29-32), and the lint step after the size budgets.
+
 - [ ] **Step 5: Run the tests and the lint itself**
 
-Run: `python3 -m pytest scripts/tests/test_prose_scan.py -v` then the lint command above.
+Run: `python3 -m unittest discover -s scripts -p 'test_prose_scan.py' -v` then the lint command above.
 Expected: tests PASS; the lint exits 0 against the seeded allowlist.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add scripts/prose-scan.py scripts/tests/test_prose_scan.py web-rs/i18n-allowlist.txt .github/workflows/ci.yml
+git add scripts/prose-scan.py scripts/test_prose_scan.py web-rs/i18n-allowlist.txt .github/workflows/ci.yml
 git commit -m "ci(web-rs): lint unwrapped prose and catalog key parity"
 ```
 
@@ -587,7 +625,7 @@ git commit -m "ci(web-rs): lint unwrapped prose and catalog key parity"
 
 **Files:**
 - Create: `scripts/gen-pseudo-locale.py`
-- Test: `scripts/tests/test_gen_pseudo_locale.py`
+- Test: `scripts/test_gen_pseudo_locale.py`
 
 **Interfaces:**
 - Consumes: `en.json`.
@@ -596,18 +634,20 @@ git commit -m "ci(web-rs): lint unwrapped prose and catalog key parity"
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-def test_wraps_in_brackets_and_pads_to_about_130_percent():
-    out = gen.pseudo("Heroes")
-    assert out.startswith("[") and out.endswith("]")
-    assert 1.25 <= (len(out) - 2) / len("Heroes") <= 1.45
+# scripts/test_gen_pseudo_locale.py — unittest, same importlib preamble
+class TestPseudo(unittest.TestCase):
+    def test_wraps_in_brackets_and_pads_to_about_130_percent(self):
+        out = gen.pseudo("Heroes")
+        self.assertTrue(out.startswith("[") and out.endswith("]"))
+        self.assertTrue(1.25 <= (len(out) - 2) / len("Heroes") <= 1.45)
 
-def test_placeholders_survive_untouched():
-    assert "{count}" in gen.pseudo("{count} matches")
+    def test_placeholders_survive_untouched(self):
+        self.assertIn("{count}", gen.pseudo("{count} matches"))
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python3 -m pytest scripts/tests/test_gen_pseudo_locale.py -v`
+Run: `python3 -m unittest discover -s scripts -p 'test_gen_pseudo_locale.py' -v`
 Expected: FAIL.
 
 - [ ] **Step 3: Implement `pseudo(s)` and the file generator**
@@ -616,21 +656,23 @@ Accent the letters outside `{...}` runs, pad with repeated vowels to ~130%, wrap
 `web-rs/app/i18n/qps.json` to `.gitignore`.
 
 `shipped()` returns `&[Locale]`, so `qps` needs a variant: add `Locale::Qps` with `code() == "qps"` and
-`bcp47() == "en-GB"`, the whole variant and its entry in `shipped()` gated on
-`#[cfg(debug_assertions)]`. A release build therefore cannot name it, cannot resolve `?lang=qps`
+`bcp47() == "en-GB"`, the variant itself gated on `#[cfg(debug_assertions)]`. `shipped()` returns
+`RELEASE_LOCALES` in a release build and `RELEASE_LOCALES` plus `Qps` under `debug_assertions`;
+`manifest.json` and Task 4's test stay bound to `RELEASE_LOCALES` and do not change. A release build therefore cannot name it, cannot resolve `?lang=qps`
 (Task 3 matches against `shipped()`), and cannot offer it in the chip — which is what "never in a
 release build" means in D5. Extend Task 3's `a_locale_not_shipped_is_refused` test with `?lang=qps`
 against a release-shaped `shipped()` to pin it.
 
 - [ ] **Step 4: Run the tests and generate once**
 
-Run: `python3 -m pytest scripts/tests/test_gen_pseudo_locale.py -v && python3 scripts/gen-pseudo-locale.py`
+Run: `python3 -m unittest discover -s scripts -p 'test_gen_pseudo_locale.py' -v` then
+`python3 scripts/gen-pseudo-locale.py`
 Expected: PASS; `web-rs/app/i18n/qps.json` exists and `git status` does not list it.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add scripts/gen-pseudo-locale.py scripts/tests/test_gen_pseudo_locale.py .gitignore web-rs/core/src/i18n.rs
+git add scripts/gen-pseudo-locale.py scripts/test_gen_pseudo_locale.py .gitignore web-rs/core/src/i18n.rs
 git commit -m "test(web-rs): qps pseudo-locale generator for manual layout checks"
 ```
 
@@ -778,13 +820,13 @@ Expected: exits 0 — no unwrapped prose left in `layout.rs`, every new key in b
 Run:
 ```bash
 python3 scripts/prose-scan.py --mode inventory web-rs/app/src web-rs/core/src \
-  web-rs/sources/src web-rs/overlay/src > /tmp/after.txt
-python3 - <<'PY'
-base = set(open('web-rs/tests/prose-baseline.txt'))
-now  = set(open('/tmp/after.txt')) | {f"sha1:{v}\n" for v in __import__('json').load(open('web-rs/core/i18n/en.json')).values()}
-print("lost:", sorted(base - now)[:20])
-PY
+  web-rs/sources/src web-rs/overlay/src > .superpowers/after.txt
+python3 scripts/prose-baseline-check.py
 ```
+
+where `scripts/prose-baseline-check.py` is three lines: read `web-rs/tests/prose-baseline.txt`, read
+`.superpowers/after.txt`, read `en.json`'s values, and print the strings in the baseline that are in
+neither the live scan nor the catalog.
 Expected: **`lost: []`** — every English string still reachable, now from the catalog. Acceptance
 criterion 4 for this area.
 

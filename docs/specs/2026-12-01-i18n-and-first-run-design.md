@@ -74,7 +74,7 @@ Mockups: <https://claude.ai/artifact/7ohiNytudPHGxrgzX9J5nH> — private to the 
 
 | Thing | Today |
 |---|---|
-| UI strings | ~969 unique prose literals across `web-rs/app` and `web-rs/core` (1,097 + 391 occurrences), 39 in `sources`, 24 in `overlay` |
+| UI strings | **2,451 unique prose strings** across `web-rs/app`, `core`, `sources` and `overlay`, measured at `ca98204` — see the correction below |
 | Interpolation | 745 `format!` strings with placeholders in `app` + `core` |
 | Server error payloads | 16 codes, 28 prose — about ten French (`builds.rs`: `"admin token requis"`, `"build inconnu"`, `"joueur absent de ce match"`) |
 | Game vocabulary | Adapter reads `locales/enus.json` only (`refdata/mod.rs`, `DATA_FILES`); upstream publishes 12 locales including `frfr` |
@@ -85,6 +85,27 @@ Mockups: <https://claude.ai/artifact/7ohiNytudPHGxrgzX9J5nH> — private to the 
 | First-run surfaces | Onboarding `<dialog>` (`app/src/layout.rs`, `onboarding_done`); `/welcome` (import progress, folder editor, operator names); Admin → "This PC" |
 | Browser tests | **None in CI.** `.github/workflows/ci.yml` has no Playwright step; the `.cjs` harnesses are run by hand |
 | Text baseline | **None exists.** No route-parity fixtures (`tools/parity-harness/` is storm-stats vs hots-parser; `fixed-sources.cjs` compares two `sources` builds) |
+
+### Correction, 2026-12-01 (after approval)
+
+The "~969 unique prose literals" above was measured by counting string literals inside `view!` macros
+and attributes. Building the plan's prose scanner showed that undercounts by about 1.9x: the real
+real figure, now **measured rather than estimated**, is **2,451** at `ca98204` — 2.5x the original
+count — once `format!` strings, toast and error text, and the const label tables in `core/` are
+included. Those are all user-visible, so goal 2 covers them. (A mid-flight estimate of ~1,660 appears
+in the session record; the scanner's final figure supersedes it, after two defects were fixed that had
+been hiding lowercase one-word labels and every string inside a `vec![]`.)
+
+Roughly 700 of the 2,451 are non-prose tokens from `core/src/sanitize.rs`'s HTML allowlist and
+`app/src/card.rs`'s CSS tables. They are harmless in the baseline — a string that stays in the source
+also stays in the live scan, so it can never raise a false "lost string" — and are excluded from the
+lint by allowlisting those two files, since no shape rule can tell a sanitizer's `"abbr"` from a UI
+label.
+
+What this changes: nothing in this design, and nothing in the foundation work — the machinery is the
+same whatever the string count. It changes the **size of the extraction work** (D10), which is roughly
+1.7x what this table implied. Recorded here rather than silently absorbed, because it affects how that
+stage is scheduled.
 
 ## Approaches considered — UI strings
 
