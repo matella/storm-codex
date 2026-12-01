@@ -254,10 +254,11 @@ pub fn uri_component(s: &str) -> String {
 }
 
 /// Top-bar tabs of the app: (path, label). Same order as `Layout.tsx`.
-pub const TABS: [(&str, &str); 14] = [
+pub const TABS: [(&str, &str); 15] = [
     ("/", "Session"),
     ("/live", "Live"),
     ("/matches", "Matches"),
+    ("/chat", "Chat"),
     ("/players", "Players"),
     ("/heroes", "Heroes"),
     ("/maps", "Maps"),
@@ -279,8 +280,9 @@ pub enum NavEntry {
     Group(&'static str, &'static [(&'static str, &'static str)]),
 }
 
-pub const NAV_STATS: [(&str, &str); 9] = [
+pub const NAV_STATS: [(&str, &str); 10] = [
     ("/matches", "Matches"),
+    ("/chat", "Chat"),
     ("/players", "Players"),
     ("/heroes", "Heroes"),
     ("/maps", "Maps"),

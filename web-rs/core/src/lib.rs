@@ -3,6 +3,7 @@
 pub mod aggregates;
 pub mod card;
 pub mod castctl;
+pub mod chatsearch;
 pub mod dashboard;
 pub mod goal;
 pub mod herodetail;

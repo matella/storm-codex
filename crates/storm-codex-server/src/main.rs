@@ -401,6 +401,7 @@ fn base_router(state: &AppState) -> Router<AppState> {
         // client-rs (Hots-Overlay) compat alias: it posts to /api/upload-raw (raw bytes,
         // X-Filename header, Bearer) — same handler, same guarantees.
         .route("/api/upload-raw", post(upload::upload))
+        .route("/api/chat", get(read::chat::search))
         .route("/api/matches", get(read::list_matches))
         .route("/api/matches/{id}", get(read::get_match))
         .route("/api/matches/{id}/raw", get(raw::get_raw))
@@ -1461,6 +1462,157 @@ pub(crate) mod api_tests {
             !texts.iter().any(|t| t.ends_with('0')),
             "the oldest is excluded"
         );
+    }
+
+    /// `GET /api/chat`: the archive-wide search, its filters, and the neighbouring lines that make
+    /// a one-line hit readable.
+    #[tokio::test]
+    async fn chat_search_spans_matches_and_carries_each_hit_s_context() {
+        use crate::players::testutil::{insert_match, row, uid};
+        let Some(state) = test_state(None).await else {
+            return;
+        };
+        let u = uid();
+        let (a, b) = (format!("t-cs-a{u}"), format!("t-cs-b{u}"));
+        let games = [
+            ("2026-03-01T20:00:00Z", 1, "Muradin"),
+            ("2026-03-02T20:00:00Z", 2, "Jaina"),
+        ];
+        let mut ids = Vec::new();
+        for (date, mode, hero) in games {
+            let id = insert_match(
+                &state.db,
+                Some(date.parse().unwrap()),
+                &[row(&a, "Ava", 0, hero), row(&b, "Bo", 1, "Diablo")],
+            )
+            .await;
+            // `q` is deliberately unique per run: the dev database keeps other games.
+            let messages = serde_json::json!([
+                {"type": 1.0, "player": &a, "team": 0.0, "recipient": 1.0, "loop": 100.0, "time": 6.0},
+                {"type": 0.0, "player": &a, "team": 0.0, "recipient": 0.0, "loop": 200.0, "time": 12.0, "text": format!("before-{u}")},
+                {"type": 0.0, "player": &a, "team": 0.0, "recipient": 0.0, "loop": 300.0, "time": 18.0, "text": format!("Needle-{u} déjà-{u}")},
+                {"type": 0.0, "player": &b, "team": 1.0, "recipient": 1.0, "loop": 400.0, "time": 24.0, "text": format!("after-{u}")},
+            ]);
+            sqlx::query("UPDATE matches SET data = jsonb_build_object('messages', $2::jsonb), mode = $3, map = 'Volskaya Foundry' WHERE id = $1")
+                .bind(id)
+                .bind(&messages)
+                .bind(mode)
+                .execute(&state.db)
+                .await
+                .unwrap();
+            crate::project::index_messages(&state.db, id, &messages)
+                .await
+                .unwrap();
+            ids.push(id);
+        }
+        // the ping carried no text, so only the three chat lines were indexed
+        let indexed: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM match_messages WHERE match_id = ANY($1)")
+                .bind(&ids)
+                .fetch_one(&state.db)
+                .await
+                .unwrap();
+        assert_eq!(indexed, 6, "3 chat lines per game, the ping left out");
+        // `seq` is the index in the whole array, ping included: the hit is the third element
+        let seq: i32 = sqlx::query_scalar(
+            "SELECT seq FROM match_messages WHERE match_id = $1 AND text LIKE 'Needle%'",
+        )
+        .bind(ids[0])
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(seq, 2);
+
+        let ask = |query: String| {
+            let st = state.clone();
+            async move {
+                app(&st)
+                    .oneshot(
+                        Request::get(format!("/api/chat?{query}"))
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+            }
+        };
+        let resp = ask(format!("q=needle-{u}")).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers()
+                .get("x-total-count")
+                .and_then(|v| v.to_str().ok()),
+            Some("2"),
+            "both games, whatever the page size"
+        );
+        let hits = json_body(resp).await;
+        let hits = hits.as_array().unwrap();
+        assert_eq!(hits.len(), 2);
+        // newest game first, like every other archive listing
+        assert_eq!(hits[0]["match_id"], ids[1]);
+        assert_eq!(hits[1]["match_id"], ids[0]);
+        let first = &hits[0];
+        assert_eq!(first["toon"], a.as_str());
+        assert_eq!(
+            first["name"], "Ava",
+            "the author is resolved, not just a toon"
+        );
+        assert_eq!(first["map"], "Volskaya Foundry");
+        assert_eq!(first["loop"], 300);
+        assert_eq!(first["recipient"], 0);
+        assert_eq!(first["prev"]["text"], format!("before-{u}"));
+        assert_eq!(first["next"]["text"], format!("after-{u}"));
+        assert_eq!(first["next"]["toon"], b.as_str());
+
+        // the search ignores case and accents (`chat_fold`, the same mapping as the front-end's
+        // `core::matchdetail::fold`); an author filter, a mode and a date range each narrow it
+        for (case, (query, expected)) in [
+            (format!("q=NEEDLE-{u}"), 2),
+            (format!("q=deja-{u}"), 2),
+            (format!("q=DÉJÀ-{u}"), 2),
+            (format!("q=needle-{u}&player={b}"), 0),
+            (format!("q=needle-{u}&player={a}"), 2),
+            (format!("q=needle-{u}&mode=2"), 1),
+            (format!("q=needle-{u}&from=2026-03-02"), 1),
+            (format!("q=needle-{u}&to=2026-03-02"), 1),
+            (format!("q=needle-{u}&limit=1"), 1),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let hits = json_body(ask(query).await).await;
+            assert_eq!(
+                hits.as_array().unwrap().len(),
+                expected,
+                "unexpected result count for case {case}"
+            );
+        }
+        // `limit` pages but never changes the total
+        let resp = ask(format!("q=needle-{u}&limit=1&offset=1")).await;
+        assert_eq!(
+            resp.headers()
+                .get("x-total-count")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "2"
+        );
+        let page2 = json_body(resp).await;
+        assert_eq!(
+            page2[0]["match_id"], ids[0],
+            "offset moved to the older game"
+        );
+
+        // a one-character search and a malformed date are refused by name, not by a 500
+        for (query, param) in [
+            ("q=n".to_string(), "q"),
+            ("q=needle&from=soon".to_string(), "from"),
+        ] {
+            let resp = ask(query).await;
+            assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(json_body(resp).await["param"], param);
+        }
+        assert_eq!(ask(String::new()).await.status(), StatusCode::BAD_REQUEST);
     }
 
     /// Ban attribute codes → parser names (attr.json), including the upper-case codes.

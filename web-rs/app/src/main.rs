@@ -24,11 +24,11 @@ use storm_web_core::route::LEGACY_REDIRECTS;
 
 use layout::Layout;
 use pages::{
-    admin::Admin, cast::Cast, compare::ComparePage, hero::Hero, hero_changes::HeroChanges,
-    heroes::Heroes, leagues::Leagues, live::Live, maps::Maps, match_detail::MatchDetail,
-    matches::Matches, patch::Patch, patches::Patches, player::Player, players::Players,
-    records::RecordsPage, scouting::Scouting, scouting_report::ScoutingReport, session::Session,
-    synergies::Synergies, trends::Trends, welcome::Welcome,
+    admin::Admin, cast::Cast, chat::Chat, compare::ComparePage, hero::Hero,
+    hero_changes::HeroChanges, heroes::Heroes, leagues::Leagues, live::Live, maps::Maps,
+    match_detail::MatchDetail, matches::Matches, patch::Patch, patches::Patches, player::Player,
+    players::Players, records::RecordsPage, scouting::Scouting, scouting_report::ScoutingReport,
+    session::Session, synergies::Synergies, trends::Trends, welcome::Welcome,
 };
 
 /// Redirect of an old page (`legacyRoutes.ts`), kept for bookmarks.
@@ -46,6 +46,7 @@ fn App() -> impl IntoView {
                     <Route path=path!("") view=Session />
                     <Route path=path!("live") view=Live />
                     <Route path=path!("matches") view=Matches />
+                    <Route path=path!("chat") view=Chat />
                     <Route path=path!("match/:id") view=MatchDetail />
                     <Route path=path!("players") view=Players />
                     <Route path=path!("player/:toon") view=Player />

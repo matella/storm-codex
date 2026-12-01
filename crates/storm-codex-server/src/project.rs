@@ -243,6 +243,41 @@ pub async fn project_match(
     }
 }
 
+/// Fills the `match_messages` read table (migration 0025) for one match from its
+/// `match.messages` array: chat only (`type` = 0), because a ping or a callout has no text to
+/// search. `seq` is the index in the **whole** array (`WITH ORDINALITY` runs before the `WHERE`),
+/// so a search result can link to the feed row the match page renders.
+///
+/// This is the one Rust definition of that projection; migration 0025 repeats it once, as the
+/// backfill of the rows that already existed. `messages` that is absent or not an array indexes
+/// nothing instead of failing, which is what `jsonb_array_elements` would do on its own.
+pub async fn index_messages<'e, E>(ex: E, match_id: i64, messages: &J) -> Result<(), sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    sqlx::query(
+        "INSERT INTO match_messages (match_id, seq, toon_handle, team, recipient, loop, time_s, text)
+         SELECT $1,
+                (t.ord - 1)::int,
+                t.msg ->> 'player',
+                (t.msg ->> 'team')::numeric::int,
+                (t.msg ->> 'recipient')::numeric::int,
+                (t.msg ->> 'loop')::numeric::int,
+                (t.msg ->> 'time')::double precision,
+                t.msg ->> 'text'
+         FROM jsonb_array_elements(
+                CASE WHEN jsonb_typeof($2::jsonb) = 'array' THEN $2::jsonb ELSE '[]'::jsonb END
+              ) WITH ORDINALITY AS t(msg, ord)
+         WHERE (t.msg ->> 'type')::numeric::int = 0
+           AND t.msg ->> 'text' IS NOT NULL",
+    )
+    .bind(match_id)
+    .bind(messages)
+    .execute(ex)
+    .await
+    .map(|_| ())
+}
+
 /// Inserts/replaces the match and its players (one attempt). Returns the match id.
 async fn project_once(
     db: &PgPool,
@@ -364,6 +399,15 @@ async fn project_once(
         .execute(&mut *tx)
         .await?;
     }
+
+    // No deletion first: the `DELETE FROM matches` above already cascaded the previous rows away,
+    // which is what keeps a re-process idempotent.
+    index_messages(
+        &mut *tx,
+        match_id,
+        match_json.get("messages").unwrap_or(&J::Null),
+    )
+    .await?;
 
     tx.commit().await?;
 

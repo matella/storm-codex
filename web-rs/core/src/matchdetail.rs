@@ -4,6 +4,8 @@
 //!
 //! The object key order is the JSON order (`preserve_order`): the scoreboard lists players the way the server wrote them.
 
+use std::collections::HashMap;
+
 use serde_json::Value;
 
 use crate::session::{fmt_dur, to_fixed1};
@@ -593,6 +595,200 @@ pub fn pings(messages: &Value, toon: &str) -> usize {
         .count()
 }
 
+/// Chat messages (`type` 0) of `match.messages`. The header count and the section chip show it.
+pub fn chat_count(messages: &Value) -> usize {
+    arr(messages)
+        .iter()
+        .filter(|x| num_eq(get(x, "type"), MSG_CHAT))
+        .count()
+}
+
+/// Chat messages (`type` 0) per author toon handle. Only authors who actually spoke appear, so a
+/// silent player gets no badge rather than a `0`.
+pub fn chat_counts_by_toon(messages: &Value) -> HashMap<String, usize> {
+    let mut by: HashMap<String, usize> = HashMap::new();
+    for x in arr(messages) {
+        if num_eq(get(x, "type"), MSG_CHAT) {
+            if let Some(t) = text(get(x, "player")) {
+                *by.entry(t.to_string()).or_insert(0) += 1;
+            }
+        }
+    }
+    by
+}
+
+/// Search key of a message or a name: lower case, accents folded, so "deja" finds "déjà" and
+/// "zapomnialem" finds "Zapomniałem".
+///
+/// `reportexport::deaccent` only strips what NFD decomposes, which leaves the Latin letters that
+/// carry a stroke or are ligatures (ł, ø, ð, ß, æ…). Someone typing on an ASCII keyboard spells
+/// those as plain letters, so the search folds them too. Export slugs keep `deaccent` as it is.
+pub fn fold(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .map(crate::reportexport::deaccent)
+        .flat_map(|c| match c {
+            'ł' => Folded::from("l"),
+            'ø' => Folded::from("o"),
+            'đ' | 'ð' => Folded::from("d"),
+            'ħ' => Folded::from("h"),
+            'ı' => Folded::from("i"),
+            'ß' => Folded::from("ss"),
+            'æ' => Folded::from("ae"),
+            'œ' => Folded::from("oe"),
+            'þ' => Folded::from("th"),
+            c => Folded::One(c),
+        })
+        .collect()
+}
+
+/// What one character folds to: itself, or the letters that spell it in ASCII.
+enum Folded {
+    One(char),
+    Many(std::str::Chars<'static>),
+}
+
+impl From<&'static str> for Folded {
+    fn from(s: &'static str) -> Self {
+        Folded::Many(s.chars())
+    }
+}
+
+impl Iterator for Folded {
+    type Item = char;
+
+    fn next(&mut self) -> Option<char> {
+        match self {
+            Folded::One(c) => {
+                let c = *c;
+                *self = Folded::Many("".chars());
+                Some(c)
+            }
+            Folded::Many(it) => it.next(),
+        }
+    }
+}
+
+/// What the chat feed shows. `Default` = every chat message, no ping, no callout — the behaviour of
+/// the feed before the filters existed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatFilter {
+    /// Free text over the message body, matched folded (see `fold`).
+    pub q: String,
+    /// Author toon handles; empty = every author.
+    pub players: Vec<String>,
+    /// `0` blue / `1` red; `None` = both teams.
+    pub team: Option<i64>,
+    /// Recipient as `target` reads it (`0` all, `1` allies, `4` obs); `None` = any recipient.
+    pub recipient: Option<i64>,
+    pub pings: bool,
+    pub announces: bool,
+}
+
+impl ChatFilter {
+    /// Is the feed narrowed down? Drives the "showing N of M" counter, so that the operator always
+    /// sees what a filter is hiding.
+    pub fn narrows(&self) -> bool {
+        !self.q.trim().is_empty()
+            || !self.players.is_empty()
+            || self.team.is_some()
+            || self.recipient.is_some()
+    }
+}
+
+/// Does a message of `match.messages` pass `f`?
+///
+/// A text search hides pings and callouts on purpose: they carry no text, so keeping them would put
+/// lines that cannot match in the middle of the results.
+pub fn chat_matches(msg: &Value, f: &ChatFilter) -> bool {
+    let ty = get(msg, "type");
+    let kind = num_eq(ty, MSG_CHAT)
+        || (f.pings && num_eq(ty, MSG_PING))
+        || (f.announces && num_eq(ty, MSG_ANNOUNCE));
+    if !kind {
+        return false;
+    }
+    if f.team.is_some_and(|t| !is_num(get(msg, "team"), t as f64)) {
+        return false;
+    }
+    if !f.players.is_empty() {
+        let who = text(get(msg, "player")).unwrap_or("");
+        if !f.players.iter().any(|p| p == who) {
+            return false;
+        }
+    }
+    if f.recipient
+        .is_some_and(|r| !is_num(get(msg, "recipient"), r as f64))
+    {
+        return false;
+    }
+    let q = f.q.trim();
+    if q.is_empty() {
+        return true;
+    }
+    let needle = fold(q);
+    text(get(msg, "text")).is_some_and(|t| fold(t).contains(&needle))
+}
+
+/// The messages `f` shows, in game order.
+pub fn chat_shown<'a>(messages: &'a Value, f: &ChatFilter) -> Vec<&'a Value> {
+    let mut shown: Vec<&Value> = arr(messages)
+        .iter()
+        .filter(|m| chat_matches(m, f))
+        .collect();
+    shown.sort_by(|a, b| num(get(a, "loop")).total_cmp(&num(get(b, "loop"))));
+    shown
+}
+
+/// One transcript line: `[12:04] Player (Samuro): text`. A ping or a callout has no text, so its
+/// label stands in, in brackets.
+fn transcript_line(msg: &Value, players: &Value) -> String {
+    let toon = text(get(msg, "player")).unwrap_or("");
+    let p = get(players, toon);
+    let name = text(get(p, "name")).unwrap_or(toon);
+    let hero = text(get(p, "hero")).unwrap_or("");
+    let who = if hero.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name} ({hero})")
+    };
+    let ty = get(msg, "type");
+    let body = if num_eq(ty, MSG_CHAT) {
+        text(get(msg, "text")).unwrap_or("").to_string()
+    } else if num_eq(ty, MSG_PING) {
+        let to = target(get(msg, "recipient")).unwrap_or("");
+        format!("[{}]", format!("ping {to}").trim())
+    } else {
+        format!("[{}]", announce_label(get(msg, "announcement")))
+    };
+    format!("[{}] {who}: {body}", fmt_clock(num(get(msg, "time"))))
+}
+
+/// The shown messages as a transcript to paste elsewhere (Discord, a forum, a ticket).
+///
+/// `header` is the one context line (map, date, counts) the lines alone do not carry. The Markdown
+/// form puts the lines in a fenced block: chat is full of `*`, `_`, `#` and `>`, which a renderer
+/// would otherwise eat, and a fence also keeps the clock column aligned.
+pub fn chat_transcript(
+    messages: &Value,
+    players: &Value,
+    f: &ChatFilter,
+    header: &str,
+    markdown: bool,
+) -> String {
+    let lines: Vec<String> = chat_shown(messages, f)
+        .into_iter()
+        .map(|m| transcript_line(m, players))
+        .collect();
+    let body = lines.join("\n");
+    match markdown {
+        true if header.is_empty() => format!("```\n{body}\n```\n"),
+        true => format!("**{header}**\n\n```\n{body}\n```\n"),
+        false if header.is_empty() => format!("{body}\n"),
+        false => format!("{header}\n\n{body}\n"),
+    }
+}
+
 /// `type` of a message equals `n`.
 pub fn num_eq(v: &Value, n: i64) -> bool {
     is_num(v, n as f64)
@@ -734,5 +930,162 @@ mod tests {
     fn assists_fall_back_to_takedowns_only_when_missing() {
         assert_eq!(assists(&json!({"Assists": 0, "Takedowns": 5})), 0.0);
         assert_eq!(assists(&json!({"Takedowns": 5})), 5.0);
+    }
+
+    /// Blue "Zapomniałem" (t1) and red "Kid" (t2) talk; a ping, a callout and a silent player.
+    fn msgs() -> Value {
+        json!([
+            {"type": 0.0, "player": "t1", "team": 0.0, "recipient": 0.0, "loop": 300.0, "time": 18.0, "text": "lets do 4-1 ?"},
+            {"type": 1.0, "player": "t2", "team": 1.0, "recipient": 1.0, "loop": 400.0, "time": 24.0},
+            {"type": 0.0, "player": "t2", "team": 1.0, "recipient": 1.0, "loop": 500.0, "time": 30.0, "text": "I,M OFFLANE"},
+            {"type": 5.0, "player": "t1", "team": 0.0, "loop": 600.0, "time": 36.0, "announcement": {"Vitals": {}}},
+            {"type": 0.0, "player": "t1", "team": 0.0, "recipient": 0.0, "loop": 200.0, "time": 12.0, "text": "déjà vu"}
+        ])
+    }
+
+    fn roster() -> Value {
+        json!({
+            "t1": {"name": "Zapomniałem", "hero": "Tassadar"},
+            "t2": {"name": "Kid", "hero": "Alarak"}
+        })
+    }
+
+    #[test]
+    fn chat_counts_only_real_messages_and_only_speakers() {
+        let m = msgs();
+        assert_eq!(chat_count(&m), 3);
+        let by = chat_counts_by_toon(&m);
+        assert_eq!(by.get("t1"), Some(&2));
+        assert_eq!(by.get("t2"), Some(&1));
+        // the silent player and the ping-only author get no entry at all
+        assert_eq!(by.get("t3"), None);
+        assert_eq!(by.len(), 2);
+        assert_eq!(chat_count(&Value::Null), 0);
+        assert!(chat_counts_by_toon(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn folding_ignores_case_and_accents() {
+        assert_eq!(fold("Déjà Vu"), "deja vu");
+        // a stroke letter is not an accent for NFD, but a searcher types it as a plain `l`
+        assert_eq!(fold("Zapomniałem"), "zapomnialem");
+        assert_eq!(fold("Grüße"), "grusse");
+        assert_eq!(fold("Ørn"), "orn");
+        // anything else is left alone, Cyrillic and CJK included
+        assert_eq!(fold("Привет"), "привет");
+    }
+
+    #[test]
+    fn the_default_filter_is_todays_feed() {
+        let m = msgs();
+        let f = ChatFilter::default();
+        assert!(!f.narrows());
+        // chat only, in game order, pings and callouts left out
+        let shown = chat_shown(&m, &f);
+        assert_eq!(
+            shown
+                .iter()
+                .map(|x| text(get(x, "text")).unwrap_or(""))
+                .collect::<Vec<_>>(),
+            ["déjà vu", "lets do 4-1 ?", "I,M OFFLANE"]
+        );
+    }
+
+    #[test]
+    fn pings_and_callouts_join_only_when_asked() {
+        let m = msgs();
+        let f = ChatFilter {
+            pings: true,
+            announces: true,
+            ..Default::default()
+        };
+        assert_eq!(chat_shown(&m, &f).len(), 5);
+        // enabling them is not a filter: the counter stays quiet
+        assert!(!f.narrows());
+    }
+
+    #[test]
+    fn team_player_and_recipient_narrow_the_feed() {
+        let m = msgs();
+        let team = ChatFilter {
+            team: Some(1),
+            ..Default::default()
+        };
+        assert_eq!(chat_shown(&m, &team).len(), 1);
+        assert!(team.narrows());
+        let who = ChatFilter {
+            players: vec!["t1".into()],
+            ..Default::default()
+        };
+        assert_eq!(chat_shown(&m, &who).len(), 2);
+        let allies = ChatFilter {
+            recipient: Some(1),
+            ..Default::default()
+        };
+        assert_eq!(chat_shown(&m, &allies).len(), 1);
+        // a player who said nothing hides everything rather than showing everything
+        let nobody = ChatFilter {
+            players: vec!["t3".into()],
+            ..Default::default()
+        };
+        assert!(chat_shown(&m, &nobody).is_empty());
+    }
+
+    #[test]
+    fn search_ignores_case_and_accents_and_drops_textless_lines() {
+        let m = msgs();
+        let f = |q: &str| ChatFilter {
+            q: q.into(),
+            pings: true,
+            announces: true,
+            ..Default::default()
+        };
+        assert_eq!(chat_shown(&m, &f("DEJA")).len(), 1);
+        assert_eq!(chat_shown(&m, &f("offlane")).len(), 1);
+        assert_eq!(chat_shown(&m, &f("nothing here")).len(), 0);
+        // a ping has no text: a search must not keep it just because pings are on
+        assert_eq!(chat_shown(&m, &f("")).len(), 5);
+        assert_eq!(
+            chat_shown(&m, &f("4-1"))
+                .iter()
+                .map(|x| num(get(x, "loop")))
+                .collect::<Vec<_>>(),
+            [300.0]
+        );
+        // blanks only are not a search
+        assert!(!f("   ").narrows());
+        assert_eq!(chat_shown(&m, &f("   ")).len(), 5);
+    }
+
+    #[test]
+    fn the_transcript_is_paste_ready() {
+        let (m, r) = (msgs(), roster());
+        let f = ChatFilter {
+            pings: true,
+            announces: true,
+            ..Default::default()
+        };
+        let plain = chat_transcript(&m, &r, &f, "Volskaya Foundry", false);
+        let lines: Vec<&str> = plain.lines().collect();
+        assert_eq!(lines[0], "Volskaya Foundry");
+        assert_eq!(lines[1], "");
+        assert_eq!(lines[2], "[0:12] Zapomniałem (Tassadar): déjà vu");
+        assert_eq!(lines[3], "[0:18] Zapomniałem (Tassadar): lets do 4-1 ?");
+        // a ping and a callout show their label instead of a body
+        assert_eq!(lines[4], "[0:24] Kid (Alarak): [ping allies]");
+        assert_eq!(
+            lines[6],
+            "[0:36] Zapomniałem (Tassadar): [vitals callout (help)]"
+        );
+        // Markdown fences the lines so the chat is not re-interpreted
+        let md = chat_transcript(&m, &r, &f, "Volskaya Foundry", true);
+        assert!(md.starts_with("**Volskaya Foundry**\n\n```\n"));
+        assert!(md.ends_with("```\n"));
+        // an unknown author falls back to the toon handle, never to an empty name
+        let orphan = json!([{"type": 0.0, "player": "t9", "team": 0.0, "loop": 1.0, "time": 0.0, "text": "hi"}]);
+        assert_eq!(
+            chat_transcript(&orphan, &r, &ChatFilter::default(), "", false).trim(),
+            "[0:00] t9: hi"
+        );
     }
 }

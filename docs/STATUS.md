@@ -1,5 +1,80 @@
 # STATUS — read first, update last
 
+## Match chat — discoverability, filters and exports (2026-11-30, branch `feat/chat-visibility`)
+
+Spec `docs/specs/2026-11-30-chat-visibility-design.md`, written from the real code plus an
+exploration of `hotsreplay.com` (a chat-first replay viewer: per-player counts with click-to-filter,
+Markdown/image/share exports, a report-letter generator, AI translation; **no in-app social layer**,
+so nothing there argues for comments or a community feed in a single-operator app). The operator
+approved tiers 0–2; **tier 3 is deferred**, see below.
+
+Shipped (front-end only, no contract beyond `08-frontend.md`): a **sticky section bar** on
+`/match/:id` — the page was the only dossier without one, which is what buried the chat as section
+09 of 11 — with a `Chat (N)` chip; a `Chat` message count in the match header; a `💬 N` badge on each
+scoreboard row of a player who spoke, which opens the feed filtered on them; chat **search**
+(case/accent-insensitive, stroke letters folded), **player / team / recipient chips** with counts,
+a `shown / total` counter and `reset filters`; **Copy text** and **Copy Markdown** of the shown
+messages; and a message's **clock as a button** that shows that moment in the Replay 2D tab
+(`Replay2D`/`Viewer` gained an optional `seek` signal, cleared once honoured — default behaviour
+unchanged). Two honest empty states, one of which names the discarded observer messages.
+
+Pure rules and tests in `core/matchdetail.rs` (`chat_count`, `chat_counts_by_toon`, `fold`,
+`ChatFilter`, `chat_matches`, `chat_shown`, `chat_transcript`). `reportexport::deaccent` became
+`pub` and is unchanged; `fold` adds the stroke letters NFD does not decompose, so export slugs keep
+their current output.
+
+**Checks run**: `cargo fmt --all -- --check` green; `cargo clippy -p storm-web-core --all-targets
+-- -D warnings` green; `cargo clippy -p storm-web-app --target wasm32-unknown-unknown --all-targets
+-- -D warnings` green (test targets compiled too); `cargo test` in `web-rs` **219 passed, 0 failed**
+(216 core, including 6 new chat cases, + 3 overlay wire).
+**Not run, and why**: `trunk build --release` and therefore the **bundle size budget** — `trunk`
+could not be installed, `index.crates.io` is unreachable from this machine (`rustup target add
+wasm32-unknown-unknown` did work). **No browser check on real data**: the `.cjs` Playwright
+harnesses need a release bundle. Both are required by `10-developpement.md` for a front-end change,
+so this is **not "done"** until they are run where the toolchain exists. `cargo test --workspace`
+in `web-rs` fails natively on `storm_web_core::net` for `app`/`sources` — pre-existing (those
+crates are wasm-only), unrelated to this branch.
+
+**Tier 3 — shipped in the same branch** (migration `0025_match_messages`, `GET /api/chat`, `/chat`
+page in the **Stats** nav group, hit → `/match/:id#msg-<loop>`), with **one decision left to the
+operator**: how to index the search. Details below.
+
+- The table is a derived read table (no `PARSER_VERSION` bump), fed by `project::index_messages` and
+  backfilled by the migration. **Backfill verified**: expected 221 = actual 221 rows, 0 mismatched
+  matches, after a clean re-apply at server startup on the dev Postgres. An earlier 6-row disagreement
+  was two matches left by a *failed* run of the new test, not a migration bug.
+- **`pg_trgm` is NOT used**, and neither is `unaccent`: migration 0011 already records that these
+  migrations run at startup against the box's shared Postgres — now also the standalone app's
+  embedded one — where `CREATE EXTENSION` needs rights the server does not have. The 2026-09-08
+  part-D spec assumed otherwise. So `chat_fold` spells the accent fold out with `translate`/`replace`
+  (verified identical to the front-end's `core::matchdetail::fold`) and lives in a STORED generated
+  column, `text_fold`; its migration number is 0025, not the 0010 that spec proposed (taken by
+  scouting).
+- **Budget not met for every query shape, and the relaxed budget was accepted** (operator,
+  2026-12-01, option A: ship the substring scan). On a synthetic archive of the real shape (3,330
+  games / 119,021 messages): `q=gg` p95 91.7 ms, `q=deja` 95.1 ms, `q=gg&player=…` 8.0 ms — but
+  `q=report him` 205.8 ms and a no-hit needle 265.0 ms. Cost grows with the needle length, not the
+  hit count. An index was **not** bought, because it only attacks the PostgreSQL share (15–30 ms of
+  a 200–265 ms request) and the rest is unexplained; B (tsvector, no extension, loses substring) and
+  C (`pg_trgm`, needs the extension on the box *and* in the standalone app) stay on the table.
+- **Unexplained, not diagnosed**: the same statement is 15–37 ms inside PostgreSQL and 18–37 ms
+  through the axum stack in-process, so the 200–265 ms over HTTP is not accounted for by the query.
+  Worth a look before accepting option A.
+
+**Checks for tier 3**: `cargo +nightly test -p storm-codex-server chat_search` green (a new
+integration test covering the grouping, the context lines, `X-Total-Count`, every filter, paging,
+accent-insensitivity and the two 400s); the migration applied twice from scratch. **`cargo clippy`
+could not run on the root workspace**: sqlx 0.9 requires rustc ≥ 1.94 and this machine's stable is
+1.91, so the server was checked with `cargo +nightly check` (nightly 1.100) instead — CI's stable
+clippy has not seen this code.
+
+**Next step on this route**: diagnose that gap — time the handler's `fetch_one` against the total
+request time. If the query call is ~200 ms the cost is the round trip; if it is ~20 ms it is in the
+axum or response path, where no index helps. The accepted budget is conditional on that diagnosis
+happening before any index is added.
+**Still owed by the operator**: the four policy questions at the end of the dated spec (observer
+messages, chat in exported images, the evidence/report letter, translation).
+
 ## Fix — `initdb` fails under an accented Windows profile (2026-11-30)
 
 Field report, clean install of desktop v0.1.7 under `C:\Users\Stéphanie`: the app refused to start
@@ -1824,7 +1899,11 @@ a design decision is approved before coding).
 - `docs/specs/2026-09-08-chat-de-match-design.md` — 4 parts: chat ↔ 2D viewer link (the
   pings' `point{x,y}` have always been decoded and never shown), search and
   filters, game context in the feed, cross-match search (migration `0010 match_messages`
-  + `pg_trgm`, route `GET /api/chat`).
+  + `pg_trgm`, route `GET /api/chat`). **Partly superseded on 2026-11-30**: its part B (search and
+  filters) and part A1 (message → 2D viewer) shipped through
+  `docs/specs/2026-11-30-chat-visibility-design.md`; A2 stays unproven, part C untouched, part D
+  deferred. Its file references (React, vitest, TanStack) and its migration number are stale —
+  re-issue it before implementing what is left.
 - **Open questions** listed at the end of each spec (privacy of the static sharing, observer
   messages discarded by the parser).
 
