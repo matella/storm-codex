@@ -2,7 +2,11 @@
 # Vendors the self-hosted app fonts and regenerates web-rs/app/fonts.css.
 #
 #   sh scripts/vendor-fonts.sh            download missing files, verify every checksum, regenerate fonts.css
-#   sh scripts/vendor-fonts.sh --update   same, but (re)write fonts/SHA256SUMS from what is on disk
+#   sh scripts/vendor-fonts.sh --update   same, but re-fetch any file whose pin changed in the table and
+#                                         (re)write fonts/SHA256SUMS (hashes of what is on disk) and fonts/SOURCES (pins)
+#
+# Plain mode makes no request when every file is present, and fails when a table pin differs from the
+# one recorded in fonts/SOURCES (a version bump needs --update, it can never pass silently).
 #
 # fonts.css is generated from the table below: edit the table, never the CSS.
 # Adding a script is a data change: add rows (and a range) here and run the script.
@@ -16,6 +20,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DIR="$ROOT/web-rs/app/fonts"
 CSS="$ROOT/web-rs/app/fonts.css"
 SUMS="$DIR/SHA256SUMS"
+SRCS="$DIR/SOURCES"
 CDN="https://cdn.jsdelivr.net/fontsource/fonts"
 
 UPDATE=0
@@ -60,33 +65,47 @@ sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' '
 mkdir -p "$DIR"
 FILES=$(printf '%s\n' "$TABLE" | awk -F'|' '{print $4}' | sort -u)
 
-# 1. Download the vendored files that are missing.
-printf '%s\n' "$TABLE" | awk -F'|' '$5 != "-" {print $4 "|" $5}' | sort -u | while IFS='|' read -r file src; do
-  [ -f "$DIR/$file" ] && continue
+# Unique (file|source) rows of the vendored (non-"-") faces.
+VENDORED=$(printf '%s\n' "$TABLE" | awk -F'|' '$5 != "-" {print $4 "|" $5}' | sort -u)
+# recorded SOURCES entry for a file, empty when none
+recorded() { if [ -f "$SRCS" ]; then awk -v f="$1" '$1 == f {print $2}' "$SRCS"; fi; }
+
+# 1. Download the vendored files that are missing. A file whose pin changed in the table is only
+# re-fetched with --update; plain mode reports it in step 2 instead of passing silently.
+printf '%s\n' "$VENDORED" | while IFS='|' read -r file src; do
+  if [ -f "$DIR/$file" ]; then
+    if [ "$UPDATE" -eq 1 ] && [ "$(recorded "$file")" != "$src" ]; then rm -f "$DIR/$file"; else continue; fi
+  fi
   font=${src%%/*}
   rest=${src#*/}
-  echo "fetch $file"
+  echo "fetch $file ($src)"
   curl -fsSL --retry 3 -o "$DIR/$file.tmp" "$CDN/$font/$rest.woff2"
   mv "$DIR/$file.tmp" "$DIR/$file"
 done
 
-# 2. Verify (or, with --update, write) the manifest.
+# 2. Verify (or, with --update, write) the manifests.
 if [ "$UPDATE" -eq 1 ]; then
   for f in $FILES; do
     [ -f "$DIR/$f" ] || { echo "missing $f" >&2; exit 1; }
     printf '%s  %s\n' "$(sha "$DIR/$f")" "$f"
   done > "$SUMS.tmp"
+  printf '%s\n' "$VENDORED" | tr '|' ' ' > "$SRCS.tmp"
   mv "$SUMS.tmp" "$SUMS"
-  echo "SHA256SUMS written"
+  mv "$SRCS.tmp" "$SRCS"
+  echo "SHA256SUMS and SOURCES written"
 else
   [ -f "$SUMS" ] || { echo "no $SUMS: run with --update once" >&2; exit 1; }
+  printf '%s\n' "$VENDORED" | while IFS='|' read -r file src; do
+    rec=$(recorded "$file")
+    [ "$rec" = "$src" ] || { echo "FAIL $file: table pins ${src}, SOURCES records ${rec:-nothing} (run with --update to re-fetch)" >&2; exit 1; }
+  done
   for f in $FILES; do
     want=$(awk -v f="$f" '$2 == f {print $1}' "$SUMS")
     [ -n "$want" ] || { echo "FAIL $f not in SHA256SUMS" >&2; exit 1; }
     [ -f "$DIR/$f" ] || { echo "FAIL $f missing" >&2; exit 1; }
     [ "$(sha "$DIR/$f")" = "$want" ] || { echo "FAIL checksum mismatch: $f" >&2; exit 1; }
   done
-  echo "checksums OK"
+  echo "checksums and pins OK"
 fi
 
 # 3. Regenerate fonts.css.

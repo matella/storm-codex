@@ -497,10 +497,17 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   (accepted, not a defect). Seven files (46,084 bytes) from Fontsource 5.3.0 (the release Fontsource metadata calls
   noto-sans v42, oswald v57, jetbrains-mono v24), SIL OFL, served by jsDelivr only at vendoring time.
   **`fonts.css` is generated** by `sh scripts/vendor-fonts.sh` from a (family, weight, subset, file, source) table in the
-  script: edit the table, never the CSS. The script fetches any missing pinned file, fails hard on a mismatch against
-  `fonts/SHA256SUMS` (`--update` rewrites the manifest after a deliberate version bump), and rewrites the CSS
-  deterministically (a second run is byte-identical). Adding a script is a data change: new rows, a range, a run.
-  `app/fonts/` goes from 192,212 to 240,710 bytes of files (`du`: 220 kB to 280 kB, the manifest included). **The bundle
+  script: edit the table, never the CSS. The script fetches any missing pinned file and fails hard on a checksum mismatch
+  against `fonts/SHA256SUMS`, or when a table pin differs from the one recorded in `fonts/SOURCES` (so a version bump can
+  never pass silently: plain mode fails naming the file and both pins). `--update` is the bump workflow: it re-fetches
+  every file whose pin changed, then rewrites both manifests. It makes no request when every file is present (CI relies on
+  that), and rewrites the CSS deterministically (a second run is byte-identical). Adding a script is a data change: new
+  rows, a range, a run. **Provenance gap**: the 16 latin and latin-ext files have no upstream in the script (source `-`),
+  so their `SHA256SUMS` entries only detect drift (`--update` blesses whatever is on disk) and a deleted latin file is
+  reported missing, not restored. **CI** (the `web-rs` job) runs the script, then `git diff --exit-code web-rs/app`, so a
+  hand-edited `fonts.css` or a swapped woff2 fails the build.
+  `app/fonts/` holds 192,212 bytes of font files before and 238,296 after (+46,084). With the two manifests
+  (`SHA256SUMS` 2,414 bytes, `SOURCES` 512) the directory is 241,222 bytes (`du`: 280 kB). **The bundle
   figure is unchanged**: `scripts/check-web-rs-size.sh` sums only the top-level files of `dist/app` and the fonts sit in
   the `fonts/` subdirectory copied by Trunk's `copy-dir`, so they are outside the size gate (only the CSS rules count, a few
   hundred bytes). That loop must stay top-level-only.

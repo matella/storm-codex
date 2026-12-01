@@ -149,6 +149,10 @@ jobs:
           web-rs/app/src web-rs/core/src web-rs/sources/src web-rs/overlay/src
           --catalog web-rs/core/i18n/en.json --translation web-rs/app/i18n/fr.json
           --allowlist web-rs/i18n-allowlist.txt
+      - name: fonts (checksums and pins verified, fonts.css is generated)
+        run: |
+          sh scripts/vendor-fonts.sh
+          git diff --exit-code web-rs/app
       - name: "clippy (native, core)"
         run: cargo clippy --all-targets -- -D warnings
         working-directory: web-rs
