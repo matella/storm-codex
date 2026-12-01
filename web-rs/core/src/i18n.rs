@@ -15,6 +15,10 @@ use std::sync::OnceLock;
 pub enum Locale {
     En,
     Fr,
+    /// Pseudo-English for manual layout checks (`scripts/gen-pseudo-locale.py`). The variant does not exist in a
+    /// release build, so release code cannot name it, resolve `?lang=qps` to it or offer it in the chip.
+    #[cfg(debug_assertions)]
+    Qps,
 }
 
 /// The locales a release build ships.
@@ -26,6 +30,8 @@ impl Locale {
         match self {
             Locale::En => "en",
             Locale::Fr => "fr",
+            #[cfg(debug_assertions)]
+            Locale::Qps => "qps",
         }
     }
 
@@ -34,6 +40,9 @@ impl Locale {
         match self {
             Locale::En => "en-GB",
             Locale::Fr => "fr-FR",
+            // Pseudo-English: a real tag keeps number and date formatting sane.
+            #[cfg(debug_assertions)]
+            Locale::Qps => "en-GB",
         }
     }
 }
@@ -177,6 +186,8 @@ pub fn plural(n: i64, locale: Locale) -> &'static str {
     let one = match locale {
         Locale::En => n == 1,
         Locale::Fr => n == 0 || n == 1,
+        #[cfg(debug_assertions)]
+        Locale::Qps => n == 1,
     };
     if one {
         "one"
@@ -266,7 +277,16 @@ pub fn href_without_lang(href: &str) -> Option<String> {
     Some(out)
 }
 
-/// The locales this build can load. A release ships `RELEASE_LOCALES`; debug-only locales extend this later.
+/// The locales this build can load: `RELEASE_LOCALES`, plus the `qps` pseudo-locale in a debug build.
+/// `manifest.json` describes a release and stays bound to `RELEASE_LOCALES`, not to this.
+#[cfg(debug_assertions)]
+pub fn shipped() -> &'static [Locale] {
+    const DEBUG_LOCALES: &[Locale] = &[Locale::En, Locale::Fr, Locale::Qps];
+    DEBUG_LOCALES
+}
+
+/// The locales this build can load: exactly `RELEASE_LOCALES`.
+#[cfg(not(debug_assertions))]
 pub fn shipped() -> &'static [Locale] {
     RELEASE_LOCALES
 }
@@ -519,6 +539,32 @@ mod tests {
     fn a_locale_not_shipped_is_refused() {
         // D8: a locale with no catalog is never offered, and never accepted either
         assert_eq!(resolve_locale("?lang=fr", None, &[Locale::En]), Locale::En);
+    }
+
+    #[test]
+    fn qps_is_refused_against_the_release_locales() {
+        // What a release build resolves against: the pseudo-locale cannot be selected by URL or by storage
+        assert_eq!(
+            resolve_locale("?lang=qps", None, RELEASE_LOCALES),
+            Locale::En
+        );
+        assert_eq!(resolve_locale("", Some("qps"), RELEASE_LOCALES), Locale::En);
+        assert_eq!(
+            resolve_locale("?lang=qps&x=1", Some("fr"), RELEASE_LOCALES),
+            Locale::Fr
+        );
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn qps_is_a_debug_locale_with_an_english_format_tag() {
+        assert_eq!(Locale::Qps.code(), "qps");
+        assert_eq!(Locale::Qps.bcp47(), "en-GB");
+        assert_eq!(plural(1, Locale::Qps), "one");
+        assert_eq!(plural(0, Locale::Qps), "other");
+        assert!(shipped().contains(&Locale::Qps));
+        assert_eq!(resolve_locale("?lang=qps", None, shipped()), Locale::Qps);
+        assert!(RELEASE_LOCALES.iter().all(|l| *l != Locale::Qps));
     }
 
     #[test]

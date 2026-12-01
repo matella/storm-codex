@@ -459,6 +459,18 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   `en.json` absent from `fr.json`; (4) a stale work-queue allowlist entry, one that matches no scanned file or only files with no prose literal left (the line must be deleted, which is what makes the queue shrink). A scan directory that is missing, or a scan that finds no `.rs` file, is also an error. The key check sees only literal keys: a key held in a variable is invisible to it. There
   is no browser job in CI, so this static scan is the proof that every string goes through a catalog.
   The committed prose baseline is `web-rs/tests/prose-baseline.txt` (2,451 strings, captured before the catalog layer).
+- **Pseudo-locale `qps`** (debug only). `python3 scripts/gen-pseudo-locale.py` writes `web-rs/app/i18n/qps.json` from `en.json`:
+  ASCII letters outside `{placeholders}` become accented look-alikes, the text is padded by about 30% with repeated vowels
+  (French runs 15-20% longer) and wrapped in brackets. It exists for a **manual layout check before a real language ships**:
+  a clipped bracket shows truncation, an unaccented glyph shows a string that bypasses the catalog, a stretched label shows a
+  hardcoded width. Placeholders are kept byte for byte so runtime substitution still works. The output is git-ignored and never
+  committed; the `pseudo-locale generator` CI step runs `python3 -m unittest discover -s scripts -p 'test_gen_pseudo_locale.py'`.
+  The `Locale::Qps` variant exists only under `#[cfg(debug_assertions)]` (code `qps`, BCP 47 `en-GB`), so a release build cannot
+  name it. **`shipped()` therefore differs by profile**: `RELEASE_LOCALES` in release, `RELEASE_LOCALES` plus `Qps` in debug
+  (which puts a `QPS` button in the language chip). `manifest.json` and its test stay bound to `RELEASE_LOCALES`, because the
+  manifest describes what a release ships. `resolve_locale` matches against the shipped slice, so `?lang=qps` falls back to English
+  in release. Trunk's `copy-dir` copies the whole `i18n/` folder, so delete a generated `qps.json` before building a release by hand
+  (CI builds from a clean checkout, where it does not exist); the file is inert without the variant but is not meant to ship.
 - **Allowlist** (`web-rs/i18n-allowlist.txt`). One path prefix per line, each with a comment naming its area; a file matching
   no entry is linted. It has two sections. **Permanent** entries are files that hold data or developer-facing text, not UI
   copy (`core/src/sanitize.rs`, `app/src/card.rs`, `core/src/i18n.rs`), tagged `@permanent` before the comment: they are never extracted and never reported stale. The **work queue** is every

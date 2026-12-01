@@ -32,6 +32,8 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_release_notes.py'
       - name: prose scanner (scripts/prose-scan.py)
         run: python3 -m unittest discover -s scripts -p 'test_prose_scan.py'
+      - name: pseudo-locale generator (scripts/gen-pseudo-locale.py)
+        run: python3 -m unittest discover -s scripts -p 'test_gen_pseudo_locale.py'
       - name: existing migrations unchanged
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
