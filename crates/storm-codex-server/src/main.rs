@@ -1566,7 +1566,7 @@ pub(crate) mod api_tests {
 
         // the search ignores case and accents (`chat_fold`, the same mapping as the front-end's
         // `core::matchdetail::fold`); an author filter, a mode and a date range each narrow it
-        for (query, expected) in [
+        for (case, (query, expected)) in [
             (format!("q=NEEDLE-{u}"), 2),
             (format!("q=deja-{u}"), 2),
             (format!("q=DÉJÀ-{u}"), 2),
@@ -1576,12 +1576,15 @@ pub(crate) mod api_tests {
             (format!("q=needle-{u}&from=2026-03-02"), 1),
             (format!("q=needle-{u}&to=2026-03-02"), 1),
             (format!("q=needle-{u}&limit=1"), 1),
-        ] {
-            let hits = json_body(ask(query.clone()).await).await;
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let hits = json_body(ask(query).await).await;
             assert_eq!(
                 hits.as_array().unwrap().len(),
                 expected,
-                "unexpected result count for {query}"
+                "unexpected result count for case {case}"
             );
         }
         // `limit` pages but never changes the total
@@ -1602,8 +1605,8 @@ pub(crate) mod api_tests {
 
         // a one-character search and a malformed date are refused by name, not by a 500
         for (query, param) in [
-            (format!("q=n"), "q"),
-            (format!("q=needle&from=soon"), "from"),
+            ("q=n".to_string(), "q"),
+            ("q=needle&from=soon".to_string(), "from"),
         ] {
             let resp = ask(query).await;
             assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
