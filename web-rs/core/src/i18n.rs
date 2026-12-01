@@ -557,6 +557,19 @@ mod tests {
 
     #[cfg(debug_assertions)]
     #[test]
+    fn debug_shipped_is_a_superset_of_the_release_locales() {
+        // DEBUG_LOCALES is written by hand; this catches it drifting from RELEASE_LOCALES.
+        assert!(RELEASE_LOCALES.iter().all(|l| shipped().contains(l)));
+    }
+
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn release_shipped_is_exactly_the_release_locales() {
+        assert_eq!(shipped(), RELEASE_LOCALES);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
     fn qps_is_a_debug_locale_with_an_english_format_tag() {
         assert_eq!(Locale::Qps.code(), "qps");
         assert_eq!(Locale::Qps.bcp47(), "en-GB");

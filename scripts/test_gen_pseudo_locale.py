@@ -1,5 +1,6 @@
 """Tests for scripts/gen-pseudo-locale.py. Run: python3 -m unittest discover -s scripts -p 'test_gen_pseudo_locale.py'"""
 
+import collections
 import importlib.util
 import json
 import re
@@ -56,6 +57,33 @@ class TestPseudo(unittest.TestCase):
             self.assertEqual(list(out), ["a", "b"])
             self.assertIn("{count}", out["b"])
             self.assertEqual(json.loads(src.read_text())["a"], "Heroes")
+
+    def test_edge_shapes_keep_their_placeholders(self):
+        # Expected pieces are written out by hand, so they do not share the generator's regex.
+        for src, kept in [
+            ("{a}{b}", ["{a}{b}"]),
+            ("Hello {x}", ["{x}"]),
+            ("{}", ["{}"]),
+            ("{{x}}", ["{{x}}"]),
+            ("{count} of {map}", ["{count}", "{map}"]),
+        ]:
+            out = gen.pseudo(src)
+            for piece in kept:
+                self.assertIn(piece, out, src)
+        # An unmatched brace is not a placeholder: it stays a character and the letters after it are accented.
+        out = gen.pseudo("{abc")
+        self.assertTrue(out.startswith("[{") and "abc" not in out, out)
+
+    def test_real_catalog_placeholders_are_preserved_as_a_multiset(self):
+        # An independent, deliberately simple extraction over the real data: a wrong generator regex cannot pass it.
+        simple = re.compile(r"\{\w*\}")
+        en = json.loads((Path(__file__).resolve().parent.parent / "web-rs/core/i18n/en.json").read_text())
+        found = 0
+        for key, value in en.items():
+            want = collections.Counter(simple.findall(value))
+            found += sum(want.values())
+            self.assertEqual(collections.Counter(simple.findall(gen.pseudo(value))), want, key)
+        self.assertGreater(found, 0)
 
     def test_generated_catalog_covers_the_real_english_keys(self):
         en = Path(__file__).resolve().parent.parent / "web-rs/core/i18n/en.json"
