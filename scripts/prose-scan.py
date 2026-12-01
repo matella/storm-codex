@@ -217,6 +217,21 @@ def _walk(toks):
         yield idx, kind, text, any(f[0] for f in stack), any(f[1] for f in stack)
 
 
+_LANG_TAG = re.compile(r"[a-z]{2,3}-[A-Z]{2}")
+LANG_TAG_HOME = "core/src/i18n.rs"  # the one file that defines BCP 47 tags (Locale::bcp47) and tests them
+
+
+def language_tags(path) -> list[str]:
+    """String literals that are exactly a BCP 47 language-region tag (`en-GB`), outside `#[cfg(test)]` blocks.
+
+    Comments are not tokens, so a tag in a doc comment is not reported. Only a whole literal matches, so
+    prose that merely mentions a tag does not.
+    """
+    toks = list(_tokenize(Path(path).read_text(encoding="utf-8")))
+    return [text for _i, kind, text, _s, in_test in _walk(toks)
+            if kind == "str" and not in_test and _LANG_TAG.fullmatch(text)]
+
+
 def literals(path) -> list[str]:
     """Prose string literals of one Rust file, in source order (duplicates kept)."""
     toks = list(_tokenize(Path(path).read_text(encoding="utf-8")))
@@ -283,13 +298,15 @@ def read_allowlist(path) -> list[tuple[str, bool]]:
 
 
 def lint(dirs, catalog, translation, allowlist) -> tuple[int, list[str]]:
-    """Run the four independent i18n checks; returns (exit code, messages). Never stops at the first.
+    """Run the five independent i18n checks; returns (exit code, messages). Never stops at the first.
 
     1. A prose literal in a source file that matches no allowlist prefix (it is not wrapped in a lookup).
     2. A `t()`/`t_args()` key used in source (outside tests) that `catalog` (en.json) does not define.
     3. A key of `catalog` that `translation` (fr.json) does not define.
     4. A work-queue (non-permanent) allowlist entry that matches no scanned file, or only files with no
        prose literal left: the area is done, so the line must go. This is what makes the queue shrink.
+    5. A hardcoded BCP 47 tag (`"en-GB"`, `"fr-FR"`) in any scanned file but `core/src/i18n.rs`: formatting
+       must take its locale from `active().bcp47()`. Literals inside `#[cfg(test)]` blocks are ignored.
     Scan directories that are missing, or a scan that finds no file, are reported too.
     """
     messages: list[str] = []
@@ -311,6 +328,9 @@ def lint(dirs, catalog, translation, allowlist) -> tuple[int, list[str]]:
             for text in dict.fromkeys(found):  # unique per file, in source order
                 shown = text.replace("\n", "\\n")
                 messages.append(f"{name}: unwrapped string {shown!r}: wrap it in t()/t_args() or allowlist the file")
+        if not name.endswith(LANG_TAG_HOME):
+            for tag in dict.fromkeys(language_tags(path)):
+                messages.append(f"{name}: hardcoded locale tag {tag!r}: use active().bcp47()")
         for key in dict.fromkeys(catalog_keys(path)):
             if key not in en:
                 messages.append(f"{name}: key {key!r} is used but missing from {Path(catalog).as_posix()}")

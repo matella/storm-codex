@@ -447,8 +447,9 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   the UI. Set once: a language change reloads the page.
 - **Number, date and time formatting.** The `Intl` helpers in `web-rs/core/src/net.rs` (`fmt_n`, `fmt_time`, `hhmm`,
   `long_date`, `fmt_date_short`, `date_block`, the queue-panel day label) take their locale from `active().bcp47()`, so
-  formatting follows the language in force: English is `en-GB`, French `fr-FR`. `net.rs` holds no literal locale tag
-  (guard test `net_rs_holds_no_hardcoded_locale`, which reads the source because `net.rs` is wasm-only). **Behaviour change
+  formatting follows the language in force: English is `en-GB`, French `fr-FR`. No front-end file but `i18n.rs` holds a literal locale tag: `net.rs` and `export.rs` (the exported report's timestamp)
+  use `active().bcp47()`, and the i18n lint's fifth check enforces it across all four crates (a fast local guard test,
+  `net_rs_holds_no_hardcoded_locale`, also reads `net.rs`, which is wasm-only). **Behaviour change
   for existing English users:** numbers were previously always formatted `fr-FR` (a narrow no-break space as thousands
   separator, comma decimal, `1 234,5`) and times `fr-FR` while dates were `en-GB`, a mix inherited from the removed React
   front-end. English now gets `en-GB` throughout (`1,234.5`, comma grouping, point decimal). This is intended and
@@ -462,10 +463,10 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
 - **CI.** Two steps. The `prose scanner` step runs `python3 -m unittest discover -s scripts -p 'test_prose_scan.py'`.
   The `i18n lint` step (in the `web-rs` job, before the clippy and trunk steps, so it fails fast) runs `python3 scripts/prose-scan.py --mode lint` over
   `web-rs/{app,core,sources,overlay}/src` with `--catalog web-rs/core/i18n/en.json`, `--translation web-rs/app/i18n/fr.json`
-  and `--allowlist web-rs/i18n-allowlist.txt`. It runs four independent checks and reports every problem before exiting
+  and `--allowlist web-rs/i18n-allowlist.txt`. It runs five independent checks and reports every problem before exiting
   non-zero: (1) a prose literal in a file the allowlist does not cover (a user-visible string not wrapped in a lookup);
   (2) a `t("..")` / `t_args("..", ..)` key used in source (outside `#[cfg(test)]`) and absent from `en.json`; (3) a key of
-  `en.json` absent from `fr.json`; (4) a stale work-queue allowlist entry, one that matches no scanned file or only files with no prose literal left (the line must be deleted, which is what makes the queue shrink). A scan directory that is missing, or a scan that finds no `.rs` file, is also an error. The key check sees only literal keys: a key held in a variable is invisible to it. There
+  `en.json` absent from `fr.json`; (4) a stale work-queue allowlist entry, one that matches no scanned file or only files with no prose literal left (the line must be deleted, which is what makes the queue shrink); (5) a hardcoded BCP 47 tag (a string literal that is exactly `xx-XX`, such as `"en-GB"`) in any scanned file except `web-rs/core/src/i18n.rs`, which defines them: use `active().bcp47()`; comments, prose that merely mentions a tag and `#[cfg(test)]` blocks are ignored. A scan directory that is missing, or a scan that finds no `.rs` file, is also an error. The key check sees only literal keys: a key held in a variable is invisible to it. There
   is no browser job in CI, so this static scan is the proof that every string goes through a catalog.
   The committed prose baseline is `web-rs/tests/prose-baseline.txt` (2,451 strings, captured before the catalog layer).
 - **Pseudo-locale `qps`** (debug only). `python3 scripts/gen-pseudo-locale.py` writes `web-rs/app/i18n/qps.json` from `en.json`:

@@ -133,6 +133,7 @@ class LintTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for name, source in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_text(source)
             (root / "en.json").write_text(json.dumps(en))
             (root / "fr.json").write_text(json.dumps(fr))
@@ -167,6 +168,23 @@ class LintTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(len(messages), 1)
         self.assertIn("'b'", messages[0])
+
+    def test_lint_fails_on_a_hardcoded_locale_tag_outside_i18n_rs(self):
+        src = 'fn f() { let _ = d.to_locale_string("en-GB", &o); }'
+        code, messages = self.run_lint({"a.rs": src}, {}, {}, allow=["a.rs"])
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1)
+        self.assertIn("a.rs", messages[0])
+        self.assertIn("'en-GB'", messages[0])
+        self.assertIn("active().bcp47()", messages[0])
+
+    def test_locale_tag_in_i18n_rs_comments_prose_and_test_blocks_is_not_reported(self):
+        defs = 'fn tag() -> &\'static str { "fr-FR" }'
+        code, messages = self.run_lint({"core/src/i18n.rs": defs}, {}, {}, permanent=["core/src/i18n.rs"])
+        self.assertEqual((code, messages), (0, []))
+        other = '// "en-GB" here\n/// `"fr-FR"`\nfn f() { let _ = "see en-GB docs"; }\n#[cfg(test)]\nmod t { fn g() { let _ = "en-US"; } }'
+        code, messages = self.run_lint({"a.rs": other}, {}, {}, allow=["a.rs"])
+        self.assertEqual((code, messages), (0, []))
 
     def test_lint_reports_every_failure_not_just_the_first(self):
         src = 'view! { <p>"Hello world"</p> <b>{t("nav.gone")}</b> }'

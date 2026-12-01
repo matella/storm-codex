@@ -11,6 +11,7 @@ use leptos::{
 };
 use storm_web_core::{
     aggregates::minimap_image,
+    i18n::active,
     logic::map_image,
     net,
     reportexport::{export_file_name, heroes_of, maps_of, render_report_html, ExportAssets},
@@ -134,13 +135,13 @@ async fn load_all(jobs: Vec<(String, f64, bool)>) -> Vec<Option<String>> {
     }
 }
 
-/// `11 Nov 2026, 10:42` — `toLocaleString("en-GB", {dateStyle: "medium", timeStyle: "short"})`.
+/// `11 Nov 2026, 10:42` in the active locale: `toLocaleString(<active locale>, {dateStyle: "medium", timeStyle: "short"})`.
 fn generated_at() -> String {
     let opts = Object::new();
     let _ = Reflect::set(&opts, &"dateStyle".into(), &"medium".into());
     let _ = Reflect::set(&opts, &"timeStyle".into(), &"short".into());
     js_sys::Date::new_0()
-        .to_locale_string("en-GB", &opts)
+        .to_locale_string(active().bcp47(), &opts)
         .as_string()
         .unwrap_or_default()
 }
