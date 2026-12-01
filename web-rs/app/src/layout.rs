@@ -360,12 +360,6 @@ pub fn Layout() -> impl IntoView {
 /// Language chip: one button per shipped locale. Switching persists the choice and reloads once (the catalog
 /// is resolved at startup); when storage is blocked it stays put and explains why instead of looping.
 /// A `?lang=` override would win again after a plain reload, so a click navigates to the URL without it.
-/// One category of the grouped/dropdown nav (e.g. "Stats", "Tools"): a disclosure button (ARIA
-/// Authoring Practices "Disclosure" pattern -- a plain toggle button plus a normal list of links,
-/// not a full `menu`/`menuitem` role that would need its own arrow-key model) that shows/hides a
-/// list of tabs. The trigger highlights when the current route is one of its items, so users still
-/// know where they are with the group collapsed. Closing on outside click/Escape and on picking an
-/// item is handled by the caller (`Layout`) via the shared `open` signal.
 #[component]
 fn LangChip() -> impl IntoView {
     let blocked = RwSignal::new(false);
@@ -407,6 +401,12 @@ fn LangChip() -> impl IntoView {
     }
 }
 
+/// One category of the grouped/dropdown nav (e.g. "Stats", "Tools"): a disclosure button (ARIA
+/// Authoring Practices "Disclosure" pattern -- a plain toggle button plus a normal list of links,
+/// not a full `menu`/`menuitem` role that would need its own arrow-key model) that shows/hides a
+/// list of tabs. The trigger highlights when the current route is one of its items, so users still
+/// know where they are with the group collapsed. Closing on outside click/Escape and on picking an
+/// item is handled by the caller (`Layout`) via the shared `open` signal.
 #[component]
 fn NavGroup(
     label: &'static str,

@@ -365,6 +365,16 @@ mod tests {
             Some("http://h/v2/?x=1#s".into())
         );
         assert_eq!(f("http://h/v2/?mylang=en"), None);
+        assert_eq!(f("http://h/v2/?langx=1"), None);
+        assert_eq!(f("http://h/v2/?lang_code=en"), None);
+        assert_eq!(f("http://h/v2/?"), None);
+        assert_eq!(f("http://h/v2/?x=1#lang=en"), None);
+        assert_eq!(
+            f("http://h/v2/?lang=en&lang=fr"),
+            Some("http://h/v2/".into())
+        );
+        assert_eq!(f("http://h/v2/?lang"), Some("http://h/v2/".into()));
+        assert_eq!(f("http://h/v2/?lang="), Some("http://h/v2/".into()));
         assert_eq!(f("http://h/v2/?x=1"), None);
         assert_eq!(f("http://h/v2/"), None);
         assert_eq!(f("http://h/v2/#lang=en"), None);
