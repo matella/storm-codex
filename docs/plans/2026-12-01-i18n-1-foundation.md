@@ -793,8 +793,22 @@ git commit -m "feat(web-rs): per-script font layer with the Cyrillic faces vendo
 ## Task 10: Extract the first area, and the docs
 
 Proves the whole layer against real code and sets the pattern every plan-4 PR repeats. The area is
-**the top-bar navigation in `layout.rs`** — the `NAV` const label table plus the inline nav labels:
-small, visible on every route, and it exercises both a const table and `view!` literals.
+**the navigation label tables in `web-rs/core/src/route.rs`** — `NAV`, `NAV_STATS` and `NAV_TOOLS`
+(lines 283-304), which `layout.rs` renders. 31 strings, every one a genuine UI label.
+
+**Scope corrected during execution (ruling R29).** The plan originally named `layout.rs` and described
+"the `NAV` const label table plus the inline nav labels". Two errors: the tables live in `route.rs`,
+not `layout.rs`; and measuring `layout.rs` by removing it from the allowlist shows 43 findings of
+which roughly 20 are **not prose** — `onboarding_done` and `whatsnew_seen` (storage keys),
+`(prefers-reduced-motion: reduce)` (a media query), `a[href]` and `.ds-navgroup` (CSS selectors),
+`click`/`download`/`open`/`Escape` (DOM names), and class strings built inside closures.
+
+D10 assumed an area is either fully wrapped or fully exempt; a mixed file cannot be cleared, because
+wrapping `onboarding_done` in `t()` is absurd and leaving it unwrapped pins the file to the allowlist.
+Solving that needs either `NON_PROSE_FNS` extended with the DOM/storage API surface, or closure-aware
+attribute detection — **a prerequisite for plan 4's first mixed area**, and out of scope here.
+`route.rs` has no such noise, so it proves the layer without inventing a suppression mechanism at the
+end of a plan.
 
 **Files:**
 - Modify: `web-rs/app/src/layout.rs`, `web-rs/core/i18n/en.json`, `web-rs/app/i18n/fr.json`,
@@ -825,9 +839,14 @@ python3 scripts/prose-scan.py --mode inventory web-rs/app/src web-rs/core/src \
 python3 scripts/prose-baseline-check.py
 ```
 
-where `scripts/prose-baseline-check.py` is three lines: read `web-rs/tests/prose-baseline.txt`, read
-`.superpowers/after.txt`, read `en.json`'s values, and print the strings in the baseline that are in
-neither the live scan nor the catalog.
+`scripts/prose-baseline-check.py` **does not exist yet** — the plan introduced the name without
+assigning it to a task. Create it here: read `web-rs/tests/prose-baseline.txt`, read the live
+inventory, read `en.json`'s values, and print the baseline strings present in neither. Exit non-zero
+if any are missing, so it can serve as a check rather than a report.
+
+Note the baseline was captured at `ca98204` before `i18n.rs` existed, so the live inventory carries a
+handful of lines the baseline lacks. That direction is expected and harmless — the check looks only
+for strings that went **missing**.
 Expected: **`lost: []`** — every English string still reachable, now from the catalog. Acceptance
 criterion 4 for this area.
 
