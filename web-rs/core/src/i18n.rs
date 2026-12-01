@@ -240,6 +240,32 @@ pub fn switch_outcome(target: Locale, stored_ok: bool) -> SwitchOutcome {
     }
 }
 
+/// The href with every `lang` query parameter removed, other parameters and the fragment kept in order;
+/// `None` when there was none. A chip click uses it because `?lang=` outranks storage: reloading the same
+/// URL would resolve the old language again.
+pub fn href_without_lang(href: &str) -> Option<String> {
+    let (rest, fragment) = match href.split_once('#') {
+        Some((r, f)) => (r, Some(f)),
+        None => (href, None),
+    };
+    let (base, query) = rest.split_once('?')?;
+    let is_lang = |p: &str| p.split('=').next() == Some(LANG_KEY);
+    if !query.split('&').any(is_lang) {
+        return None;
+    }
+    let kept: Vec<&str> = query.split('&').filter(|p| !is_lang(p)).collect();
+    let mut out = base.to_string();
+    if !kept.is_empty() {
+        out.push('?');
+        out.push_str(&kept.join("&"));
+    }
+    if let Some(f) = fragment {
+        out.push('#');
+        out.push_str(f);
+    }
+    Some(out)
+}
+
 /// The locales this build can load. A release ships `RELEASE_LOCALES`; debug-only locales extend this later.
 pub fn shipped() -> &'static [Locale] {
     RELEASE_LOCALES
@@ -312,6 +338,36 @@ mod tests {
     /// English state resets it first instead of trusting what an earlier test left behind.
     fn reset() {
         set_active(Locale::En, None);
+    }
+
+    #[test]
+    fn href_without_lang_strips_only_the_lang_parameter() {
+        let f = href_without_lang;
+        assert_eq!(f("http://h/v2/?lang=en"), Some("http://h/v2/".into()));
+        assert_eq!(
+            f("http://h/v2/?x=1&lang=en"),
+            Some("http://h/v2/?x=1".into())
+        );
+        assert_eq!(
+            f("http://h/v2/?lang=en&x=1"),
+            Some("http://h/v2/?x=1".into())
+        );
+        assert_eq!(
+            f("http://h/v2/?a=1&lang=en&b=2"),
+            Some("http://h/v2/?a=1&b=2".into())
+        );
+        assert_eq!(
+            f("http://h/v2/?lang=fr#section"),
+            Some("http://h/v2/#section".into())
+        );
+        assert_eq!(
+            f("http://h/v2/?x=1&lang=fr#s"),
+            Some("http://h/v2/?x=1#s".into())
+        );
+        assert_eq!(f("http://h/v2/?mylang=en"), None);
+        assert_eq!(f("http://h/v2/?x=1"), None);
+        assert_eq!(f("http://h/v2/"), None);
+        assert_eq!(f("http://h/v2/#lang=en"), None);
     }
 
     #[test]

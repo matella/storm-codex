@@ -432,7 +432,7 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   (`LangChip` in `layout.rs`, `.ds-lang` in `ds.css`, beside the help button and the online indicator): one button per
   shipped locale, driven by `shipped()` and labelled with the locale's own code (`EN`, `FR`), `aria-pressed` on the active
   one, the group labelled by `lang.switch`. Choosing another language stores it (`store_locale`, which reads the write back)
-  and reloads the page once; choosing the active one does nothing. When the write does not stick (private window, blocked
+  and reloads the page once; choosing the active one does nothing. A `?lang=` override is cleared by a click (`href_without_lang`; the page navigates with `location.replace` to the URL without it, other parameters and the fragment kept), because the override would otherwise win again after the reload. When the write does not stick (private window, blocked
   site data, full storage) the page does **not** reload (`switch_outcome` returns `Blocked`): the chip stays on the active
   language and its `title` explains (`lang.blocked`), so a click never loops through reloads that resolve the old language.
 - **Catalog layer** (`web-rs/core/src/i18n.rs`). English (`web-rs/core/i18n/en.json`) is compiled into the wasm with
@@ -448,8 +448,8 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
 - **Asset path.** `/v2/app/i18n/<code>.json` (plus `manifest.json`, the list of release locale codes), copied by Trunk with
   `rel="copy-dir"` from `web-rs/app/i18n/`. The prefix must agree with `public_url` in `web-rs/app/Trunk.toml`.
   **It is a subdirectory, and that is load-bearing:** `scripts/check-web-rs-size.sh` measures only top-level files of each
-  dist folder, so catalogs are outside the size gate and a language costs no wasm bytes. Measured: app bundle 1,142,593 to
-  1,143,590 bytes brotli (+997, including the 2 s fetch timeout) for a complete second language. Do not make that script recurse.
+  dist folder, so catalogs are outside the size gate and a language costs no wasm bytes. Measured: app bundle 1,142,593 before i18n;
+  1,146,704 bytes brotli with the catalog layer, the language chip and a complete second language. Do not make that script recurse.
 - **CI.** The `prose scanner` step runs `python3 -m unittest discover -s scripts -p 'test_prose_scan.py'`. The committed
   prose baseline is `web-rs/tests/prose-baseline.txt` (2,451 strings).
 

@@ -357,14 +357,15 @@ pub fn Layout() -> impl IntoView {
     }
 }
 
+/// Language chip: one button per shipped locale. Switching persists the choice and reloads once (the catalog
+/// is resolved at startup); when storage is blocked it stays put and explains why instead of looping.
+/// A `?lang=` override would win again after a plain reload, so a click navigates to the URL without it.
 /// One category of the grouped/dropdown nav (e.g. "Stats", "Tools"): a disclosure button (ARIA
 /// Authoring Practices "Disclosure" pattern -- a plain toggle button plus a normal list of links,
 /// not a full `menu`/`menuitem` role that would need its own arrow-key model) that shows/hides a
 /// list of tabs. The trigger highlights when the current route is one of its items, so users still
 /// know where they are with the group collapsed. Closing on outside click/Escape and on picking an
 /// item is handled by the caller (`Layout`) via the shared `open` signal.
-/// Language chip: one button per shipped locale. Switching persists the choice and reloads once (the catalog
-/// is resolved at startup); when storage is blocked it stays put and explains why instead of looping.
 #[component]
 fn LangChip() -> impl IntoView {
     let blocked = RwSignal::new(false);
@@ -375,7 +376,13 @@ fn LangChip() -> impl IntoView {
         match i18n::switch_outcome(target, i18n::store_locale(target)) {
             SwitchOutcome::Reload => {
                 if let Some(w) = web_sys::window() {
-                    let _ = w.location().reload();
+                    let loc = w.location();
+                    let cleaned = loc.href().ok().and_then(|h| i18n::href_without_lang(&h));
+                    // `replace`, not `assign`: the overridden URL must not linger in history.
+                    let _ = match cleaned {
+                        Some(url) => loc.replace(&url),
+                        None => loc.reload(),
+                    };
                 }
             }
             SwitchOutcome::Blocked => blocked.set(true),
