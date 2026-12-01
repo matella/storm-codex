@@ -288,7 +288,7 @@ pub fn Layout() -> impl IntoView {
     // A6: per-route document.title (was always "Storm Codex"), and focus moved to the page heading so
     // screen readers and keyboard users get a cue that the route changed.
     Effect::new(move |_| {
-        let title = page_title(app_path(&loc.pathname.get()));
+        let title = i18n::t(page_title(app_path(&loc.pathname.get())));
         if let Some(document) = web_sys::window().and_then(|w| w.document()) {
             document.set_title(&format!("{title} · Storm Codex"));
             if let Ok(Some(h)) = document.query_selector("#main h1, #main .ds-title") {
@@ -312,7 +312,7 @@ pub fn Layout() -> impl IntoView {
                         .iter()
                         .map(|entry| match entry {
                             NavEntry::Top(to, label) => {
-                                let (to, label) = (*to, *label);
+                                let (to, label) = (*to, i18n::t(label));
                                 let on = move || tab_active(app_path(&loc.pathname.get()), to);
                                 view! {
                                     <a href=app_href(to) class=move || if on() { "on".to_string() } else { String::new() }
@@ -421,7 +421,11 @@ fn NavGroup(
         let p = app_path(&pathname);
         items.iter().any(|&(to, _)| tab_active(p, to))
     };
-    let menu_id = format!("ds-navgroup-{}", label.to_lowercase());
+    // The label is a catalog key (`nav.stats`); the DOM id keeps the slug after the dot.
+    let menu_id = format!(
+        "ds-navgroup-{}",
+        label.rsplit('.').next().unwrap_or(label).to_lowercase()
+    );
     let group = NodeRef::<leptos::html::Div>::new();
     view! {
         <div class="ds-navgroup" node_ref=group on:focusout=move |ev: web_sys::FocusEvent| {
@@ -440,7 +444,7 @@ fn NavGroup(
                 aria-controls=menu_id.clone()
                 on:click=move |_| open.update(|o| *o = if *o == Some(label) { None } else { Some(label) })
             >
-                {label}
+                {i18n::t(label)}
                 <i class="ds-navgroup-caret" aria-hidden="true">"▾"</i>
             </button>
             <ul class="ds-navmenu" id=menu_id hidden=move || !is_open()>
@@ -453,7 +457,7 @@ fn NavGroup(
                                 <a href=app_href(to) class=move || if on() { "on".to_string() } else { String::new() }
                                     aria-current=move || on().then_some("page")
                                     on:click=move |_| open.set(None)>
-                                    {item_label}
+                                    {i18n::t(item_label)}
                                     {(to == "/patches").then(|| view! {
                                         <Show when=move || new_patch.get()>
                                             <i class="dot" title="new patch"></i>

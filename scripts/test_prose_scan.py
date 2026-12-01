@@ -69,6 +69,16 @@ class LiteralsTest(unittest.TestCase):
         )
         self.assertEqual(self.scan(src), ["sign-in required: retry", "no-data here"])
 
+    def test_css_edge_and_template_filter_is_narrow(self):
+        src = (
+            'const A: [&str; 6] = ["top", "left", "{k}:{v}px", "Top", "{name}: unavailable", "{k}: {v}px"];'
+        )
+        self.assertEqual(self.scan(src), ["Top", "{name}: unavailable", "{k}: {v}px"])
+
+    def test_t_key_marks_a_table_key_but_is_not_a_method_or_definition(self):
+        src = 'const A: [(&str, &str); 1] = [("/x", t_key("nav.x"))]; fn f(r: R) { r.t_key("some prose"); }'
+        self.assertEqual(self.scan(src), ["some prose"])
+
     def test_format_only_filter(self):
         src = 'const A: &str = "{} · {}"; const B: &str = "{:.1}%"; const C: &str = "{} kills"; const D: &str = "{} · {}g";'
         self.assertEqual(self.scan(src), ["{} kills", "{} · {}g"])
@@ -201,6 +211,13 @@ class LintTest(unittest.TestCase):
         # "not.a.key" is prose-shaped, so allowlist the file: only the key check is under test here
         code, messages = self.run_lint({"a.rs": src}, {"real.key": "x"}, {"real.key": "y"}, allow=["a.rs"])
         self.assertEqual((code, messages), (0, []))
+
+    def test_t_key_keys_are_checked_against_both_catalogs(self):
+        src = 'const A: [&str; 2] = [t_key("a.b"), t_key("a.missing")];'
+        code, messages = self.run_lint({"a.rs": src}, {"a.b": "x"}, {"a.b": "y"})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1)
+        self.assertIn("'a.missing'", messages[0])
 
     def test_stale_work_queue_entry_matching_no_file_fails(self):
         code, messages = self.run_lint({"a.rs": self.UNWRAPPED}, {}, {}, allow=["a.rs", "gone.rs"])

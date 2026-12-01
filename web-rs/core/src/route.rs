@@ -1,6 +1,8 @@
 //! Which source a `/v2/...` URL shows, and the few query parameters the sources read (`?me=`, `?mini`, `?reveal`,
 //! `?skin=`). Pure, so it is tested natively.
 
+use crate::i18n::t_key;
+
 /// One page of the overlay bundle (the OBS sources).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -253,27 +255,29 @@ pub fn uri_component(s: &str) -> String {
     out
 }
 
-/// Top-bar tabs of the app: (path, label). Same order as `Layout.tsx`.
+/// Top-bar tabs of the app: (path, label catalog key). Same order as `Layout.tsx`. Labels are `nav.*`
+/// catalog keys marked with `t_key`, never display text: the catalog is resolved at runtime, so the render
+/// site calls `t(key)`.
 pub const TABS: [(&str, &str); 15] = [
-    ("/", "Session"),
-    ("/live", "Live"),
-    ("/matches", "Matches"),
-    ("/chat", "Chat"),
-    ("/players", "Players"),
-    ("/heroes", "Heroes"),
-    ("/maps", "Maps"),
-    ("/records", "Records"),
-    ("/synergies", "Synergies"),
-    ("/patches", "Patch Notes"),
-    ("/trends", "Trends"),
-    ("/leagues", "Leagues"),
-    ("/cast", "Cast"),
-    ("/scouting", "Scouting"),
-    ("/admin", "Admin"),
+    ("/", t_key("nav.session")),
+    ("/live", t_key("nav.live")),
+    ("/matches", t_key("nav.matches")),
+    ("/chat", t_key("nav.chat")),
+    ("/players", t_key("nav.players")),
+    ("/heroes", t_key("nav.heroes")),
+    ("/maps", t_key("nav.maps")),
+    ("/records", t_key("nav.records")),
+    ("/synergies", t_key("nav.synergies")),
+    ("/patches", t_key("nav.patches")),
+    ("/trends", t_key("nav.trends")),
+    ("/leagues", t_key("nav.leagues")),
+    ("/cast", t_key("nav.cast")),
+    ("/scouting", t_key("nav.scouting")),
+    ("/admin", t_key("nav.admin")),
 ];
 
 /// A top-level entry of the grouped/dropdown nav: either an always-visible top-bar link, or a
-/// labelled category whose tabs live in a dropdown. Covers every `TABS` entry exactly once, so the
+/// labelled category (its label is a catalog key too) whose tabs live in a dropdown. Covers every `TABS` entry exactly once, so the
 /// top bar stays at a handful of items instead of 14 flat links.
 pub enum NavEntry {
     Top(&'static str, &'static str),
@@ -281,28 +285,31 @@ pub enum NavEntry {
 }
 
 pub const NAV_STATS: [(&str, &str); 10] = [
-    ("/matches", "Matches"),
-    ("/chat", "Chat"),
-    ("/players", "Players"),
-    ("/heroes", "Heroes"),
-    ("/maps", "Maps"),
-    ("/records", "Records"),
-    ("/synergies", "Synergies"),
-    ("/patches", "Patch Notes"),
-    ("/trends", "Trends"),
-    ("/leagues", "Leagues"),
+    ("/matches", t_key("nav.matches")),
+    ("/chat", t_key("nav.chat")),
+    ("/players", t_key("nav.players")),
+    ("/heroes", t_key("nav.heroes")),
+    ("/maps", t_key("nav.maps")),
+    ("/records", t_key("nav.records")),
+    ("/synergies", t_key("nav.synergies")),
+    ("/patches", t_key("nav.patches")),
+    ("/trends", t_key("nav.trends")),
+    ("/leagues", t_key("nav.leagues")),
 ];
 
-pub const NAV_TOOLS: [(&str, &str); 2] = [("/cast", "Cast"), ("/scouting", "Scouting")];
+pub const NAV_TOOLS: [(&str, &str); 2] = [
+    ("/cast", t_key("nav.cast")),
+    ("/scouting", t_key("nav.scouting")),
+];
 
 /// Session and Live stay always-visible (home + the live indicator matter); Admin stays
 /// top-level (distinct, admin-gated); everything else groups under Stats/Tools dropdowns.
 pub const NAV: [NavEntry; 5] = [
-    NavEntry::Top("/", "Session"),
-    NavEntry::Top("/live", "Live"),
-    NavEntry::Group("Stats", &NAV_STATS),
-    NavEntry::Group("Tools", &NAV_TOOLS),
-    NavEntry::Top("/admin", "Admin"),
+    NavEntry::Top("/", t_key("nav.session")),
+    NavEntry::Top("/live", t_key("nav.live")),
+    NavEntry::Group(t_key("nav.stats"), &NAV_STATS),
+    NavEntry::Group(t_key("nav.tools"), &NAV_TOOLS),
+    NavEntry::Top("/admin", t_key("nav.admin")),
 ];
 
 /// `NavLink` active rule: the home tab only on `/`, every other tab on its path and below (`/matches`,
@@ -317,34 +324,34 @@ pub fn tab_active(pathname: &str, to: &str) -> bool {
 
 /// A6: per-route `document.title` (was always "Storm Codex"). Matches a top-bar tab first (longest
 /// prefix wins, so `/match/:id` under `/matches` still resolves to its own label below), then a few
-/// sub-routes that have no tab of their own.
+/// sub-routes that have no tab of their own. Returns a catalog key (`nav.*`), not display text.
 pub fn page_title(pathname: &str) -> &'static str {
     let p = pathname.trim_end_matches('/');
     if p.is_empty() {
-        return "Session";
+        return t_key("nav.session");
     }
     for (prefix, title) in [
-        ("/match/", "Match"),
-        ("/player/", "Player"),
-        ("/hero/", "Hero"),
-        ("/patch/", "Patch"),
-        ("/scouting/", "Scouting report"),
+        ("/match/", t_key("nav.match")),
+        ("/player/", t_key("nav.player")),
+        ("/hero/", t_key("nav.hero")),
+        ("/patch/", t_key("nav.patch")),
+        ("/scouting/", t_key("nav.scouting_report")),
     ] {
         if p.starts_with(prefix) {
             return title;
         }
     }
     match p {
-        "/compare" => return "Compare",
-        "/welcome" => return "Setup",
-        "/overlay-builder" => return "Overlay Builder",
+        "/compare" => return t_key("nav.compare"),
+        "/welcome" => return t_key("nav.setup"),
+        "/overlay-builder" => return t_key("nav.overlay_builder"),
         _ => {}
     }
     TABS.iter()
         .filter(|(to, _)| *to != "/" && (p == *to || p.starts_with(&format!("{to}/"))))
         .max_by_key(|(to, _)| to.len())
         .map(|(_, label)| *label)
-        .unwrap_or("Storm Codex")
+        .unwrap_or(t_key("nav.storm_codex"))
 }
 
 /// Old pages absorbed by the cast control room (`legacyRoutes.ts`): path -> destination.
@@ -371,7 +378,7 @@ mod tests {
         for path in ["/overlay/custom", "/v2/overlay/custom/"] {
             assert_eq!(page_of(path), Some(Page::CustomOverlay));
         }
-        assert_eq!(page_title("/overlay-builder"), "Overlay Builder");
+        assert_eq!(page_title("/overlay-builder"), "nav.overlay_builder");
     }
 
     #[test]
@@ -501,18 +508,51 @@ mod tests {
 
     #[test]
     fn page_titles_cover_tabs_and_sub_routes() {
-        assert_eq!(page_title("/"), "Session");
-        assert_eq!(page_title("/matches"), "Matches");
-        assert_eq!(page_title("/matches/"), "Matches");
-        assert_eq!(page_title("/match/2746"), "Match");
-        assert_eq!(page_title("/player/matella#1234"), "Player");
-        assert_eq!(page_title("/hero/Li-Ming"), "Hero");
-        assert_eq!(page_title("/patch/abc"), "Patch");
-        assert_eq!(page_title("/scouting/3"), "Scouting report");
-        assert_eq!(page_title("/scouting"), "Scouting");
-        assert_eq!(page_title("/compare"), "Compare");
-        assert_eq!(page_title("/welcome"), "Setup");
-        assert_eq!(page_title("/unknown"), "Storm Codex");
+        assert_eq!(page_title("/"), "nav.session");
+        assert_eq!(page_title("/matches"), "nav.matches");
+        assert_eq!(page_title("/matches/"), "nav.matches");
+        assert_eq!(page_title("/match/2746"), "nav.match");
+        assert_eq!(page_title("/player/matella#1234"), "nav.player");
+        assert_eq!(page_title("/hero/Li-Ming"), "nav.hero");
+        assert_eq!(page_title("/patch/abc"), "nav.patch");
+        assert_eq!(page_title("/scouting/3"), "nav.scouting_report");
+        assert_eq!(page_title("/scouting"), "nav.scouting");
+        assert_eq!(page_title("/compare"), "nav.compare");
+        assert_eq!(page_title("/welcome"), "nav.setup");
+        assert_eq!(page_title("/unknown"), "nav.storm_codex");
+    }
+
+    #[test]
+    fn every_nav_and_title_key_is_in_the_english_catalog() {
+        // The tables hold catalog keys; `t` falls back to the key itself, so a key missing from en.json
+        // would silently render as "nav.xyz". Fail here instead.
+        let mut keys: Vec<&str> = TABS.iter().map(|(_, k)| *k).collect();
+        for entry in &NAV {
+            match entry {
+                NavEntry::Top(_, k) => keys.push(k),
+                NavEntry::Group(k, items) => {
+                    keys.push(k);
+                    keys.extend(items.iter().map(|(_, k)| *k));
+                }
+            }
+        }
+        for path in [
+            "/",
+            "/match/1",
+            "/player/x",
+            "/hero/x",
+            "/patch/x",
+            "/scouting/1",
+            "/compare",
+            "/welcome",
+            "/overlay-builder",
+            "/unknown",
+        ] {
+            keys.push(page_title(path));
+        }
+        for key in keys {
+            assert_ne!(crate::i18n::t(key), key, "{key} missing from en.json");
+        }
     }
 
     #[test]

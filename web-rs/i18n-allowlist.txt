@@ -78,7 +78,6 @@ web-rs/core/src/players.rs  # core players
 web-rs/core/src/replay2d.rs  # core replay2d
 web-rs/core/src/reportexport.rs  # core reportexport
 web-rs/core/src/review.rs  # core review
-web-rs/core/src/route.rs  # core route
 web-rs/core/src/scenes.rs  # core scenes
 web-rs/core/src/scouting.rs  # core scouting
 web-rs/core/src/session.rs  # core session

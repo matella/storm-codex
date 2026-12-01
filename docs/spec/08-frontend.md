@@ -439,6 +439,18 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   `include_str!` and is always present as the fallback. Other locales are fetched as JSON at startup. A key missing (or
   empty) in the active catalog falls back to English per key, then to the key itself. Placeholders are named
   (`{count}`), and plurals are sibling keys (`matches.one` / `matches.other`), not ICU syntax.
+- **Navigation labels** (`core/src/route.rs`). `TABS`, `NAV`, `NAV_STATS` and `NAV_TOOLS` are `const` tables, but
+  `t()` returns a `String` resolved at runtime, so a table cannot hold a translation: it holds the **catalog key**, written
+  `t_key("nav.matches")` (`i18n::t_key`, a `const fn` identity), and the render site calls `t(key)` (`NavGroup` and the top
+  bar in `layout.rs`). Paths and structure stay in the table. `page_title` returns a key as well and `layout.rs` resolves
+  it for `document.title`. The i18n lint treats `t_key("..")` like `t("..")`: the literal is not reported as prose and the
+  key is checked against `en.json` and `fr.json`. Keys follow `nav.<slug>` (`nav.patches`, `nav.scouting_report`); English
+  values are the former labels verbatim. A native test (`every_nav_and_title_key_is_in_the_english_catalog`) fails on a key
+  missing from `en.json`, because a lookup of an unknown key renders the key itself. Not extracted yet: the other
+  literals of `layout.rs` (brand, "Overlay Builder" and "Import" links, the help and online strings), still on the work queue.
+  The scanner also ignores the lowercase CSS edge names and the `{k}:{v}px` template of `route.rs`'s inline-style builder
+  (filter class 6), and `scripts/prose-baseline-check.py` compares the committed baseline with the live inventory and
+  `en.json`: it exits non-zero when a baseline string is in neither (strings the scanner no longer calls prose are listed as reclassified, not lost).
 - **Startup.** `main.rs` resolves the locale, awaits `load_active_catalog`, then mounts, so there is no English flash. The
   fetch is raced against a 2 s timeout. A network failure, a non-2xx status, a timeout, a malformed body, JSON that is not
   an object or a non-string value all keep English: the page always mounts.
@@ -485,7 +497,8 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   no entry is linted. It has two sections. **Permanent** entries are files that hold data or developer-facing text, not UI
   copy (`core/src/sanitize.rs`, `app/src/card.rs`, `core/src/i18n.rs`), tagged `@permanent` before the comment: they are never extracted and never reported stale. The **work queue** is every
   other file that still holds unwrapped UI strings; extracting an area deletes its lines, so the list only shrinks (check 4 enforces the deletion) and a
-  change must never add a work-queue line to pass; growth is visible only as a diff of the file.
+  change must never add a work-queue line to pass; growth is visible only as a diff of the file. The first extraction
+  (the navigation labels, `core/src/route.rs`) took the queue from 86 entries to **85**.
 - **Fonts per script** (`web-rs/app/fonts.css`, `web-rs/app/fonts/`). Each script is more `@font-face` rules under the
   **existing** `font-family` names (`Figtree`, `Big Shoulders Display`, `JetBrains Mono`) with its own `unicode-range`, next to
   the latin and latin-ext rules. The browser downloads a face only when the page contains a character in its range, so an
@@ -500,7 +513,7 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   script: edit the table, never the CSS. The script fetches any missing pinned file and fails hard on a checksum mismatch
   against `fonts/SHA256SUMS`, or when a table pin differs from the one recorded in `fonts/SOURCES` (so a version bump can
   never pass silently: plain mode fails naming the file and both pins). `--update` is the bump workflow: it re-fetches
-  every file whose pin changed, then rewrites both manifests. It makes no request when every file is present (CI relies on
+  every file whose pin changed, then rewrites both manifests. Plain mode makes no request when every file is present (CI relies on
   that), and rewrites the CSS deterministically (a second run is byte-identical). Adding a script is a data change: new
   rows, a range, a run. **Provenance gap**: the 16 latin and latin-ext files have no upstream in the script (source `-`),
   so their `SHA256SUMS` entries only detect drift (`--update` blesses whatever is on disk) and a deleted latin file is

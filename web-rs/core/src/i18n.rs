@@ -139,6 +139,14 @@ pub fn active() -> Locale {
     ACTIVE.with(|a| a.borrow().locale)
 }
 
+/// Marks a catalog key held in a `const` table. The catalog is resolved at runtime, so a const cannot hold
+/// a translation: it holds the key, and the render site calls [`t`] on it. `const fn` and the identity
+/// make this free; the point is that the i18n lint recognises `t_key("..")` like `t("..")`, so the key is
+/// not reported as prose and is checked against both catalogs.
+pub const fn t_key(key: &'static str) -> &'static str {
+    key
+}
+
 /// Translates `key`: active catalog, then English, then the key itself.
 pub fn t(key: &str) -> String {
     ACTIVE.with(|a| {

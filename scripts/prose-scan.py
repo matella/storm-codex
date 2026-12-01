@@ -59,6 +59,12 @@ _CSS_DECL = re.compile(r"(?:^|;)\s*(?:" + _CSS_PROPS + r")\s*:\s*\S")
 _CSS_FONT = re.compile(r"^\d{3}\s+\d+px\s")
 # Filter class 4: nothing but {..} placeholders and punctuation ("{} · {}") has no translatable prose.
 # A letter outside a placeholder ("{} · {}g", a unit) is text and is kept.
+# Filter class 6: a CSS edge keyword written in lowercase ("top", "left") or a "{name}:{value}px" declaration
+# template is style plumbing (core/src/route.rs builds an inline `top:8px;left:8px` style). Only the four
+# lowercase edge names match: "Top" or "Left" capitalised stays UI text, and a template needs two bare
+# placeholders around the colon, so "{name}: unavailable" is untouched.
+_CSS_EDGE = re.compile(r"top|left|right|bottom")
+_CSS_TEMPLATE = re.compile(r"\{\w+\}:\{\w+\}(?:px|%|em|rem)?")
 _FORMAT_ONLY = re.compile(r"^(\{[^}]*\}|[\s.,:;/()\-%·×])*$")
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z][A-Za-z0-9_]*)*")
@@ -145,7 +151,7 @@ def _tokenize(src: str):
 
 
 def _is_prose(text: str) -> bool:
-    """True when a literal is kept: it has a letter and falls in none of the five filter classes."""
+    """True when a literal is kept: it has a letter and falls in none of the six filter classes."""
     if not any(ch.isalpha() for ch in text):
         return False
     # Filter class 5: a single token that is a route or URL ("/live", "https://x") is navigation
@@ -157,6 +163,8 @@ def _is_prose(text: str) -> bool:
     if _CSS_DECL.search(text) or _CSS_FONT.search(text):
         return False
     if not re.search(r"\s", text) and _CAMEL.search(text):
+        return False
+    if _CSS_EDGE.fullmatch(text) or _CSS_TEMPLATE.fullmatch(text):
         return False
     return not _FORMAT_ONLY.match(text)
 
@@ -183,12 +191,18 @@ def _suppresses(toks, idx: int, test_block_pending: bool) -> bool:
     return open_ == "{" and test_block_pending
 
 
+# `t`/`t_args` look a key up at once. `t_key` is the identity marker for a key held in a const table
+# (`("/live", t_key("nav.live"))`): the render site calls `t(key)`, but the lint still sees the literal,
+# so it is neither reported as prose nor exempt from the en.json / fr.json key checks.
+LOOKUP_FNS = ("t", "t_args", "t_key")
+
+
 def _is_key(toks, idx: int) -> bool:
-    """True when toks[idx] is the literal first argument of a `t(..)` / `t_args(..)` lookup call.
+    """True when toks[idx] is the literal first argument of a `t(..)` / `t_args(..)` / `t_key(..)` call.
 
     A method call (`row.t(..)`) and a definition (`fn t(..)`) are not lookups.
     """
-    if idx < 2 or toks[idx - 1][1] != "(" or toks[idx - 2][0] != "ident" or toks[idx - 2][1] not in ("t", "t_args"):
+    if idx < 2 or toks[idx - 1][1] != "(" or toks[idx - 2][0] != "ident" or toks[idx - 2][1] not in LOOKUP_FNS:
         return False
     return (toks[idx - 3][1] if idx >= 3 else None) not in (".", "fn")
 
