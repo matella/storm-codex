@@ -30,6 +30,8 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_build_pages.py'
       - name: desktop release notes generator (scripts/release-notes.py)
         run: python3 -m unittest discover -s scripts -p 'test_release_notes.py'
+      - name: prose scanner (scripts/prose-scan.py)
+        run: python3 -m unittest discover -s scripts -p 'test_prose_scan.py'
       - name: existing migrations unchanged
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
