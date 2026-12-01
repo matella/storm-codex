@@ -179,23 +179,23 @@ pub fn plural(n: i64, locale: Locale) -> &'static str {
 /// `localStorage` key holding the chosen locale code.
 pub const LANG_KEY: &str = "lang";
 
-/// Picks the locale: a `lang` query parameter, else the stored value, else English.
+/// Picks the locale: the first valid match in order, the `lang` query parameter, then the stored value,
+/// else English.
 ///
-/// This is matching, not parsing. The raw value is compared for exact equality with the `code()` of each
-/// locale in `shipped`; there is no decoding, case folding, trimming or cleanup, so anything else (unknown,
-/// encoded, padded, empty, oversized) is English. The result is always one of the fixed `&'static str` codes,
-/// never caller text, which is what lets a catalog URL be built from it safely. When a `lang` parameter is
-/// present it decides alone: an unmatched value is English, it does not fall through to storage.
+/// This is matching, not parsing. A raw value is compared for exact equality with the `code()` of each
+/// locale in `shipped`; there is no decoding, case folding, trimming or cleanup. A value that does not
+/// match (unknown, encoded, padded, empty, oversized) is skipped, so an unrecognised `?lang=` never
+/// overrides a saved preference. The result is always one of the fixed `&'static str` codes, never caller
+/// text, which is what lets a catalog URL be built from it safely. With duplicate `lang` parameters only
+/// the first is considered.
 pub fn resolve_locale(search: &str, stored: Option<&str>, shipped: &[Locale]) -> Locale {
     let from_query = search
         .trim_start_matches('?')
         .split('&')
         .find_map(|kv| kv.strip_prefix("lang="));
-    let raw = from_query.or(stored);
-    shipped
-        .iter()
-        .copied()
-        .find(|l| Some(l.code()) == raw)
+    let matching = |raw: Option<&str>| shipped.iter().copied().find(|l| Some(l.code()) == raw);
+    matching(from_query)
+        .or_else(|| matching(stored))
         .unwrap_or(Locale::En)
 }
 
@@ -338,6 +338,13 @@ mod tests {
         }
         let long = format!("?lang={}", "f".repeat(4096));
         assert_eq!(resolve_locale(&long, None, SHIPPED), Locale::En);
+    }
+
+    #[test]
+    fn an_unrecognised_lang_is_ignored_rather_than_forcing_english() {
+        assert_eq!(resolve_locale("?lang=zh", Some("fr"), SHIPPED), Locale::Fr);
+        assert_eq!(resolve_locale("?lang=../../x", Some("fr"), SHIPPED), Locale::Fr);
+        assert_eq!(resolve_locale("?lang=zh", Some("../../x"), SHIPPED), Locale::En);
     }
 
     #[test]
