@@ -176,9 +176,46 @@ pub fn plural(n: i64, locale: Locale) -> &'static str {
     }
 }
 
+/// `localStorage` key holding the chosen locale code.
+pub const LANG_KEY: &str = "lang";
+
+/// Picks the locale: a `lang` query parameter, else the stored value, else English.
+///
+/// This is matching, not parsing. The raw value is compared for exact equality with the `code()` of each
+/// locale in `shipped`; there is no decoding, case folding, trimming or cleanup, so anything else (unknown,
+/// encoded, padded, empty, oversized) is English. The result is always one of the fixed `&'static str` codes,
+/// never caller text, which is what lets a catalog URL be built from it safely. When a `lang` parameter is
+/// present it decides alone: an unmatched value is English, it does not fall through to storage.
+pub fn resolve_locale(search: &str, stored: Option<&str>, shipped: &[Locale]) -> Locale {
+    let from_query = search
+        .trim_start_matches('?')
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("lang="));
+    let raw = from_query.or(stored);
+    shipped
+        .iter()
+        .copied()
+        .find(|l| Some(l.code()) == raw)
+        .unwrap_or(Locale::En)
+}
+
+/// Saves the chosen locale. Returns `false` when the write did not stick (storage blocked or full), which
+/// is checked by reading the value back because `net::storage_set` swallows failures.
+#[cfg(target_arch = "wasm32")]
+pub fn store_locale(l: Locale) -> bool {
+    crate::net::storage_set(LANG_KEY, l.code());
+    crate::net::storage_get(LANG_KEY).as_deref() == Some(l.code())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `ACTIVE` is thread-local and libtest may run tests inline on one thread, so a test that depends on
+    /// English state resets it first instead of trusting what an earlier test left behind.
+    fn reset() {
+        set_active(Locale::En, None);
+    }
 
     #[test]
     fn falls_back_to_english_per_key() {
@@ -195,11 +232,13 @@ mod tests {
 
     #[test]
     fn unknown_key_renders_the_key_itself() {
+        reset();
         assert_eq!(t("no.such.key"), "no.such.key");
     }
 
     #[test]
     fn substitutes_named_placeholders() {
+        reset();
         assert_eq!(
             t_args("matches.other", &[("count", "12"), ("map", "Braxis")]),
             "12 matches on Braxis"
@@ -208,11 +247,13 @@ mod tests {
 
     #[test]
     fn missing_arg_leaves_the_placeholder_and_keeps_surrounding_text() {
+        reset();
         assert_eq!(t_args("matches.other", &[("count", "12")]), "12 matches on {map}");
     }
 
     #[test]
     fn extra_args_are_ignored_and_values_are_not_rescanned() {
+        reset();
         assert_eq!(
             t_args("matches.other", &[("count", "{map}"), ("map", "Braxis"), ("zz", "x")]),
             "{map} matches on Braxis"
@@ -246,5 +287,67 @@ mod tests {
         assert_eq!(english("matches.one"), "{count} match on {map}");
         assert_eq!(english("error.generic"), "Something went wrong ({code})");
         assert_eq!(english("lang.fr"), "Français");
+    }
+
+    #[test]
+    fn locale_tags_are_pinned() {
+        assert_eq!(Locale::En.code(), "en");
+        assert_eq!(Locale::Fr.code(), "fr");
+        assert_eq!(Locale::En.bcp47(), "en-GB"); // not en-US: matches the dates the app already renders
+        assert_eq!(Locale::Fr.bcp47(), "fr-FR");
+    }
+
+    #[test]
+    fn the_default_active_locale_is_english() {
+        set_active(Locale::En, None);
+        assert_eq!(active(), Locale::En);
+        set_active(Locale::Fr, None);
+        assert_eq!(active(), Locale::Fr);
+        reset();
+    }
+
+    const SHIPPED: &[Locale] = &[Locale::En, Locale::Fr];
+
+    #[test]
+    fn query_beats_storage_beats_default() {
+        assert_eq!(resolve_locale("?lang=fr", None, SHIPPED), Locale::Fr);
+        assert_eq!(resolve_locale("?lang=en", Some("fr"), SHIPPED), Locale::En);
+        assert_eq!(resolve_locale("", Some("fr"), SHIPPED), Locale::Fr);
+        assert_eq!(resolve_locale("", None, SHIPPED), Locale::En);
+    }
+
+    #[test]
+    fn a_locale_not_shipped_is_refused() {
+        // D8: a locale with no catalog is never offered, and never accepted either
+        assert_eq!(resolve_locale("?lang=fr", None, &[Locale::En]), Locale::En);
+    }
+
+    #[test]
+    fn hostile_and_unknown_lang_values_fall_back_to_english() {
+        for s in [
+            "?lang=zh",
+            "?lang=../fonts/x",
+            "?lang=%2e%2e%2ffr",
+            "?lang=fr%00",
+            "?lang=FR..",
+            "?lang=",
+            "?lang=en+fr",
+            "?other=1&lang=nope",
+        ] {
+            assert_eq!(resolve_locale(s, None, SHIPPED), Locale::En, "{s}");
+        }
+        let long = format!("?lang={}", "f".repeat(4096));
+        assert_eq!(resolve_locale(&long, None, SHIPPED), Locale::En);
+    }
+
+    #[test]
+    fn a_corrupt_stored_value_falls_back_to_english() {
+        assert_eq!(resolve_locale("", Some("../../x"), SHIPPED), Locale::En);
+    }
+
+    #[test]
+    fn lang_is_matched_as_a_whole_parameter_not_a_substring() {
+        assert_eq!(resolve_locale("?mylang=fr", None, SHIPPED), Locale::En);
+        assert_eq!(resolve_locale("?x=1&lang=fr&y=2", None, SHIPPED), Locale::Fr);
     }
 }
