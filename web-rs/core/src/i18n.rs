@@ -176,7 +176,7 @@ pub fn plural(n: i64, locale: Locale) -> &'static str {
     }
 }
 
-/// `localStorage` key holding the chosen locale code.
+/// Name shared by the `localStorage` key holding the chosen locale code and the `?lang=` query parameter.
 pub const LANG_KEY: &str = "lang";
 
 /// Picks the locale: the first valid match in order, the `lang` query parameter, then the stored value,
@@ -187,12 +187,13 @@ pub const LANG_KEY: &str = "lang";
 /// match (unknown, encoded, padded, empty, oversized) is skipped, so an unrecognised `?lang=` never
 /// overrides a saved preference. The result is always one of the fixed `&'static str` codes, never caller
 /// text, which is what lets a catalog URL be built from it safely. With duplicate `lang` parameters only
-/// the first is considered.
+/// the first is considered. English is the fallback even when `shipped` omits it, because the English
+/// catalog is compiled in.
 pub fn resolve_locale(search: &str, stored: Option<&str>, shipped: &[Locale]) -> Locale {
     let from_query = search
         .trim_start_matches('?')
         .split('&')
-        .find_map(|kv| kv.strip_prefix("lang="));
+        .find_map(|kv| kv.strip_prefix(LANG_KEY).and_then(|rest| rest.strip_prefix('=')));
     let matching = |raw: Option<&str>| shipped.iter().copied().find(|l| Some(l.code()) == raw);
     matching(from_query)
         .or_else(|| matching(stored))
@@ -298,12 +299,18 @@ mod tests {
     }
 
     #[test]
-    fn the_default_active_locale_is_english() {
+    fn set_active_round_trips() {
         set_active(Locale::En, None);
         assert_eq!(active(), Locale::En);
         set_active(Locale::Fr, None);
         assert_eq!(active(), Locale::Fr);
         reset();
+    }
+
+    #[test]
+    fn the_default_active_locale_is_english() {
+        // A fresh thread sees the thread_local initialiser, untouched by any other test.
+        assert_eq!(std::thread::spawn(active).join().unwrap_or(Locale::Fr), Locale::En);
     }
 
     const SHIPPED: &[Locale] = &[Locale::En, Locale::Fr];
@@ -338,6 +345,35 @@ mod tests {
         }
         let long = format!("?lang={}", "f".repeat(4096));
         assert_eq!(resolve_locale(&long, None, SHIPPED), Locale::En);
+    }
+
+    #[test]
+    fn exact_matching_is_pinned_against_plausible_normalisation() {
+        // Each of these would match a shipped code under exactly one "helpful" transformation.
+        // They exist so that adding that transformation fails a test instead of passing silently.
+        for s in [
+            "?lang=FR",     // case folding
+            "?lang=%66%72", // percent-decoding
+            "?lang=fr ",    // trailing-whitespace trim
+            "?lang= fr",    // leading-whitespace trim
+            "?lang=%20fr",  // percent-decoding plus trim
+        ] {
+            assert_eq!(resolve_locale(s, None, SHIPPED), Locale::En, "{s}");
+        }
+    }
+
+    #[test]
+    fn english_is_the_fallback_when_shipped_omits_it() {
+        assert_eq!(resolve_locale("?lang=fr", None, &[]), Locale::En);
+        assert_eq!(resolve_locale("", Some("fr"), &[Locale::En]), Locale::En);
+        assert_eq!(resolve_locale("", Some("en"), &[Locale::Fr]), Locale::En);
+    }
+
+    #[test]
+    fn the_first_duplicate_lang_wins_and_the_question_mark_is_optional() {
+        assert_eq!(resolve_locale("?lang=zh&lang=fr", None, SHIPPED), Locale::En);
+        assert_eq!(resolve_locale("?lang=fr&lang=zh", None, SHIPPED), Locale::Fr);
+        assert_eq!(resolve_locale("lang=fr", None, SHIPPED), Locale::Fr);
     }
 
     #[test]
