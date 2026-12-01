@@ -78,7 +78,11 @@ impl Catalog {
                 serde_json::Value::String(text) => {
                     messages.insert(key, text);
                 }
-                _ => return Err(CatalogError::Shape(format!("value of `{key}` is not a string"))),
+                _ => {
+                    return Err(CatalogError::Shape(format!(
+                        "value of `{key}` is not a string"
+                    )))
+                }
             }
         }
         Ok(Catalog { messages })
@@ -86,7 +90,10 @@ impl Catalog {
 
     /// The translation for `key`. An empty string counts as missing.
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.messages.get(key).map(String::as_str).filter(|v| !v.is_empty())
+        self.messages
+            .get(key)
+            .map(String::as_str)
+            .filter(|v| !v.is_empty())
     }
 }
 
@@ -146,7 +153,9 @@ pub fn t_args(key: &str, args: &[(&str, &str)]) -> String {
         let after = &rest[open + 1..];
         let hit = after.find('}').and_then(|close| {
             let name = &after[..close];
-            args.iter().find(|(n, _)| *n == name).map(|(_, v)| (close, *v))
+            args.iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| (close, *v))
         });
         match hit {
             Some((close, value)) => {
@@ -190,10 +199,10 @@ pub const LANG_KEY: &str = "lang";
 /// the first is considered. English is the fallback even when `shipped` omits it, because the English
 /// catalog is compiled in.
 pub fn resolve_locale(search: &str, stored: Option<&str>, shipped: &[Locale]) -> Locale {
-    let from_query = search
-        .trim_start_matches('?')
-        .split('&')
-        .find_map(|kv| kv.strip_prefix(LANG_KEY).and_then(|rest| rest.strip_prefix('=')));
+    let from_query = search.trim_start_matches('?').split('&').find_map(|kv| {
+        kv.strip_prefix(LANG_KEY)
+            .and_then(|rest| rest.strip_prefix('='))
+    });
     let matching = |raw: Option<&str>| shipped.iter().copied().find(|l| Some(l.code()) == raw);
     matching(from_query)
         .or_else(|| matching(stored))
@@ -220,14 +229,20 @@ mod tests {
 
     #[test]
     fn falls_back_to_english_per_key() {
-        set_active(Locale::Fr, Some(Catalog::from_json(r#"{"a":"Aa"}"#).unwrap()));
+        set_active(
+            Locale::Fr,
+            Some(Catalog::from_json(r#"{"a":"Aa"}"#).unwrap()),
+        );
         assert_eq!(t("a"), "Aa");
         assert_eq!(t("nav.live"), english("nav.live")); // present in en.json, absent from fr
     }
 
     #[test]
     fn empty_translation_counts_as_missing() {
-        set_active(Locale::Fr, Some(Catalog::from_json(r#"{"nav.live":""}"#).unwrap()));
+        set_active(
+            Locale::Fr,
+            Some(Catalog::from_json(r#"{"nav.live":""}"#).unwrap()),
+        );
         assert_eq!(t("nav.live"), english("nav.live"));
     }
 
@@ -249,14 +264,20 @@ mod tests {
     #[test]
     fn missing_arg_leaves_the_placeholder_and_keeps_surrounding_text() {
         reset();
-        assert_eq!(t_args("matches.other", &[("count", "12")]), "12 matches on {map}");
+        assert_eq!(
+            t_args("matches.other", &[("count", "12")]),
+            "12 matches on {map}"
+        );
     }
 
     #[test]
     fn extra_args_are_ignored_and_values_are_not_rescanned() {
         reset();
         assert_eq!(
-            t_args("matches.other", &[("count", "{map}"), ("map", "Braxis"), ("zz", "x")]),
+            t_args(
+                "matches.other",
+                &[("count", "{map}"), ("map", "Braxis"), ("zz", "x")]
+            ),
             "{map} matches on Braxis"
         );
     }
@@ -310,7 +331,10 @@ mod tests {
     #[test]
     fn the_default_active_locale_is_english() {
         // A fresh thread sees the thread_local initialiser, untouched by any other test.
-        assert_eq!(std::thread::spawn(active).join().unwrap_or(Locale::Fr), Locale::En);
+        assert_eq!(
+            std::thread::spawn(active).join().unwrap_or(Locale::Fr),
+            Locale::En
+        );
     }
 
     const SHIPPED: &[Locale] = &[Locale::En, Locale::Fr];
@@ -371,16 +395,28 @@ mod tests {
 
     #[test]
     fn the_first_duplicate_lang_wins_and_the_question_mark_is_optional() {
-        assert_eq!(resolve_locale("?lang=zh&lang=fr", None, SHIPPED), Locale::En);
-        assert_eq!(resolve_locale("?lang=fr&lang=zh", None, SHIPPED), Locale::Fr);
+        assert_eq!(
+            resolve_locale("?lang=zh&lang=fr", None, SHIPPED),
+            Locale::En
+        );
+        assert_eq!(
+            resolve_locale("?lang=fr&lang=zh", None, SHIPPED),
+            Locale::Fr
+        );
         assert_eq!(resolve_locale("lang=fr", None, SHIPPED), Locale::Fr);
     }
 
     #[test]
     fn an_unrecognised_lang_is_ignored_rather_than_forcing_english() {
         assert_eq!(resolve_locale("?lang=zh", Some("fr"), SHIPPED), Locale::Fr);
-        assert_eq!(resolve_locale("?lang=../../x", Some("fr"), SHIPPED), Locale::Fr);
-        assert_eq!(resolve_locale("?lang=zh", Some("../../x"), SHIPPED), Locale::En);
+        assert_eq!(
+            resolve_locale("?lang=../../x", Some("fr"), SHIPPED),
+            Locale::Fr
+        );
+        assert_eq!(
+            resolve_locale("?lang=zh", Some("../../x"), SHIPPED),
+            Locale::En
+        );
     }
 
     #[test]
@@ -391,6 +427,9 @@ mod tests {
     #[test]
     fn lang_is_matched_as_a_whole_parameter_not_a_substring() {
         assert_eq!(resolve_locale("?mylang=fr", None, SHIPPED), Locale::En);
-        assert_eq!(resolve_locale("?x=1&lang=fr&y=2", None, SHIPPED), Locale::Fr);
+        assert_eq!(
+            resolve_locale("?x=1&lang=fr&y=2", None, SHIPPED),
+            Locale::Fr
+        );
     }
 }
