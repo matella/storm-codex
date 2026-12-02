@@ -7,7 +7,7 @@
 //! never logged or written to disk, and the previous session's token stops working. Keeping
 //! one row (same id) preserves the `uploads.token_id` history.
 
-use rand::RngCore;
+use rand::RngExt;
 
 use crate::upload::sha256_hex;
 
@@ -20,7 +20,7 @@ const ADVISORY_LOCK_KEY: i64 = 0x5354_4f52_4d57_4154; // "STORMWAT"
 /// Rotates (or creates) the token named `name` and returns its clear value.
 pub async fn provision(db: &sqlx::PgPool, name: &str) -> Result<String, sqlx::Error> {
     let mut raw = [0u8; 24];
-    rand::thread_rng().fill_bytes(&mut raw);
+    rand::rng().fill(&mut raw);
     let token = hex::encode(raw);
     let hash = sha256_hex(token.as_bytes());
 

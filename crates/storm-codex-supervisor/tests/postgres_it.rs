@@ -98,7 +98,7 @@ fn read_pid(data_dir: &Path) -> u32 {
 /// until they are gone.
 fn hard_kill(postmaster: u32) {
     let root = Pid::from_u32(postmaster);
-    let mut sys = System::new();
+    let mut sys = System::new().expect("initialize process inspection");
     sys.refresh_processes(ProcessesToUpdate::All, true);
     let victims: Vec<Pid> = sys
         .processes()
@@ -305,7 +305,7 @@ fn data_dir_with_spaces_and_accents_works() {
     let postmaster = read_pid(&data.pg());
     pg.stop().expect("stop");
     assert!(!data.pg().join("postmaster.pid").exists());
-    let mut sys = System::new();
+    let mut sys = System::new().expect("initialize process inspection");
     sys.refresh_processes(ProcessesToUpdate::Some(&[Pid::from_u32(postmaster)]), true);
     assert!(
         sys.process(Pid::from_u32(postmaster)).is_none(),

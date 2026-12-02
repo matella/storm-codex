@@ -1,5 +1,12 @@
 # STATUS — read first, update last
 
+## Rust dependency updates (2026-12-02)
+
+The replacement for Dependabot #104, #105 and #106 updates `rand` to 0.10.3 and
+`sysinfo` to 0.40.4. The server uses the new thread-local RNG API for upload tokens.
+The Postgres supervisor propagates process inspection initialization errors so an
+unverified PID file is preserved. Both workspace lockfiles track the supervisor update.
+
 ## Internationalisation — foundation, with French shipping (2026-12-01 → 02, branch `worktree-i18n-foundation`, PR #109)
 
 Spec `docs/specs/2026-12-01-i18n-and-first-run-design.md` (approved 2026-12-01); plan 1 of 5,

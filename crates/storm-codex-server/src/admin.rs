@@ -7,7 +7,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
-use rand::RngCore;
+use rand::RngExt;
 use serde::Deserialize;
 use serde_json::Value as J;
 
@@ -37,7 +37,7 @@ pub async fn create_token(
         return forbidden();
     }
     let mut raw = [0u8; 24];
-    rand::thread_rng().fill_bytes(&mut raw);
+    rand::rng().fill(&mut raw);
     let token = hex::encode(raw);
     let hash = sha256_hex(token.as_bytes());
     match sqlx::query_scalar::<_, i64>(
