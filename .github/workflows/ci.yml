@@ -139,7 +139,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-15
         with:
           toolchain: stable
-          components: clippy
+          components: clippy, rustfmt
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -147,6 +147,10 @@ jobs:
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: trunk
+      # web-rs is its own workspace, so the `checks` job's root `cargo fmt --all` never reaches it.
+      - name: format (web-rs)
+        run: cargo fmt --all -- --check
+        working-directory: web-rs
       - name: i18n lint (unwrapped prose, catalog key parity)
         run: >
           python3 scripts/prose-scan.py --mode lint
