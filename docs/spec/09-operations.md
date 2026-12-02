@@ -272,7 +272,8 @@ Postgres folder resolves all of its imports. The Tauri shell already links the C
   reused by another program or by **another Postgres**) is stale: it is deleted, never signalled.
   Only the first line (PID) is read, as bytes: on Windows line 2 holds the data directory in the
   ANSI code page, which is not UTF-8 for accented paths.
-- `clean_stale`: deletes a stale `postmaster.pid`; ours is left alone.
+- `clean_stale`: deletes a stale `postmaster.pid`; ours is left alone. If process inspection cannot
+  initialize, the supervisor returns an error and preserves the PID file.
 - `start`: removes a stale pid file, stops our own running server (so it comes back on the
   requested port), then `pg_ctl start -w -t 60 -o "-p <port> -c listen_addresses=127.0.0.1"`.
   The server log goes to `<data root>/logs/postgres.log` and pg_ctl's own output to

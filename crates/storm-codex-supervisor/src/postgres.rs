@@ -113,6 +113,8 @@ pub enum PgError {
     InvalidPasswordFile(PathBuf),
     #[error("could not generate a random password: {0}")]
     Random(String),
+    #[error("could not initialize Postgres process inspection: {0}")]
+    ProcessInspection(#[source] sysinfo::Error),
     #[error("I/O error on {path}: {source}")]
     Io {
         path: PathBuf,
@@ -715,7 +717,10 @@ impl Postgres {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(PidFile::Absent),
             Err(e) => return Err(io_err(&pid_file)(e)),
         };
-        let ours = parse_pid(&bytes).is_some_and(|pid| self.is_our_postmaster(pid));
+        let Some(pid) = parse_pid(&bytes) else {
+            return Ok(PidFile::Stale);
+        };
+        let ours = self.is_our_postmaster(pid)?;
         Ok(if ours { PidFile::Ours } else { PidFile::Stale })
     }
 
@@ -729,9 +734,9 @@ impl Postgres {
 
     /// True when `pid` is alive, runs `<bin_dir>/postgres[.exe]`, and was started with
     /// `-D <our data_dir>` (how `pg_ctl` launches the postmaster; backends have no `-D`).
-    fn is_our_postmaster(&self, pid: u32) -> bool {
+    fn is_our_postmaster(&self, pid: u32) -> Result<bool, PgError> {
         let pid = Pid::from_u32(pid);
-        let mut sys = System::new();
+        let mut sys = System::new().map_err(PgError::ProcessInspection)?;
         sys.refresh_processes_specifics(
             ProcessesToUpdate::Some(&[pid]),
             true,
@@ -740,7 +745,7 @@ impl Postgres {
                 .with_cmd(UpdateKind::Always),
         );
         let Some(process) = sys.process(pid) else {
-            return false;
+            return Ok(false);
         };
         let expected_exe = self
             .bin_dir
@@ -752,7 +757,7 @@ impl Postgres {
             .cmd()
             .windows(2)
             .any(|w| w[0] == "-D" && same_path(Path::new(&w[1]), &self.data_dir));
-        exe_ok && dir_ok
+        Ok(exe_ok && dir_ok)
     }
 
     /// A command for `tool` from `bin_dir`: inherited `PG*` variables removed, English
@@ -1165,7 +1170,9 @@ mod tests {
     fn current_process_is_not_our_postmaster() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let pg = Postgres::new(tmp.path().join("bin"), tmp.path().join("pg"), 5432);
-        assert!(!pg.is_our_postmaster(std::process::id()));
+        assert!(!pg
+            .is_our_postmaster(std::process::id())
+            .expect("inspect process"));
     }
 
     #[test]
