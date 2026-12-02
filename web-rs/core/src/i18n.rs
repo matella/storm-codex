@@ -266,7 +266,7 @@ pub fn store_locale(l: Locale) -> bool {
 /// What the language chip does after a click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwitchOutcome {
-    /// The target is already active: nothing to do.
+    /// The target is both in force and what the user asked for: nothing to do.
     NoChange,
     /// The choice was persisted: reload once so the new locale is resolved at startup.
     Reload,
@@ -275,9 +275,17 @@ pub enum SwitchOutcome {
     Blocked,
 }
 
-/// Decides what a click on `target` does, given whether `store_locale` stuck.
-pub fn switch_outcome(target: Locale, stored_ok: bool) -> SwitchOutcome {
-    if target == active() {
+/// Whether a click on `target` changes nothing. `requested` is what the user asked for (`resolve_locale` over
+/// the `?lang=` override and the stored choice). Being the locale in force is not enough: when a chosen
+/// catalog failed, English is in force without having been asked for, and clicking EN is a real choice —
+/// persisting it is what clears the fallback, instead of re-fetching the broken catalog on every load.
+pub fn switch_is_noop(target: Locale, requested: Locale) -> bool {
+    target == active() && target == requested
+}
+
+/// Decides what a click on `target` does, given what the user asked for and whether `store_locale` stuck.
+pub fn switch_outcome(target: Locale, requested: Locale, stored_ok: bool) -> SwitchOutcome {
+    if switch_is_noop(target, requested) {
         SwitchOutcome::NoChange
     } else if stored_ok {
         SwitchOutcome::Reload
@@ -472,8 +480,33 @@ mod tests {
     fn switching_without_working_storage_does_not_ask_for_a_reload() {
         // A write that cannot stick must not reload, or the chip loops forever.
         reset();
-        assert_eq!(switch_outcome(Locale::Fr, false), SwitchOutcome::Blocked);
-        assert_eq!(switch_outcome(Locale::Fr, true), SwitchOutcome::Reload);
+        assert_eq!(
+            switch_outcome(Locale::Fr, Locale::En, false),
+            SwitchOutcome::Blocked
+        );
+        assert_eq!(
+            switch_outcome(Locale::Fr, Locale::En, true),
+            SwitchOutcome::Reload
+        );
+    }
+
+    #[test]
+    fn choosing_the_fallback_after_a_failed_catalog_persists_it() {
+        // fr is stored but its catalog failed, so English is in force. Clicking EN is a real choice, not a
+        // no-op: persisting it is the only way out of a notice that would otherwise return on every load,
+        // each one re-fetching the broken catalog and waiting up to the timeout before mounting.
+        reset();
+        assert!(!switch_is_noop(Locale::En, Locale::Fr));
+        assert_eq!(
+            switch_outcome(Locale::En, Locale::Fr, true),
+            SwitchOutcome::Reload
+        );
+        // Clicking FR there still retries the catalog, as before.
+        assert!(!switch_is_noop(Locale::Fr, Locale::Fr));
+        assert_eq!(
+            switch_outcome(Locale::Fr, Locale::Fr, true),
+            SwitchOutcome::Reload
+        );
     }
 
     #[test]
@@ -532,10 +565,17 @@ mod tests {
     }
 
     #[test]
-    fn switching_to_the_active_locale_does_nothing() {
+    fn switching_to_the_locale_in_force_and_asked_for_does_nothing() {
         reset();
-        assert_eq!(switch_outcome(Locale::En, true), SwitchOutcome::NoChange);
-        assert_eq!(switch_outcome(Locale::En, false), SwitchOutcome::NoChange);
+        assert!(switch_is_noop(Locale::En, Locale::En));
+        assert_eq!(
+            switch_outcome(Locale::En, Locale::En, true),
+            SwitchOutcome::NoChange
+        );
+        assert_eq!(
+            switch_outcome(Locale::En, Locale::En, false),
+            SwitchOutcome::NoChange
+        );
     }
 
     #[test]
@@ -620,6 +660,19 @@ mod tests {
         assert_eq!(english("matches.one"), "{count} match on {map}");
         assert_eq!(english("error.generic"), "Something went wrong ({code})");
         assert_eq!(english("lang.fr"), "Français");
+    }
+
+    #[test]
+    fn shipped_french_catalog_parses_with_the_runtime_parser() {
+        // The runtime rejects a catalog whole if any value is not a string, so a translator's `null` for an
+        // untranslated entry, or a number, would fall every French user back to English with the warning.
+        // The i18n lint checks keys and placeholders, not value types; this uses the parser the app runs.
+        let fr = Catalog::from_json(include_str!("../../i18n/fr.json"));
+        assert!(
+            fr.is_ok(),
+            "fr.json would be rejected at runtime: {:?}",
+            fr.err()
+        );
     }
 
     #[test]

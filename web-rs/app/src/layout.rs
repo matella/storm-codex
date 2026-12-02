@@ -363,11 +363,19 @@ pub fn Layout() -> impl IntoView {
 #[component]
 fn LangChip() -> impl IntoView {
     let blocked = RwSignal::new(false);
+    // What the user asked for, read once at startup: the stored choice and the `?lang=` override.
+    let search = web_sys::window()
+        .and_then(|w| w.location().search().ok())
+        .unwrap_or_default();
+    let stored = net::storage_get(i18n::LANG_KEY);
+    let requested = i18n::resolve_locale(&search, stored.as_deref(), i18n::shipped());
     let pick = move |target: Locale| {
-        if target == i18n::active() {
+        // Not `target == active()`: after a failed catalog English is in force without being asked for,
+        // and clicking EN must persist it, or the fallback returns on every load.
+        if i18n::switch_is_noop(target, requested) {
             return;
         }
-        match i18n::switch_outcome(target, i18n::store_locale(target)) {
+        match i18n::switch_outcome(target, requested, i18n::store_locale(target)) {
             SwitchOutcome::Reload => {
                 blocked.set(false);
                 if let Some(w) = web_sys::window() {
@@ -381,17 +389,12 @@ fn LangChip() -> impl IntoView {
                 }
             }
             SwitchOutcome::Blocked => blocked.set(true),
-            // Unreachable today: `pick` returns early when `target == active()`, which is exactly the
-            // case `switch_outcome` maps to `NoChange`. The arm stays so the match is exhaustive and
-            // stays correct if that early return is ever removed; do not delete it as dead code.
+            // Unreachable today: `pick` returns early on `switch_is_noop`, which is exactly the case
+            // `switch_outcome` maps to `NoChange`. The arm stays so the match is exhaustive and stays
+            // correct if that early return is ever removed; do not delete it as dead code.
             SwitchOutcome::NoChange => {}
         }
     };
-    // What the user asked for, read once at startup: the stored choice and the `?lang=` override.
-    let search = web_sys::window()
-        .and_then(|w| w.location().search().ok())
-        .unwrap_or_default();
-    let stored = net::storage_get(i18n::LANG_KEY);
     // Ruling R33: a silent fallback must tell the user it happened. The decision is
     // `i18n::chip_notice`; this only renders it.
     let notice = move || match i18n::chip_notice(
