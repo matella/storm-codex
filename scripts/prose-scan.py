@@ -344,7 +344,9 @@ def lint(dirs, catalog, translation, allowlist) -> tuple[int, list[str]]:
        must take its locale from `active().bcp47()`. Literals inside `#[cfg(test)]` blocks are ignored.
     6. A key whose `{name}` placeholders (as a multiset) differ between `catalog` and `translation`: a value
        that drops `{count}` renders a sentence without its number, one that adds `{foo}` renders `{foo}`
-       literally, because `t_args` leaves an unmatched placeholder as written.
+       literally, because `t_args` leaves an unmatched placeholder as written. An empty translation (`""`) is
+       exempt: it means "not translated yet" and renders the English string, so a PR can add a key without
+       translating it.
     7. A plural sibling key without its partner, in `catalog` or `translation`: `x.one` needs `x.other` and
        the reverse. Plural keys are built at runtime (`format!("{base}.{}", plural(n, loc))`), so check 2 cannot
        see them and `t` would render the bare key for a missing sibling.
@@ -379,7 +381,9 @@ def lint(dirs, catalog, translation, allowlist) -> tuple[int, list[str]]:
         if key not in fr:
             messages.append(f"{Path(translation).as_posix()}: key {key!r} is in {Path(catalog).as_posix()} but missing here")
     for key, value in en.items():
-        if key in fr:
+        # An empty value is "not translated yet": the runtime renders the English string for it, so its
+        # placeholders are never used. Only the exact empty string; the runtime renders " ".
+        if key in fr and fr[key] != "":
             wanted, got = _placeholders(value), _placeholders(fr[key])
             if wanted != got:
                 messages.append(

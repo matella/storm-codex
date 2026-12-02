@@ -43,7 +43,14 @@ selectors and DOM event names (`layout.rs` is the first) cannot leave the allowl
 location rather than shape — extend `NON_PROSE_FNS` with the DOM and storage API surface, recognise
 closure-computed attributes, then delete scanner filter class 6 (a recorded exception, not a precedent).
 Extraction is 2,451 strings, not the 969 the spec estimated. `aggregates::plural(n, "team", "teams")` is a
-second pluralisation path that bypasses the catalog: migrate it, do not keep it.
+second pluralisation path that bypasses the catalog: migrate it, do not keep it. **Decide catalog partitioning
+before plan 4 (estimate, not measured):** `en.json` is one file compiled into `storm-web-core`, so the first `t()`
+call in `sources` or `overlay` pulls in the whole English catalog. At full extraction that is ~44 kB gzip for
+English alone against ~36.6 kB of headroom in `sources` (263,368 of 300,000), and D6 compiles French in too — so
+D6 as written would breach the 300 kB contract. Split per bundle or per area first. Lint gaps to close in the
+same plan: `set_attribute("title", "…")` and `value=` currently hide prose, and keys present only in `fr.json`
+or used nowhere (`lang.en`, `lang.fr` today) are not flagged. `release_shipped_is_exactly_the_release_locales`
+never runs in CI, which tests debug only.
 
 **Open for the operator**: who maintains French after this release; OBS widget overflow with French text
 15–20% longer (needs a real OBS pass).

@@ -214,6 +214,19 @@ class LintTest(unittest.TestCase):
         code, messages = self.run_lint({"a.rs": "// none"}, {"a": "{x} then {y}"}, {"a": "{y} puis {x}"})
         self.assertEqual((code, messages), (0, []))
 
+    def test_check6_accepts_an_empty_translation_as_not_yet_translated(self):
+        # An empty French value renders the English string at runtime (per-key fallback), so its placeholders are
+        # never used. Requiring them would force every PR that adds an interpolated string to translate it
+        # before it can merge, which the spec lists as an anti-goal.
+        code, messages = self.run_lint({"a.rs": "// none"}, {"a": "{count} matches on {map}"}, {"a": ""})
+        self.assertEqual((code, messages), (0, []))
+
+    def test_check6_still_checks_a_whitespace_value(self):
+        # Only the exact empty string is "not translated"; the runtime renders " ", so its placeholders count.
+        code, messages = self.run_lint({"a.rs": "// none"}, {"a": "{count} matches"}, {"a": " "})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1, messages)
+
     def test_check7_flags_a_plural_key_without_its_sibling_in_either_catalog(self):
         en = {"matches.one": "{count} match", "matches.other": "{count} matches", "maps.one": "{count} map"}
         fr = {"matches.other": "{count} parties", "maps.other": "{count} cartes", "maps.one": "{count} carte"}

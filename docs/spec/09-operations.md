@@ -83,7 +83,8 @@ app" below. `pages.yml` deploys the download page: see "Download page (GitHub Pa
   unwrapped prose outside `web-rs/i18n-allowlist.txt`, catalog keys missing from `en.json` or `fr.json`,
   placeholder parity, plural sibling pairs, hardcoded locale tags, and stale allowlist entries); the **fonts
   check** (`scripts/vendor-fonts.sh` verifies every woff2 against `fonts/SHA256SUMS` and its pin in
-  `fonts/SOURCES` and regenerates `fonts.css`, then `git diff --exit-code web-rs/app` fails on any drift — no
+  `fonts/SOURCES` and regenerates `fonts.css`, then the step fails if `git status --porcelain web-rs/app` reports any
+  change or new file — `git diff` would miss an untracked file, such as a deleted face the script re-downloads — no
   network is used when the files are present). Then clippy native (`core`) and wasm32 (every crate),
   `cargo test` (core), `trunk build --release` of the `overlay`, `sources` and `app` bundles, and their size
   budgets (`scripts/check-web-rs-size.sh`): `overlay` and `sources` <= 300 kB gzip each, `app` <= 1.25 MB

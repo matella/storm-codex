@@ -160,7 +160,10 @@ jobs:
       - name: fonts (checksums and pins verified, fonts.css is generated)
         run: |
           sh scripts/vendor-fonts.sh
-          git diff --exit-code web-rs/app
+          # Not `git diff`: it ignores untracked files, so a vendored face deleted from git (re-downloaded just
+          # now, so the build passes but the image lacks it) or a stray .tmp from a failed fetch would slip by.
+          changed="$(git status --porcelain web-rs/app)"
+          if [ -n "$changed" ]; then echo "$changed"; echo "fonts drift: rerun scripts/vendor-fonts.sh and commit"; exit 1; fi
       - name: "clippy (native, core)"
         run: cargo clippy --all-targets -- -D warnings
         working-directory: web-rs
