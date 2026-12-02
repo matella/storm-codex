@@ -24,18 +24,23 @@ shows `1,234` (previously `1 234`)."*
 
 Measured: a second language costs ~500 bytes of top-level bundle, and 46 kB of Cyrillic woff2 costs nothing —
 catalogs and fonts sit in subdirectories `scripts/check-web-rs-size.sh` does not walk (load-bearing; do not
-make it recurse). App 1,147,770 br (cap 1,250,000); sources 263,368 and overlay 218,332 gzip (cap 300,000).
+make it recurse). App 1,148,156 br (cap 1,250,000); sources 263,368 and overlay 218,332 gzip (cap 300,000).
 
-**Checks run**: `cargo test --workspace` (root) 499 + 20 suites, 0 failed; `web-rs` `cargo test` 256 debug /
-255 release; Python 42 + 10 + 8; clippy native and wasm32 clean; `cargo fmt --check` clean at the root and in
+**Checks run**: `cargo test --workspace` (root) 499 + 20 suites, 0 failed; `web-rs` `cargo test` 258 debug /
+257 release; Python 44 + 10 + 8; clippy native and wasm32 clean; `cargo fmt --check` clean at the root and in
 `web-rs` (newly gated); i18n lint ok; baseline check `lost: []`; fonts check ok; all three size budgets green;
-PR CI 11 passing. Browser-checked against a static build: switching and reload, the `?lang=` override, an
+PR CI green apart from a flaky server test (below). Browser-checked against a static build: switching and reload, the `?lang=` override, an
 unrecognised `?lang=` falling through to storage, `?lang=../../fonts/x` producing only the legitimate fetch,
 `<html lang>`, the French nav with stable DOM ids and no raw key leaking, the Cyrillic faces rendering from the
 vendored files, and the fallback notice against a build with `fr.json` deleted, at desktop and phone width.
 **Not run, and why**: rendered number and date formatting against live data (every surface needs a backend);
 Windows installer acceptance (desktop shell untouched); the `.cjs` Playwright harnesses — they find the nav by
 the English text `Stats`, so they **fail against a French UI**; update them before relying on them.
+**Pre-existing flaky test, unrelated to this branch** (which changes no server file):
+`upload::resume_tests::accepted_upload_recovers_from_transient_attempt_write_error` failed once on CI with
+`("parsed", None, 2)` where it expects `parse_attempts` 1, then passed on a re-run of the identical commit
+(run 46852689226). Two workers appear to process the same upload — a race in the test or in the resume path,
+worth a look before it masks a real failure.
 
 **Next step**: the operator merges PR #109 (a push to `main` publishes the image to ghcr.io). Then plans 2–5.
 **Plan 4 (bulk extraction) has a prerequisite this plan found**: a file mixing UI prose with storage keys, CSS

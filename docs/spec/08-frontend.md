@@ -478,7 +478,7 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   `rel="copy-dir"` from the shared `web-rs/i18n/` (`href="../i18n"` in `web-rs/app/index.html`; Trunk puts the directory under its own name, so the served path is unchanged). The prefix must agree with `public_url` in `web-rs/app/Trunk.toml`.
   **It is a subdirectory, and that is load-bearing:** `scripts/check-web-rs-size.sh` measures only top-level files of each
   dist folder, so catalogs are outside the size gate and a language costs no wasm bytes. Measured: app bundle 1,142,593 before i18n;
-  1,147,770 bytes brotli with the catalog layer, the language chip (including its degraded-state note) and a complete second language. Do not make that script recurse.
+  1,148,156 bytes brotli with the catalog layer, the language chip (including its degraded-state note) and a complete second language. Do not make that script recurse.
 - **CI.** The `prose scanner` step runs `python3 -m unittest discover -s scripts -p 'test_prose_scan.py'`.
   The `i18n lint` step (in the `web-rs` job, before the clippy and trunk steps, so it fails fast) runs `python3 scripts/prose-scan.py --mode lint` over
   `web-rs/{app,core,sources,overlay}/src` with `--catalog web-rs/i18n/en.json`, `--translation web-rs/i18n/fr.json`
