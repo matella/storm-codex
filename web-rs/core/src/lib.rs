@@ -8,6 +8,7 @@ pub mod dashboard;
 pub mod goal;
 pub mod herodetail;
 pub mod heroes;
+pub mod i18n;
 pub mod insights;
 pub mod live;
 pub mod livegame;

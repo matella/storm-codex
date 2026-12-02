@@ -1,5 +1,65 @@
 # STATUS — read first, update last
 
+## Internationalisation — foundation, with French shipping (2026-12-01 → 02, branch `worktree-i18n-foundation`, PR #109)
+
+Spec `docs/specs/2026-12-01-i18n-and-first-run-design.md` (approved 2026-12-01); plan 1 of 5,
+`docs/plans/2026-12-01-i18n-1-foundation.md`. Answers issue #107 ("Could the app support any other languages?").
+
+Shipped: runtime JSON catalogs in `storm-web-core::i18n` (`t` / `t_args` / `plural`; English compiled in as
+the always-present fallback, other locales fetched from `web-rs/i18n/` with a 2 s timeout and English on any
+failure); locale resolution from `?lang=` and `localStorage` by exact match against shipped codes, so no
+caller text reaches the fetch URL; a **language chip** in the top bar (persists and reloads once, clears a
+`?lang=` override, and shows a `role="status"` notice when the chosen language could not load or storage is
+blocked); a **seven-check i18n lint** with a self-shrinking allowlist (85 entries); the **2,451-string prose
+baseline**, gated in CI; a debug-only `qps` pseudo-locale; locale-aware number, date and time formatting; a
+**per-script font layer** with the Cyrillic faces vendored (checksum- and pin-verified, enforced in CI); and the
+first extraction — the 26 nav labels, behind an opaque `Key` type so a forgotten lookup does not compile.
+
+**Behaviour change for existing English users.** Numbers were formatted `fr-FR`, a leftover of the removed
+React front-end, so English showed `1 234`; it now shows `1,234`, and times gain a comma (`09/11, 21:05`).
+Intended, and exempted by the spec's baseline-parity criterion. **Release note:** `scripts/release-notes.py`
+keeps only conventional-commit subjects and PRs are squash-merged, so this never surfaces on its own. Add this
+line by hand to the next desktop release draft: *"Numbers and dates now follow the chosen language: English
+shows `1,234` (previously `1 234`)."*
+
+Measured: a second language costs ~500 bytes of top-level bundle, and 46 kB of Cyrillic woff2 costs nothing —
+catalogs and fonts sit in subdirectories `scripts/check-web-rs-size.sh` does not walk (load-bearing; do not
+make it recurse). App 1,148,156 br (cap 1,250,000); sources 263,368 and overlay 218,332 gzip (cap 300,000).
+
+**Checks run**: `cargo test --workspace` (root) 499 + 20 suites, 0 failed; `web-rs` `cargo test` 258 debug /
+257 release; Python 44 + 10 + 8; clippy native and wasm32 clean; `cargo fmt --check` clean at the root and in
+`web-rs` (newly gated); i18n lint ok; baseline check `lost: []`; fonts check ok; all three size budgets green;
+PR CI green apart from a flaky server test (below). Browser-checked against a static build: switching and reload, the `?lang=` override, an
+unrecognised `?lang=` falling through to storage, `?lang=../../fonts/x` producing only the legitimate fetch,
+`<html lang>`, the French nav with stable DOM ids and no raw key leaking, the Cyrillic faces rendering from the
+vendored files, and the fallback notice against a build with `fr.json` deleted, at desktop and phone width.
+**Not run, and why**: rendered number and date formatting against live data (every surface needs a backend);
+Windows installer acceptance (desktop shell untouched); the `.cjs` Playwright harnesses — they find the nav by
+the English text `Stats`, so they **fail against a French UI**; update them before relying on them.
+**Pre-existing flaky test, unrelated to this branch** (which changes no server file):
+`upload::resume_tests::accepted_upload_recovers_from_transient_attempt_write_error` failed once on CI with
+`("parsed", None, 2)` where it expects `parse_attempts` 1, then passed on a re-run of the identical commit
+(run 46852689226). Two workers appear to process the same upload — a race in the test or in the resume path,
+worth a look before it masks a real failure.
+
+**Next step**: the operator merges PR #109 (a push to `main` publishes the image to ghcr.io). Then plans 2–5.
+**Plan 4 (bulk extraction) has a prerequisite this plan found**: a file mixing UI prose with storage keys, CSS
+selectors and DOM event names (`layout.rs` is the first) cannot leave the allowlist until suppression works by
+location rather than shape — extend `NON_PROSE_FNS` with the DOM and storage API surface, recognise
+closure-computed attributes, then delete scanner filter class 6 (a recorded exception, not a precedent).
+Extraction is 2,451 strings, not the 969 the spec estimated. `aggregates::plural(n, "team", "teams")` is a
+second pluralisation path that bypasses the catalog: migrate it, do not keep it. **Decide catalog partitioning
+before plan 4 (estimate, not measured):** `en.json` is one file compiled into `storm-web-core`, so the first `t()`
+call in `sources` or `overlay` pulls in the whole English catalog. At full extraction that is ~44 kB gzip for
+English alone against ~36.6 kB of headroom in `sources` (263,368 of 300,000), and D6 compiles French in too — so
+D6 as written would breach the 300 kB contract. Split per bundle or per area first. Lint gaps to close in the
+same plan: `set_attribute("title", "…")` and `value=` currently hide prose, and keys present only in `fr.json`
+or used nowhere (`lang.en`, `lang.fr` today) are not flagged. `release_shipped_is_exactly_the_release_locales`
+never runs in CI, which tests debug only.
+
+**Open for the operator**: who maintains French after this release; OBS widget overflow with French text
+15–20% longer (needs a real OBS pass).
+
 ## Match chat — discoverability, filters and exports (2026-11-30, branch `feat/chat-visibility`)
 
 Spec `docs/specs/2026-11-30-chat-visibility-design.md`, written from the real code plus an

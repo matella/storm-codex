@@ -1,0 +1,2451 @@
+ (auto)
+ (current)
+ (forced)
+ (locked)
+ (showing {})
+ ({n} heroes)
+ ({} units)
+ * whole game: the replay only stores damage and healing as end-of-game totals, so they can't be cut to a window.
+ / report #{}
+ = they never beat it
+ Automatically download game reference data
+ Cached version: {v} (available offline).
+ Cached version: {v}, but its artwork is missing on this PC.
+ Cached version: {v}, but its artwork is missing on this PC. Enable automatic downloads to restore it.
+ Done
+ L
+ No cached version yet.
+ Recording…
+ Rejected replays were not imported, and some other replays failed to import.
+ Rejected replays were not imported.
+ Some replays failed to import.
+ Start with Windows (in the tray, so new games are imported even when the window was not opened)
+ Swap sides
+ TEAM WINS
+ The current draft plan will be replaced.
+ and click heroes, or click a portrait here to remove it
+ and enter your HotS name(s), comma-separated. This drives all your stats, the session panel and overlays.
+ as a Browser Source (1920×1080, transparent). Its URL is always shown at the top of 
+ class="low"
+ ed
+ for you
+ from the team you're scouting.
+ games
+ me
+ min
+ mine
+ mode: click = assign to the current step. 
+ mode: click = manually (un)ban. Right-click = quick toggle in both modes.
+ on
+ on {}
+ or adjust the roster.
+ per game
+ s
+ struck
+ t0
+ t1
+ was {}
+ {} · {}g · {}%
+ · Community notes
+ · FEARLESS HEROES LOCKED
+ · KP 
+ · KP {kp}%
+ · WIN
+ · avg {}
+ · build 
+ · dmg 
+ · draft plan {}{}
+ · filtered
+ · first pick {}
+ · from your games
+ · game {n}
+ · opponent had first pick
+ · phase {}
+ · plan by {}
+ · plan imported {}{}
+ · score from game winners
+ · score set by you
+ · small sample
+ · substitute
+ · they had first pick
+ · you
+ · you 
+ — Bo{}
+ — click a map to see its games.
+ — create teams and set their league in Admin.
+ — set it in 
+ — switch the picker to 
+ — {s}
+ — “My heroes” keeps only your accounts.
+#06070b
+#0b0c11
+#181a22
+#1a1500
+#378add
+#5a5d6b
+#5d6275
+#5dcaa5
+#85b7eb
+#9aa0b4
+#afa9ec
+#cfd3e0
+#d85a30
+#e24b4a
+#e8eaf2
+#ef9f27
+#f09595
+#f5c542
+#f7c1c1
+#fac775
+#{i}
+%2C
+&amp;
+&gt;
+&lt;
+&me={me}
+&quot;
+&swap=1
+(prefers-reduced-motion: reduce)
+**{header}**\n\n```\n{body}\n```\n
++ Allies
++ advanced stats
++{} more
+, create a token, then run the uploader on your PC pointing here (server URL + token + your HotS replays folder). It backfills and watches new games automatically.
+, paste it into your LLM, then 
+-moz-binding
+. Link players in the rail (Find) to get their recent heroes.
+. Other overlays, optional:
+. The numbers below come straight from the replays.
+.StormReplay files of their games — or click to choose
+.ds-navgroup
+.json,.txt,.md
+.md
+.stormreplay
+.xlsx
+.{}{{--img:url('{u}')}}
+.{}{{background-image:url('{u}')}}
+/draft/overlay ↗
+/goal OBS source
+/min · dead 
+/min · heal 
+0 0 0 2px rgba(255,255,255,.35)
+0 0 10px rgba(245,197,66,.5)
+0 0 {w} {h}
+0Deaths
+10 games or more
+1ST
+1ST PHASE
+2-digit
+2d
+700 {}px Figtree, 'Segoe UI', sans-serif
+95% CI {}–{}%
+;base64,
+?from={}&to={}
+?swap=1
+?{q}
+@import
+A
+A backup holds your database and your replays. Importing one replaces all Storm Codex data on this PC.
+A decider map is already set.
+A filter value is not valid.
+A game counts when 3+ roster players are on one side, otherwise the anchor's side (⚓).
+A new version of Storm Codex is ready to install.
+A rough stretch, sir. Let's keep a clear head.
+A session is already open. Reloaded the session list.
+A team
+A won
+ADMIN_TOKEN
+AFTER GAME {done} · SERIES {sb} – {sr}{}
+APM
+ARAM
+AVOID
+Ability
+Ability presses
+About
+Add
+Add .StormReplay files
+Add a replay folder
+Add folder
+Add it as a Browser source · 1920×1080 · transparent background. The scene shown is chosen in this console.
+Add names for accounts that cannot be detected, separated by commas. Existing saved names may come from an older version; remove any you don’t use.
+Add replays first.
+Add the OBS overlays (optional)
+Add to My Identity
+Add {}
+Added to My Identity ✓
+Adds the enemy team's ability presses.
+Adds your 4 allies' ability presses.
+Admin
+Admin credentials required. Enter the local admin token in Admin, then reload layouts.
+Admin token
+Admin → My identity
+Admin → Upload tokens
+After a won fight
+Against
+Against heroes
+Against {}
+All
+All maps
+All my accounts
+All patches
+All roles
+Also plays as {} →
+Altar
+Alterac Pass
+Anchor player to designate the scouted team when the replays are not enough (series against the same opponent).
+Anchor: this player's side is the scouted team
+Another win on {map}, sir.
+Any map
+Any player: {}
+App version
+Apr
+Archive
+Arrange widgets on a 1920 × 1080 canvas. OBS uses the last saved layout.
+Assists
+At a glance
+Aucune mort. Une partie de maître, monsieur.
+Aug
+Authorization
+Auto
+Automatic downloads are off.
+Automatic grouping
+Automatically detected by replay folder
+Avg APM
+Avg K / D / A
+Avg K / D / T
+Avg length
+B
+B won
+BAN
+BANS
+BEST OF {} · GAME {}
+BEST OF {} · SERIES {sb} – {sr} · TAKEDOWNS
+BEST OF {} · {} · LINEUPS
+BLUE
+BO{}
+BRAWL
+BUFF
+BUGFIX
+Back to auto
+Back to automatic detection
+Back to computed score
+Back to matches
+Back to reports
+Backspace
+Backup
+Ban
+Ban Blue
+Ban Red
+Banned against them
+Batch import (all the series' files)
+Batch replay import
+Battlefield of Eternity
+Battleground
+Battlegrounds
+Bearer {token}
+Before an objective
+Before series
+Before the first game winner: recent heroes; after that: heroes played in this series
+Behavior
+Best
+Best KDA of the night, sir. We're trending up.
+Best game
+Best map · 5+ games
+Best of
+Between games
+Bien joué, monsieur. On enchaîne ?
+Blackheart's Bay
+Blue
+Blue lvl {}
+Blue side
+Blue team
+Blue win
+Blue won
+Blue won {} of {total} team fights
+Boolean
+Bo{b}
+Bo{n}
+Bo{}
+Braxis Holdout
+Browse matches
+Buildings
+Builds that win
+Built-in Patch Notes (list + detail) with a notification for a new patch.
+By hero
+By mode
+By status
+C
+C:\path\to\a\replays\folder
+CAMERA
+CAPTAIN
+CAST 
+CC s
+CODEX
+CONTROL ROOM
+CSV ↓
+CUSTOM
+Calibrate map
+Camps
+Cancel
+Cancelled.
+Cannons
+Captain
+Cast
+Cast control room: add 
+Cast overlay (1920×1080, transparent)
+Cast overlay preview
+Cavalry
+Change winner
+Changes by hero
+Changes by hero ›
+Chat
+Chat 
+Check for updates
+Check your connection to Storm Codex and try again.
+Checking for reference updates…
+Checking…
+Choose grouping…
+Clean win. {h} did the job.
+Clear
+Clear any player’s hero filter
+Clear hero filter
+Clear map filter
+Clear my hero filter
+Click to rename
+Clip export
+Clip export isn't supported in this browser (missing MediaRecorder / captureStream)
+Clipboard unavailable. Select and copy the OBS URL above.
+Close
+Close loss. {h} deserved better.
+Collections
+Comebacks
+Community notes
+Compare
+Compare two players
+Compare ›
+Configured operator
+Confirm
+Confirmed
+Connect the uploader (your gaming PC)
+Consider
+Content-Type
+Continue to the app ›
+Copied
+Copy Markdown
+Copy OBS URL
+Copy URL
+Copy failed — select the URL
+Copy pack
+Copy text
+Copy the LLM pack (Markdown) to the clipboard
+Copy the shown messages as Markdown, ready to paste into Discord or a forum
+Copy the shown messages as plain text
+Could not change “Start with Windows”.
+Could not change “Start with Windows”: {reason}
+Could not compare ({e}).
+Could not encode the layout.
+Could not load identity.
+Could not load the early leads ({e}).
+Could not load the matches ({e}).
+Could not load the records ({e}).
+Could not reach the local server.
+Could not read the fights ({e}). 
+Could not save (HTTP {s}).
+Could not save the image ({e})
+Could not save: the local server did not answer.
+Could not update live preview.
+Create
+Create the series first, then add its replays here.
+Current names, old names, or part of a name — only players seen in your replays.
+Curse
+Cursed Hollow
+Custom
+DAILY GOAL
+DEFEAT
+DELETE
+Daily goal
+Dances
+Data location
+Deaths
+Deaths outside fights
+Dec
+Decider
+Decoded with the newest known protocol (the game build isn't readable mid-game).
+Decoding…
+Delete
+Delete layout
+Delete the report “{}” and its replays?
+Delete this report
+Delete this saved layout and discard any unsaved changes? Its OBS URL will stop working.
+Detail
+Detailed hero page (by mode), richer player page, Synergies page.
+Diablo
+Discard unsaved layout changes?
+Dominant. {h} was unstoppable.
+Download canceled because player names were turned off.
+Download started: {}
+Draft
+Draft complete
+Draft from a replay
+Draft from a replay →
+Draft identity
+Draft mode
+Draft plan map by map (bans, picks, their likely picks) and a stand-alone HTML export to send to the team.
+Draft ready — waiting
+Draft simulator · replay mode
+Draft · live
+Draft — {} phases · unrevealed heroes stay hidden
+Drag a widget onto the grid, or click to add it. Arrow keys move or resize a focused handle by one cell.
+Drag the blue/red dots onto the two bases; adjust vertical to fix stretch.
+Dragon Knight
+Dragon Shire
+Drop an opposing team's replays, get their draft habits as numbers, hand the pack to an LLM, bring back a map-by-map draft plan.
+Drop one or more .StormReplay files
+Drop replays here
+Duration
+Défaite serrée. {h} méritait mieux.
+Démonstration. {h} était intenable.
+ENTR.
+EXPERIENCE ADVANTAGE OVER TIME
+Each HotS game build is a patch: how you did on it, how much was played, blue-side win rate and game length.
+Early leads
+Edit in the series rail
+Empty pool — start a series with at least one map.
+End
+End session
+Enemy
+Enemy team
+Enfin. {h} a fait tomber la némésis ce soir.
+English
+Enter
+Enter the path of a folder.
+Escape
+Et de {streak}, monsieur. La soirée vous appartient.
+Even night
+Every
+Every word said in your games. A hit opens the match on that message.
+Everything
+Everything includes enemy actions you can't see in game. That is a live information advantage, and how Blizzard views it is unknown.
+Experience advantage over time
+Export HTML
+Export clip
+Export clip to webm
+Export failed
+Export my data
+Exporting…
+Extended stats, team totals, XP curve, awards by type (emoji).
+FIRST PICK
+FORTS · KEEPS
+Faced
+Failed uploads, retried at the next start ({})
+Failures by class
+Fearless
+Fearless — picks of earlier games are unavailable
+Feb
+Finally. {h} put the nemesis down tonight.
+Find
+First fort
+First fort: {}
+First keep
+First objective
+First pick
+First to level 10
+Fixed by the active series
+Format
+Fort
+Français
+Free: {} · Needed: {}
+From your own archived games with this account
+From your perspective, across all your accounts — allies you played 3+ games with, enemy heroes you faced 3+ times.
+Full data
+GAME {}
+GAME {} · {}
+GAME · IN QUEUE
+GB
+GET
+Game
+Game clock
+Game feed
+Game flow
+Game for {n1}
+Game reference data
+Game shown
+Game {num}
+Game {num} · {}
+Game {num}: change winner to {other_name}
+Game {num}: {text} won
+Game {n}
+Game {n} replay file
+Game {n} swap sides
+Games
+Games against ›
+Games with ›
+Games {}
+Garden Terror
+Garden of Terror
+Get started ›
+Group match #{match_id}
+Guesses from shared hotkey profile names, teammates, hero pool, talent habits and play hours — never proof. Confirming only adds a note; the two profiles stay separate.
+G{} {}
+G{} {}{}
+HEALING
+HERO DAMAGE
+HIGH
+HL
+HTTP {status}
+HTTP {s}
+HTTP {}
+Had first pick
+Hanamura Temple
+Head to head
+Healing
+Height (cells)
+Help / what's new
+Hero
+Hero League
+Hero changes
+Hero damage
+Hero dmg
+Hero pool
+Hero · {universe}
+Hero · {universe} · {r}
+Heroes
+Heroes of the Storm {}
+Heroes played so far in this series, Fearless-locked dimmed
+Heroes today
+Heroes · session vs usual
+Hidden at this visibility level.
+Hide
+Hide what's new
+Home
+Hotkey profiles
+I am
+INPUT
+Identity
+Identity, upload pipeline, tokens, teams and collections.
+Immortal
+Import
+Import a backup
+Import analysis
+Import failed
+Import of the LLM analysis: each claim shows the numbers behind it, claims without evidence are flagged.
+Import {n} replay{} as game{}
+Importing your replays: {} of {}. You can already browse what is imported.
+Importing…
+In 
+In the main roster
+In-game
+In-game · score
+Infernal Shrines
+Insights
+Invalid reference sync status.
+JSON ↓
+Jan
+Jarvis brief voice
+Jul
+Jun
+Jungle camp captured at {time}
+K / D / A
+K/D/A
+K/D/A 
+KB
+KDA ratio
+KDA ratio {ratio}
+KDA ratio {}
+Kill feed
+Kills
+L
+LAST SESSION
+LEVEL {}
+LLM pack to copy (Markdown) or download (.md / .xlsx) for ChatGPT, Claude or a local model.
+LOSS
+LOST
+LOW
+LV 
+La défaite n'enlève rien à votre MVP.
+Last game
+Last session
+Last {} results · newest left
+Latest (auto){}
+Latest session
+Layer {} — {label}
+Layout deleted.
+Layout editor
+Layout name
+Layout not found
+Le compte est réglé, monsieur. Némésis vaincue.
+Lead
+Leagues
+Length ≤ {} min
+Length ≥ {} min
+Level
+Level advantage
+Level advantage over time
+Level lead at {} min
+Level {n}
+Lineup mode
+Lineup preview
+Lineups
+Lineups · mode
+Live
+Live data can't be decoded ({}). A game patch may have changed the format.
+Live game
+Live overlay preview
+Live preview · {} on air
+Load custom-game replays, then reveal the draft step by step on the OBS overlay
+Load more
+Load replay
+Loading layouts…
+Loading layout…
+Loading…
+Losses
+Lvl
+L{}
+L{} streak ▼
+L{} ▼
+M0,55 L{}
+MAP OBJECTIVES
+MAP {:02}
+MB
+MERC CAMPS
+MID
+MID BAN
+MIXED
+MVP
+MVP avec {h}. Rien à ajouter, monsieur.
+MVP in a losing effort — my compliments, sir.
+MVP malgré la défaite, mes hommages, monsieur.
+MVP on {h}. Nothing more to say, sir.
+MVP on {map}, even in defeat. Hats off, sir.
+MVP on {map}, sir. One for the highlight reel.
+MVP sur {map}, monsieur. Une partie pour les annales.
+MVP sur {map}, même dans la défaite. Chapeau, monsieur.
+MVP · {}
+MVP. Le trophée vous revient ce soir.
+MVP. The crown's yours tonight.
+Main
+Manage teams in Admin ›
+Manual
+Manual in-game names
+Manual pre-bans (competition / missed game) · {}
+Manual session
+Manual session (Ended)
+Manual session (Open)
+Manual session · Ended
+Manual session · Open
+Map
+Map by map
+Map choice
+Map pool
+Map to start
+MapNotChosen: this map is not picked or decider in the pool, or it is already played.
+Maps
+Maps & games
+Maps · session vs usual
+Mar
+Mark the maps of this series as picked or decider in the pool first: a replay becomes a game of a picked map.
+Match
+Match chat
+Match not found. 
+Match sections
+Match timeline: kills / structures / objectives + a pin track.
+Matches
+May
+Me + scoreboard
+MediaRecorder failed
+Meilleure KDA de la soirée, monsieur. On progresse.
+Mercs
+Messages
+Minions / camps
+Misclick? Give the win to the other side (not possible once a replay is loaded)
+Missing match count
+More filters
+Most 
+Most played
+Move
+Move layer back
+Move layer forward
+Multiple accounts? Comma-separate them (e.g. matella, матella). Cyrillic / any UTF-8 is fine. Used everywhere (session, matches, widget) and by the Jarvis brief.
+My games
+My games only
+My heroes
+My identity
+M{}
+NERF
+NEW RECORD
+NEXT
+Name, other account
+Names
+Nemesis
+Nemesis beaten on {map}. Sweet revenge, sir.
+New Scouting page: drop the replays of an opposing team and its trends come out as numbers (draft, maps, players, flow).
+New draft
+New layout
+New patch
+New report
+New series
+New series ({} maps)
+New token — copy it now, it won't be shown again
+Next 
+Next game ›
+Next session ›
+Next slide
+Next: choose the map pool and Best-of, then press New series.
+Next: name both teams and fill in the five players of each (Save teams).
+Next: pick a map from the pool and press Start game.
+Nexus
+No XP samples for this window.
+No camp taken.
+No chat in this replay. Observer messages are discarded when the replay is parsed (hots-parser parity), so a game played with an observer can look silent.
+No content for this patch.
+No data.
+No dated names yet.
+No deaths. A masterclass, sir.
+No draft plan imported yet — the numbers come straight from the replays.
+No draft plan imported yet.
+No draft plan yet — 
+No folder identities available yet.
+No free room for that widget. Move, resize, or remove a widget first.
+No game for the early leads.
+No game for this filter.
+No game on {} for this filter.
+No game with this number.
+No games in this session yet.
+No games yet today.
+No hero change for this filter.
+No hero for this filter.
+No insights for this player.
+No likely other accounts.
+No map for this filter.
+No match for this filter.
+No message matches the filter. 
+No message.
+No new data for {}s — the game may be paused or disconnected.
+No patch notes (referential unavailable?).
+No picked / decider map left
+No plan for this map — see 
+No player found for "{q}" — stays unlinked (typed name kept).
+No player found.
+No player matches “{t}”.
+No replay folder found yet.
+No replays found: add a folder that holds your Heroes of the Storm replays.
+No report yet — name the team above and create one.
+No series is running. Create one first.
+No session yet
+No sessions for this account.
+No team fight (two deaths or more, close in time and place).
+No teams yet — create them in Admin.
+No window selected.
+Nobody ever said that in your games.
+None added.
+None of your accounts appears in the archive yet — upload replays with the uploader.
+Normal (no bans)
+Not a single death on {map}. A lesson, sir.
+Not enough free disk space to import your replays. Free up some space, then rescan.
+Not enough free disk space to import your replays: {} free, {} needed. Free up some space, then rescan.
+Not enough games ({}) for chat habits.
+Not found.
+Not the same person
+Not this time — but the night is young.
+Nothing was changed.
+Nothing yet.
+Nov
+Némésis vaincue sur {map}. Douce revanche, monsieur.
+OBS Browser Source
+OBS URL
+OBS URL copied.
+OBS browser sources
+OBS source
+ON AIR
+Objective
+Objectives
+Oct
+Off
+Official HotS patch notes — {} patches. Open one for details, or browse the changes hero by hero.
+Official notes ↗
+On rebondit à la prochaine, monsieur.
+On this page
+On-screen badge: BO {} · GAME {} · {}{}
+One more for the tally.
+Only the last game can be changed or removed.
+Only the map strip: load the shown game's Custom replay to add the post-game breakdown.
+Open 
+Open Admin
+Open This PC settings
+Open a hero for their full patch history — “Timeline” lists every change chronologically.
+Open match ›
+Open the match on this message
+Operator · settings
+Opponent
+Other accounts
+Overlay Builder
+Overlay skin
+Overwatch
+Owner not detected
+PATCH
+PB
+PICK
+PLAYING
+POST
+PUT
+Pas cette fois — mais la nuit est jeune.
+Paste the LLM's whole reply (the JSON block can be surrounded by text), or load it from a file.
+Patch
+Patch (build)
+Patch Notes
+Patch banner
+Patch by patch
+Patch history
+Patch not found. 
+Patch notes
+Patch notes are not cached and reference downloads are off. You can still browse your replays.
+Patch notes are not cached yet. They’ll appear after the first online reference download. You can still browse your replays.
+Patch notes · by hero
+Patch notes, synergies & timeline
+Patches
+Payload
+Per game (one file each)
+Per game vs your average · same hero with 5+ games, else overall
+Perfect night
+Pick
+Pick = assign to the current step · Pre-ban = manually (un)ban
+Pick Blue
+Pick Red
+Pick or decide the map before starting the game.
+Pick the side by hand
+Pick two players to compare.
+Pick who you are to see your abilities.
+Pings
+Played
+Played against
+Played this stream
+Played with
+Player
+Player A
+Player B
+Player name (me)
+Player not found. 
+Player sections
+Player {id}
+Player {}
+Player · {}
+Players
+Pre-ban
+Preparing the hero and talent data…
+Preview is only available inside the builder
+Previous slide
+Punisher
+Put {} on air
+QM
+Queue
+Queue · series ({})
+Quick Match
+Quiet moment
+RED
+REPORT #{} · CREATED {}
+REWORK
+Raw decoded dump
+Re-process stale parser_version ›
+Reading…
+Recent games
+Record
+Record de la soirée sur {map} — difficile de faire mieux.
+Record flash
+Record personnel de la soirée, monsieur.
+Recording clip
+Records
+Records, top heroes, and every game they shared.
+Red
+Red lvl {}
+Red side
+Red team
+Red won
+Reference check queued.
+Reference data is ready.
+Reference downloads are disabled. Enable them before retrying.
+Reference sync failed. Check your connection and retry.
+Rejected replays, not valid games ({})
+Release page ↗
+Reload layouts
+Reload results
+Remove
+Remove from the report
+Remove game
+Remove game {num}
+Remove game {num} ({map})?
+Remove widget
+Remove {label}
+Remove {what} ({}) from the report?
+Rename session
+Rendering the image…
+Replace replay
+Replace the draft plan imported on {}?
+Replace the running series? Games and score are reset.
+Replay
+Replay 2D
+Replay folders
+Replay loading
+Replay scan complete.{outcome} New games are added automatically.
+Replays
+Replays and stats stay on this PC. Update checks and optional game reference downloads use the internet.
+Replays to import
+Replays · batch import
+Replays · custom games only
+Report not found. 
+Reports
+Rescan now
+Reset
+Resize
+Restart to update
+Restarting…
+Result
+Result unavailable
+Retry
+Retry reference sync
+Review
+Rich filters + text search + persistent filters on Matches.
+Role of their first pick · first pick {}
+Roster
+Rough night
+SELECT
+SIEGE
+SIEGE DAMAGE
+SL
+STORM 
+STORM CODEX
+Sample Patch 2.58
+Save
+Save a PNG summary of this match (1200 × 675)
+Save a self-contained, shareable HTML report for your teammates
+Save as image
+Save grouping
+Save layout
+Save roster
+Save teams
+Saved
+Saved layouts
+Saving…
+Scanned folders — found automatically or under your extra folders
+Scene (selects the working tab; the button puts it on air)
+Score
+Score settled, sir. The nemesis falls.
+Scoreboard
+Scorecard
+Scouted team
+Scouting
+Scouting dossier · report #{}
+Scouting report
+Scouting reports
+Search
+Search a hero…
+Search a player
+Search a player…
+Search failed ({e}).
+Search failed. Try again.
+Search the chat
+Search the chat of every game
+Search the chat of every game…
+Search too short.
+Searching…
+Section
+See games ›
+Select a saved layout
+Select a widget
+Selected widget
+Self-heal
+Sep
+Series
+Series bans · {}
+Series bans — fearless (automatic, previous games) · {}
+Series · slides
+SeriesInactive: create or start a series first.
+Session
+Session change refused. Set the admin token in Admin and try again.
+Session games
+Session name
+Session not found
+Session recap
+Set as the scouted team
+Set clip in point to current time
+Set clip out point to current time
+Set in
+Set out
+Set your in-game name(s)
+Settings
+Setup
+Setup steps
+Shared games
+Show
+Show in-game player names on the image (never the #tag)
+Show player names
+Show this fight in the time window
+Show {clock} in the Replay 2D viewer
+Showing mode 
+Shown live on the "/goal" OBS source, resets automatically at local midnight. Clearing leaves the source blank (no placeholder box).
+Sides swapped against the evidence: the linked players say this replay was NOT swapped. Check the winner and the player rows.
+Siege
+Siege damage
+Simulate
+Skin
+Skip to content
+Sky Temple
+Slide 1 = map strip, 2–5 = post-game breakdown of the shown game.
+Slide interval (seconds)
+Slide number out of range.
+Small sample: {} games. Read these as hints.
+Sort
+Space
+Spell
+Sprays
+Standard
+Standout game
+Start a new series? (clears the fearless history)
+Start game
+Start session
+Started by mistake? Remove this game; its map becomes startable again
+Startup
+Stats
+Storm Codex
+Storm Codex 
+Storm Codex WASM panic (location unavailable)
+Storm Codex WASM panic at {file}:{}:{}
+Storm Codex {v} is ready to install.
+Storm Codex · scouting
+Storm Codex · this PC
+Storm League
+Streak at the end
+Stream hero pool
+Structure destroyed: {team} {} at {time}
+Swap sides for {n2}
+Synergies
+Série de {streak}. Difficile de faire mieux.
+Série difficile, monsieur. Gardons la tête froide.
+TAKEDOWNS
+TB
+TEAM LEVEL
+TEXTAREA
+THEM
+TL
+TODAY'S SESSION
+Takedown: {killer} killed {victim} at {time}
+Takedowns
+Taken
+Talents
+Taunts
+Taunts & pings
+Team
+Team 1
+Team 2
+Team Blue
+Team League
+Team Red
+Team XP
+Team XP over time
+Team chat
+Team fights
+Team fights won {} of {total}
+Team level
+Team name
+Team name (editable)
+Team total
+Team {}
+Teamfight dmg*
+Teamfight heal*
+Teamfight taken*
+Teammates
+Teams
+Teams & lineups
+Teams & players
+Teams saved
+Tell Storm Codex which accounts are yours in Admin → operator names.
+Temple
+That saved layout no longer exists.
+That's {streak}, sir. The night is yours.
+The active series is managed from the series rail (New series there resets the draft too)
+The best single games
+The draft plan was written on facts v{}; replays or roster changed since (now v{}). Copy the pack again and re-import to refresh it.
+The game in progress, read from the replay files HotS writes while you play — stats about 10 s behind, ability presses up to a minute or more.
+The import could not start. Restart Storm Codex; if it happens again, report the problem with the log files from the data folder.
+The import screen is only available in the Storm Codex desktop app.
+The live feed is unreachable — is the server running?
+The live view fills in once the uploader sends the first block of an in-progress game.
+The loss takes nothing away from that MVP.
+The series changed while the replay was decoding. Load the replay again.
+The series is running: edit teams and score in the rail.
+The series' Blue team played as the replay's second team
+The server could not complete the request (HTTP {status}).
+The server could not save the change. Try again.
+The server returned an unreadable layout response.
+The session or eligible match was not found. Reload and try again.
+The team that got {}
+Their first pick
+Their last pick
+Their players
+These filters apply to your own games: set your in-game name first (Admin → My identity).
+These replays don't tell which team to scout (the same players keep facing each other). Set an 
+They ban first
+They ban mid-draft
+They banned
+They played
+They will likely pick
+This PC
+This game already has a result.
+This game already has a winner.
+This layout already has 100 widgets.
+This map has already been played in this series.
+This map is not in the series pool.
+This page did not add any matches.
+This session is not available in this view.
+Thrown leads
+Throws
+Tick at least one map to create a series.
+Ticker
+Tier
+Tier {tier}
+Tier {tier} not taken yet (level {lvl})
+Tier {}{}
+Tier{tier}Choice
+Time window
+Timeline
+Together
+Tomb of the Spider Queen
+Tonight
+Tonight's best, on {map} no less — hard to top.
+Tonight's games
+Tonight's personal best, sir.
+Too many deaths, sir. Let's breathe before the next one.
+Tools
+Top 3 recent heroes per linked player (before any game)
+Top 5 per stat across every game here. Click a game to open it.
+Tough night
+Towers of Doom
+Traded for an objective
+Trends
+Triglav
+Trop de morts, monsieur. On respire au prochain.
+Type at least {MIN_CHARS} characters.
+UD
+UPDATE
+US
+Unable to load layout
+Unable to load manual sessions.
+Unable to load session
+Unable to save the session change. Check your connection and try again.
+Unassigned
+Une de plus au compteur.
+Une victoire de plus sur {map}, monsieur.
+Unknown
+Unknown map
+Unknown map.
+UnknownMap: this map is not in the series pool.
+Unnamed team
+Unranked
+Unsaved changes
+Unsaved team changes will be sent with the new series.
+Update failed: unknown error
+Update failed: {reason}
+Updating your stats for this version: {} of {} replays. Pages may show older numbers until then.
+Upload health
+Upload tokens
+Use a layout name of 1–120 characters.
+Use at most 80 characters for the session name.
+Use session time window
+Usually Documents\Heroes of the Storm\Accounts\…\Replays\Multiplayer. Any folder above it works too.
+VICTORY
+VS
+VS IA
+Value
+Victoire nette. {h} a fait le travail.
+Visibility
+Vitals
+Voice
+Voice of the post-game line on the "/queue" OBS source ("/widget" is unaffected, still French). "Off" removes the line entirely. Default: Français.
+Volskaya Foundry
+W
+W+L
+WIN
+WON
+Waiting for a game.
+Waiting for a reference download.
+Waiting for live preview…
+Warcraft
+Warhead Junction
+We ban
+We bounce back next one, sir.
+We pick
+Webweaver
+Welcome
+Welcome to Storm Codex
+Well played, sir. Shall we go again?
+What they faced
+What's new
+When
+When your team got it
+Why
+Widget
+Widget (add ?me=<name>)
+Widget editor
+Widget palette
+Widget settings
+Width (cells)
+Win rate
+Win rate vs usual
+Winner
+Winning night
+Wins
+With & against
+With {}
+Within 30 s
+Won
+Working…
+Worst
+Worst game
+W{c}
+W{s} streak ▲
+W{} ▲
+X (cells)
+X-Filename
+XP
+XP gained
+XP is sampled every minute: counted from {} to {}.
+Y (cells)
+YOU
+You
+You're up to date.
+Your abilities, plus what the in-game scoreboard shows everyone.
+Your best patch · 5+ games
+Your extra folders — scanned with everything under them
+Your form
+Your replays are imported from this PC. You can browse the app while it runs.
+Your team
+Your win %
+Your win rate
+Zerg wave
+Zerg wave{units} at {time}
+Zero deaths — cleanly done.
+Zéro mort sur {map}. Une leçon, monsieur.
+Zéro mort — proprement exécuté.
+[{}] {who}: {body}
+__TAURI__
+__cal
+```\n{body}\n```\n
+```json\n{{ "format_version": 2, "report_id": {}, ... }}\n```
+a
+a camp
+a[href]
+abbr
+abilities {}
+ability callout
+above the line = blue team ahead
+above the line = you are ahead
+above the line = {} ahead · 0:00 → {}
+account
+account={}
+actions per minute
+active
+add replays below
+added
+added to the queue in order · nothing is saved to the match database
+added · team not found
+admin
+admin token required
+admin_open
+admin_token
+ae
+after
+after_won_fight
+against
+against ›
+ahead
+align
+all
+all chat {}
+allies
+alphabetic
+already in this report
+already known
+also seen as {}
+alt
+alterac-pass
+analyzed
+anchor player
+anchors
+announcement
+annuler la calibration
+any player's hero…
+apm
+app_version
+applet
+application/json
+application/octet-stream
+application/x-storm-widget
+applies everywhere, including maps missing from the replays
+aram
+aspect-ratio: {W} / {H}
+assists
+assumed
+audio
+auto
+auto-detected
+automatic
+automatic_only=true
+available
+avg 
+awaiting game data
+awards
+b
+b-loss
+b-qm
+b-sl
+b-win
+background
+bad_filter
+bad_index
+ban
+banned
+banned by {}
+bans
+bans struck through · picks in team order{}
+bans · picks · what they will play
+bar {}
+base
+batch
+battlefield-of-eternity
+bdg {}
+before
+before_objective
+behavior
+behavior callout
+behind
+blackhearts-bay
+bleue
+block
+blockquote
+blue
+blue only
+blue wins 
+blue={}&red={}
+bn {} {}
+bn {} {} {}
+bo
+bold 8px sans-serif
+bottom
+br
+braxis-holdout
+breakdown
+brief_voice
+buff
+builds {builds}
+button
+by
+by {}
+by_error_class
+by_status
+calibrer la minimap
+callout
+callouts ({announce})
+camp
+candidate
+canvas
+caption
+captureStream failed
+cast
+cast state unavailable: {e}
+cast.updated
+ce héros
+center
+chat
+check_for_update_now
+claims
+class
+click
+click a fight, or pick a range
+click a team to set it as the scouted side by hand
+clipboard
+code
+cold
+collection name
+colspan
+compare
+confidence: {conf}
+configured
+confirmed
+content-type
+copied
+copy
+copy refused
+core
+core {color} — glisser sur la base {}
+could not create download URL
+could not create download link
+could not read ({})
+could not read the file
+could not start
+count
+cr-lu-h tone-{sid}
+cr-map {}{}
+cr-pk-st{}
+cr-prev-box
+cr-scene{}{}
+cr-stepper tone-{side}
+cr-tab-{id}
+cr-tab-{}
+cr-team tone-{sid}
+cr-win tone-{cls}
+created {} · updated {} · facts v{}{}
+cur
+current · 
+cursed-hollow
+custom names, read from replays
+custom_overlay_patch:{layout}:{id}
+d
+dances
+data
+data:image/
+date
+date unknown
+day
+dd
+death
+deaths
+decider
+decrease
+del
+desktop app
+desktop shell unavailable
+destroyed
+dir
+dismiss
+dismissed
+div
+dl
+done
+dot {}
+download
+downloading
+draft
+draft complete
+draft plan ready
+draft-{}
+draft.updated
+draft/replay
+dragon-shire
+ds-bar
+ds-bar 
+ds-bar loss
+ds-bar red
+ds-bar win
+ds-bar {}
+ds-btn
+ds-btn primary
+ds-btn small
+ds-btn small on
+ds-btn small {cls}
+ds-btn small {tone}{}
+ds-btn small{}
+ds-delta
+ds-delta down
+ds-delta up
+ds-drop
+ds-drop over
+ds-dside {}
+ds-ev-row {}
+ds-fc {}
+ds-gcard {}
+ds-gcard-map
+ds-gcard-map noart
+ds-gl {}
+ds-gl-side
+ds-gl-side target
+ds-label {}
+ds-lane {kind}
+ds-live
+ds-live off
+ds-lv-prow{}
+ds-lv-tl t{team}{}
+ds-mapt
+ds-mapt noart
+ds-me
+ds-mode {fam}
+ds-mode {}
+ds-mrow 
+ds-mrow l
+ds-mrow w
+ds-mrow {}
+ds-mtile {kind}
+ds-navgroup-{}
+ds-num wr {}
+ds-patchgrid
+ds-pill
+ds-pill on
+ds-pt ds-pt-{}{}{class}
+ds-ptag {}
+ds-roster-row
+ds-roster-row in
+ds-status {}
+ds-tag loss
+ds-tag win
+ds-tag {}
+ds-them
+ds-toast
+ds-toast bad
+ds-us
+ds-verdict {}
+dt
+duplicate
+eager
+early / mid / late
+em
+embed
+empty
+empty file
+empty_body
+en
+en-GB
+enabled
+end
+ended
+enregistrer la calibration
+error
+error {s}
+error_class
+estimate
+even
+events
+every
+experience
+explicit
+export cancelled
+export_data
+expression
+failed
+failed · {}
+fc-cold
+fc-hot
+fearless
+figcaption
+figure
+filled
+final data — game length {clock}
+first
+first fort · {} {}
+first_pick
+fix
+flash-loss
+flash-win
+folders
+forced_against_evidence
+form
+format
+fr
+fr-FR
+frame
+frameset
+from
+from 
+from lobby
+from={}
+game
+game over
+games
+games played today
+games · win rate · avg K/D/T
+games_today
+garden-of-terror
+get_autostart
+give the report a title
+gl-l
+gl-w
+glass
+go
+goal
+gold
+got it
+grab
+grabbing
+green
+green ≥ 55% · red < 45%
+group-match-{match_id}
+h
+h-
+h1
+h2
+h3
+h4
+h5
+h6
+habits only — message text is never shown
+hanamura-temple
+haunted-mines
+head
+healing
+height
+hero
+hero page ›
+hero {}
+hero, then Enter
+hero-changes
+hero/:name
+hero={}
+hero_damage
+heroes
+heroes picked against them · their record in those games · 
+hero…
+hidden (under 5 recent games)
+hidden (unlinked)
+hide
+high
+hot
+hour
+how often getting there first won · {} games
+how their games tend to go
+hp-i ph {class}
+hp-i {class}
+hr
+href
+http
+http_{status}
+https
+https:
+hx {} {}
+i
+id
+identity
+idle
+iframe
+image failed to load
+image/
+image/png
+image/png,image/jpeg,image/webp
+image/svg
+image/webp
+img
+import cancelled
+import_data
+imported
+imported{}
+importing…
+incomplete
+incomplete: the replay lacks the winner, duration or takedowns.
+increase
+index
+infernal-shrines
+ingame
+input
+ins
+insights
+install_update
+interrupted
+interval_ms
+invalid download link
+invoke
+it
+it sec
+javascript:
+k-{}{}
+kbd
+key presses, not confirmed casts · IDs not named yet · last 3 min
+killers
+kills
+kind
+ko
+l
+l-ban
+l-pick
+l-them
+lang
+last data {}s ago
+last ten
+last {games_n} games in the archive
+last {}
+last {} patches · dashed line = 50%
+lazy
+league
+league (optional)
+leagues
+left
+length
+length ≥ 
+level
+li
+limit
+linear-gradient(90deg,#f5c542,#e0a818)
+lineups
+link
+linked
+live
+live.me
+live.scope
+live.updated
+lk
+load
+loading
+loading fights…
+loading…
+lobby
+lobby.detected
+lobby.updated
+logo URL (optional)
+long
+longest W{} · L{}
+looking for linked accounts…
+loop
+loss
+lost
+lost after leading by 2+ levels
+low
+lu lu-a
+lu lu-b
+lu-card {}
+m-
+m:ss
+m_build
+m_major
+m_minor
+m_revision
+mailto
+main: {m}
+manual
+map
+map event
+map-{}
+map={}
+map={}&series_id={}{}
+map_mismatch
+map_mismatch: this replay is not from the map chosen for its game. Pick the replay's own map in the list.
+maps
+margin
+mark
+marked as the same person
+match
+match.parsed
+match/:id
+match_ids
+matches
+math
+max
+max_
+max_len
+max_{next}
+max_{prev}
+mc {}{}
+me
+me must contain at most 120 characters and no control characters
+me tal
+medium
+message
+messages
+meta
+mid
+middle
+min
+min_
+min_len
+min_{next}
+min_{prev}
+mine
+mine=1
+mine=true
+minimap_anchors
+minute
+mixed
+mode
+mode={m}
+mono
+month
+most played talent paths
+move down
+move up
+msg-
+msg-{}
+mvp
+mvp=true
+my hero…
+my in-game names, comma-separated (e.g. matella, MatellaSmurf)
+my_hero
+name
+name (e.g. matella)
+nemesis
+nerf
+network error
+network error — server unreachable
+new patch
+newest first
+next phase in {}s
+nexus
+no
+no 2d context
+no ability press yet
+no active series
+no anchor
+no award
+no ban
+no ban suggested
+no baseline
+no canvas
+no changes
+no clipboard
+no collections
+no document
+no document for download
+no draft found in this replay
+no failures
+no game of yours
+no linked player to tell the sides apart: check Blue/Red in the Series tab
+no logo
+no pick suggested
+no range selected
+no recurring teammates
+no replay
+no replay loaded
+no replays
+no roster
+no streak
+no talent yet
+no teams
+no uploads yet
+no window
+no writeText
+no-referrer
+no_draft
+non-scaling-stroke
+none
+normal
+noscript
+not a blob
+not a custom game — only custom games are accepted
+not detected — pick
+not enough data
+not found
+not in these replays
+not_custom
+not_custom: only Custom games can be read from a replay.
+notes
+null
+numeric
+o
+ob-field-h
+ob-field-w
+ob-field-x
+ob-field-y
+ob-move
+ob-resize
+object
+objective
+obs
+oe
+of {}
+off
+offline
+ok
+ol
+on
+on red
+onboarding_done
+one per uploader (client-rs)
+online
+only human player
+only messages sent to {label}
+open
+open ›
+operator perspective
+operator_names
+opponent had first pick
+order
+orientation
+other
+out
+overlay-builder
+p
+pack ready
+page
+parse_failed
+parse_failed: the replay could not be decoded.
+parser 
+parser_version
+patch
+patch notes
+patch-banner
+patch.new
+patch/:id
+patch_banner_last_seen
+patches
+pause
+persist_failed
+perspective_required
+pg-side {}
+pg-tag {}
+ph {} {} {}
+phase {}
+pick
+picked
+picked by {}
+picking…
+picks
+ping {to}
+ping {}
+pings ({ping})
+pk {} {}
+plain
+plan outdated
+play
+play more of the first, less of the second · 10 games or more
+playback speed
+played_at
+player
+player name
+player {}
+player/:toon
+players
+playing
+poll
+pool
+pre
+prefer_open=true
+prepare this game
+preview
+processed
+prototype
+pseudo
+q
+q {}
+q_too_short
+qm
+queue
+quiet
+r
+raw dump ›
+re-process pending
+reading…
+ready
+recap
+recent heroes unavailable (error)
+recent only
+recipient
+record (e.g. 4-1)
+record-flash
+recording failed
+records
+red
+red only
+referrerpolicy
+rejected
+remove
+remove {h}
+replay could not be read
+replay loaded · {} won · {}–{} · {}
+replay time
+replay unavailable
+replay-{id}-{}-{}.webm
+report
+report title
+report title (e.g. Week 4 — playoffs)
+required for actions
+reset filters
+reset the window
+result
+result={}
+results
+rgba(12,14,22,0.30)
+rgba(127,119,221,0.18)
+rgba(127,119,221,0.30)
+rgba(14,16,22,0.78)
+rgba(18,20,29,0.85)
+rgba(226,75,74,0.20)
+rgba(250,199,117,0.16)
+rgba(255, 255, 255, {flash})
+rgba(255,255,255,.1)
+rgba(6,7,11,0.55)
+rgba(93,202,165,0.16)
+right
+role
+roster
+rotating {} slides · same clock as the preview and OBS
+rouge
+rowspan
+s
+s per phase
+sa-err
+sa-none
+sa-ok
+save failed (admin token?)
+saved ✓
+scale({scale})
+scene
+scene=
+scouting
+scouting-{}.html
+scouting/:id
+script
+search failed — the player stays {}
+search it, or click a player to read only them
+search map…
+search the chat
+searching…
+sec-bm
+sec-board
+sec-camps
+sec-chat
+sec-draft
+sec-fights
+sec-full
+sec-level
+sec-timeline
+sec-window
+sec-xp
+select
+self
+series
+series_active
+series_changed
+series_changed: the series was replaced after these replays were read. Read them again for the current series.
+session
+session-name-{id}
+session_id
+session_name
+set by hand
+set_autostart
+short
+show all {n_heroes}
+show all {n_names}
+show all {n_sugg}
+side
+side_mismatch
+side_mismatch: the replay's winner contradicts the recorded winner and no linked player tells the sides apart. Tick "Swap sides" if this series' Blue team played as the replay's second team, otherwise check the recorded winner.
+siege_damage
+skin=
+skip
+sky-temple
+sl
+slot {}
+small
+span
+sprays
+sr-strip
+sr-strip three-rows
+sr-strip two-rows
+src
+ss
+stale
+standalone_welcome_decided
+standard
+start
+stat
+state
+stats up to {clock}
+status
+step {} / {}
+storm-codex
+storm-overlay-preview
+storm-overlay-preview-ready
+storm-overlay-simulate
+stream-pool
+strike
+strong
+structure
+structures
+style
+sub
+sup
+svg
+synergies
+tab
+table
+tactical
+tagline
+take it
+takedown
+takedowns
+takedowns / deaths
+tal
+talent
+talents
+tally
+target
+target_name
+target_team
+taunts
+tbody
+td
+team
+team name
+team not found
+team takes it
+team {sid}
+teams
+team{t}Takedowns
+tel
+template
+text
+text/html;charset=utf-8
+text/plain
+textarea
+tfoot
+th
+that hero
+the
+thead
+them
+they had first pick
+this game
+ticker
+ticker-pill
+ticker-pill flash {}
+tile {k}
+time
+title
+tm-blue
+tm-red
+to
+to 
+to {label}
+to={}
+together
+token
+tomb-of-the-spider-queen
+tone-blue
+tone-gold
+tone-muted
+tone-none
+tone-red
+toon
+toon:{toon}
+top
+top 18
+top 5 only
+towers-of-doom
+tr
+tracker events ›
+traded_for_objective
+transparent
+tree_id
+trends
+true
+type
+u
+ul
+unauthorized — set the admin token in Admin
+undefined
+unknown hero
+unknown map
+unknown_ids
+unlink
+unlinked
+unreadable
+unsupported
+upd
+update_status
+upload failed
+uploading…
+url(
+url(#lvl-dn)
+url(#lvl-up)
+url(#pg-dn)
+url(#pg-up)
+usual {p}% · {}/{}
+usual {p}% · {}g
+v {side}
+valign
+value
+var(
+var(--accent)
+var(--hairline-strong)
+var(--loss)
+var(--muted-2)
+var(--text)
+var(--text-2)
+var(--tm-blue)
+var(--tm-red)
+var(--u-diablo)
+var(--u-nexus)
+var(--u-overwatch)
+var(--u-starcraft)
+var(--u-warcraft)
+var(--win)
+version
+vertical
+victim
+video
+video/webm
+video/webm;codecs=vp8
+video/webm;codecs=vp9
+vitals callout (help)
+volskaya-foundry
+vs
+vs your previous 90 days · {} · {}
+v{v}
+w
+wait
+waiting
+waiting for data
+waiting for the first ability data (it lags behind the stats)
+warhead-junction
+warnings
+was “
+weekday
+welcome
+whatsnew_seen
+when we get to pick the map
+who ds-them
+who ds-us
+who muted
+who took part in killing this player most
+whole game, not this window
+widget
+widgets
+width
+win
+win rate
+win rate · {form_wins}/{}
+window
+winner
+wins today
+wins_today
+with
+wmsg
+wmsg bad
+won
+won after trailing by 2+ levels
+won {} then
+wr {cls}
+wr {t}
+wr {}
+ws
+wss
+x-total-count
+xp
+year
+you
+you haven't played it
+you {}–{}
+your games with ›
+your win rate when they are in front
+zerg_wave
+{:.1}k
+{:02} Camps
+{:02} Time window
+{an} – {bn}
+{apm} APM
+{base}left:{};
+{base}right:{};
+{bm_n:02} Taunts & pings
+{board_n:02} Scoreboard
+{b} – {r}
+{chat_n:02} Chat ({chat_total})
+{conf} confidence
+{current}{} · {}g
+{day}T00:00:00
+{deaths} deaths — caution will pay off next time.
+{deaths} morts — la prudence paiera la prochaine fois.
+{excluded} replay{} left out: the target team wasn't found (fewer than 3 roster players and no anchor).
+{failed}: unknown error
+{first} – {last}
+{full_n:02} Full data
+{games} game{}
+{hero_txt}, tier {tier}: {}
+{h} just posted the session's best ratio.
+{h} signe le meilleur ratio de la session.
+{insights_n:02} Team fights
+{k}:{v}px
+{k}={}
+{label} find player
+{label} name
+{label} results
+{label} tagline
+{label} unlink
+{label} · {}/{} stats above usual
+{line} L{:.1},55 Z
+{l}s behind the stats
+{members} members
+{m} min
+{m} — 
+{m}-game {} streak
+{n:02} Draft
+{n:02} Level advantage
+{n:02} Team XP
+{n_camps} camps · timing only, captures carry no position
+{n_names} seen
+{name} — {side} team, {said} message{}
+{name}. Rotation every {} s, driven by the server: the preview and the OBS source show the same slide.
+{n} B
+{n} game{}
+{n} game{}{}
+{n} hit{}
+{n}: objective
+{n}: {} building(s)
+{n}: {} camp(s)
+{origin}/cast/overlay?skin={skin}
+{other} at {time}
+{o}{} · {o}{} · {o}{}?me=<name>
+{path} → {}
+{path}?q={}
+{path}?ref={}
+{path}?{q}
+{p}% · {}g
+{said} chat message{} from {badge_name} — opens the chat on this player
+{sb} – {sr}
+{shown} / {total} messages
+{shown} messages in {games} game{}
+{side} score minus
+{side} score plus
+{side}_{}
+{sid} logo URL
+{sid} logo file
+{sid} player {}
+{sid} record
+{sid} team name
+{streak} d'affilée — je note la domination.
+{streak} d'affilée, la dernière sur {map} — je note la domination.
+{streak} in a row — domination noted.
+{streak} in a row, the latest on {map} — domination noted.
+{streak}-game streak. Hard to top that.
+{takedowns} participations sur {map}. Une masterclass, monsieur.
+{takedowns} participations — la carte vous a appartenu.
+{takedowns} takedowns on {map}. A masterclass, sir.
+{takedowns} takedowns — you owned the map.
+{text} won
+{timeline_n:02} Timeline
+{title} · Storm Codex
+{total} messages
+{total} presses
+{t} messages · showing the {shown} most recent, in {games} game{}
+{t} message{} in {games} game{}
+{url}&offset={}
+{who} died
+{who} killed by {}
+{}\n       {}\n       <section class="sec" id="maps">\n         <div class="sec-hd reveal"><span class="num">03</span><h2>Map by map</h2><small>bans · picks · what they will play</small></div>\n         {boards}\n       </section>\n       {}\n       {}\n       {}\n       {}
+{} / {n} · auto
+{} KDA ratio
+{} TEAM WINS
+{} UTC
+{} Z
+{} at {time}
+{} captured {}
+{} change{}
+{} change{} · from HotsPatchNotes
+{} destroyed
+{} events · kills below the line, 🏰 structures and 🎯 objectives above
+{} first to level 10
+{} frames @30fps
+{} games
+{} games measured
+{} games · last seen {last}
+{} games · {}
+{} games · {}%
+{} game{}
+{} h {:02}
+{} heroes
+{} heroes · {} picks over the filtered set
+{} in game
+{} in {}
+{} killed{}
+{} kills in {} games
+{} level{} {}
+{} losses in a row — maybe a short break?
+{} lost
+{} maps
+{} matches
+{} msg/game · {}% team chat
+{} of {} deaths were not part of a team fight
+{} of {} losses after leading by 2+ levels
+{} of {} wins after trailing by 2+ levels
+{} per game
+{} player{} found
+{} presses in the last 3 minutes
+{} reached level {}
+{} recommendations · {} unsupported · {} unknown fact ids
+{} recurring
+{} replay{}{}
+{} revers d'affilée — une pause, peut-être ?
+{} steps
+{} takedowns
+{} team wins
+{} took {}
+{} wins
+{} with your games
+{} won
+{} won {} of {} · {} deaths outside fights
+{} won · no replay
+{} {ya}–{} {yb}
+{} · Open
+{} · {} games
+{} · {} games · {}% win rate
+{} · {} · Bo{} · series {}–{}
+{} · {} · {} won · {}–{}
+{} · {}g
+{} — {}, {} played
+{}% · {} of {} replays
+{}% · {}g
+{}.png
+{}/{} games
+{}<span>–</span>{}
+{}?preview=1
+{}g
+{}g · {}%
+{}k
+{}px solid {ring}
+{}px solid {}
+{}{}?id={id}
+{}–{} {ya}
+{}–{} · {what}
+{}–{} · {} games
+« {j} » — Jarvis
+« {} » — Jarvis
+échelle verticale de la carte
+‹ All patches
+‹ Patch list
+‹ Previous session
+↶ Back 
+↶ Undo
+− basic stats
+▶ Auto
+● new replay — {} added
+⚓ anchor
+⚠ NEMESIS
+⚠ Small sample — {} game{}. Treat trends as hints, not certainties.
+⚠ enter the admin token above first
+⚠ unverified — no supporting fact
+⚠ {n} unknown fact id{}
+⚠ {w}
+⚠️ {w}
+⚡ Zerg wave
+⚡ Zerg wave ({} units)
+✎ RENAME
+✓ Backup imported. Reloading…
+✓ Backup saved.
+✓ Saved.
+✓ cleared
+✓ imported — {} recommendations, {} unsupported, {} unknown fact ids
+✓ pack copied ({} k characters) — paste it into ChatGPT, Claude or your local model
+✓ rescan queued
+✓ saved
+✓ {lines} line{} copied
+✓ {} saved ({} KB, {}/{} portraits, {} maps) — send it to your team
+✕ clear
+✕ reset
+✗ HTTP {s}
+✗ clear failed (HTTP {s})
+✗ could not copy — the browser refused the clipboard
+✗ could not copy — use Download .md instead
+✗ drop .StormReplay files
+✗ export failed
+✗ invalid kind or target
+✗ invalid voice
+✗ network error
+✗ network error — server unreachable
+✗ nothing to copy — the filter hides every message
+✗ save failed (HTTP {s})
+✗ target must be a positive integer
+✗ unauthorized — check the admin token
+✗ unauthorized — set the admin token in Admin
+✗ {e}
+✗ {why}
+❚❚ Pause
+⟲ Reset
+🆕 new patch — {}
+🏕️ Camp captured
+🏰 {team} {}
+👑 MVP
+💀 {killer} → {victim}
+💬 {said}
+🔓 Local mode — no admin token required (server has no ADMIN_TOKEN set). Set ADMIN_TOKEN in the server env to re-enable auth (recommended if exposed publicly).

@@ -46,8 +46,14 @@ rebuild the bundles with `trunk build --release` if `web-rs/` changed.
 app" below. `pages.yml` deploys the download page: see "Download page (GitHub Pages)" below. Everything else is `ci.yml`.
 
 **Jobs** (push to `main`, `v*` tags, PRs, manual run):
-- `checks`: `cargo fmt --all -- --check`; the unit tests of the download page generator
-  (`scripts/test_build_pages.py`) and of the desktop release notes generator (`scripts/test_release_notes.py`);
+- `checks`: `cargo fmt --all -- --check` (root workspace only — `web-rs/` and `desktop/` are separate
+  workspaces, formatted by their own jobs); the unit tests of the download page generator
+  (`scripts/test_build_pages.py`), of the desktop release notes generator (`scripts/test_release_notes.py`), of
+  the i18n prose scanner (`scripts/test_prose_scan.py`) and of the `qps` pseudo-locale generator
+  (`scripts/test_gen_pseudo_locale.py`); the **prose baseline check** (`scripts/prose-baseline-check.py`, with
+  its own tests), which fails if an English string present at the i18n baseline has vanished from both the
+  source and `web-rs/i18n/en.json`, or was reclassified as non-prose without an entry in its committed
+  exceptions file (`08-frontend.md`, "Internationalisation");
   **frozen migrations** (`scripts/check-migrations.sh`):
   rejects any change, deletion or rename of a migration already present in the comparison base
   (the target branch for a PR, the previous commit for a push). sqlx checks the
@@ -72,8 +78,17 @@ app" below. `pages.yml` deploys the download page: see "Download page (GitHub Pa
 - `audit`: `cargo audit` (RustSec database) on `Cargo.lock`. Ignored advisories are listed in
   `.cargo/audit.toml`, each with its reason; only crates that are in the lockfile but compiled for
   no target qualify.
-- `web-rs`: the Rust front-end (`web-rs/`): clippy native (`core`) and wasm32 (every crate), `cargo test` (core), `trunk build --release`
-  of the `overlay` and `sources` bundles and their size budget (each <= 300 kB gzip, `scripts/check-web-rs-size.sh`). It is a `publish` gate (the Docker image builds the same bundles); the app bundle budget is <= 1 MB brotli (`SIZE_CODEC=br`).
+- `web-rs`: the Rust front-end (`web-rs/`, its own workspace). Static checks first, so they fail before
+  the builds: `cargo fmt --all -- --check`; the **i18n lint** (`scripts/prose-scan.py --mode lint`, seven checks:
+  unwrapped prose outside `web-rs/i18n-allowlist.txt`, catalog keys missing from `en.json` or `fr.json`,
+  placeholder parity, plural sibling pairs, hardcoded locale tags, and stale allowlist entries); the **fonts
+  check** (`scripts/vendor-fonts.sh` verifies every woff2 against `fonts/SHA256SUMS` and its pin in
+  `fonts/SOURCES` and regenerates `fonts.css`, then the step fails if `git status --porcelain web-rs/app` reports any
+  change or new file — `git diff` would miss an untracked file, such as a deleted face the script re-downloads — no
+  network is used when the files are present). Then clippy native (`core`) and wasm32 (every crate),
+  `cargo test` (core), `trunk build --release` of the `overlay`, `sources` and `app` bundles, and their size
+  budgets (`scripts/check-web-rs-size.sh`): `overlay` and `sources` <= 300 kB gzip each, `app` <= 1.25 MB
+  brotli (`SIZE_CODEC=br`). It is a `publish` gate (the Docker image builds the same bundles).
 - `publish`: **only on push** (or manual run) **and only if the four previous jobs
   are green** (`needs`). Pushes the image to `ghcr.io/matella/storm-codex` with the
   tags `sha-<first 12 characters of the commit>` (always — allows rollback),

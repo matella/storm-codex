@@ -99,6 +99,22 @@ fn main() {
         .get_element_by_id("root")
         .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
     if let Some(root) = root {
-        mount_to(root, App).forget();
+        // Load the chosen catalog before mounting so the page never flashes English; any failure keeps English.
+        // Not `leptos::task::spawn_local`: `mount_to` is what installs Leptos's executor, so that spawner
+        // would panic here before anything is mounted.
+        wasm_bindgen_futures::spawn_local(async move {
+            let locale = storm_web_core::i18n::resolve_locale(
+                &storm_web_core::net::search(),
+                storm_web_core::net::storage_get(storm_web_core::i18n::LANG_KEY).as_deref(),
+                storm_web_core::i18n::shipped(),
+            );
+            // The locale actually in force: English when the catalog failed to load.
+            let in_force = storm_web_core::i18n::load_active_catalog(locale).await;
+            // Screen readers, translation offers and spellcheck read `<html lang>`. Set once: a language change reloads.
+            if let Some(el) = leptos::prelude::document().document_element() {
+                let _ = el.set_attribute("lang", in_force.bcp47());
+            }
+            mount_to(root, App).forget();
+        });
     }
 }

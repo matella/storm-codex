@@ -30,6 +30,14 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_build_pages.py'
       - name: desktop release notes generator (scripts/release-notes.py)
         run: python3 -m unittest discover -s scripts -p 'test_release_notes.py'
+      - name: prose scanner (scripts/prose-scan.py)
+        run: python3 -m unittest discover -s scripts -p 'test_prose_scan.py'
+      - name: pseudo-locale generator (scripts/gen-pseudo-locale.py)
+        run: python3 -m unittest discover -s scripts -p 'test_gen_pseudo_locale.py'
+      - name: prose baseline check (scripts/prose-baseline-check.py)
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_prose_baseline_check.py'
+          python3 scripts/prose-baseline-check.py
       - name: existing migrations unchanged
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -131,7 +139,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-15
         with:
           toolchain: stable
-          components: clippy
+          components: clippy, rustfmt
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -139,6 +147,23 @@ jobs:
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: trunk
+      # web-rs is its own workspace, so the `checks` job's root `cargo fmt --all` never reaches it.
+      - name: format (web-rs)
+        run: cargo fmt --all -- --check
+        working-directory: web-rs
+      - name: i18n lint (unwrapped prose, catalog key parity)
+        run: >
+          python3 scripts/prose-scan.py --mode lint
+          web-rs/app/src web-rs/core/src web-rs/sources/src web-rs/overlay/src
+          --catalog web-rs/i18n/en.json --translation web-rs/i18n/fr.json
+          --allowlist web-rs/i18n-allowlist.txt
+      - name: fonts (checksums and pins verified, fonts.css is generated)
+        run: |
+          sh scripts/vendor-fonts.sh
+          # Not `git diff`: it ignores untracked files, so a vendored face deleted from git (re-downloaded just
+          # now, so the build passes but the image lacks it) or a stray .tmp from a failed fetch would slip by.
+          changed="$(git status --porcelain web-rs/app)"
+          if [ -n "$changed" ]; then echo "$changed"; echo "fonts drift: rerun scripts/vendor-fonts.sh and commit"; exit 1; fi
       - name: "clippy (native, core)"
         run: cargo clippy --all-targets -- -D warnings
         working-directory: web-rs

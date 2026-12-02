@@ -4,6 +4,7 @@
 use leptos::{prelude::*, wasm_bindgen, wasm_bindgen::JsCast, web_sys};
 use leptos_router::{components::Outlet, hooks::use_location, hooks::use_navigate};
 use storm_web_core::{
+    i18n::{self, ChipNotice, Locale, SwitchOutcome},
     live::{effects, reopen_effects, Effects},
     net,
     route::{app_base, app_href, app_path, is_app_route, page_title, tab_active, NavEntry, NAV},
@@ -232,7 +233,7 @@ pub fn Layout() -> impl IntoView {
 
     // Grouped/dropdown nav: which category (if any) is currently open. Closed on outside
     // click, Escape, leaving the group with focus, or picking an item.
-    let nav_open = RwSignal::new(None::<&'static str>);
+    let nav_open = RwSignal::new(None::<i18n::Key>);
     Effect::new(move |_| {
         let Some(document) = web_sys::window().and_then(|w| w.document()) else {
             return;
@@ -287,7 +288,7 @@ pub fn Layout() -> impl IntoView {
     // A6: per-route document.title (was always "Storm Codex"), and focus moved to the page heading so
     // screen readers and keyboard users get a cue that the route changed.
     Effect::new(move |_| {
-        let title = page_title(app_path(&loc.pathname.get()));
+        let title = i18n::tk(page_title(app_path(&loc.pathname.get())));
         if let Some(document) = web_sys::window().and_then(|w| w.document()) {
             document.set_title(&format!("{title} · Storm Codex"));
             if let Ok(Some(h)) = document.query_selector("#main h1, #main .ds-title") {
@@ -311,7 +312,7 @@ pub fn Layout() -> impl IntoView {
                         .iter()
                         .map(|entry| match entry {
                             NavEntry::Top(to, label) => {
-                                let (to, label) = (*to, *label);
+                                let (to, label) = (*to, i18n::tk(*label));
                                 let on = move || tab_active(app_path(&loc.pathname.get()), to);
                                 view! {
                                     <a href=app_href(to) class=move || if on() { "on".to_string() } else { String::new() }
@@ -339,6 +340,7 @@ pub fn Layout() -> impl IntoView {
                     </Show>
                 </nav>
                 <button type="button" class="ds-help" title="Help / what's new" aria-label="Help / what's new" on:click=move |_| tour.set(true)>"?"</button>
+                <LangChip />
                 <span class=move || if online.get() { "ds-live" } else { "ds-live off" }>
                     <i></i>
                     {move || if online.get() { "online" } else { "offline" }}
@@ -355,6 +357,77 @@ pub fn Layout() -> impl IntoView {
     }
 }
 
+/// Language chip: one button per shipped locale. Switching persists the choice and reloads once (the catalog
+/// is resolved at startup); when storage is blocked it stays put and explains why instead of looping.
+/// A `?lang=` override would win again after a plain reload, so a click navigates to the URL without it.
+#[component]
+fn LangChip() -> impl IntoView {
+    let blocked = RwSignal::new(false);
+    // What the user asked for, read once at startup: the stored choice and the `?lang=` override.
+    let search = web_sys::window()
+        .and_then(|w| w.location().search().ok())
+        .unwrap_or_default();
+    let stored = net::storage_get(i18n::LANG_KEY);
+    let requested = i18n::resolve_locale(&search, stored.as_deref(), i18n::shipped());
+    let pick = move |target: Locale| {
+        // Not `target == active()`: after a failed catalog English is in force without being asked for,
+        // and clicking EN must persist it, or the fallback returns on every load.
+        if i18n::switch_is_noop(target, requested) {
+            return;
+        }
+        match i18n::switch_outcome(target, requested, i18n::store_locale(target)) {
+            SwitchOutcome::Reload => {
+                blocked.set(false);
+                if let Some(w) = web_sys::window() {
+                    let loc = w.location();
+                    let cleaned = loc.href().ok().and_then(|h| i18n::href_without_lang(&h));
+                    // `replace`, not `assign`: the overridden URL must not linger in history.
+                    let _ = match cleaned {
+                        Some(url) => loc.replace(&url),
+                        None => loc.reload(),
+                    };
+                }
+            }
+            SwitchOutcome::Blocked => blocked.set(true),
+            // Unreachable today: `pick` returns early on `switch_is_noop`, which is exactly the case
+            // `switch_outcome` maps to `NoChange`. The arm stays so the match is exhaustive and stays
+            // correct if that early return is ever removed; do not delete it as dead code.
+            SwitchOutcome::NoChange => {}
+        }
+    };
+    // Ruling R33: a silent fallback must tell the user it happened. The decision is
+    // `i18n::chip_notice`; this only renders it.
+    let notice = move || match i18n::chip_notice(
+        &search,
+        stored.as_deref(),
+        i18n::shipped(),
+        i18n::active(),
+        blocked.get(),
+    ) {
+        ChipNotice::None => String::new(),
+        ChipNotice::StorageBlocked => i18n::t("lang.blocked"),
+        ChipNotice::CatalogUnavailable => i18n::t("lang.unavailable"),
+    };
+    view! {
+        <span class="ds-lang" role="group" aria-label=i18n::t("lang.switch")>
+            {i18n::shipped()
+                .iter()
+                .map(|&l| {
+                    view! {
+                        <button type="button" aria-pressed=(l == i18n::active()).to_string()
+                            on:click=move |_| pick(l)>
+                            {l.code().to_uppercase()}
+                        </button>
+                    }
+                })
+                .collect_view()}
+            // Always in the DOM so a screen reader registers the live region before its text changes.
+            // Visible text (not `title`), so touch and keyboard users see it too; styled only when non-empty.
+            <span class="ds-lang-note" role="status" aria-live="polite">{notice}</span>
+        </span>
+    }
+}
+
 /// One category of the grouped/dropdown nav (e.g. "Stats", "Tools"): a disclosure button (ARIA
 /// Authoring Practices "Disclosure" pattern -- a plain toggle button plus a normal list of links,
 /// not a full `menu`/`menuitem` role that would need its own arrow-key model) that shows/hides a
@@ -363,9 +436,9 @@ pub fn Layout() -> impl IntoView {
 /// item is handled by the caller (`Layout`) via the shared `open` signal.
 #[component]
 fn NavGroup(
-    label: &'static str,
-    items: &'static [(&'static str, &'static str)],
-    open: RwSignal<Option<&'static str>>,
+    label: i18n::Key,
+    items: &'static [(&'static str, i18n::Key)],
+    open: RwSignal<Option<i18n::Key>>,
     new_patch: RwSignal<bool>,
 ) -> impl IntoView {
     let loc = use_location();
@@ -375,7 +448,9 @@ fn NavGroup(
         let p = app_path(&pathname);
         items.iter().any(|&(to, _)| tab_active(p, to))
     };
-    let menu_id = format!("ds-navgroup-{}", label.to_lowercase());
+    // The id comes from the key's stable slug (`ds-navgroup-stats` in every language), never from the
+    // translated label: that changes with the language and may contain spaces, which break `aria-controls`.
+    let menu_id = format!("ds-navgroup-{}", label.dom_slug());
     let group = NodeRef::<leptos::html::Div>::new();
     view! {
         <div class="ds-navgroup" node_ref=group on:focusout=move |ev: web_sys::FocusEvent| {
@@ -394,7 +469,7 @@ fn NavGroup(
                 aria-controls=menu_id.clone()
                 on:click=move |_| open.update(|o| *o = if *o == Some(label) { None } else { Some(label) })
             >
-                {label}
+                {i18n::tk(label)}
                 <i class="ds-navgroup-caret" aria-hidden="true">"▾"</i>
             </button>
             <ul class="ds-navmenu" id=menu_id hidden=move || !is_open()>
@@ -407,7 +482,7 @@ fn NavGroup(
                                 <a href=app_href(to) class=move || if on() { "on".to_string() } else { String::new() }
                                     aria-current=move || on().then_some("page")
                                     on:click=move |_| open.set(None)>
-                                    {item_label}
+                                    {i18n::tk(item_label)}
                                     {(to == "/patches").then(|| view! {
                                         <Show when=move || new_patch.get()>
                                             <i class="dot" title="new patch"></i>

@@ -1,6 +1,7 @@
 //! Browser I/O shared by the Rust front-end: fetch the series, follow the `/ws` live channel with
 //! reconnection, 10 s safety-net poll. Same behaviour as `useLiveUpdates` + `useCast` in the React app.
 
+use crate::i18n::active;
 use crate::model::CastSeries;
 use futures_util::StreamExt;
 use gloo_net::{
@@ -78,10 +79,10 @@ async fn get_json_with_missing<T: serde::de::DeserializeOwned>(
     r.json::<T>().await.map(Some).map_err(|e| e.to_string())
 }
 
-/// `n.toLocaleString("fr-FR")`.
+/// `n.toLocaleString(<active locale>)`.
 pub fn fmt_n(n: f64) -> String {
     js_sys::Number::from(n)
-        .to_locale_string("fr-FR")
+        .to_locale_string(active().bcp47())
         .as_string()
         .unwrap_or_default()
 }
@@ -145,7 +146,7 @@ pub fn observe_width(id: &str, on_width: impl Fn(f64) + 'static) {
     cb.forget();
 }
 
-/// `fmtTime`: `dd/mm hh:mm` in the viewer's local time, French format.
+/// `fmtTime`: `dd/mm, hh:mm` (en-GB; the comma is part of the output) in the viewer's local time, in the active locale.
 pub fn fmt_time(iso: Option<&str>) -> String {
     let Some(iso) = iso else { return "—".into() };
     let opts = js_sys::Object::new();
@@ -153,7 +154,7 @@ pub fn fmt_time(iso: Option<&str>) -> String {
         let _ = js_sys::Reflect::set(&opts, &k.into(), &"2-digit".into());
     }
     let d = js_sys::Date::new(&iso.into());
-    d.to_locale_string("fr-FR", &opts)
+    d.to_locale_string(active().bcp47(), &opts)
         .as_string()
         .unwrap_or_default()
 }
@@ -320,7 +321,7 @@ pub async fn fetch_settings() -> Result<crate::session::Settings, String> {
     get_json("/api/settings").await
 }
 
-/// `fmtDay` of the queue panel: a `YYYY-MM-DD` key as `Mon 09 Nov` (en-GB).
+/// `fmtDay` of the queue panel: a `YYYY-MM-DD` key as `Mon 09 Nov` (as in en-GB).
 pub fn fmt_day(key: &str) -> String {
     let mut it = key.split('-').filter_map(|p| p.parse::<f64>().ok());
     let (Some(y), Some(m), Some(d)) = (it.next(), it.next(), it.next()) else {
@@ -331,7 +332,7 @@ pub fn fmt_day(key: &str) -> String {
     let _ = js_sys::Reflect::set(&opts, &"day".into(), &"2-digit".into());
     let _ = js_sys::Reflect::set(&opts, &"month".into(), &"short".into());
     js_sys::Date::new_with_year_month_day(y as u32, m as i32 - 1, d as i32)
-        .to_locale_date_string("en-GB", &opts)
+        .to_locale_date_string(active().bcp47(), &opts)
         .as_string()
         .unwrap_or_default()
 }
@@ -447,21 +448,21 @@ fn locale(iso: &str, locale: &str, keys: &[(&str, &str)], date_only: bool) -> St
     s.as_string().unwrap_or_default()
 }
 
-/// `21:05` of an ISO date in local time (fr-FR, two digits).
+/// `21:05` of an ISO date in local time (active locale, two digits).
 pub fn hhmm(iso: &str) -> String {
     locale(
         iso,
-        "fr-FR",
+        active().bcp47(),
         &[("hour", "2-digit"), ("minute", "2-digit")],
         false,
     )
 }
 
-/// `Mon, 9 November 2026` (en-GB) of an ISO date.
+/// `Mon, 9 November 2026` (as in en-GB) of an ISO date.
 pub fn long_date(iso: &str) -> String {
     locale(
         iso,
-        "en-GB",
+        active().bcp47(),
         &[
             ("weekday", "short"),
             ("day", "numeric"),
@@ -472,12 +473,12 @@ pub fn long_date(iso: &str) -> String {
     )
 }
 
-/// `05 Oct 26` (en-GB, two digits) of an ISO date, a dash without one (`fmtDate` of Trends).
+/// `05 Oct 26` (as in en-GB, two digits) of an ISO date, a dash without one (`fmtDate` of Trends).
 pub fn fmt_date_short(iso: Option<&str>) -> String {
     match iso {
         Some(i) if !i.is_empty() => locale(
             i,
-            "en-GB",
+            active().bcp47(),
             &[("day", "2-digit"), ("month", "short"), ("year", "2-digit")],
             true,
         ),
@@ -485,13 +486,13 @@ pub fn fmt_date_short(iso: Option<&str>) -> String {
     }
 }
 
-/// `DateBlock` of the patch list: the local day of month (two digits) and `Mon YYYY` (en-GB).
+/// `DateBlock` of the patch list: the local day of month (two digits) and `Mon YYYY` (as in en-GB).
 pub fn date_block(iso: &str) -> (String, String) {
     let d = js_sys::Date::new(&iso.into());
     let opts = js_sys::Object::new();
     let _ = js_sys::Reflect::set(&opts, &"month".into(), &"short".into());
     let month: String = d
-        .to_locale_date_string("en-GB", &opts)
+        .to_locale_date_string(active().bcp47(), &opts)
         .as_string()
         .unwrap_or_default();
     (
