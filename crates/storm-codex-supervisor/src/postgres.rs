@@ -113,6 +113,10 @@ pub enum PgError {
     InvalidPasswordFile(PathBuf),
     #[error("could not generate a random password: {0}")]
     Random(String),
+    #[error("could not initialize Postgres process inspection: {0}")]
+    ProcessInspection(#[source] sysinfo::Error),
+    #[error("could not determine whether PID {0} belongs to this Postgres cluster; postmaster.pid was preserved")]
+    UnknownPostmaster(u32),
     #[error("I/O error on {path}: {source}")]
     Io {
         path: PathBuf,
@@ -139,6 +143,8 @@ enum PidFile {
     Absent,
     /// Names a live postmaster running our binary on our data directory.
     Ours,
+    /// The process may be alive, but its ownership could not be established.
+    Unknown(u32),
     /// Dead PID, unreadable content, or a PID reused by another process (including another
     /// Postgres): never signalled, safe to delete.
     Stale,
@@ -245,9 +251,8 @@ impl Postgres {
         self.data_dir.with_file_name(name)
     }
 
-    /// Removes `postmaster.pid` unless it names a live postmaster of this cluster (our
-    /// `postgres` binary, our data directory). Dead PIDs and PIDs reused by any other process,
-    /// including another Postgres, are stale.
+    /// Removes `postmaster.pid` when its PID is dead or belongs to another process.
+    /// Preserves the file when process ownership cannot be established.
     pub fn clean_stale(&self) -> Result<(), PgError> {
         if self.pid_file_state()? == PidFile::Stale {
             self.remove_pid_file()?;
@@ -264,6 +269,7 @@ impl Postgres {
             PidFile::Absent => {}
             PidFile::Stale => self.remove_pid_file()?,
             PidFile::Ours => self.stop()?,
+            PidFile::Unknown(pid) => return Err(PgError::UnknownPostmaster(pid)),
         }
         let mut cmd = self.command("pg_ctl")?;
         let logs = self.logs_dir();
@@ -305,6 +311,7 @@ impl Postgres {
             PidFile::Absent => return Ok(()),
             PidFile::Stale => return self.remove_pid_file(),
             PidFile::Ours => {}
+            PidFile::Unknown(pid) => return Err(PgError::UnknownPostmaster(pid)),
         }
         let mut cmd = self.command("pg_ctl")?;
         cmd.args([
@@ -323,8 +330,10 @@ impl Postgres {
             return Ok(());
         }
         // It died on its own meanwhile: nothing runs, which is what stop wants.
-        if self.pid_file_state()? != PidFile::Ours {
-            return self.remove_pid_file();
+        match self.pid_file_state()? {
+            PidFile::Absent => return Ok(()),
+            PidFile::Stale => return self.remove_pid_file(),
+            PidFile::Ours | PidFile::Unknown(_) => {}
         }
         Err(pg_ctl_error(
             "pg_ctl stop",
@@ -715,8 +724,10 @@ impl Postgres {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(PidFile::Absent),
             Err(e) => return Err(io_err(&pid_file)(e)),
         };
-        let ours = parse_pid(&bytes).is_some_and(|pid| self.is_our_postmaster(pid));
-        Ok(if ours { PidFile::Ours } else { PidFile::Stale })
+        let Some(pid) = parse_pid(&bytes) else {
+            return Ok(PidFile::Stale);
+        };
+        self.inspect_postmaster(pid)
     }
 
     fn remove_pid_file(&self) -> Result<(), PgError> {
@@ -727,32 +738,52 @@ impl Postgres {
         }
     }
 
-    /// True when `pid` is alive, runs `<bin_dir>/postgres[.exe]`, and was started with
-    /// `-D <our data_dir>` (how `pg_ctl` launches the postmaster; backends have no `-D`).
-    fn is_our_postmaster(&self, pid: u32) -> bool {
-        let pid = Pid::from_u32(pid);
-        let mut sys = System::new();
+    fn inspect_postmaster(&self, pid: u32) -> Result<PidFile, PgError> {
+        let process_id = Pid::from_u32(pid);
+        let mut sys = System::new().map_err(PgError::ProcessInspection)?;
         sys.refresh_processes_specifics(
-            ProcessesToUpdate::Some(&[pid]),
+            ProcessesToUpdate::Some(&[process_id]),
             true,
             ProcessRefreshKind::nothing()
                 .with_exe(UpdateKind::Always)
                 .with_cmd(UpdateKind::Always),
         );
-        let Some(process) = sys.process(pid) else {
-            return false;
+        let ownership = sys
+            .process(process_id)
+            .map_or(PidFile::Unknown(pid), |process| {
+                self.classify_postmaster(pid, process.exe(), process.cmd())
+            });
+        if ownership != PidFile::Stale && process_confirmed_dead(pid) {
+            return Ok(PidFile::Stale);
+        }
+        Ok(ownership)
+    }
+
+    fn classify_postmaster(
+        &self,
+        pid: u32,
+        exe: Option<&Path>,
+        command: &[std::ffi::OsString],
+    ) -> PidFile {
+        let Some(exe) = exe.filter(|path| !path.as_os_str().is_empty()) else {
+            return PidFile::Unknown(pid);
         };
         let expected_exe = self
             .bin_dir
             .join(format!("postgres{}", std::env::consts::EXE_SUFFIX));
-        let exe_ok = process
-            .exe()
-            .is_some_and(|exe| same_path(exe, &expected_exe));
-        let dir_ok = process
-            .cmd()
-            .windows(2)
-            .any(|w| w[0] == "-D" && same_path(Path::new(&w[1]), &self.data_dir));
-        exe_ok && dir_ok
+        if !same_path(exe, &expected_exe) {
+            return PidFile::Stale;
+        }
+        // pg_ctl always starts our postmaster with -D. A missing argument can mean the
+        // command line could not be read, so require positive evidence either way.
+        let Some(data_dir) = command.windows(2).find(|pair| pair[0] == "-D") else {
+            return PidFile::Unknown(pid);
+        };
+        if same_path(Path::new(&data_dir[1]), &self.data_dir) {
+            PidFile::Ours
+        } else {
+            PidFile::Stale
+        }
     }
 
     /// A command for `tool` from `bin_dir`: inherited `PG*` variables removed, English
@@ -1074,10 +1105,50 @@ fn random_hex() -> Result<String, PgError> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+// A missing sysinfo entry can also mean access was denied. Use an OS liveness
+// check before treating an unidentifiable process as stale.
+#[cfg(unix)]
+fn process_confirmed_dead(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return true;
+    };
+    // SAFETY: pid is a positive PID from parse_pid; signal 0 checks existence without
+    // sending a signal.
+    let result = unsafe { libc::kill(pid, 0) };
+    result == -1 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
+#[cfg(windows)]
+fn process_confirmed_dead(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0};
+    use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
+
+    // SAFETY: OpenProcess accepts a PID. A successful call returns a handle we own.
+    let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
+    if handle.is_null() {
+        return io::Error::last_os_error().raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32);
+    }
+    // A terminated process can still be opened while another handle keeps its process
+    // object alive. A signalled process handle confirms exit even in this state.
+    // SAFETY: handle is non-null, has SYNCHRONIZE access, and is owned here.
+    unsafe {
+        let exited = WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
+        CloseHandle(handle);
+        exited
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn process_confirmed_dead(_pid: u32) -> bool {
+    false
+}
+
 /// PID on the first line of `postmaster.pid`.
 fn parse_pid(bytes: &[u8]) -> Option<u32> {
     let first = bytes.split(|&b| b == b'\n').next()?;
-    std::str::from_utf8(first).ok()?.trim().parse().ok()
+    let pid = std::str::from_utf8(first).ok()?.trim().parse().ok()?;
+    (pid != 0).then_some(pid)
 }
 
 fn validate_db_name(name: &str) -> Result<(), PgError> {
@@ -1165,7 +1236,44 @@ mod tests {
     fn current_process_is_not_our_postmaster() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let pg = Postgres::new(tmp.path().join("bin"), tmp.path().join("pg"), 5432);
-        assert!(!pg.is_our_postmaster(std::process::id()));
+        assert_eq!(
+            pg.inspect_postmaster(std::process::id())
+                .expect("inspect process"),
+            PidFile::Stale
+        );
+    }
+
+    #[test]
+    fn missing_process_metadata_leaves_postmaster_ownership_unknown() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bin = tmp.path().join("bin");
+        let pg = Postgres::new(bin.clone(), tmp.path().join("pg"), 5432);
+        let postgres = bin.join(format!("postgres{}", std::env::consts::EXE_SUFFIX));
+        assert_eq!(pg.classify_postmaster(42, None, &[]), PidFile::Unknown(42));
+        assert_eq!(
+            pg.classify_postmaster(42, Some(&postgres), &[]),
+            PidFile::Unknown(42)
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn terminated_process_with_an_open_handle_is_stale() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let pg = Postgres::new(tmp.path().join("bin"), tmp.path().to_path_buf(), 5432);
+        let mut child = Command::new("cmd")
+            .args(["/C", "exit 0"])
+            .spawn()
+            .expect("spawn child");
+        let pid = child.id();
+        assert!(child.wait().expect("wait for child").success());
+        assert!(process_confirmed_dead(pid));
+
+        let pid_file = tmp.path().join("postmaster.pid");
+        std::fs::write(&pid_file, format!("{pid}\n")).expect("write PID file");
+        pg.clean_stale().expect("clean stale PID file");
+        assert!(!pid_file.exists());
+        drop(child);
     }
 
     #[test]
@@ -1175,6 +1283,7 @@ mod tests {
         assert_eq!(parse_pid(bytes), Some(4242));
         assert_eq!(parse_pid(b"garbage\n"), None);
         assert_eq!(parse_pid(b""), None);
+        assert_eq!(parse_pid(b"0\n"), None);
     }
 
     #[test]

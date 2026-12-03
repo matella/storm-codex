@@ -161,28 +161,37 @@ pub fn run_install(app: &AppHandle) -> Result<(), String> {
         shell.log("installing the update: stopping the stack");
         crate::stop_stack_checked(&shell, "update", StopBudget::Full)
     });
-    match outcome {
+    match &outcome {
         InstallOutcome::Refused(r) => Err(r.to_string()),
         InstallOutcome::Installed => {
             shell.log("update installed, restarting");
             app.restart();
         }
-        InstallOutcome::Failed(e) => {
+        InstallOutcome::StopFailed(e) | InstallOutcome::Failed(e) => {
+            let message = if matches!(&outcome, InstallOutcome::StopFailed(_)) {
+                format!(
+                    "The update was not started because Storm Codex could not confirm that its \
+                     server and database had stopped.\n\n{e}\n\nStorm Codex will now close. \
+                     Start it again before retrying the update."
+                )
+            } else {
+                format!(
+                    "The update could not be installed.\n\n{e}\n\nStorm Codex has stopped its \
+                     database and server and will now close. Start it again to keep using the \
+                     current version; your data is unchanged."
+                )
+            };
             shell.log(&format!("update failed: {e}"));
             for window in app.webview_windows().values() {
                 let _ = window.hide();
             }
             app.dialog()
-                .message(format!(
-                    "The update could not be installed.\n\n{e}\n\nStorm Codex has stopped its \
-                     database and server and will now close. Start it again to keep using the \
-                     current version; your data is unchanged."
-                ))
+                .message(message)
                 .kind(MessageDialogKind::Error)
                 .title(crate::TITLE)
                 .blocking_show();
             app.exit(1);
-            Err(e)
+            Err(e.clone())
         }
     }
 }
@@ -314,7 +323,9 @@ pub async fn import_data(app: AppHandle) -> Result<(), String> {
         let result = shell
             .life
             .with_running(|stack| {
-                backup::import_into(stack, &file, storm_codex_supervisor::free_space)
+                backup::import_into(stack, &file, storm_codex_supervisor::free_space, || {
+                    shell.life.session_end_confirmed()
+                })
             })
             .ok_or_else(|| "Storm Codex is not running".to_string())?;
         match result {
@@ -459,7 +470,7 @@ mod tests {
     /// other port, host or scheme, and no capability file can widen it.
     #[test]
     fn capability_is_the_exact_origin_and_the_shell_commands_only() {
-        use tauri::utils::acl::RemoteUrlPattern;
+        use tauri::utils::url::UrlPattern;
         let mut granted = app_permissions();
         let mut expected: Vec<String> = APP_COMMANDS
             .iter()
@@ -468,7 +479,7 @@ mod tests {
         granted.sort();
         expected.sort();
         assert_eq!(granted, expected);
-        let pattern: RemoteUrlPattern = app_origin(8088).parse().expect("pattern");
+        let pattern: UrlPattern = app_origin(8088).parse().expect("pattern");
         for ok in [
             "http://127.0.0.1:8088/",
             "http://127.0.0.1:8088/matches/42?x=1#t",

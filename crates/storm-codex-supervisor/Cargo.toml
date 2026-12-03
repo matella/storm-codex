@@ -7,17 +7,17 @@ repository.workspace = true
 description = "Process supervision helpers for the standalone Storm Codex installer"
 
 [dependencies]
-fs4 = "0.13"
+fs4 = "1.1"
 # CSPRNG for the generated Postgres password.
 getrandom = "0.4"
 # Process listing for stale `postmaster.pid` detection (process feature only).
-sysinfo = { version = "0.38", default-features = false, features = ["system"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 thiserror = "2"
 
 # Paths for Postgres' narrow-char tools (short names, code-page check, private junction
 # folder); same version the desktop shell already uses.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Security",
@@ -26,6 +26,9 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_IO",
   "Win32_System_Threading",
 ] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
