@@ -426,7 +426,25 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
 
 ## Internationalisation
 
-- **Language choice.** English or French, stored per browser under the `lang` key of `localStorage`. A `?lang=` query
+- **Locales.** Twelve, in picker order (`RELEASE_LOCALES`). Codes are matched exactly and case-sensitively (`es-mx` is not `es-MX`; a bare `zh` or `pt` matches nothing).
+
+  | `Locale` | code | BCP 47 tag | tier | plural categories |
+  |---|---|---|---|---|
+  | `En` | `en` | `en-GB` | reference | one, other |
+  | `Fr` | `fr` | `fr-FR` | maintained | one, other |
+  | `De` | `de` | `de-DE` | best-effort | one, other |
+  | `Es` | `es` | `es-ES` | best-effort | one, other |
+  | `EsMx` | `es-MX` | `es-MX` | best-effort | one, other |
+  | `It` | `it` | `it-IT` | best-effort | one, other |
+  | `Pl` | `pl` | `pl-PL` | best-effort | one, few, many |
+  | `PtBr` | `pt-BR` | `pt-BR` | best-effort | one, other |
+  | `Ru` | `ru` | `ru-RU` | best-effort | one, few, many |
+  | `Ko` | `ko` | `ko-KR` | best-effort | other |
+  | `ZhHans` | `zh-Hans` | `zh-CN` | best-effort | other |
+  | `ZhHant` | `zh-Hant` | `zh-TW` | best-effort | other |
+
+  Until the CLDR plural rules land, `plural()` applies the English rule to the ten newer locales (temporary).
+- **Language choice.** One of the twelve locales, stored per browser under the `lang` key of `localStorage`. A `?lang=` query
   parameter overrides it; it is matched by exact equality against the codes of the shipped locales (`resolve_locale`), so
   an unknown, encoded or padded value is ignored and never overrides the stored choice. The top bar carries a **language chip**
   (`LangChip` in `layout.rs`, `.ds-lang` in `ds.css`, beside the help button and the online indicator): one button per
@@ -436,7 +454,7 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   site data, full storage) the page does **not** reload (`switch_outcome` returns `Blocked`): the chip stays on the active
   language and says why in a visible note (`lang.blocked`), so a click never loops through reloads that resolve the old language.
   **Degraded state (ruling R33: a silent fallback must tell the user it happened).** The chip renders a visible `.ds-lang-note` inside an always-present `role="status"` `aria-live="polite"` region (not a `title`, which assistive technology skips and touch/keyboard users never see) when `i18n::chip_notice` says so: `StorageBlocked` (a switch could not be persisted; cleared by the next successful attempt) or `CatalogUnavailable` (the locale the user asked for, per `resolve_locale` over `?lang=` and storage, is not the one in force because its catalog failed to load, so English is shown; text `lang.unavailable`). An explicit `?lang=en` over a stored `fr` is a request, not a failure, and shows nothing. `chip_notice` is a pure function with native tests; the rendering is not testable without a browser. **The way out of `CatalogUnavailable`:** a click is a no-op only when the target is both the locale in force *and* the one asked for (`i18n::switch_is_noop`). So with English in force after a failed `fr` catalog, clicking EN persists `en` and reloads, which clears the notice for good — otherwise every load would re-fetch the broken catalog, wait up to the timeout before mounting, and warn again. Clicking FR there retries the catalog. On narrow screens the note drops below the header as a full-width strip.
-- **Adding a language.** A new language is a catalog file **plus a small enum arm and a front-end release**, not a catalog file alone: it needs a `Locale` variant with its arms in `code()`, `bcp47()` and `plural()`, an entry in `RELEASE_LOCALES` (and `DEBUG_LOCALES`), `manifest.json`, and a wasm rebuild. `Locale` is a closed enum on purpose: that is what makes `resolve_locale` safe by construction (a URL or storage value can only ever select one of the fixed `&'static str` codes, never caller text), and CLDR plural rules are code, not data. What stays free is the size gate: a catalog is a static file outside it.
+- **Adding a language.** A new language is a catalog file **plus a small enum arm and a front-end release**, not a catalog file alone: it needs a `Locale` variant with its arms in `code()`, `bcp47()` and `plural()`, an entry in `RELEASE_LOCALES` (and `DEBUG_LOCALES`), a row in `manifest.json` (`code`, `tier`: `reference`, `maintained` or `best-effort`, and `plurals`: the CLDR categories the language uses), and a wasm rebuild. `Locale` is a closed enum on purpose: that is what makes `resolve_locale` safe by construction (a URL or storage value can only ever select one of the fixed `&'static str` codes, never caller text), and CLDR plural rules are code, not data. What stays free is the size gate: a catalog is a static file outside it.
 - **Catalog layer** (`web-rs/core/src/i18n.rs`). English (`web-rs/i18n/en.json`) is compiled into the wasm with
   `include_str!` and is always present as the fallback. Other locales are fetched as JSON at startup. A key missing (or
   empty) in the active catalog falls back to English per key, then to the key itself. Placeholders are named
@@ -496,7 +514,7 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   front-end. English now gets `en-GB` throughout (`1,234.5`, comma grouping, point decimal). This is intended and
   release-note-worthy; it is the one exemption to "every page matches the baseline". The `Intl` option objects are
   unchanged.
-- **Asset path.** `/v2/app/i18n/<code>.json` (plus `manifest.json`, the list of release locale codes), copied by Trunk with
+- **Asset path.** `/v2/app/i18n/<code>.json` (plus `manifest.json`, an array of `{code, tier, plurals}` objects, one per release locale in picker order; a native test pins it to `RELEASE_LOCALES`), copied by Trunk with
   `rel="copy-dir"` from the shared `web-rs/i18n/` (`href="../i18n"` in `web-rs/app/index.html`; Trunk puts the directory under its own name, so the served path is unchanged). The prefix must agree with `public_url` in `web-rs/app/Trunk.toml`.
   **It is a subdirectory, and that is load-bearing:** `scripts/check-web-rs-size.sh` measures only top-level files of each
   dist folder, so catalogs are outside the size gate and a language costs no wasm bytes. Measured: app bundle 1,142,593 before i18n;

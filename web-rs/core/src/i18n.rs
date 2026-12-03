@@ -15,6 +15,16 @@ use std::sync::OnceLock;
 pub enum Locale {
     En,
     Fr,
+    De,
+    Es,
+    EsMx,
+    It,
+    Pl,
+    PtBr,
+    Ru,
+    Ko,
+    ZhHans,
+    ZhHant,
     /// Pseudo-English for manual layout checks (`scripts/gen-pseudo-locale.py`). The variant does not exist in a
     /// release build, so release code cannot name it, resolve `?lang=qps` to it or offer it in the chip.
     #[cfg(debug_assertions)]
@@ -22,7 +32,20 @@ pub enum Locale {
 }
 
 /// The locales a release build ships.
-pub const RELEASE_LOCALES: &[Locale] = &[Locale::En, Locale::Fr];
+pub const RELEASE_LOCALES: &[Locale] = &[
+    Locale::En,
+    Locale::Fr,
+    Locale::De,
+    Locale::Es,
+    Locale::EsMx,
+    Locale::It,
+    Locale::Pl,
+    Locale::PtBr,
+    Locale::Ru,
+    Locale::Ko,
+    Locale::ZhHans,
+    Locale::ZhHant,
+];
 
 impl Locale {
     /// Short code, also the catalog file stem (`"en"`, `"fr"`).
@@ -30,6 +53,16 @@ impl Locale {
         match self {
             Locale::En => "en",
             Locale::Fr => "fr",
+            Locale::De => "de",
+            Locale::Es => "es",
+            Locale::EsMx => "es-MX",
+            Locale::It => "it",
+            Locale::Pl => "pl",
+            Locale::PtBr => "pt-BR",
+            Locale::Ru => "ru",
+            Locale::Ko => "ko",
+            Locale::ZhHans => "zh-Hans",
+            Locale::ZhHant => "zh-Hant",
             #[cfg(debug_assertions)]
             Locale::Qps => "qps",
         }
@@ -40,6 +73,16 @@ impl Locale {
         match self {
             Locale::En => "en-GB",
             Locale::Fr => "fr-FR",
+            Locale::De => "de-DE",
+            Locale::Es => "es-ES",
+            Locale::EsMx => "es-MX",
+            Locale::It => "it-IT",
+            Locale::Pl => "pl-PL",
+            Locale::PtBr => "pt-BR",
+            Locale::Ru => "ru-RU",
+            Locale::Ko => "ko-KR",
+            Locale::ZhHans => "zh-CN",
+            Locale::ZhHant => "zh-TW",
             // Pseudo-English: a real tag keeps number and date formatting sane.
             #[cfg(debug_assertions)]
             Locale::Qps => "en-GB",
@@ -226,6 +269,17 @@ pub fn plural(n: i64, locale: Locale) -> &'static str {
     let one = match locale {
         Locale::En => n == 1,
         Locale::Fr => n == 0 || n == 1,
+        // Temporary: the English rule until the CLDR rules land.
+        Locale::De
+        | Locale::Es
+        | Locale::EsMx
+        | Locale::It
+        | Locale::Pl
+        | Locale::PtBr
+        | Locale::Ru
+        | Locale::Ko
+        | Locale::ZhHans
+        | Locale::ZhHant => n == 1,
         #[cfg(debug_assertions)]
         Locale::Qps => n == 1,
     };
@@ -362,7 +416,21 @@ pub fn href_without_lang(href: &str) -> Option<String> {
 /// `manifest.json` describes a release and stays bound to `RELEASE_LOCALES`, not to this.
 #[cfg(debug_assertions)]
 pub fn shipped() -> &'static [Locale] {
-    const DEBUG_LOCALES: &[Locale] = &[Locale::En, Locale::Fr, Locale::Qps];
+    const DEBUG_LOCALES: &[Locale] = &[
+        Locale::En,
+        Locale::Fr,
+        Locale::De,
+        Locale::Es,
+        Locale::EsMx,
+        Locale::It,
+        Locale::Pl,
+        Locale::PtBr,
+        Locale::Ru,
+        Locale::Ko,
+        Locale::ZhHans,
+        Locale::ZhHant,
+        Locale::Qps,
+    ];
     DEBUG_LOCALES
 }
 
@@ -876,18 +944,76 @@ mod tests {
     }
 
     #[test]
+    fn every_locale_has_its_code_and_tag() {
+        let table = [
+            (Locale::En, "en", "en-GB"),
+            (Locale::Fr, "fr", "fr-FR"),
+            (Locale::De, "de", "de-DE"),
+            (Locale::Es, "es", "es-ES"),
+            (Locale::EsMx, "es-MX", "es-MX"),
+            (Locale::It, "it", "it-IT"),
+            (Locale::Pl, "pl", "pl-PL"),
+            (Locale::PtBr, "pt-BR", "pt-BR"),
+            (Locale::Ru, "ru", "ru-RU"),
+            (Locale::Ko, "ko", "ko-KR"),
+            (Locale::ZhHans, "zh-Hans", "zh-CN"),
+            (Locale::ZhHant, "zh-Hant", "zh-TW"),
+        ];
+        for (l, code, tag) in table {
+            assert_eq!(l.code(), code);
+            assert_eq!(l.bcp47(), tag);
+        }
+    }
+
+    #[test]
+    fn release_locales_are_the_twelve_in_picker_order() {
+        let codes: Vec<&str> = RELEASE_LOCALES.iter().map(|l| l.code()).collect();
+        assert_eq!(
+            codes,
+            [
+                "en", "fr", "de", "es", "es-MX", "it", "pl", "pt-BR", "ru", "ko", "zh-Hans",
+                "zh-Hant"
+            ]
+        );
+    }
+
+    #[test]
     fn manifest_matches_the_release_locales() {
-        // RELEASE_LOCALES, not shipped(): Task 7 adds a debug-only locale to shipped(), and the
-        // manifest describes what a release ships.
-        let m: Vec<String> =
-            serde_json::from_str(include_str!("../../i18n/manifest.json")).unwrap();
-        let mut want: Vec<String> = RELEASE_LOCALES
-            .iter()
-            .map(|l| l.code().to_string())
-            .collect();
-        want.sort();
-        let mut got = m.clone();
-        got.sort();
+        // RELEASE_LOCALES, not shipped(): the manifest describes what a release ships, and shipped()
+        // adds a debug-only locale.
+        #[derive(serde::Deserialize)]
+        struct Row {
+            code: String,
+            tier: String,
+            #[allow(dead_code)]
+            plurals: Vec<String>,
+        }
+        let m: Vec<Row> = serde_json::from_str(include_str!("../../i18n/manifest.json")).unwrap();
+        let got: Vec<&str> = m.iter().map(|r| r.code.as_str()).collect();
+        let want: Vec<&str> = RELEASE_LOCALES.iter().map(|l| l.code()).collect();
         assert_eq!(got, want);
+        for r in &m {
+            let tier = match r.code.as_str() {
+                "en" => "reference",
+                "fr" => "maintained",
+                _ => "best-effort",
+            };
+            assert_eq!(r.tier, tier, "{}", r.code);
+        }
+    }
+
+    #[test]
+    fn resolve_locale_matches_hyphenated_codes_exactly() {
+        let sh = RELEASE_LOCALES;
+        assert_eq!(resolve_locale("?lang=es-MX", None, sh), Locale::EsMx);
+        assert_eq!(resolve_locale("?lang=zh-Hant", None, sh), Locale::ZhHant);
+        for s in ["?lang=es-mx", "?lang=zh-hans", "?lang=zh", "?lang=pt"] {
+            assert_eq!(resolve_locale(s, Some("de"), sh), Locale::De, "{s}");
+        }
+    }
+
+    #[test]
+    fn catalog_url_uses_the_code_as_file_stem() {
+        assert_eq!(catalog_url(Locale::ZhHans), "/v2/app/i18n/zh-Hans.json");
     }
 }
