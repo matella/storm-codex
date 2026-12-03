@@ -135,7 +135,7 @@ pub struct ReplayQuery {
 }
 
 /// POST /api/cast/games/{n}/replay — body = raw bytes of the replay. 201 `GameSummary`;
-/// 400 `empty_body`; 409 `SeriesInactive` / `UnknownGame` / `side_mismatch` / `series_changed`; 422 `not_custom` /
+/// 400 `empty_body`; 409 `series_inactive` / `unknown_game` / `side_mismatch` / `series_changed`; 422 `not_custom` /
 /// `parse_failed` / `incomplete`. `?swap=1` forces the side swap.
 pub async fn load_game_replay(
     State(s): State<AppState>,
@@ -248,8 +248,8 @@ fn conflict_code(code: Code) -> Resp {
 
 /// POST /api/cast/replays/import?map=…&swap=… — body = raw bytes. Creates the game of map
 /// `map` (next number) and fills it from the replay. 201 = the game (`GameRecord`) +
-/// `orientation`, `forced_against_evidence`, `summary`; 409 `map_mismatch` / `SeriesInactive` /
-/// `MapNotChosen` / `UnknownMap` / `side_mismatch`…; 400 `empty_body`; 422 like the game route.
+/// `orientation`, `forced_against_evidence`, `summary`; 409 `map_mismatch` / `series_inactive` /
+/// `map_not_chosen` / `unknown_map` / `side_mismatch`…; 400 `empty_body`; 422 like the game route.
 pub async fn import_replay(
     State(s): State<AppState>,
     Query(q): Query<ImportQuery>,

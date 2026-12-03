@@ -109,7 +109,7 @@ fn series_json(s: &Series) -> Resp {
 }
 
 /// Applies `f` under a single write-lock, on a copy (failure → state unchanged, no persist).
-/// `gated`: refuses (409 `SeriesInactive`) as long as the series is not active.
+/// `gated`: refuses (409 `series_inactive`) as long as the series is not active.
 async fn mutate<T>(
     s: &AppState,
     gated: bool,
@@ -402,7 +402,7 @@ fn now_ms() -> i64 {
 
 /// POST /api/cast/slide — partial update of the slideshow (missing fields unchanged).
 /// R25: `index` ≤ 99 otherwise `400 bad_index`; `game` = 0 (unpin) or an existing game
-/// number, otherwise `409 UnknownGame` (state unchanged). The `SeriesInactive` guard (409) comes before the
+/// number, otherwise `409 unknown_game` (state unchanged). The `series_inactive` guard (409) comes before the
 /// validation of `index` (400).
 pub async fn set_slide(State(s): State<AppState>, Json(b): Json<SlideBody>) -> Resp {
     if !s.cast.read().await.active {

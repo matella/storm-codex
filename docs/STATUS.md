@@ -13,14 +13,30 @@ is now empty and stays empty. Cast and draft codes became snake_case (**breaking
 diagnostic under `detail` (was `message`). Plain-text French bodies (raw, replay2d) became codes, and the last
 French diagnostics are English. The standalone watcher's rejection reasons are codes (`<server code>`,
 `not_imported_<class>`, `not_imported`, `http_<status>`). The SPA renders them through
-`web-rs/core/src/api_error.rs` (`error_text`, `error_text_from_body`; ~125 `error.*` keys in `en.json` and
+`web-rs/core/src/api_error.rs` (`error_text`, `error_text_from_body`; 126 `error.*` keys in `en.json` and
 `fr.json`; a sync test reads the server and watcher sources so a new code without a catalog key fails).
-`docs/spec/05-api.md` carries the code table.
+`docs/spec/05-api.md` carries the code table. The analysis import's warnings are codes too
+(`{"code", args…}`: `report_id_assumed`, `facts_version_mismatch` with `got`/`expected`, `facts_version_missing`),
+and its importer diagnostic (`detail`) is shown as a secondary line under the translated error.
+
+**Acceptance criterion 4 exceptions** (English wording that changes with `lang` unset, from the commits'
+prose-baseline lists, `8ef9188` and `e5bd9b7`): the `<code>: ` prefixes of the replay errors are dropped;
+"HTTP {status}" -> "Request failed (HTTP {status})"; "incomplete: the replay lacks …" -> "The replay lacks the winner,
+duration or takedowns."; "map_mismatch: this replay is not from …" -> "This replay is not from the map chosen for its
+game. Pick the replay's own map in the list."; "not_custom: only Custom games …" and "not a custom game — only custom
+games are accepted" -> "Only Custom games can be read from a replay."; "parse_failed: the replay could not be
+decoded." and "replay could not be read" -> "The replay could not be decoded."; "side_mismatch: the replay's winner
+contradicts …" -> "The replay's winner contradicts … otherwise check the recorded winner."; "empty file" -> "The file
+is empty."; "no draft found in this replay" -> "No draft was found in this replay."; "upload failed" -> the generic or
+HTTP text; the cast texts "MapNotChosen: …", "SeriesInactive: …", "UnknownMap: …" and "series_changed: …" now come from
+the catalog under their snake_case codes (same sentences, minus the prefix).
 
 `client-rs` (Hots-Overlay repo) reads only HTTP status codes, never the error text (checked 2026-12-02 against
-a local checkout that was not fetched first), so no transition window is needed; re-check after fetching.
+a local checkout that was not fetched first; a read-only re-check of the same unfetched checkout, HEAD `61c8fac`, on
+2026-12-03 again found it status-only), so no transition window is needed; the operator should re-check after fetching
+Hots-Overlay. The aegis uploader (`aegis/crates/aegis-uploader`) is status-based too.
 
-Measured: app 1,151,398 br (was 1,148,156 at `c321cf6`; cap 1,250,000); sources 263,397 gzip (was 263,368);
+Measured: app 1,151,699 br (was 1,148,156 at `c321cf6`; cap 1,250,000); sources 263,397 gzip (was 263,368);
 overlay 218,334 gzip (was 218,332); cap 300,000.
 
 **Checks run**: the acceptance scan `grep -rnE '"error"\s*:' crates/storm-codex-server/src | grep -v -e
