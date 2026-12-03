@@ -369,7 +369,7 @@ fn option_label(l: Locale) -> String {
 
 /// Language chip: a `<select>` of the shipped locales by endonym. Switching persists the choice and reloads once (the catalog
 /// is resolved at startup); when storage is blocked it stays put and explains why instead of looping.
-/// A `?lang=` override would win again after a plain reload, so a click navigates to the URL without it.
+/// A `?lang=` override would win again after a plain reload, so picking a language navigates to the URL without it.
 #[component]
 fn LangChip() -> impl IntoView {
     let blocked = RwSignal::new(false);
@@ -381,7 +381,7 @@ fn LangChip() -> impl IntoView {
     let requested = i18n::resolve_locale(&search, stored.as_deref(), i18n::shipped());
     let pick = move |target: Locale| {
         // Not `target == active()`: after a failed catalog English is in force without being asked for,
-        // and clicking EN must persist it, or the fallback returns on every load.
+        // and picking English from the select must persist it, or the fallback returns on every load.
         if i18n::switch_is_noop(target, requested) {
             return;
         }
@@ -423,6 +423,11 @@ fn LangChip() -> impl IntoView {
         let v = event_target_value(&e);
         if let Some(&l) = i18n::shipped().iter().find(|l| l.code() == v) {
             pick(l);
+            // A native select keeps what the user picked. When the choice could not be saved the page stays in
+            // the language in force, so the control goes back to it beside the note instead of showing an unsaved one.
+            if blocked.get_untracked() {
+                event_target::<web_sys::HtmlSelectElement>(&e).set_value(requested.code());
+            }
         }
     };
     view! {
