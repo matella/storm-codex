@@ -13,9 +13,10 @@ use crate::AppState;
 type Resp = Result<Json<J>, (StatusCode, Json<J>)>;
 
 fn db_err(e: sqlx::Error) -> (StatusCode, Json<J>) {
+    tracing::error!("builds: {e}");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({ "error": e.to_string() })),
+        crate::api_error::body(code!("db")),
     )
 }
 
@@ -25,7 +26,7 @@ fn db_err(e: sqlx::Error) -> (StatusCode, Json<J>) {
 fn refus_admin() -> (StatusCode, Json<J>) {
     (
         StatusCode::UNAUTHORIZED,
-        Json(json!({ "error": "admin token requis" })),
+        crate::api_error::body(code!("admin_required")),
     )
 }
 
@@ -146,7 +147,7 @@ pub async fn update(
         // unknown id answered 404 while having persisted the loss of the hero's default.
         return Err((
             StatusCode::NOT_FOUND,
-            Json(json!({ "error": "build inconnu" })),
+            crate::api_error::body(code!("unknown_build")),
         ));
     }
     tx.commit().await.map_err(db_err)?;
@@ -167,7 +168,7 @@ pub async fn delete(State(s): State<AppState>, headers: HeaderMap, Path(id): Pat
     if n == 0 {
         return Err((
             StatusCode::NOT_FOUND,
-            Json(json!({ "error": "build inconnu" })),
+            crate::api_error::body(code!("unknown_build")),
         ));
     }
     Ok(Json(json!({ "ok": true })))
@@ -208,19 +209,19 @@ pub async fn from_match(
     let Some((hero_id, picks)) = row else {
         return Err((
             StatusCode::NOT_FOUND,
-            Json(json!({ "error": "joueur absent de ce match" })),
+            crate::api_error::body(code!("player_not_in_match")),
         ));
     };
     let Some(hero_id) = hero_id else {
         return Err((
             StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({ "error": "héros non renseigné pour ce joueur sur ce match" })),
+            crate::api_error::body(code!("hero_not_recorded")),
         ));
     };
     if picks.as_object().is_none_or(serde_json::Map::is_empty) {
         return Err((
             StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({ "error": "aucun talent enregistré pour ce joueur" })),
+            crate::api_error::body(code!("no_talents_recorded")),
         ));
     }
 
@@ -237,4 +238,16 @@ pub async fn from_match(
         }),
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn db_error_does_not_leak_sqlx_text() {
+        let (status, body) = db_err(sqlx::Error::PoolTimedOut);
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(body.0, json!({"error": "db"}));
+    }
 }

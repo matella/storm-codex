@@ -24,7 +24,10 @@ use axum::{Json, Router};
 use serde::Deserialize;
 
 use super::{resolve_folders, save_extra_folders, Command};
-use crate::AppState;
+use crate::{
+    api_error::{self, Code},
+    AppState,
+};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -43,8 +46,8 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-pub(crate) fn error(code: StatusCode, message: String) -> Response {
-    (code, Json(serde_json::json!({ "error": message }))).into_response()
+pub(crate) fn error(status: StatusCode, code: Code) -> Response {
+    (status, api_error::body(code)).into_response()
 }
 
 /// The routes only exist when `standalone` is set; this is a defensive 404 otherwise.
@@ -98,17 +101,14 @@ pub(crate) async fn local_requests_only(
         None => request.uri().authority().map(|a| a.as_str().to_owned()),
     };
     if !host.is_some_and(|h| is_local_host(&h, bound)) {
-        return error(StatusCode::FORBIDDEN, "unexpected Host header".into());
+        return error(StatusCode::FORBIDDEN, code!("bad_host"));
     }
     let foreign = request
         .headers()
         .get(header::ORIGIN)
         .is_some_and(|o| !o.to_str().is_ok_and(|o| is_app_origin(o, bound)));
     if foreign {
-        return error(
-            StatusCode::FORBIDDEN,
-            "cross-origin requests are not allowed".into(),
-        );
+        return error(StatusCode::FORBIDDEN, code!("cross_origin"));
     }
     next.run(request).await
 }
@@ -132,7 +132,7 @@ async fn identity(State(state): State<AppState>) -> Response {
             tracing::error!(error = %e, "reading replay folder identity");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "could not read replay folder identity".into(),
+                code!("identity_read_failed"),
             )
         }
     }
@@ -155,7 +155,7 @@ async fn confirm_identity(
         return not_found();
     }
     if !crate::manage::is_admin(&headers, &state) {
-        return error(StatusCode::UNAUTHORIZED, "admin token requis".into());
+        return error(StatusCode::UNAUTHORIZED, code!("admin_required"));
     }
     let toon = body.toon.trim();
     if toon.is_empty() {
@@ -167,7 +167,7 @@ async fn confirm_identity(
             tracing::error!(error = %e, "confirming an identity");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "could not confirm the identity".into(),
+                code!("identity_confirm_failed"),
             )
         }
     }
@@ -185,7 +185,7 @@ async fn unconfirm_identity(
         return not_found();
     }
     if !crate::manage::is_admin(&headers, &state) {
-        return error(StatusCode::UNAUTHORIZED, "admin token requis".into());
+        return error(StatusCode::UNAUTHORIZED, code!("admin_required"));
     }
     let toon = toon.trim();
     if toon.is_empty() {
@@ -197,7 +197,7 @@ async fn unconfirm_identity(
             tracing::error!(error = %e, "unconfirming an identity");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "could not unconfirm the identity".into(),
+                code!("identity_unconfirm_failed"),
             )
         }
     }
@@ -221,19 +221,27 @@ async fn put_folders(State(state): State<AppState>, Json(body): Json<FoldersBody
         return not_found();
     };
     if body.folders.len() > MAX_EXTRA_FOLDERS {
-        return error(
+        return (
             StatusCode::BAD_REQUEST,
-            format!("too many folders (at most {MAX_EXTRA_FOLDERS})"),
-        );
+            api_error::body_with(
+                code!("too_many_folders"),
+                &[("max", serde_json::json!(MAX_EXTRA_FOLDERS))],
+            ),
+        )
+            .into_response();
     }
     let mut extras = Vec::new(); // at most MAX_EXTRA_FOLDERS entries (checked above)
     for folder in &body.folders {
         let path = PathBuf::from(folder.trim());
         if folder.trim().is_empty() || !super::is_plain_local_folder(&path) || !path.is_dir() {
-            return error(
+            return (
                 StatusCode::BAD_REQUEST,
-                format!("not an existing folder: {folder:?}"),
-            );
+                api_error::body_with(
+                    code!("not_a_folder"),
+                    &[("folder", serde_json::json!(folder))],
+                ),
+            )
+                .into_response();
         }
         extras.push(path);
     }
@@ -252,7 +260,7 @@ async fn put_folders(State(state): State<AppState>, Json(body): Json<FoldersBody
             tracing::error!(error = %e, "resolving the replay folders");
             return error(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "could not read the folders".into(),
+                code!("folders_read_failed"),
             );
         }
     };
@@ -263,7 +271,7 @@ async fn put_folders(State(state): State<AppState>, Json(body): Json<FoldersBody
         tracing::error!(error = %e, "saving the replay folders");
         return error(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "could not save the folders".into(),
+            code!("folders_save_failed"),
         );
     }
     st.set_extra_folders(&saved);
@@ -271,7 +279,7 @@ async fn put_folders(State(state): State<AppState>, Json(body): Json<FoldersBody
         tracing::warn!("folders saved, but the import task is not running");
         return error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "folders saved, but the import worker is not running; restart Storm Codex".into(),
+            code!("folders_saved_worker_stopped"),
         );
     }
     Json(st.status()).into_response()
@@ -283,10 +291,7 @@ async fn rescan(State(state): State<AppState>) -> Response {
         Some(st) => {
             if !st.send(Command::Rescan) {
                 tracing::warn!("rescan requested, but the import task is not running");
-                return error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "the import worker is not running".into(),
-                );
+                return error(StatusCode::SERVICE_UNAVAILABLE, code!("worker_stopped"));
             }
             StatusCode::ACCEPTED.into_response()
         }

@@ -10,18 +10,20 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value as J};
 
+use crate::api_error::Code;
+
 type Err = (StatusCode, Json<J>);
 type Resp = Result<Json<J>, Err>;
 
-fn err(code: StatusCode, msg: &str) -> Err {
-    (code, Json(json!({ "error": msg })))
+fn err(status: StatusCode, code: Code) -> Err {
+    (status, crate::api_error::body(code))
 }
 
 fn db_err(e: sqlx::Error) -> Err {
     tracing::error!("players: {e}");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({ "error": "db" })),
+        crate::api_error::body(code!("db")),
     )
 }
 
@@ -54,7 +56,7 @@ async fn known(db: &sqlx::PgPool, toon: &str) -> Result<bool, sqlx::Error> {
 /// (estimate, never a fact) and links confirmed by the operator.
 pub async fn identity(State(s): State<AppState>, Path(toon): Path<String>) -> Resp {
     if !known(&s.db, &toon).await.map_err(db_err)? {
-        return Err(err(StatusCode::NOT_FOUND, "joueur inconnu"));
+        return Err(err(StatusCode::NOT_FOUND, code!("unknown_player")));
     }
     let history = names::name_history(&s.db, &toon).await.map_err(db_err)?;
     let name = names::current_name(&s.db, &toon).await.map_err(db_err)?;
@@ -86,7 +88,7 @@ pub async fn identity(State(s): State<AppState>, Path(toon): Path<String>) -> Re
 /// GET /api/players/{toon}/chat — chat habits (measurements only, never the text).
 pub async fn chat(State(s): State<AppState>, Path(toon): Path<String>) -> Resp {
     if !known(&s.db, &toon).await.map_err(db_err)? {
-        return Err(err(StatusCode::NOT_FOUND, "joueur inconnu"));
+        return Err(err(StatusCode::NOT_FOUND, code!("unknown_player")));
     }
     let (games, rows) = chat::load_rows(&s.db, &toon).await.map_err(db_err)?;
     Ok(Json(json!(chat::habits(games, &rows))))
@@ -113,17 +115,14 @@ pub async fn put_link(
     Json(body): Json<LinkBody>,
 ) -> Resp {
     if !crate::manage::is_admin(&headers, &s) {
-        return Err(err(StatusCode::UNAUTHORIZED, "admin token requis"));
+        return Err(err(StatusCode::UNAUTHORIZED, code!("admin_required")));
     }
     if toon == other {
-        return Err(err(
-            StatusCode::BAD_REQUEST,
-            "un compte ne peut pas être lié à lui-même",
-        ));
+        return Err(err(StatusCode::BAD_REQUEST, code!("cannot_link_self")));
     }
     for t in [&toon, &other] {
         if !known(&s.db, t).await.map_err(db_err)? {
-            return Err(err(StatusCode::NOT_FOUND, "joueur inconnu"));
+            return Err(err(StatusCode::NOT_FOUND, code!("unknown_player")));
         }
     }
     let (a, b) = if toon < other {

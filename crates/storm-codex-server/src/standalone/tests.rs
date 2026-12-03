@@ -312,12 +312,9 @@ async fn put_folders_rejects_what_is_not_a_directory() {
     for bad in [file.to_string_lossy(), missing.to_string_lossy(), "".into()] {
         let (code, v) = send(&app, put_folders(&[bad.as_ref()])).await;
         assert_eq!(code, StatusCode::BAD_REQUEST, "{bad}");
-        assert!(
-            v["error"]
-                .as_str()
-                .unwrap()
-                .contains("not an existing folder"),
-            "{v}"
+        assert_eq!(
+            v,
+            serde_json::json!({"error": "not_a_folder", "folder": bad.as_ref()})
         );
     }
 }
@@ -332,9 +329,9 @@ async fn put_folders_bounds_the_list_and_the_body() {
     let many = vec![dir.as_str(); 65];
     let (code, v) = send(&app, put_folders(&many)).await;
     assert_eq!(code, StatusCode::BAD_REQUEST);
-    assert!(
-        v["error"].as_str().unwrap().contains("too many folders"),
-        "{v}"
+    assert_eq!(
+        v,
+        serde_json::json!({"error": "too_many_folders", "max": 64})
     );
     let huge = "x".repeat(65 * 1024);
     let (code, _) = send(&app, put_folders(&[&huge])).await;

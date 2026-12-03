@@ -7,7 +7,7 @@ use super::facts::{self, slug, FactRef, Facts, GameInput};
 use super::pack::{self, PackMeta};
 use super::side::{self, Source};
 use super::summary::{self, GameSummary};
-use crate::{AppState, PARSER_VERSION};
+use crate::{api_error::Code, AppState, PARSER_VERSION};
 use axum::{
     body::Bytes,
     extract::{Path, State},
@@ -22,22 +22,46 @@ use std::collections::{BTreeMap, HashMap};
 type Err = (StatusCode, Json<J>);
 type Resp = Result<Json<J>, Err>;
 
-fn err(code: StatusCode, msg: impl Into<String>) -> Err {
-    (code, Json(serde_json::json!({ "error": msg.into() })))
+fn err(status: StatusCode, code: Code) -> Err {
+    (status, crate::api_error::body(code))
+}
+/// A pasted analysis the importer refused: one code per variant, with the
+/// importer's own figures as arguments (`detail` stays untranslated).
+fn import_error(e: analysis::ImportError) -> Err {
+    use analysis::ImportError as E;
+    let status = StatusCode::UNPROCESSABLE_ENTITY;
+    let body = match e {
+        E::NoJson => crate::api_error::body(code!("analysis_no_json")),
+        E::Invalid(detail) => {
+            crate::api_error::body_with_detail(code!("analysis_invalid"), &detail)
+        }
+        E::FormatVersion(got) => crate::api_error::body_with(
+            code!("analysis_format_version"),
+            &[("got", serde_json::json!(got))],
+        ),
+        E::WrongReport { expected, got } => crate::api_error::body_with(
+            code!("analysis_wrong_report"),
+            &[
+                ("expected", serde_json::json!(expected)),
+                ("got", serde_json::json!(got)),
+            ],
+        ),
+    };
+    (status, body)
 }
 fn db_err(e: sqlx::Error) -> Err {
     tracing::error!("scouting: {e}");
-    err(StatusCode::INTERNAL_SERVER_ERROR, "db")
+    err(StatusCode::INTERNAL_SERVER_ERROR, code!("db"))
 }
 fn guard(h: &HeaderMap, s: &AppState) -> Result<(), Err> {
     if crate::manage::is_admin(h, s) {
         Ok(())
     } else {
-        Err(err(StatusCode::UNAUTHORIZED, "admin token requis"))
+        Err(err(StatusCode::UNAUTHORIZED, code!("admin_required")))
     }
 }
 fn not_found() -> Err {
-    err(StatusCode::NOT_FOUND, "rapport inconnu")
+    err(StatusCode::NOT_FOUND, code!("unknown_report"))
 }
 
 /// Derived status (never stored): `empty` → `ready` → `analyzed`, or `stale` if the analysis was
@@ -333,7 +357,7 @@ pub async fn create(
     guard(&headers, &s)?;
     let title = b.title.trim();
     if title.is_empty() {
-        return Err(err(StatusCode::BAD_REQUEST, "title requis"));
+        return Err(err(StatusCode::BAD_REQUEST, code!("title_required")));
     }
     let target = b
         .target_name
@@ -535,7 +559,7 @@ pub async fn add_replay(
     };
     if let Err(e) = written.await {
         tracing::error!("scouting archiving: {e}");
-        return Err(err(StatusCode::INTERNAL_SERVER_ERROR, "io"));
+        return Err(err(StatusCode::INTERNAL_SERVER_ERROR, code!("io")));
     }
     let filename = crate::upload::filename(&headers);
     let (mut out, mut sum, fp) = match parse(
@@ -612,7 +636,7 @@ pub async fn set_side(
 ) -> Resp {
     guard(&headers, &s)?;
     if b.target_team.is_some_and(|t| t > 1) {
-        return Err(err(StatusCode::BAD_REQUEST, "target_team ∈ {0, 1, null}"));
+        return Err(err(StatusCode::BAD_REQUEST, code!("bad_target_team")));
     }
     let (team, src) = match b.target_team {
         Some(t) => (Some(i32::from(t)), Some(Source::Manual.as_str())),
@@ -629,7 +653,7 @@ pub async fn set_side(
     .await
     .map_err(db_err)?;
     if done.rows_affected() == 0 {
-        return Err(err(StatusCode::NOT_FOUND, "partie inconnue"));
+        return Err(err(StatusCode::NOT_FOUND, code!("unknown_match")));
     }
     recompute(&s.db, id).await.map_err(db_err)?;
     get(State(s), Path(id)).await
@@ -649,7 +673,7 @@ pub async fn delete_replay(
         .await
         .map_err(db_err)?;
     if done.rows_affected() == 0 {
-        return Err(err(StatusCode::NOT_FOUND, "partie inconnue"));
+        return Err(err(StatusCode::NOT_FOUND, code!("unknown_match")));
     }
     recompute(&s.db, id).await.map_err(db_err)?;
     get(State(s), Path(id)).await
@@ -670,7 +694,7 @@ async fn load_pack(s: &AppState, id: i64) -> Result<(String, Option<String>, i32
     };
     let facts: Facts = snap
         .and_then(|v| serde_json::from_value(v["facts"].clone()).ok())
-        .ok_or_else(|| err(StatusCode::CONFLICT, "faits pas encore calculés"))?;
+        .ok_or_else(|| err(StatusCode::CONFLICT, code!("facts_pending")))?;
     Ok((title, target, fv, facts))
 }
 
@@ -723,7 +747,7 @@ pub async fn pack_xlsx(State(s): State<AppState>, Path(id): Path<i64>) -> Result
     };
     let bytes = super::xlsx::workbook(&meta, &facts).map_err(|e| {
         tracing::error!("xlsx: {e}");
-        err(StatusCode::INTERNAL_SERVER_ERROR, "xlsx")
+        err(StatusCode::INTERNAL_SERVER_ERROR, code!("xlsx"))
     })?;
     Ok((
         [
@@ -761,8 +785,7 @@ pub async fn put_analysis(
     let Some((fv, snap)) = row else {
         return Err(not_found());
     };
-    let imported = analysis::import(&body, id, i64::from(fv))
-        .map_err(|e| err(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+    let imported = analysis::import(&body, id, i64::from(fv)).map_err(import_error)?;
     let stored_fv = imported
         .facts_version
         .and_then(|v| i32::try_from(v).ok())
@@ -855,4 +878,36 @@ pub async fn reprocess_stale(s: &AppState) -> usize {
         }
     }
     n
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn import_errors_become_codes_with_arguments() {
+        use analysis::ImportError as E;
+        let (status, body) = import_error(E::WrongReport {
+            expected: 3,
+            got: 4,
+        });
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            body.0,
+            json!({"error": "analysis_wrong_report", "expected": 3, "got": 4})
+        );
+        assert_eq!(
+            import_error(E::NoJson).1 .0,
+            json!({"error": "analysis_no_json"})
+        );
+        assert_eq!(
+            import_error(E::FormatVersion("1".into())).1 .0,
+            json!({"error": "analysis_format_version", "got": "1"})
+        );
+        assert_eq!(
+            import_error(E::Invalid("bad field".into())).1 .0,
+            json!({"error": "analysis_invalid", "detail": "bad field"})
+        );
+    }
 }

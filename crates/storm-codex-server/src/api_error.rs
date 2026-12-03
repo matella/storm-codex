@@ -3,9 +3,6 @@
 //! Every `{"error": ...}` value is a stable `^[a-z0-9_]+$` code the SPA can
 //! translate. `detail`, when present, is untranslated diagnostic text.
 
-// The mechanism lands before its call sites; later tasks use it everywhere.
-#![allow(dead_code)]
-
 use axum::Json;
 use serde::{Serialize, Serializer};
 use serde_json::{json, Map, Value};
@@ -50,15 +47,12 @@ pub const fn is_code(s: &str) -> bool {
 }
 
 /// `code!("db")` is a `Code` validated at compile time.
-#[allow(unused_macros)]
 macro_rules! code {
     ($s:literal) => {{
         const C: $crate::api_error::Code = $crate::api_error::Code::new($s);
         C
     }};
 }
-#[allow(unused_imports)]
-pub(crate) use code;
 
 /// `{"error": code}`.
 pub fn body(code: Code) -> Json<Value> {
@@ -80,6 +74,8 @@ pub fn body_with(code: Code, args: &[(&'static str, Value)]) -> Json<Value> {
 }
 
 /// `{"error": code, "detail": detail}`; `detail` is untranslated diagnostic text.
+// Task 3 (cast and draft) is the first caller.
+#[allow(dead_code)]
 pub fn body_with_detail(code: Code, detail: &str) -> Json<Value> {
     Json(json!({ "error": code, "detail": detail }))
 }
@@ -126,36 +122,18 @@ mod tests {
     /// Files (relative to `src/`, sorted) that still build error bodies by
     /// hand. The list can only shrink: a listed file with no hit fails.
     const NOT_YET_CONVERTED: &[&str] = &[
-        "admin.rs",
-        "auth.rs",
-        "builds.rs",
         "cast/api.rs",
         "cast/replay.rs",
         "draft/api.rs",
         "draft/replay_api.rs",
-        "goal.rs",
-        "insights/api.rs",
-        "live/api.rs",
-        "lobby/api.rs",
-        "manage.rs",
-        "overlay_layout.rs",
-        "players/api.rs",
-        "rank.rs",
-        "read.rs",
-        "read/chat.rs",
-        "refdata/mod.rs",
-        "scouting/api.rs",
-        "standalone/api.rs",
     ];
 
-    /// Whether `line` has a quoted `error`/`message`/`detail` key followed by `:`.
+    /// Whether `line` has a quoted `error` key followed by `:`. Every
+    /// hand-built error body has one; `detail`/`message` also name patch data.
     fn has_hand_built_key(line: &str) -> bool {
-        ["\"error\"", "\"message\"", "\"detail\""]
-            .iter()
-            .any(|key| {
-                line.match_indices(key)
-                    .any(|(i, _)| line[i + key.len()..].trim_start().starts_with(':'))
-            })
+        let key = "\"error\"";
+        line.match_indices(key)
+            .any(|(i, _)| line[i + key.len()..].trim_start().starts_with(':'))
     }
 
     /// Hand-built error keys outside test code, as `(line number, trimmed line)`.

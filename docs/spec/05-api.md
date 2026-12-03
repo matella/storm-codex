@@ -4,6 +4,25 @@ Routes defined in `crates/storm-codex-server/src/main.rs` (source of truth). Aut
 routes marked 🔒 require `Authorization: Bearer` (personal upload token for uploads;
 `ADMIN_TOKEN` for admin — **if set**, otherwise open mode).
 
+## Error bodies
+
+`error` is always a `^[a-z0-9_]+$` code; other top-level fields are arguments for the client's
+message; `detail`, when present, is untranslated diagnostic text. Server code builds every body
+through `api_error::body*`, whose `code!` is checked at compile time, so prose cannot reach the
+wire. A database failure is always `db` (the error is logged, never sent). The SPA translates
+each code; the codes below replace the former French and English sentences (`api_error.rs`,
+spec `docs/specs/` i18n plan 2).
+
+| Area | Codes |
+|---|---|
+| Admin guard (all 🔒 admin routes) | `admin_required` (401) |
+| Reads, builds, players | `unknown_match`, `unknown_build`, `player_not_in_match`, `hero_not_recorded`, `no_talents_recorded`, `unknown_player`, `cannot_link_self` |
+| Management | `bad_brief_voice`, `object_expected`, `unknown_token`, `bad_goal_kind`, `bad_goal_target` |
+| Overlay layouts | `bad_layout_id`, `bad_layout_json`, `layout_not_found`, `bad_stored_layout`, `bad_layout_name`, `too_many_widgets`, `bad_widget_rect` |
+| Scouting | `unknown_report`, `title_required`, `bad_target_team`, `unknown_match`, `facts_pending`, `analysis_no_json`, `analysis_invalid` (+ `detail`), `analysis_format_version` (+ `got`), `analysis_wrong_report` (+ `expected`, `got`) |
+| Lobby, live | `no_current_lobby`; live also `bad_session_header`, `bad_stream_header`, `bad_offset_header`, `bad_build_header` (body keeps `status: "bad_request"`) |
+| Standalone | `bad_host`, `cross_origin`, `identity_read_failed`, `identity_confirm_failed`, `identity_unconfirm_failed`, `too_many_folders` (+ `max`), `not_a_folder` (+ `folder`), `folders_read_failed`, `folders_save_failed`, `folders_saved_worker_stopped`, `worker_stopped`, `reference_save_failed`, `reference_sync_disabled` |
+
 ## Upload
 
 | Route | Role |
@@ -24,9 +43,9 @@ routes marked 🔒 require `Authorization: Bearer` (personal upload token for up
 | `GET /api/matches/{id}/replay2d` | 2D viewer model decoded on the fly, plus `players[] {playerId, name, hero, team, win}`. The LRU disk cache (`RAW_CACHE_DIR`) holds only the replay-derived model and toon mapping; player metadata is read from Postgres on every request, so in-place hero repairs are visible on the next read |
 | `GET /api/players/search?q=&limit=` | player search: `{hits:[{toon, name, matched_name, matched_old, games, wins, roles[2], last_seen}]}`. Searches the current name **and all former ones** (substring, case-insensitive, literal `_`/`%`); < 2 characters → `hits: []`; `limit` default 20, max 50; order exact > prefix > substring then games. Static route: takes priority over `{toon}` (axum). Measured on the dev corpus (2,723 games, 7,618 players): p95 26 ms (budget < 100 ms) |
 | `GET /api/players/{toon}` | player summary + hero pool; **`avg_apm`** = mean of measured APMs (NULLs ignored, `null` if no game measured), `apm_games` = measured games, `recent[].apm` = the game's APM (rounded); `name` = current name (dated history), `names` = all names seen, **most recent first** |
-| `GET /api/players/{toon}/identity` | Identity tab: `{toon, name, names:[{name, first_seen, last_seen, games}], profiles:[{name, first_seen, last_seen, games}], suggestions:[{toon, name, level:"high"\|"low", score, reasons:[{kind, text}]}], confirmed:[{toon, name, decided_at}]}`. `suggestions` = **estimate** of accounts belonging to the same person (pure scoring `players/similarity.rs`, preselection bounded to 30 candidates `players/identity.rs`); `profiles` = non-ignored hotkey profile names (`players/profiles.rs`); a **non-generic** name shared by two accounts (reason `profile`, strong signal) is enough on its own for the HIGH level and makes the account a candidate even if it is otherwise excluded; excludes the operator, upload-token owners (except token/profile signal), accounts already met in a game, decided pairs. 404 if the player is unknown. ~400 ms on the dev corpus |
+| `GET /api/players/{toon}/identity` | Identity tab: `{toon, name, names:[{name, first_seen, last_seen, games}], profiles:[{name, first_seen, last_seen, games}], suggestions:[{toon, name, level:"high"\|"low", score, reasons:[{kind, text}]}], confirmed:[{toon, name, decided_at}]}`. `suggestions` = **estimate** of accounts belonging to the same person (pure scoring `players/similarity.rs`, preselection bounded to 30 candidates `players/identity.rs`); `profiles` = non-ignored hotkey profile names (`players/profiles.rs`); a **non-generic** name shared by two accounts (reason `profile`, strong signal) is enough on its own for the HIGH level and makes the account a candidate even if it is otherwise excluded; excludes the operator, upload-token owners (except token/profile signal), accounts already met in a game, decided pairs. 404 `unknown_player` if the player is unknown. ~400 ms on the dev corpus |
 | `GET /api/players/{toon}/chat` | chat habits of an account, **measurements only**: `{games, messages, per_game, all_share, team_share, timing:{early,mid,late}, top_words:[{word,count}], enough}`. Source `matches.data.messages` (type 0, `player` = toon), the account's **500 most recent games** (`games` and `messages` cover that same window; ~65 ms measured on the largest account on the box, 2,128 games); `all_share + team_share` may be < 1 (recipient other than all/team); `top_words` = at most 8 words present in ≥ 3 **distinct messages** (stop words, < 3 and > 20 characters excluded); **never the text**, no toxicity score; `enough` = ≥ 5 games. 404 if the player is unknown |
-| `PUT /api/players/{toon}/links/{other}` 🔒 | body `{status:"confirmed"\|"dismissed"}`: "same person" note or dismissed suggestion (**no profile merge**). Normalised pair (A→B ≡ B→A), idempotent; 400 if `toon == other`, 404 if unknown, 422 if the status is invalid |
+| `PUT /api/players/{toon}/links/{other}` 🔒 | body `{status:"confirmed"\|"dismissed"}`: "same person" note or dismissed suggestion (**no profile merge**). Normalised pair (A→B ≡ B→A), idempotent; 400 `cannot_link_self` if `toon == other`, 404 `unknown_player` if unknown, 422 if the status is invalid |
 | `GET /api/heroes` · `GET /api/hero/{hero}` · `GET /api/hero/{hero}/patches` | hero aggregates; cross-reference with patch notes |
 | `GET /api/hero-changes` · `GET /api/hero-changes/heroes` | hero sections of the patch notes (buff/nerf); PTR candidates (`channel = ptr`) excluded |
 | `GET /api/synergies` | hero pairs (winrates with/against) |
@@ -66,8 +85,8 @@ and the other eight types take `{}`.
 Null and unknown settings are rejected. Read responses project only the listed fields. If stored widget data violates
 the wire contract, the read fails with a generic **500** rather than returning the invalid data.
 Valid types: `ticker`, `widget`, `queue`, `recap`, `stream-pool`, `patch-banner`,
-`record-flash`, `nemesis`, `goal`. Invalid UUIDs or invalid JSON/placements return **400**; unknown
-valid UUIDs **404**; wrong content type **415**; save bodies over 64 KiB **413**.
+`record-flash`, `nemesis`, `goal`. Invalid UUIDs or invalid JSON/placements return **400** (`bad_layout_id`, `bad_layout_json`, `bad_layout_name`, `too_many_widgets`, `bad_widget_rect`); unknown
+valid UUIDs **404** `layout_not_found`; corrupt stored widget data **500** `bad_stored_layout`; wrong content type **415**; save bodies over 64 KiB **413**.
 
 ## Local insights (`insights/`) — spec `docs/specs/2026-11-17-local-insights-design.md`
 
@@ -126,11 +145,11 @@ then records 35 ms, early leads 6 ms, player insights 75–100 ms, compare 12 ms
 
 | Route | Role |
 |---|---|
-| `PUT /api/admin/settings` | writes `app_settings`: `operator_names` (always sent) and, when present, `brief_voice` (`fr`/`en`/`off`, case-insensitive; omitted leaves the stored value unchanged; unknown value → `400`) |
-| `GET/PUT /api/admin/goal` | daily goal tracker: `GET` reads the current goal (`{kind, target}`, both `null` if none); `PUT {"kind","target"}` sets it (`kind` ∈ `wins_today`/`games_today`, `target` a positive integer, `400` otherwise); `PUT` with `kind` omitted/`null` clears it (idempotent). Single row (`app_goal`, `id=1`), upserted — never a second row |
+| `PUT /api/admin/settings` | writes `app_settings`: `operator_names` (always sent) and, when present, `brief_voice` (`fr`/`en`/`off`, case-insensitive; omitted leaves the stored value unchanged; unknown value → `400 bad_brief_voice`; a non-object body → `400 object_expected`) |
+| `GET/PUT /api/admin/goal` | daily goal tracker: `GET` reads the current goal (`{kind, target}`, both `null` if none); `PUT {"kind","target"}` sets it (`kind` ∈ `wins_today`/`games_today`, `target` a positive integer, otherwise `400 bad_goal_kind` / `400 bad_goal_target`); `PUT` with `kind` omitted/`null` clears it (idempotent). Single row (`app_goal`, `id=1`), upserted — never a second row |
 | `GET/POST /api/teams` · `PUT/DELETE /api/teams/{id}` | teams (+ `league` field) |
 | `GET/POST /api/collections` · `DELETE /api/collections/{id}` | match collections |
-| `POST /api/admin/tokens` · `DELETE /api/admin/tokens/{id}` | personal upload tokens (the plaintext is only shown at creation); idempotent revocation (date of the 1st revocation kept), `404` if the id does not exist |
+| `POST /api/admin/tokens` · `DELETE /api/admin/tokens/{id}` | personal upload tokens (the plaintext is only shown at creation); idempotent revocation (date of the 1st revocation kept), `404 unknown_token` if the id does not exist |
 | `GET /api/admin/uploads` | upload health (statuses, failure classes) |
 | `POST /api/admin/reprocess` | idempotent re-parse (driven by `parser_version`); also covers `scouting_games`, then recomputes the affected reports |
 
@@ -156,7 +175,7 @@ write into `uploads`/`matches`/`match_players`. Every mutation re-triggers the f
 | `DELETE /api/scouting/{id}/replays/{gid}` 🔒 | removes a game |
 | `GET /api/scouting/{id}/pack.md` | Markdown LLM pack (prompt, players `pN`, facts with ids, games, answer format) |
 | `GET /api/scouting/{id}/pack.xlsx` | same facts as a workbook (README, Facts, Players, Heroes, Maps, Draft, Games) |
-| `PUT /api/scouting/{id}/analysis` 🔒 | body = raw text of the LLM answer; extracts/validates/overwrites → `{warnings, tally}`; `422` if the JSON is missing/invalid, `format_version` ≠ 2 (map-by-map draft plan; v1 is refused) or `report_id` of another report (nothing is overwritten) |
+| `PUT /api/scouting/{id}/analysis` 🔒 | body = raw text of the LLM answer; extracts/validates/overwrites → `{warnings, tally}`; `422` if the JSON is missing (`analysis_no_json`) or invalid (`analysis_invalid`), `format_version` ≠ 2 (`analysis_format_version`; map-by-map draft plan, v1 is refused) or `report_id` of another report (`analysis_wrong_report`) (nothing is overwritten) |
 | `DELETE /api/scouting/{id}/analysis` 🔒 | removes the analysis |
 
 ## Control room, draft and lobby writes — 🔒 if `ADMIN_TOKEN` is set
@@ -164,8 +183,7 @@ write into `uploads`/`matches`/`match_players`. Every mutation re-triggers the f
 Any **non GET/HEAD/OPTIONS** request on `/api/cast`, `/api/cast/*`, `/api/draft`,
 `/api/draft/*`, `/api/lobby` or `/api/lobby/*` (except `POST /api/lobby`, ingestion authenticated
 by upload token) requires `Authorization: Bearer <ADMIN_TOKEN>` when `ADMIN_TOKEN` is set, otherwise
-`401 {"error":"admin token requis"}` (middleware `auth::guard_writes`, before the handler; the error
-value is a stable string kept as is). Reads stay open (OBS overlays send no token). In open mode (no
+`401 {"error":"admin_required"}` (middleware `auth::guard_writes`, before the handler). Reads stay open (OBS overlays send no token). In open mode (no
 `ADMIN_TOKEN`), nothing changes. The front-end sends the token entered in Admin (`authHeaders()`).
 
 ## Draft simulator (`draft/api.rs`)
@@ -270,7 +288,7 @@ time, no table.
 
 | Route | Role |
 |---|---|
-| `POST /api/live/chunk` 🔑 | bytes appended to a stream, upload `Bearer`. Headers: `X-Session` (≤ 128 chars; **hex SHA-256 of the game's battlelobby** — the only way for the server to match the session to the current lobby and derive the map and operator from it; a new id **replaces** the session), `X-Stream` (`tracker` \| `game`), `X-Offset` (position of the chunk in the stream), `X-Build` (optional; missing = latest embedded protocol). → `200 {status: "applied", consumed, last_loop, events}`; `200 {status: "duplicate"}` (already received); `200 {status: "unreadable"}` (unreadable session); `409 {status: "gap", expected_offset}` (resend from there); `413 {status: "too_large"}` (stream > 64 MB); `400` invalid header; `401` |
+| `POST /api/live/chunk` 🔑 | bytes appended to a stream, upload `Bearer`. Headers: `X-Session` (≤ 128 chars; **hex SHA-256 of the game's battlelobby** — the only way for the server to match the session to the current lobby and derive the map and operator from it; a new id **replaces** the session), `X-Stream` (`tracker` \| `game`), `X-Offset` (position of the chunk in the stream), `X-Build` (optional; missing = latest embedded protocol). → `200 {status: "applied", consumed, last_loop, events}`; `200 {status: "duplicate"}` (already received); `200 {status: "unreadable"}` (unreadable session); `409 {status: "gap", expected_offset}` (resend from there); `413 {status: "too_large"}` (stream > 64 MB); `400 {status: "bad_request", error}` with `error` ∈ `bad_session_header`, `bad_stream_header`, `bad_offset_header`, `bad_build_header`; `401` |
 | `POST /api/live/end` 🔑 | `{session}` → status `ended`; `404` if it is not the current session |
 | `GET /api/live?scope=self\|allies\|all&me=<playerId>` | filtered view (default `scope=self`); `204` if no game. Fields: `status` (`live`/`ended`/`unreadable` + `reason`), `session`, `map` and operator taken from the lobby **only if its hash = session id**, `me` + `me_source` (`explicit`/`lobby`/`single_human`/`null` — undetermined = no ability in `self`), `gates_loop`, `tracker_loop`, `game_loop`, `last_chunk_at`, `protocol {build, fallback, assumed_latest}`, `team_levels`, `players[]` (`player_id`, `team`, `hero`, `hero_unit`, `level`, `talents[{tree_id, loop}]`, `deaths`, `takedowns`, `abilities` = `null` if outside the level, otherwise `[{link, cmd, count, recent[loops of the last 3 minutes]}]`), `feed[]` (200 most recent: `death`/`talent`/`level`/`camp`/`objective`) |
 | `DELETE /api/live` 🔒 | closes the session (`ADMIN_TOKEN` guard, open mode if it is not configured) |
@@ -282,7 +300,7 @@ status change → WS `live.updated` (signal only).
 
 `GET /api/standalone/status`, `GET /api/standalone/identity`, `PUT /api/standalone/folders`, `POST /api/standalone/rescan`,
 `POST /api/standalone/shutdown`: 404 when the server is not in standalone mode.
-Rescan returns 202 only when queued; rescan and folder save return 503 if the import worker
+Rescan returns 202 only when queued; rescan (`worker_stopped`) and folder save (`folders_saved_worker_stopped`) return 503 if the import worker
 cannot accept the command. A folder list already persisted before that failure is used on restart.
 Overlapping folder saves queue their updates in persistence order.
 In standalone mode **every** route of this page (and the pages, images and `/ws`) accepts only

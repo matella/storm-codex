@@ -58,7 +58,7 @@ pub async fn guard_writes(
     {
         return (
             axum::http::StatusCode::UNAUTHORIZED,
-            axum::Json(serde_json::json!({"error": "admin token requis"})),
+            crate::api_error::body(code!("admin_required")),
         )
             .into_response();
     }

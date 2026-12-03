@@ -26,7 +26,7 @@ fn is_admin(headers: &HeaderMap, state: &AppState) -> bool {
 fn forbidden() -> (StatusCode, Json<J>) {
     (
         StatusCode::UNAUTHORIZED,
-        Json(serde_json::json!({"error": "admin token requis"})),
+        crate::api_error::body(code!("admin_required")),
     )
 }
 
@@ -34,7 +34,7 @@ fn db_err(e: sqlx::Error) -> (StatusCode, Json<J>) {
     tracing::error!("goal: {e}");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        Json(serde_json::json!({"error": "db"})),
+        crate::api_error::body(code!("db")),
     )
 }
 
@@ -205,13 +205,13 @@ pub async fn put_goal(
     let Ok(kind) = GoalKind::parse(kind_str) else {
         return (
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "kind must be wins_today or games_today"})),
+            crate::api_error::body(code!("bad_goal_kind")),
         );
     };
     let Some(target) = b.target.filter(|t| *t > 0) else {
         return (
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "target must be a positive integer"})),
+            crate::api_error::body(code!("bad_goal_target")),
         );
     };
     match sqlx::query(

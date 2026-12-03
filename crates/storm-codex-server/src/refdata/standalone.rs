@@ -281,7 +281,7 @@ async fn set_enabled(State(app): State<AppState>, Json(body): Json<Preference>) 
         tracing::warn!("reference sync: could not save preference ({e})");
         return error(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "could not save reference preference".into(),
+            code!("reference_save_failed"),
         );
     }
     let mut view = state.view();
@@ -302,7 +302,7 @@ async fn refresh(State(app): State<AppState>) -> Response {
     };
     let mut view = st.reference.view();
     if !view.status.enabled {
-        return error(StatusCode::CONFLICT, "reference sync is disabled".into());
+        return error(StatusCode::CONFLICT, code!("reference_sync_disabled"));
     }
     view.retry = true;
     st.reference.check.notify_one();

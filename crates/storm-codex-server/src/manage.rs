@@ -16,14 +16,14 @@ pub(crate) fn is_admin(h: &HeaderMap, s: &AppState) -> bool {
 fn forbidden() -> (StatusCode, Json<J>) {
     (
         StatusCode::UNAUTHORIZED,
-        Json(serde_json::json!({"error": "admin token requis"})),
+        crate::api_error::body(code!("admin_required")),
     )
 }
 fn db_err(e: sqlx::Error) -> (StatusCode, Json<J>) {
     tracing::error!("manage: {e}");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        Json(serde_json::json!({"error": "db"})),
+        crate::api_error::body(code!("db")),
     )
 }
 
@@ -87,7 +87,7 @@ pub async fn put_settings(
         Some(None) => {
             return (
                 StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({"error": "brief_voice must be fr, en or off"})),
+                crate::api_error::body(code!("bad_brief_voice")),
             );
         }
     };
@@ -135,7 +135,7 @@ pub async fn put_minimap_anchors(
     if !anchors.is_object() {
         return (
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "objet attendu"})),
+            crate::api_error::body(code!("object_expected")),
         );
     }
     match sqlx::query(
@@ -344,7 +344,7 @@ fn write_reply(
             tracing::error!("{what}: {e}");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": "db"})),
+                crate::api_error::body(code!("db")),
             )
         }
     }

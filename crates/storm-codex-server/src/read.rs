@@ -23,7 +23,7 @@ fn db_err(e: sqlx::Error) -> (StatusCode, Json<J>) {
     tracing::error!("read: {e}");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        Json(serde_json::json!({"error": "db"})),
+        crate::api_error::body(code!("db")),
     )
 }
 
@@ -128,7 +128,10 @@ async fn archive_search(
     let search = filter::parse(raw).map_err(|filter::BadFilter(param)| {
         (
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "bad_filter", "param": param})),
+            crate::api_error::body_with(
+                code!("bad_filter"),
+                &[("param", serde_json::json!(param))],
+            ),
         )
     })?;
     if search.needs_perspective()
@@ -146,7 +149,7 @@ async fn archive_search(
         if !names {
             return Err((
                 StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({"error": "perspective_required"})),
+                crate::api_error::body(code!("perspective_required")),
             ));
         }
     }
@@ -290,7 +293,7 @@ pub async fn get_match(State(s): State<AppState>, Path(id): Path<i64>) -> Resp {
         Some(v) => Ok(Json(v)),
         None => Err((
             StatusCode::NOT_FOUND,
-            Json(serde_json::json!({"error": "match inconnu"})),
+            crate::api_error::body(code!("unknown_match")),
         )),
     }
 }

@@ -9,11 +9,14 @@ use axum::{
     Json, Router,
 };
 use chrono::{DateTime, SecondsFormat, Utc};
-use serde_json::{json, Value};
+use serde_json::Value;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::{auth, AppState};
+use crate::{
+    api_error::{self, Code},
+    auth, AppState,
+};
 
 const BODY_LIMIT: usize = 64 * 1024;
 // Compile the same Serde-only contract as storm-web-core, without its browser dependencies.
@@ -40,7 +43,7 @@ async fn require_admin(State(state): State<AppState>, req: Request, next: Next) 
     if !auth::is_admin(req.headers(), state.cfg.admin_token.as_deref()) {
         return (
             StatusCode::UNAUTHORIZED,
-            Json(json!({"error": "admin token requis"})),
+            crate::api_error::body(code!("admin_required")),
         )
             .into_response();
     }
@@ -49,8 +52,8 @@ async fn require_admin(State(state): State<AppState>, req: Request, next: Next) 
 
 #[derive(Debug, thiserror::Error)]
 enum LayoutError {
-    #[error("{0}")]
-    Invalid(&'static str),
+    #[error("invalid layout: {}", .0.as_str())]
+    Invalid(Code),
     #[error("invalid layout JSON")]
     Json(#[from] JsonRejection),
     #[error("layout not found")]
@@ -59,6 +62,19 @@ enum LayoutError {
     InvalidStoredLayout,
     #[error("db")]
     Database(#[from] sqlx::Error),
+}
+
+impl LayoutError {
+    /// The stable code the client translates; `Display` stays for logs.
+    fn code(&self) -> Code {
+        match self {
+            Self::Invalid(code) => *code,
+            Self::Json(_) => code!("bad_layout_json"),
+            Self::Missing => code!("layout_not_found"),
+            Self::InvalidStoredLayout => code!("bad_stored_layout"),
+            Self::Database(_) => code!("db"),
+        }
+    }
 }
 
 impl IntoResponse for LayoutError {
@@ -76,7 +92,7 @@ impl IntoResponse for LayoutError {
                 StatusCode::INTERNAL_SERVER_ERROR
             }
         };
-        (status, Json(json!({"error": self.to_string()}))).into_response()
+        (status, api_error::body(self.code())).into_response()
     }
 }
 
@@ -110,14 +126,10 @@ impl SaveOverlayLayout {
     fn validate(mut self) -> Result<Self, LayoutError> {
         self.name = self.name.trim().to_owned();
         if self.name.is_empty() || !valid_text(&self.name) {
-            return Err(LayoutError::Invalid(
-                "layout name must contain 1 to 120 characters without control characters",
-            ));
+            return Err(LayoutError::Invalid(code!("bad_layout_name")));
         }
         if self.widgets.len() > MAX_WIDGETS {
-            return Err(LayoutError::Invalid(
-                "a layout can hold at most 100 widgets",
-            ));
+            return Err(LayoutError::Invalid(code!("too_many_widgets")));
         }
         for widget in &self.widgets {
             let WidgetPlacement {
@@ -132,9 +144,7 @@ impl SaveOverlayLayout {
                 || !(1..=GRID_COLS - x).contains(&w)
                 || !(1..=GRID_ROWS - y).contains(&h)
             {
-                return Err(LayoutError::Invalid(
-                    "widget rectangle must fit the 80×45 grid",
-                ));
+                return Err(LayoutError::Invalid(code!("bad_widget_rect")));
             }
         }
         Ok(self)
@@ -144,7 +154,7 @@ impl SaveOverlayLayout {
 fn parse_id(id: &str) -> Result<String, LayoutError> {
     Uuid::parse_str(id)
         .map(|id| id.to_string())
-        .map_err(|_| LayoutError::Invalid("invalid layout id"))
+        .map_err(|_| LayoutError::Invalid(code!("bad_layout_id")))
 }
 
 async fn list(State(s): State<AppState>) -> Result<Json<Vec<OverlayLayoutSummary>>, LayoutError> {
@@ -258,3 +268,24 @@ async fn delete(
 #[cfg(test)]
 #[path = "overlay_layout_tests.rs"]
 mod overlay_layout_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_errors_carry_codes_not_prose() {
+        let cases = [
+            (
+                LayoutError::Invalid(code!("bad_layout_id")),
+                "bad_layout_id",
+            ),
+            (LayoutError::Missing, "layout_not_found"),
+            (LayoutError::InvalidStoredLayout, "bad_stored_layout"),
+            (LayoutError::Database(sqlx::Error::PoolTimedOut), "db"),
+        ];
+        for (e, code) in cases {
+            assert_eq!(e.code().as_str(), code);
+        }
+    }
+}

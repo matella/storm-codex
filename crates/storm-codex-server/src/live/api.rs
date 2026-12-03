@@ -12,7 +12,7 @@ use storm_replay::StreamKind;
 
 use crate::live::state::Scope;
 use crate::live::{ChunkOutcome, LiveSession, LobbyHint, Status};
-use crate::AppState;
+use crate::{api_error::Code, AppState};
 
 const SESSION_MAX_LEN: usize = 128;
 
@@ -20,10 +20,10 @@ fn header<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
     h.get(name).and_then(|v| v.to_str().ok()).map(str::trim)
 }
 
-fn bad(msg: &str) -> (StatusCode, Json<J>) {
+fn bad(code: Code) -> (StatusCode, Json<J>) {
     (
         StatusCode::BAD_REQUEST,
-        Json(json!({ "status": "bad_request", "error": msg })),
+        crate::api_error::body_with(code, &[("status", json!("bad_request"))]),
     )
 }
 
@@ -57,21 +57,21 @@ pub async fn chunk(
     let Some(session) =
         header(&headers, "x-session").filter(|v| !v.is_empty() && v.len() <= SESSION_MAX_LEN)
     else {
-        return bad("X-Session manquant ou trop long");
+        return bad(code!("bad_session_header"));
     };
     let kind = match header(&headers, "x-stream") {
         Some("tracker") => StreamKind::Tracker,
         Some("game") => StreamKind::Game,
-        _ => return bad("X-Stream doit valoir tracker ou game"),
+        _ => return bad(code!("bad_stream_header")),
     };
     let Some(offset) = header(&headers, "x-offset").and_then(|v| v.parse::<u64>().ok()) else {
-        return bad("X-Offset manquant ou invalide");
+        return bad(code!("bad_offset_header"));
     };
     let build = match header(&headers, "x-build") {
         None => None,
         Some(v) => match v.parse::<u32>() {
             Ok(b) => Some(b),
-            Err(_) => return bad("X-Build invalide"),
+            Err(_) => return bad(code!("bad_build_header")),
         },
     };
 
@@ -197,7 +197,7 @@ pub async fn clear(State(s): State<AppState>, headers: HeaderMap) -> (StatusCode
     if !crate::manage::is_admin(&headers, &s) {
         return (
             StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": "admin token requis" })),
+            crate::api_error::body(code!("admin_required")),
         );
     }
     *s.live.write().await = None;
