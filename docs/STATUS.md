@@ -9,6 +9,10 @@ while an open handle keeps its process object alive, so hard-kill recovery works
 without treating unreadable live processes as stale.
 Pin both Windows packaging workflows to Rust 1.100.1, since sysinfo 0.40
 requires at least Rust 1.95.
+Refresh compatible dependencies in all three supported Rust workspaces, including
+Tauri 2.13, and update the file watcher and browser adapters. Build tools use
+Trunk 0.22.2 and Tauri CLI 2.13.0 with verified release checksums. The bundled
+Windows Postgres binaries use EDB build 17.12-2.
 
 ## Desktop audit follow-ups (2026-12-03)
 

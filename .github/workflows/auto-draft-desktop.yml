@@ -29,10 +29,10 @@ concurrency:
   cancel-in-progress: true # a newer push to main supersedes an in-flight preview build
 env:
   AUTO_TAG: "desktop-main-auto"
-  TAURI_CLI_VERSION: "2.12.4"
-  TAURI_CLI_SHA256: "3e8687fb184bd7f10ebd8642f7715f79f4a605c0694c142a21507e8a24dc0f8b"
-  TRUNK_VERSION: "0.22.0-beta.1"
-  TRUNK_SHA256: "5324764f6a7d130753e9087e3713a8c3398d7c4cef2985a698042de91b8d3f51"
+  TAURI_CLI_VERSION: "2.13.0"
+  TAURI_CLI_SHA256: "bc23ef46bd4fa12d8492a7b47c671b3da91aaff1599d127a39782d6fbd87d154"
+  TRUNK_VERSION: "0.22.2"
+  TRUNK_SHA256: "d8bb35a396c6bc3df97ce108b945cb4b2f15f71b8be0972efd48b5e02664bcef"
   RUST_TOOLCHAIN: "1.100.1"
 jobs:
   draft:
@@ -109,7 +109,7 @@ jobs:
           $updated | Set-Content -LiteralPath desktop/Cargo.toml -Encoding utf8NoBOM
           # No `cargo update` step: the later `cargo tauri build` run (no --locked) syncs desktop/Cargo.lock's
           # own path-dependency entry to this manifest version automatically, no registry/network access needed.
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch, 2026-10-16
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-15
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown

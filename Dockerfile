@@ -11,8 +11,10 @@ RUN rustup target add wasm32-unknown-unknown \
  && apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates nodejs \
  && rm -rf /var/lib/apt/lists/* \
- && curl -fsSL https://github.com/trunk-rs/trunk/releases/download/v0.22.0-beta.1/trunk-x86_64-unknown-linux-gnu.tar.gz \
-    | tar -xz -C /usr/local/bin
+ && curl -fsSL https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz -o /tmp/trunk.tar.gz \
+ && echo '26fca8a9952e46cd7d8b8b9a2e2c1786c090fc14b8e10b6678ab4d0f9f1a385f  /tmp/trunk.tar.gz' | sha256sum -c - \
+ && tar -xzf /tmp/trunk.tar.gz -C /usr/local/bin \
+ && rm /tmp/trunk.tar.gz
 WORKDIR /src/web-rs
 COPY web-rs/ ./
 COPY desktop/icons/32x32.png /src/desktop/icons/32x32.png

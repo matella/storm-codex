@@ -10,7 +10,7 @@ description = "Replay folder detection, upload ledger, backfill and live watch f
 # Documents known folder (follows OneDrive relocation on Windows).
 dirs = "7"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-notify = "8"
+notify = "9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["fs", "rt", "sync", "time", "macros"] }
