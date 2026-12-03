@@ -31,7 +31,7 @@ env:
   # SHA-256 of trunk-x86_64-pc-windows-msvc.zip v0.22.0-beta.1 (10,270,358 bytes), computed on download 2026-11-14.
   # Change it together with TRUNK_VERSION.
   TRUNK_SHA256: "5324764f6a7d130753e9087e3713a8c3398d7c4cef2985a698042de91b8d3f51"
-  RUST_TOOLCHAIN: "1.94.0" # the toolchain the release build is checked with locally
+  RUST_TOOLCHAIN: "1.100.1" # exact compiler used for release builds
 jobs:
   release:
     runs-on: windows-latest

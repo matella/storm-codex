@@ -271,7 +271,8 @@ Postgres folder resolves all of its imports. The Tauri shell already links the C
   `<bin>/postgres.exe` and was started with `-D <our pg dir>`. A confirmed dead PID or a PID
   confirmed to belong to another process is stale: the file is deleted and the process is
   never signalled. If required process metadata is missing or process existence cannot be
-  confirmed, ownership is unknown.
+  confirmed, ownership is unknown. On Windows an exited process can still have open handles.
+  A signalled process handle confirms exit, so a hard kill can leave a safely removable PID file.
   Only the first line (PID) is read, as bytes: on Windows line 2 holds the data directory in the
   ANSI code page, which is not UTF-8 for accented paths.
 - `clean_stale`: deletes a stale `postmaster.pid`; preserves it when the process is ours or
@@ -775,8 +776,7 @@ secrets. Cutting a real release (below) is unaffected and still requires a human
 **Supply-chain rules of the release job** (it holds `contents: write` and the signing key):
 - every action pinned to a full commit SHA with the version in a comment (`actions/checkout`
   v7.0.1, Node 24; `dtolnay/rust-toolchain` at the commit of its `stable` branch tip on 2026-11-14 — the
-  toolchain itself is pinned by `toolchain: 1.94.0`, env `RUST_TOOLCHAIN`, the version the build is
-  checked with locally). Bumping an action = resolve the new tag's commit
+  compiler for the release and preview builds is pinned to `1.100.1` via `RUST_TOOLCHAIN`). Bumping an action = resolve the new tag's commit
   (`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`, which dereferences an annotated tag) and replace
   SHA and comment together (Dependabot does it for tagged actions);
 - **no build cache** (no `rust-cache`): a restored `~/.cargo/bin` or `target/` could supply a
@@ -824,7 +824,7 @@ then `python3 scripts/release-notes.py --repo matella/storm-codex --version X.Y.
    version, else the workflow fails).
 3. The workflow (windows-latest): refuses a placeholder updater pubkey or a missing signing secret;
    fetches pinned Postgres 17 (SHA-256 checked);
-   installs pinned tools (Rust `1.94.0` + `wasm32-unknown-unknown`; Trunk prebuilt `0.22.0-beta.1`,
+   installs pinned tools (Rust `1.100.1` + `wasm32-unknown-unknown`; Trunk prebuilt `0.22.0-beta.1`,
    SHA-256 checked against the committed `TRUNK_SHA256`; tauri-cli `2.12.4` prebuilt, checked against
    TAURI_CLI_SHA256`; NSIS is downloaded by the Tauri bundler itself); builds the three `web-rs` bundles,
    runs the compression test and the same Node compression script as Docker using the runner's Node,

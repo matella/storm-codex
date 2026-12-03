@@ -1,5 +1,15 @@
 # STATUS — read first, update last
 
+## Dependency refresh and Windows Postgres recovery (2026-12-03)
+
+Apply the updates in #118–#122 together so the root, desktop and web lockfiles
+agree where they share dependencies. Refresh the compatible sysinfo, SHA-2 and
+Rustls patch releases. Windows now recognizes a terminated Postgres process even
+while an open handle keeps its process object alive, so hard-kill recovery works
+without treating unreadable live processes as stale.
+Pin both Windows packaging workflows to Rust 1.100.1, since sysinfo 0.40
+requires at least Rust 1.95.
+
 ## Desktop audit follow-ups (2026-12-03)
 
 The changes for #111–#116 shorten an in-progress import stop at Windows session end,
