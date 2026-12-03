@@ -470,7 +470,7 @@ mod tests {
     /// other port, host or scheme, and no capability file can widen it.
     #[test]
     fn capability_is_the_exact_origin_and_the_shell_commands_only() {
-        use tauri::utils::acl::RemoteUrlPattern;
+        use tauri::utils::url::UrlPattern;
         let mut granted = app_permissions();
         let mut expected: Vec<String> = APP_COMMANDS
             .iter()
@@ -479,7 +479,7 @@ mod tests {
         granted.sort();
         expected.sort();
         assert_eq!(granted, expected);
-        let pattern: RemoteUrlPattern = app_origin(8088).parse().expect("pattern");
+        let pattern: UrlPattern = app_origin(8088).parse().expect("pattern");
         for ok in [
             "http://127.0.0.1:8088/",
             "http://127.0.0.1:8088/matches/42?x=1#t",
