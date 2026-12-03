@@ -8,7 +8,7 @@
 //! - Once Windows has announced the end of the session, any stop uses the short
 //!   [`StopBudget::SessionEnd`], whichever thread runs it.
 
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 
 use crate::supervise::{Stack, StopBudget, StopError};
 
@@ -45,9 +45,10 @@ struct State<S> {
     stack: Option<S>,
 }
 
-pub struct Lifecycle<S> {
+pub struct Lifecycle<S: Stoppable> {
     state: Mutex<State<S>>,
     changed: Condvar,
+    exit_stop: OnceLock<StopOutcome<S::Error>>,
 }
 
 impl<S: Stoppable> Lifecycle<S> {
@@ -63,6 +64,7 @@ impl<S: Stoppable> Lifecycle<S> {
                 stack: None,
             }),
             changed: Condvar::new(),
+            exit_stop: OnceLock::new(),
         }
     }
 
@@ -88,6 +90,32 @@ impl<S: Stoppable> Lifecycle<S> {
     /// Marks a stop as requested without waiting (Quit). `true` for the first request only.
     pub fn request_stop(&self) -> bool {
         !std::mem::replace(&mut self.lock().stop_requested, true)
+    }
+
+    /// Whether a window may be shown by a second launch or the tray.
+    pub fn can_show_window(&self) -> bool {
+        let state = self.lock();
+        !state.stop_requested && !state.session_ending
+    }
+
+    /// An import may abort for a confirmed session end, not for a query Windows can cancel.
+    pub fn session_end_confirmed(&self) -> bool {
+        let state = self.lock();
+        state.session_ending && state.stop_requested
+    }
+
+    /// Quit and the exit hooks share one attempt, including its failure. A later event
+    /// waits for that attempt, rather than starting another full shutdown on the way out.
+    pub fn stop_for_exit(
+        &self,
+        budget: StopBudget,
+        report: impl FnOnce(&StopOutcome<S::Error>),
+    ) -> &StopOutcome<S::Error> {
+        self.exit_stop.get_or_init(|| {
+            let outcome = self.stop(budget);
+            report(&outcome);
+            outcome
+        })
     }
 
     /// Windows announced (`true`) or cancelled (`false`) the end of the session.
@@ -142,7 +170,7 @@ impl<S: Stoppable> Lifecycle<S> {
                 .wait(st)
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
         }
-        if st.stop_requested || st.stopping {
+        if st.stop_requested || st.stopping || st.session_ending {
             return None;
         }
         let stack = st.stack.take()?;
@@ -256,6 +284,39 @@ mod tests {
         assert!(matches!(
             life.stop(StopBudget::Full),
             StopOutcome::NothingRunning
+        ));
+    }
+
+    #[test]
+    fn exit_events_share_a_failed_attempt_and_keep_the_window_hidden() {
+        struct Fails;
+        impl Stoppable for Fails {
+            type Error = &'static str;
+            fn stop(&mut self, _budget: StopBudget) -> Result<(), Self::Error> {
+                Err("still running")
+            }
+        }
+
+        let life = Lifecycle::new();
+        assert!(life.finish_start(Some(Fails)));
+        assert!(life.can_show_window());
+        life.set_session_ending(true);
+        assert!(!life.session_end_confirmed());
+        life.set_session_ending(false);
+        assert!(life.can_show_window());
+        assert!(life.request_stop());
+        assert!(!life.can_show_window());
+        life.stop_for_exit(StopBudget::Full, |outcome| {
+            assert!(matches!(
+                outcome,
+                StopOutcome::Stopped(_, Err("still running"))
+            ));
+        });
+        let repeated =
+            life.stop_for_exit(StopBudget::Full, |_| panic!("exit retried a failed stop"));
+        assert!(matches!(
+            repeated,
+            StopOutcome::Stopped(_, Err("still running"))
         ));
     }
 

@@ -545,25 +545,57 @@ impl Stack {
     /// Stops the server only (Postgres keeps running): `POST /api/standalone/shutdown`, wait
     /// for the exit until the budget's deadline (counted from before the request), then kill.
     pub fn stop_server(&mut self, budget: StopBudget) -> Result<(), StopError> {
+        self.stop_server_with(|| budget, budget == StopBudget::SessionEnd)
+    }
+
+    /// Import can be holding the stack when Windows announces sign-out. Keep the normal
+    /// graceful exit window, but use a short request timeout and re-read the budget while
+    /// waiting so the import can release the stack promptly.
+    pub fn stop_server_for_import(
+        &mut self,
+        session_ending: &dyn Fn() -> bool,
+    ) -> Result<(), StopError> {
+        self.stop_server_with(
+            || {
+                if session_ending() {
+                    StopBudget::SessionEnd
+                } else {
+                    StopBudget::Full
+                }
+            },
+            true,
+        )
+    }
+
+    fn stop_server_with(
+        &mut self,
+        budget: impl Fn() -> StopBudget,
+        short_request: bool,
+    ) -> Result<(), StopError> {
         let Some(server) = self.server.as_mut() else {
             return Ok(());
         };
-        let (limit, io_timeout) = match budget {
-            StopBudget::Full => (self.timings.stop_timeout, SHUTDOWN_IO_TIMEOUT),
-            StopBudget::SessionEnd => (
-                self.timings.session_end_stop_timeout,
-                SESSION_END_IO_TIMEOUT,
-            ),
+        let limit = || match budget() {
+            StopBudget::Full => self.timings.stop_timeout,
+            StopBudget::SessionEnd => self.timings.session_end_stop_timeout,
         };
-        let deadline = std::time::Instant::now() + limit;
+        let io_timeout = if short_request {
+            SESSION_END_IO_TIMEOUT
+        } else {
+            SHUTDOWN_IO_TIMEOUT
+        };
+        let started = std::time::Instant::now();
         // A failed request (server already gone or wedged) falls through to the bounded wait
         // and the kill.
-        let _ = self.host.request_shutdown(self.port, io_timeout.min(limit));
+        let _ = self
+            .host
+            .request_shutdown(self.port, io_timeout.min(limit()));
         loop {
+            let remaining = limit().saturating_sub(started.elapsed());
             match server.try_wait() {
                 Ok(Some(_)) => break,
-                Ok(None) if std::time::Instant::now() < deadline => {
-                    std::thread::sleep(self.timings.poll)
+                Ok(None) if !remaining.is_zero() => {
+                    std::thread::sleep(self.timings.poll.min(remaining));
                 }
                 _ => {
                     server.kill().map_err(StopError::Server)?;
@@ -1191,6 +1223,38 @@ mod tests {
                 format!("server.shutdown({SERVER_PORT})"),
                 "server.kill".to_string(),
                 "db.stop".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn import_server_stop_shortens_an_in_progress_wait_at_session_end() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let log = Log::default();
+        let mut host = FakeHost::new(&log);
+        host.honours_shutdown = false;
+        let timings = Timings {
+            stop_timeout: Duration::from_secs(30),
+            session_end_stop_timeout: Duration::from_millis(100),
+            ..fast()
+        };
+        let (stack, _host) = start_with_timings(host, tmp.path(), timings);
+        let mut stack = stack.expect("start");
+        log.lock().expect("log").clear();
+        let began = std::time::Instant::now();
+        stack
+            .stop_server_for_import(&|| {
+                entries(&log)
+                    .iter()
+                    .any(|e| e.starts_with("server.shutdown"))
+            })
+            .expect("stop");
+        assert!(began.elapsed() < Duration::from_secs(2));
+        assert_eq!(
+            entries(&log),
+            [
+                format!("server.shutdown({SERVER_PORT})"),
+                "server.kill".into()
             ]
         );
     }

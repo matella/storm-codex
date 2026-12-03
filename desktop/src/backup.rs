@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use storm_codex_supervisor::DataDir;
 
-use crate::supervise::{Stack, StopBudget};
+use crate::supervise::Stack;
 
 /// Dump entry name.
 pub const DUMP_ENTRY: &str = "db.dump";
@@ -89,8 +89,8 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 }
 
 /// Writes the backup to `out`: `dump` writes the database dump to a file in `work_dir`, then
-/// the zip is built in `<out>.partial` (created new: an existing file there is never
-/// overwritten) and renamed to `out` once complete; `out` itself is the path the user chose in
+/// the zip is built in a unique temporary file beside `out` and renamed there once
+/// complete; `out` itself is the path the user chose in
 /// the save dialog, which asked before replacing a file. The dump is taken
 /// first, the archive copied after: every replay the dump references is in the zip (a replay
 /// imported meanwhile is an orphan file, harmless).
@@ -103,41 +103,30 @@ pub fn export(
     std::fs::create_dir_all(work_dir).map_err(io_err(work_dir))?;
     let dump_file = work_dir.join(DUMP_ENTRY);
     dump(&dump_file).map_err(BackupError::Dump)?;
-    let files = list_files(archive_dir)?;
-    let partial = partial_path(out);
-    let file = match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&partial)
-    {
-        Ok(f) => f,
-        Err(e) => {
-            let _ = std::fs::remove_file(&dump_file);
-            return Err(io_err(&partial)(e));
-        }
-    };
-    let result = write_zip(file, &partial, &dump_file, archive_dir, &files);
+    let result = (|| {
+        let files = list_files(archive_dir)?;
+        let parent = out
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let mut partial = tempfile::Builder::new()
+            .prefix(".storm-codex-backup-")
+            .suffix(".partial")
+            .tempfile_in(parent)
+            .map_err(io_err(parent))?;
+        let path = partial.path().to_path_buf();
+        let contents = write_zip(
+            partial.as_file_mut(),
+            &path,
+            &dump_file,
+            archive_dir,
+            &files,
+        )?;
+        partial.persist(out).map_err(|e| io_err(out)(e.error))?;
+        Ok(contents)
+    })();
     let _ = std::fs::remove_file(&dump_file);
-    match result {
-        Ok(contents) => match std::fs::rename(&partial, out) {
-            Ok(()) => Ok(contents),
-            Err(e) => {
-                // A leftover would block every later export to the same name (create_new).
-                let _ = std::fs::remove_file(&partial);
-                Err(io_err(out)(e))
-            }
-        },
-        Err(e) => {
-            let _ = std::fs::remove_file(&partial);
-            Err(e)
-        }
-    }
-}
-
-fn partial_path(out: &Path) -> PathBuf {
-    let mut name = out.file_name().unwrap_or_default().to_os_string();
-    name.push(".partial");
-    out.with_file_name(name)
+    result
 }
 
 /// Every file under `dir` (sorted, relative, `/`-separated). A missing folder is empty.
@@ -175,7 +164,7 @@ fn list_files(dir: &Path) -> Result<Vec<String>, BackupError> {
 }
 
 fn write_zip(
-    file: File,
+    file: &mut File,
     partial: &Path,
     dump_file: &Path,
     archive_dir: &Path,
@@ -186,7 +175,7 @@ fn write_zip(
         source,
     };
     let mut zip = zip::ZipWriter::new(io::BufWriter::new(file));
-    let add = |zip: &mut zip::ZipWriter<io::BufWriter<File>>,
+    let add = |zip: &mut zip::ZipWriter<io::BufWriter<&mut File>>,
                name: &str,
                path: &Path|
      -> Result<u64, BackupError> {
@@ -645,18 +634,45 @@ fn sync_rename(from: &Path, to: &Path) -> Result<(), BackupError> {
     Ok(())
 }
 
-/// `std::fs::rename`, retried a few times: an antivirus or indexer may hold a file briefly.
+/// Retry transient Windows rename errors while an antivirus or indexer may hold a file.
 pub fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
-    let mut attempt = 0;
+    #[cfg(windows)]
+    {
+        retry_windows_rename(std::time::Duration::from_secs(30), || {
+            std::fs::rename(from, to)
+        })
+    }
+    #[cfg(not(windows))]
+    std::fs::rename(from, to)
+}
+
+#[cfg(windows)]
+fn retry_windows_rename(
+    limit: std::time::Duration,
+    mut rename: impl FnMut() -> io::Result<()>,
+) -> io::Result<()> {
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
+
+    let deadline = Instant::now() + limit;
+    let mut delay = Duration::from_millis(250);
     loop {
-        match std::fs::rename(from, to) {
-            Ok(()) => return Ok(()),
-            Err(e) if attempt >= 4 => return Err(e),
-            Err(_) => {
-                attempt += 1;
-                std::thread::sleep(std::time::Duration::from_millis(250));
+        let error = match rename() {
+            Err(error)
+                if error.raw_os_error().is_some_and(|code| {
+                    code == ERROR_ACCESS_DENIED as i32 || code == ERROR_SHARING_VIOLATION as i32
+                }) =>
+            {
+                error
             }
+            result => return result,
+        };
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(error);
         }
+        std::thread::sleep(delay.min(remaining));
+        delay = (delay * 2).min(Duration::from_secs(2));
     }
 }
 
@@ -892,8 +908,9 @@ pub fn import_into(
     stack: &mut Stack,
     source: &Path,
     free_space: impl Fn(&Path) -> io::Result<u64>,
+    session_ending: impl Fn() -> bool,
 ) -> Result<BackupContents, String> {
-    import_into_with(stack, source, free_space, &rename_retrying)
+    import_into_with(stack, source, free_space, &rename_retrying, &session_ending)
 }
 
 /// How a folder is renamed (injected by the tests).
@@ -904,6 +921,7 @@ fn import_into_with(
     source: &Path,
     free_space: impl Fn(&Path) -> io::Result<u64>,
     rename: Rename<'_>,
+    session_ending: &dyn Fn() -> bool,
 ) -> Result<BackupContents, String> {
     check_local_path(source)?;
     let data = stack.data().clone();
@@ -925,8 +943,9 @@ fn import_into_with(
     };
     clean(&work)?;
     std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
-    let result = prepare(source, &work, &root, &free_space)
-        .and_then(|contents| commit(stack, &work, &data, rename).map(|()| contents));
+    let result = prepare(source, &work, &root, &free_space).and_then(|contents| {
+        commit(stack, &work, &data, rename, session_ending).map(|()| contents)
+    });
     let _ = clean(&work);
     result
 }
@@ -971,7 +990,17 @@ fn prepare(
     Ok(contents)
 }
 
-fn commit(stack: &mut Stack, work: &Path, data: &DataDir, rename: Rename) -> Result<(), String> {
+fn commit(
+    stack: &mut Stack,
+    work: &Path,
+    data: &DataDir,
+    rename: Rename,
+    session_ending: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    let session_end = || "the backup import was interrupted by Windows sign-out".to_string();
+    if session_ending() {
+        return Err(session_end());
+    }
     let dump = work.join(DUMP_ENTRY);
     stack.stage_import(&dump).map_err(|e| {
         format!("the backup was refused or could not be restored (nothing was changed): {e}")
@@ -990,7 +1019,13 @@ fn commit(stack: &mut Stack, work: &Path, data: &DataDir, rename: Rename) -> Res
     if let Err(e) = write_journal(&journal, work, JOURNAL_STAGING) {
         return Err(discard(stack, e.to_string()));
     }
-    if let Err(e) = stack.stop_server(StopBudget::Full) {
+    let stopped = stack.stop_server_for_import(session_ending);
+    if session_ending() {
+        // The journal still says staging. Leave the staged database for startup recovery,
+        // and release the stack so the session-end handler can finish stopping it.
+        return Err(session_end());
+    }
+    if let Err(e) = stopped {
         let msg = discard(stack, e.to_string());
         return Err(match stack.restart_server() {
             Ok(()) => msg,
@@ -1064,6 +1099,9 @@ fn commit(stack: &mut Stack, work: &Path, data: &DataDir, rename: Rename) -> Res
             },
         },
     };
+    if session_ending() {
+        return committed;
+    }
     let restarted = stack
         .restart_server()
         .map_err(|e| format!("the server did not start again: {e}"));
@@ -1216,22 +1254,52 @@ mod tests {
                 zip::CompressionMethod::Stored
             );
         }
-        assert!(!partial_path(&out).exists());
-        // A file already at the temporary name is never overwritten.
-        write(&partial_path(&out), b"someone else's file");
-        let again = tmp.path().join("out").join("b.stormcodex");
-        assert!(export(
+        assert_eq!(std::fs::read_dir(out.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn export_can_replace_a_backup_even_with_an_old_partial_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = tmp.path().join("b.stormcodex");
+        let partial = tmp.path().join("b.stormcodex.partial");
+        write(&out, b"previous backup");
+        write(&partial, b"interrupted export");
+        export(
             |p| std::fs::write(p, b"PGDMP-fake").map_err(|e| e.to_string()),
-            &archive,
+            &tmp.path().join("archive"),
             &tmp.path().join("work"),
-            &again,
+            &out,
         )
-        .is_err());
-        assert_eq!(
-            std::fs::read(partial_path(&out)).unwrap(),
-            b"someone else's file"
-        );
+        .expect("export succeeds despite a leftover partial");
+        assert_eq!(std::fs::read(partial).unwrap(), b"interrupted export");
         assert!(validate(&out).is_ok());
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 3);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_rename_retries_sharing_violations_but_not_missing_paths() {
+        use std::time::Duration;
+        use windows_sys::Win32::Foundation::{ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION};
+
+        let mut attempts = 0;
+        retry_windows_rename(Duration::from_secs(1), || {
+            attempts += 1;
+            if attempts == 1 {
+                Err(io::Error::from_raw_os_error(ERROR_SHARING_VIOLATION as i32))
+            } else {
+                Ok(())
+            }
+        })
+        .expect("retry");
+        assert_eq!(attempts, 2);
+        let mut attempts = 0;
+        let result = retry_windows_rename(Duration::from_secs(1), || {
+            attempts += 1;
+            Err(io::Error::from_raw_os_error(ERROR_PATH_NOT_FOUND as i32))
+        });
+        assert!(result.is_err());
+        assert_eq!(attempts, 1);
     }
 
     #[test]
@@ -1518,6 +1586,14 @@ mod tests {
         BTreeMap::from([("bb/new.StormReplay".to_string(), b"new".to_vec())])
     }
 
+    fn import_backup(
+        stack: &mut Stack,
+        source: &Path,
+        free_space: impl Fn(&Path) -> io::Result<u64>,
+    ) -> Result<BackupContents, String> {
+        import_into(stack, source, free_space, || false)
+    }
+
     /// No work folder, journal or `archive.old` left behind.
     fn assert_clean(root: &Path) {
         for leftover in [IMPORT_WORK, IMPORT_JOURNAL, "archive.old"] {
@@ -1533,7 +1609,7 @@ mod tests {
         let (mut stack, host) = stack_with_archive(FakeHost::new(&log), tmp.path(), Some(b"old"));
         log.lock().unwrap().clear();
         let zip = good_backup(src.path());
-        import_into(&mut stack, &zip, plenty).expect("import");
+        import_backup(&mut stack, &zip, plenty).expect("import");
         assert_eq!(
             entries(&log),
             [
@@ -1553,6 +1629,39 @@ mod tests {
     }
 
     #[test]
+    fn session_end_during_import_stop_leaves_the_live_archive_and_staging_journal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let log = Log::default();
+        let (mut stack, host) = stack_with_archive(FakeHost::new(&log), tmp.path(), Some(b"old"));
+        log.lock().unwrap().clear();
+        let archive = stack.data().archive();
+        let before = archive_tree(&archive);
+        let end_during_stop = || {
+            entries(&log)
+                .iter()
+                .any(|e| e.starts_with("server.shutdown"))
+        };
+        let err = import_into(
+            &mut stack,
+            &good_backup(src.path()),
+            plenty,
+            end_during_stop,
+        )
+        .expect_err("sign-out interrupts import before swapping");
+        assert!(err.contains("Windows sign-out"), "{err}");
+        assert_eq!(archive_tree(&archive), before);
+        assert_eq!(
+            std::fs::read(tmp.path().join(IMPORT_JOURNAL)).unwrap(),
+            JOURNAL_STAGING
+        );
+        assert!(host.staged.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(!entries(&log)
+            .iter()
+            .any(|e| e == "db.promote" || e == "server.spawn"));
+    }
+
+    #[test]
     fn refused_stage_changes_nothing_and_keeps_the_server_up() {
         let tmp = tempfile::tempdir().unwrap();
         let src = tempfile::tempdir().unwrap();
@@ -1561,7 +1670,7 @@ mod tests {
         host.fail_stage = true;
         let (mut stack, _host) = stack_with_archive(host, tmp.path(), Some(b"old"));
         log.lock().unwrap().clear();
-        let err = import_into(&mut stack, &good_backup(src.path()), plenty).expect_err("refused");
+        let err = import_backup(&mut stack, &good_backup(src.path()), plenty).expect_err("refused");
         assert!(err.contains("fake failure"), "{err}");
         assert_eq!(entries(&log), ["db.stage(PGDMP-import)", "server.migrate"]);
         assert_eq!(archive_tree(&stack.data().archive()), old_archive());
@@ -1581,7 +1690,7 @@ mod tests {
         log.lock().unwrap().clear();
 
         let err =
-            import_into(&mut stack, &good_backup(src.path()), plenty).expect_err("stop fails");
+            import_backup(&mut stack, &good_backup(src.path()), plenty).expect_err("stop fails");
         assert_eq!(err, "the server could not be stopped: fake kill failure");
         assert_eq!(
             entries(&log),
@@ -1613,7 +1722,7 @@ mod tests {
         let (mut stack, _host) = stack_with_archive(host, tmp.path(), Some(b"old"));
         log.lock().unwrap().clear();
         let err =
-            import_into(&mut stack, &good_backup(src.path()), plenty).expect_err("promote fails");
+            import_backup(&mut stack, &good_backup(src.path()), plenty).expect_err("promote fails");
         assert!(err.contains("nothing was changed"), "{err}");
         assert_eq!(
             entries(&log),
@@ -1640,7 +1749,7 @@ mod tests {
         host.fail_migrate = Some("made by a newer version of Storm Codex".into());
         let (mut stack, _host) = stack_with_archive(host, tmp.path(), Some(b"old"));
         log.lock().unwrap().clear();
-        let err = import_into(&mut stack, &good_backup(src.path()), plenty).expect_err("newer");
+        let err = import_backup(&mut stack, &good_backup(src.path()), plenty).expect_err("newer");
         assert!(err.contains("newer version"), "{err}");
         assert!(err.contains("nothing was changed"), "{err}");
         assert_eq!(entries(&log), ["db.stage(PGDMP-import)", "server.migrate"]);
@@ -1659,7 +1768,7 @@ mod tests {
         host.fail_promote_after_rename = true;
         let (mut stack, host) = stack_with_archive(host, tmp.path(), Some(b"old"));
         log.lock().unwrap().clear();
-        import_into(&mut stack, &good_backup(src.path()), plenty).expect("rolled forward");
+        import_backup(&mut stack, &good_backup(src.path()), plenty).expect("rolled forward");
         assert_eq!(
             entries(&log),
             [
@@ -1695,8 +1804,14 @@ mod tests {
                 Err(io::Error::new(io::ErrorKind::PermissionDenied, "locked"))
             }
         };
-        let err = import_into_with(&mut stack, &good_backup(src.path()), plenty, &rename)
-            .expect_err("double failure");
+        let err = import_into_with(
+            &mut stack,
+            &good_backup(src.path()),
+            plenty,
+            &rename,
+            &|| false,
+        )
+        .expect_err("double failure");
         assert!(err.contains("restart Storm Codex"), "{err}");
         assert!(!err.contains("nothing was changed"), "{err}");
         assert_eq!(
@@ -1713,7 +1828,7 @@ mod tests {
         assert_eq!(archive_tree(&tmp.path().join("archive.old")), old_archive());
         // A retry before restart must not touch the pending transaction, even with a valid backup.
         log.lock().unwrap().clear();
-        let retry = import_into(&mut stack, &good_backup(src.path()), plenty)
+        let retry = import_backup(&mut stack, &good_backup(src.path()), plenty)
             .expect_err("recovery must finish before another import");
         assert!(retry.contains("restart Storm Codex"), "{retry}");
         assert!(entries(&log).is_empty());
@@ -1747,7 +1862,7 @@ mod tests {
         let work_marker = tmp.path().join(IMPORT_WORK).join("keep");
         write(&work_marker, b"untouched");
         log.lock().unwrap().clear();
-        let err = import_into(&mut stack, &good_backup(src.path()), plenty).expect_err("blocked");
+        let err = import_backup(&mut stack, &good_backup(src.path()), plenty).expect_err("blocked");
         assert!(err.contains("move it elsewhere first"), "{err}");
         assert!(entries(&log).is_empty(), "{:?}", entries(&log));
         assert_eq!(std::fs::read(work_marker).unwrap(), b"untouched");
@@ -1768,12 +1883,12 @@ mod tests {
         log.lock().unwrap().clear();
         let bad = src.path().join("bad.stormcodex");
         make_zip(&bad, &[("db.dump", b"PGDMP"), ("../evil", b"x")]);
-        let err = import_into(&mut stack, &bad, plenty).expect_err("invalid");
+        let err = import_backup(&mut stack, &bad, plenty).expect_err("invalid");
         assert!(err.contains("not a valid Storm Codex backup"), "{err}");
         let err =
-            import_into(&mut stack, &good_backup(src.path()), |_| Ok(1024)).expect_err("disk");
+            import_backup(&mut stack, &good_backup(src.path()), |_| Ok(1024)).expect_err("disk");
         assert!(err.contains("free"), "{err}");
-        let err = import_into(
+        let err = import_backup(
             &mut stack,
             Path::new(r"\\server\share\in.stormcodex"),
             plenty,
@@ -1866,7 +1981,7 @@ mod tests {
             Ok(())
         };
         let fault = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            commit(&mut stack, &work, &data, &rename)
+            commit(&mut stack, &work, &data, &rename, &|| false)
         }));
         assert!(fault.unwrap_err().is::<Interrupted>());
         assert_eq!(calls.get(), renames_done);
@@ -2020,7 +2135,7 @@ mod tests {
         let ledger = stack.data().ledger();
         std::fs::remove_file(&ledger).unwrap();
         std::fs::create_dir(&ledger).unwrap(); // Make post-promotion cleanup fail.
-        let err = import_into(&mut stack, &good_backup(src.path()), plenty).expect_err("cleanup");
+        let err = import_backup(&mut stack, &good_backup(src.path()), plenty).expect_err("cleanup");
         assert!(
             err.contains("the import is done but its cleanup failed"),
             "{err}"

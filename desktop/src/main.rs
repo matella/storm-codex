@@ -98,10 +98,14 @@ fn log_to(dir: &Path, msg: &str) {
     }
 }
 
-/// Stops the stack (idempotent). Returns only once the stack is fully stopped, whichever
-/// caller ran the stop; an in-progress start is waited for, then stopped.
+/// The terminating paths share one stop attempt, whichever caller runs it.
 pub fn stop_stack(shell: &Shell, why: &str, budget: StopBudget) {
-    match shell.life.stop(budget) {
+    let _ = stop_stack_checked(shell, why, budget);
+}
+
+/// Uses the shared terminating stop attempt and reports a failure to the updater.
+pub fn stop_stack_checked(shell: &Shell, why: &str, budget: StopBudget) -> Result<(), String> {
+    let outcome = shell.life.stop_for_exit(budget, |outcome| match outcome {
         StopOutcome::Stopped(used, Ok(())) => {
             shell.log(&format!("stopped ({why}, {used:?} budget)"))
         }
@@ -109,22 +113,10 @@ pub fn stop_stack(shell: &Shell, why: &str, budget: StopBudget) {
             shell.log(&format!("stop failed ({why}, {used:?} budget): {e}"))
         }
         StopOutcome::NothingRunning => {}
-    }
-}
-
-/// [`stop_stack`] that reports a failed stop (the updater must not install over a running
-/// Postgres).
-pub fn stop_stack_checked(shell: &Shell, why: &str, budget: StopBudget) -> Result<(), String> {
-    match shell.life.stop(budget) {
-        StopOutcome::Stopped(used, Ok(())) => {
-            shell.log(&format!("stopped ({why}, {used:?} budget)"));
-            Ok(())
-        }
-        StopOutcome::Stopped(used, Err(e)) => {
-            shell.log(&format!("stop failed ({why}, {used:?} budget): {e}"));
-            Err(e.to_string())
-        }
-        StopOutcome::NothingRunning => Ok(()),
+    });
+    match outcome {
+        StopOutcome::Stopped(_, Err(e)) => Err(e.to_string()),
+        _ => Ok(()),
     }
 }
 
@@ -373,6 +365,12 @@ fn open_main_window(app: &AppHandle, shell: &Arc<Shell>, port: u16) -> Result<()
 
 /// Shows and focuses the app window (or the loading window while starting).
 fn show_window(app: &AppHandle) {
+    if !app
+        .try_state::<Arc<Shell>>()
+        .is_some_and(|shell| shell.life.can_show_window())
+    {
+        return;
+    }
     let window = app
         .get_webview_window(MAIN)
         .or_else(|| app.get_webview_window(LOADING));

@@ -3814,6 +3814,7 @@ version = "0.1.0"
 dependencies = [
  "fs4",
  "getrandom 0.4.3",
+ "libc",
  "sysinfo",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",

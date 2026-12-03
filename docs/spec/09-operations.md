@@ -268,18 +268,21 @@ Postgres folder resolves all of its imports. The Tauri shell already links the C
   `postgresql.conf` gets `listen_addresses = '127.0.0.1'` and no Unix socket, and only then is
   the folder renamed to `pg`, so `PG_VERSION` in `pg` always means a finished cluster.
 - Pid-file ownership: `postmaster.pid` is "ours" only if its PID is alive, runs
-  `<bin>/postgres.exe` and was started with `-D <our pg dir>`. Anything else (dead PID, PID
-  reused by another program or by **another Postgres**) is stale: it is deleted, never signalled.
+  `<bin>/postgres.exe` and was started with `-D <our pg dir>`. A confirmed dead PID or a PID
+  confirmed to belong to another process is stale: the file is deleted and the process is
+  never signalled. If required process metadata is missing or process existence cannot be
+  confirmed, ownership is unknown.
   Only the first line (PID) is read, as bytes: on Windows line 2 holds the data directory in the
   ANSI code page, which is not UTF-8 for accented paths.
-- `clean_stale`: deletes a stale `postmaster.pid`; ours is left alone. If process inspection cannot
-  initialize, the supervisor returns an error and preserves the PID file.
+- `clean_stale`: deletes a stale `postmaster.pid`; preserves it when the process is ours or
+  ownership is unknown. If process inspection cannot initialize, the supervisor returns an
+  error and preserves the file.
 - `start`: removes a stale pid file, stops our own running server (so it comes back on the
   requested port), then `pg_ctl start -w -t 60 -o "-p <port> -c listen_addresses=127.0.0.1"`.
   The server log goes to `<data root>/logs/postgres.log` and pg_ctl's own output to
   `logs/pg_ctl.log`.
 - `stop`: `pg_ctl stop -m fast -w -t 60` for our server only; a stale pid file is removed; no-op
-  when there is none.
+  when there is none. Start and stop refuse an unknown PID with an error and preserve the file.
 - Client tools (`psql`, `createdb`, `pg_dump`, `pg_restore`) run with `-w` (never prompt: there
   is no console), `PGCONNECT_TIMEOUT=10`, `PGOPTIONS=-c search_path=pg_catalog,pg_temp`.
   A wrong or missing password fails at once with `CommandFailed`.
@@ -361,7 +364,8 @@ fresh migrated cluster → import.
   and does not proceed to Postgres. The in-app updater requires a confirmed stop before handing
   off to the installer. A stop requested while the stack
   is still starting waits for the start, then stops what was started, and the window is not
-  opened.
+  opened. Tray Quit, updater shutdown, session end and the exit events share a single terminating stop attempt.
+  After it finishes, an exit event proceeds even if that attempt failed.
 - **Hard kill of the shell.** The server is in a kill-on-close job object, so it dies with the
   shell (no orphan holding the port or the ledger). Postgres keeps running until the next launch,
   where `Postgres::start` finds it is ours and restarts it (the new port may differ).
@@ -370,7 +374,8 @@ fresh migrated cluster → import.
   loading window is destroyed. The close button hides to the tray (the server keeps running for
   OBS). Tray: left click shows/focuses the window; menu Open Storm Codex, Restart to update
   (disabled until the updater enables it), Quit. One instance per user
-  (`tauri-plugin-single-instance`, registered first): a second launch focuses the first.
+  (`tauri-plugin-single-instance`, registered first): a second launch focuses the first
+  while it is running. Window activation is suppressed once a stop is requested.
 - **IPC (`commands.rs`).** `app.withGlobalTauri: true` (the web UI detects `window.__TAURI__`).
   Commands: `update_status`, `install_update`, `export_data()`, `import_data()`,
   `set_autostart(enabled)`, `get_autostart` (list in `src/command_names.rs`, read by `build.rs`).
@@ -431,10 +436,10 @@ fresh migrated cluster → import.
   or import in progress), `Update::install(bytes)` (NSIS `passive` mode: progress bar, no
   questions; on Windows it launches the installer and exits the process, the installer
   relaunches the app with the same arguments), `app.restart()` on other platforms. Migrations
-  run at the next start. **Install failure** (or a failed stop): the stack stays stopped, a
-  native error dialog says the update could not be installed, that the data is unchanged and to
-  start the app again, then the app exits with code 1 (simplest safe state: no half-restarted
-  stack against binaries the installer may have touched; the next launch starts normally).
+  run at the next start. **Shutdown failure:** the installer is skipped. A native error dialog
+  reports that shutdown could not be confirmed and asks the user to restart before retrying.
+  **Installer failure after a confirmed stop:** the dialog says the data is unchanged and asks
+  the user to start the current version again. In both cases the shell exits with code 1.
   `tauri.conf.json`: `bundle.createUpdaterArtifacts: true`; `plugins.updater.endpoints:
   ["https://github.com/matella/storm-codex/releases/latest/download/latest.json"]`,
   `windows.installMode: "passive"`, `pubkey` = the operator's minisign public key (key id
@@ -466,9 +471,9 @@ fresh migrated cluster → import.
     ever replaces a file. UNC, device (`\\?\`, `\\.\`), relative paths and mapped network
     drives (`GetDriveTypeW` = remote) are refused (`backup::check_local_path`). Postgres and the
     server keep running: the dump is taken first, then the archive copied (a replay imported
-    meanwhile is an orphan file, harmless); written to `<out>.partial` (created new: an
-    existing file of that name is never overwritten, the export fails instead), renamed to the
-    chosen path when complete.
+    meanwhile is an orphan file, harmless). The zip is written to a unique temporary file
+    next to the destination and atomically replaces the chosen path once complete. A partial
+    file from a previous export is left alone and does not block another export.
   - **Import (`import_data()`).** The shell opens the native open dialog, refuses a non-local
     path as above, then always asks for an explicit OK in a native confirmation ("replaces all
     Storm Codex data on this PC", naming the replays already there if any). Then
@@ -492,9 +497,14 @@ fresh migrated cluster → import.
     4. **Staged restore** while the server keeps running (`Postgres::stage_import`, see below).
        A refused or failed restore (a backup from a newer app included) changes nothing.
     5. **Commit.** `<data>/import-journal` records `staging`, then the server is stopped
-       (graceful, `Full` budget; Postgres stays up). After rechecking that `archive.old` is
-       absent, the journal advances to `swap-ready` before renaming `archive` → `archive.old`
-       and the unpacked folder → `archive` (renames retried briefly). This phase records intent,
+       (graceful, `Full` budget with short request I/O; Postgres stays up). If Windows confirms
+       session end during the stop, the server wait switches to `SessionEnd`. The import exits
+       before swapping and leaves the staged restore for startup recovery. After rechecking that
+       `archive.old` is absent, the journal advances to `swap-ready` before renaming `archive` →
+       `archive.old` and the unpacked folder → `archive`. On Windows, access-denied and
+       sharing-violation rename errors are retried with backoff for up to 30 seconds per rename.
+       Once swapping starts, keep the journal recovery guarantees and skip restarting the
+       server if Windows has confirmed session end. The `swap-ready` phase records intent,
        not completion: no journal update is required after either rename. Only after both
        renames and their durability barriers succeed does `promote_import` run: staging database
        settings reset, staging check run again, `storm_codex` → `storm_codex_previous` and

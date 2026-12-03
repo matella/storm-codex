@@ -1,5 +1,12 @@
 # STATUS — read first, update last
 
+## Desktop audit follow-ups (2026-12-03)
+
+The changes for #111–#116 shorten an in-progress import stop at Windows session end,
+preserve PID files when Postgres process ownership is unknown, distinguish shutdown
+failure from installer failure, retry transient Windows backup renames, make exit
+events share a single terminating stop, and give each export its own temporary file.
+
 ## Rust dependency updates (2026-12-02)
 
 The replacement for Dependabot #104, #105 and #106 updates `rand` to 0.10.3 and
