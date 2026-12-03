@@ -145,7 +145,7 @@ settles directly into `ready` with zero counters. `failed` lists the files that 
 (retried at the next start), `rejected` the files refused as bad content during the run: a 4xx
 content error, or a `200 {"status": "parse_failed", "error_class": c}` answer (the replay is
 archived but gave no match: too old, unsupported mode, computer players, stats failure...),
-listed with reason `not imported: c` and recorded in the ledger as rejected (never re-sent: the
+listed with reason `not_imported_c` and recorded in the ledger as rejected (never re-sent: the
 server keeps the archived copy, and `POST /api/admin/reprocess` re-parses `parse_failed` uploads).
 
 Overlapping folder saves resolve their folder lists before persisting them. Persistence,

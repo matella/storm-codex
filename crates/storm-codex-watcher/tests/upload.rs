@@ -4,7 +4,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::{spawn_server, write_replay, REJECT_BODY};
+use common::{spawn_server, write_replay};
 use storm_codex_watcher::backfill::{self, Progress};
 use storm_codex_watcher::ledger::{Ledger, Outcome};
 use storm_codex_watcher::upload::{encode_filename, UploadResult, Uploader, MAX_ATTEMPTS};
@@ -28,10 +28,10 @@ async fn upload_status_code_table() {
         (201, Expect::Recorded(Outcome::Uploaded)),
         (202, Expect::Recorded(Outcome::Uploaded)),
         (409, Expect::Recorded(Outcome::Duplicate)),
-        (400, rejected("status 400")),
-        (413, rejected("status 413")),
-        (415, rejected("status 415")),
-        (422, rejected(REJECT_BODY)),
+        (400, rejected("http_400")),
+        (413, rejected("http_413")),
+        (415, rejected("http_415")),
+        (422, rejected("not_custom")),
         // Auth / config / transient: never a permanent rejection.
         (401, Expect::FailedNotRecorded),
         (403, Expect::FailedNotRecorded),
@@ -112,7 +112,7 @@ async fn upload_maps_status_codes() {
     assert_eq!(up("200").upload(&replay).await, UploadResult::Uploaded);
     assert_eq!(up("409").upload(&replay).await, UploadResult::Duplicate);
     match up("422").upload(&replay).await {
-        UploadResult::Rejected(body) => assert_eq!(body, REJECT_BODY),
+        UploadResult::Rejected(reason) => assert_eq!(reason, "not_custom"),
         other => panic!("expected Rejected, got {other:?}"),
     }
     assert!(matches!(
@@ -141,11 +141,11 @@ async fn upload_reports_a_parse_failed_answer_as_rejected() {
     let up = |mode: &str| Uploader::new(server.base(mode)).with_backoff_unit(FAST);
     assert_eq!(
         up("parse_failed").upload(&replay).await,
-        UploadResult::Rejected("not imported: too_old".into())
+        UploadResult::Rejected("not_imported_too_old".into())
     );
     assert_eq!(
         up("parse_failed_no_class").upload(&replay).await,
-        UploadResult::Rejected("not imported: parse_failed".into())
+        UploadResult::Rejected("not_imported_parse_failed".into())
     );
     // never retried
     assert_eq!(

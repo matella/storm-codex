@@ -185,14 +185,14 @@ Findings of the 2026-11-14 run (severity for a v1 user):
 - **L4 — Low:** after a hard kill, the next start picks the Postgres port before stopping the
   orphan Postgres, so the port moves (54329 → another). Harmless (the URL is rebuilt each start).
 - **L5 — fixed: replays that give no match are listed.** The watcher now reads the server's
-  `200 {"status":"parse_failed","error_class":c}` as a rejection `not imported: c`: on the
+  `200 {"status":"parse_failed","error_class":c}` as a rejection `not_imported_c`: on the
   operator's replays the Welcome page lists 81 (37 too_old, 28 stats_failure, 14
   unsupported_mode, 1 computer_player, 1 projection). The list covers the current run only (a
   restart with nothing left to import shows none). The 28 `stats_failure` replays deserve a
   parser look (outside this project).
 - **L8 — Low (server, pre-existing):** two byte-identical replays uploaded at the same moment:
   the second resets the shared `uploads` row to `pending` and its projection fails on the
-  unique match fingerprint, so the run lists one `not imported: projection` although the game
+  unique match fingerprint, so the run lists one `not_imported_projection` although the game
   is imported once (seen once on 3,427 files).
 - **L6 — Low:** after a resume, progress shows only the files left ("2127 of 2127"), not the
   whole folder.

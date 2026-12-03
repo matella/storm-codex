@@ -303,6 +303,10 @@ status change → WS `live.updated` (signal only).
 
 `GET /api/standalone/status`, `GET /api/standalone/identity`, `PUT /api/standalone/folders`, `POST /api/standalone/rescan`,
 `POST /api/standalone/shutdown`: 404 when the server is not in standalone mode.
+`GET /api/standalone/status` `rejected[].reason` is always a code (`^[a-z0-9_]+$`), never prose: the server's `error`
+code for a refused upload (`{"error": code}` body), `not_imported_<class>` for a `parse_failed` answer (`<class>` = its
+`error_class`; `not_imported` alone if the class is not code-shaped), or `http_<status>` when the body carries no code.
+Ledger entries written by earlier versions may still hold text; clients show a non-code value as is.
 Rescan returns 202 only when queued; rescan (`worker_stopped`) and folder save (`folders_saved_worker_stopped`) return 503 if the import worker
 cannot accept the command. A folder list already persisted before that failure is used on restart.
 Overlapping folder saves queue their updates in persistence order.

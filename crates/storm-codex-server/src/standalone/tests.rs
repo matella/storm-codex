@@ -226,7 +226,7 @@ fn status_carries_the_saved_extra_folders() {
     );
 }
 
-/// Stub `/api/upload`: `a*` uploaded, `b*` duplicate, `c*` rejected (400 "corrupt").
+/// Stub `/api/upload`: `a*` uploaded, `b*` duplicate, `c*` rejected (400 `{"error":"corrupt"}`).
 async fn stub_upload_server() -> String {
     use axum::http::HeaderMap;
     let route = axum::routing::post(|headers: HeaderMap| async move {
@@ -238,7 +238,10 @@ async fn stub_upload_server() -> String {
         match name.chars().next() {
             Some('a') => (StatusCode::OK, "{}".to_string()),
             Some('b') => (StatusCode::CONFLICT, "{}".to_string()),
-            _ => (StatusCode::BAD_REQUEST, "corrupt".to_string()),
+            _ => (
+                StatusCode::BAD_REQUEST,
+                r#"{"error":"corrupt"}"#.to_string(),
+            ),
         }
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
