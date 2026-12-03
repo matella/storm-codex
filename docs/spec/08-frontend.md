@@ -475,7 +475,7 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   (`nav.stats` -> `stats`, ASCII, language-independent: the group menu id is `ds-navgroup-stats` in every language),
   never translated text. `NavEntry` and the tables carry `Key` (paths and structure unchanged). `page_title` returns a `Key`
   as well and `layout.rs` resolves it for `document.title`. The i18n lint treats `t_key("..")` like `t("..")`: the literal is
-  not reported as prose and the key is checked against `en.json` and `fr.json`. Keys follow `nav.<slug>` (`nav.patches`,
+  not reported as prose and the key is checked against `en.json`. Keys follow `nav.<slug>` (`nav.patches`,
   `nav.scouting_report`); English values are the former labels verbatim. A native test
   (`every_nav_and_title_key_is_in_the_english_catalog`, using the test-only `Key::as_str`) fails on a key missing from
   `en.json`, because a lookup of an unknown key renders the key itself. Not extracted yet: the other
