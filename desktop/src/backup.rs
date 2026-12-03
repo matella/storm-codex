@@ -946,7 +946,9 @@ fn import_into_with(
     let result = prepare(source, &work, &root, &free_space).and_then(|contents| {
         commit(stack, &work, &data, rename, session_ending).map(|()| contents)
     });
-    let _ = clean(&work);
+    if !session_ending() {
+        let _ = clean(&work);
+    }
     result
 }
 
@@ -1656,6 +1658,7 @@ mod tests {
             JOURNAL_STAGING
         );
         assert!(host.staged.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(tmp.path().join(IMPORT_WORK).join(ARCHIVE_ENTRY).is_dir());
         assert!(!entries(&log)
             .iter()
             .any(|e| e == "db.promote" || e == "server.spawn"));

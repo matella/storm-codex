@@ -499,7 +499,7 @@ fresh migrated cluster → import.
     5. **Commit.** `<data>/import-journal` records `staging`, then the server is stopped
        (graceful, `Full` budget with short request I/O; Postgres stays up). If Windows confirms
        session end during the stop, the server wait switches to `SessionEnd`. The import exits
-       before swapping and leaves the staged restore for startup recovery. After rechecking that
+       before swapping and leaves the staged restore and work directory for startup recovery. After rechecking that
        `archive.old` is absent, the journal advances to `swap-ready` before renaming `archive` →
        `archive.old` and the unpacked folder → `archive`. On Windows, access-denied and
        sharing-violation rename errors are retried with backoff for up to 30 seconds per rename.
