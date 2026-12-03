@@ -82,7 +82,7 @@ pub async fn chunk(
             match LiveSession::new(session.to_owned(), build) {
                 Ok(l) => *live = Some(l),
                 Err(e) => {
-                    tracing::error!("live session impossible: {e}");
+                    tracing::error!("could not open the live session: {e}");
                     return (
                         StatusCode::INTERNAL_SERVER_ERROR,
                         Json(json!({ "status": "error" })),
