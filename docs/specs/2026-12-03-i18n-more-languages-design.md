@@ -1,6 +1,6 @@
 # More UI languages — amendment to the i18n design
 
-Status: **draft, awaiting operator approval.** Date: 2026-12-03.
+Status: **approved by the operator, 2026-12-03.** Date: 2026-12-03.
 Amends `docs/specs/2026-12-01-i18n-and-first-run-design.md` (approved 2026-12-01), referred to below as
 "the i18n spec". Everything this document does not change stays as approved there.
 
@@ -214,11 +214,11 @@ to another locale.
 - **Vendor CJK fonts** (D12 as written). Rejected on cost: ~5–6 MB of binary for faces every target
   desktop already has.
 
-## Open questions for the operator
+## Operator decisions (2026-12-03)
 
-1. **Show the ten new languages in the picker now, or only once plan 4 has extracted most of the UI?**
-   Recommended: now. Hidden languages remain reachable through `?lang=` for testing either way.
-2. **A "machine-translated" hint in the picker?** Recommended: no (D-L6).
+1. **The ten new languages are shown in the picker now**, not held back until plan 4. (Hidden languages
+   would still have been reachable through `?lang=`.)
+2. **No "machine-translated" hint in the picker** (D-L6 as written).
 
 ## References
 
