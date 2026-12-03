@@ -468,6 +468,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_catalog_renders_admin_required() {
+        // Spec acceptance criterion 5 without a server: an admin action refused for want of the token
+        // shows that language's own message, for every catalog the manifest lists.
+        #[derive(serde::Deserialize)]
+        struct Row {
+            code: String,
+        }
+        let m: Vec<Row> = serde_json::from_str(include_str!("../../i18n/manifest.json")).unwrap();
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../i18n");
+        assert!(m.len() > 2, "the manifest lists more than en and fr");
+        for r in &m {
+            let locale = crate::i18n::RELEASE_LOCALES
+                .iter()
+                .copied()
+                .find(|l| l.code() == r.code)
+                .unwrap_or_else(|| panic!("{} is not a release locale", r.code));
+            let body = std::fs::read_to_string(dir.join(format!("{}.json", r.code))).unwrap();
+            let cat = crate::i18n::Catalog::from_json(&body).unwrap();
+            let want = cat
+                .get("error.admin_required")
+                .unwrap_or_else(|| panic!("{}: error.admin_required missing", r.code))
+                .to_string();
+            assert!(!want.is_empty(), "{}", r.code);
+            set_active(locale, Some(cat));
+            assert_eq!(error_text("admin_required", &[]), want, "{}", r.code);
+        }
+        english();
+    }
+
     /// Every `code!("…")` literal in `dir` (recursively, `.rs` files only).
     fn collect_codes(dir: &Path, out: &mut Vec<String>) {
         let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));

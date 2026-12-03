@@ -40,6 +40,24 @@
   --mono: "JetBrains Mono", Consolas, monospace;
 }
 
+/* CJK: the vendored Latin faces come first, so Latin glyphs keep the Nexus Codex look; Han and Hangul glyphs
+   fall through to the regional system face (no CJK font is vendored). Keyed on <html lang>, i.e. bcp47(). */
+:root:lang(zh-CN) {
+  --body: "Figtree", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --display: "Big Shoulders Display", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --mono: "JetBrains Mono", "Microsoft YaHei", "PingFang SC", monospace;
+}
+:root:lang(zh-TW) {
+  --body: "Figtree", "Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC", sans-serif;
+  --display: "Big Shoulders Display", "Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC", sans-serif;
+  --mono: "JetBrains Mono", "Microsoft JhengHei", "PingFang TC", monospace;
+}
+:root:lang(ko-KR) {
+  --body: "Figtree", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", sans-serif;
+  --display: "Big Shoulders Display", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", sans-serif;
+  --mono: "JetBrains Mono", "Malgun Gothic", "Apple SD Gothic Neo", monospace;
+}
+
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
 body {

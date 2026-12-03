@@ -613,6 +613,14 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   figure is unchanged**: `scripts/check-web-rs-size.sh` sums only the top-level files of `dist/app` and the fonts sit in
   the `fonts/` subdirectory copied by Trunk's `copy-dir`, so they are outside the size gate (only the CSS rules count, a few
   hundred bytes). That loop must stay top-level-only.
+  **CJK uses system faces, not vendored ones** (amendment D-L5 drops the CJK vendoring of D12). `web-rs/app/theme.css`
+  (not the generated `fonts.css`) overrides `--body`, `--display` and `--mono` under `:root:lang(zh-CN)`, `:lang(zh-TW)` and
+  `:lang(ko-KR)`, the values `<html lang>` takes from `Locale::bcp47()` for `zh-Hans`, `zh-Hant` and `ko`. Each stack keeps the
+  vendored Latin face first, so Latin glyphs look as before, then the regional system face for Han and Hangul glyphs:
+  Microsoft YaHei, PingFang SC, Noto Sans CJK SC (Simplified); Microsoft JhengHei, PingFang TC, Noto Sans CJK TC
+  (Traditional); Malgun Gothic, Apple SD Gothic Neo, Noto Sans CJK KR (Korean). No CJK file is downloaded, so the bundle,
+  `app/fonts/` and the size gate are unchanged apart from a few hundred bytes of CSS. A device with none of those faces falls back to
+  the browser's own CJK default.
 
 ## Loading (bundles)
 
