@@ -7,7 +7,7 @@ use leptos::{ev, html, prelude::*, task::spawn_local};
 use leptos_router::hooks::{use_navigate, use_params_map};
 use serde_json::Value;
 use storm_web_core::{
-    api_error::error_text_from_body,
+    api_error::{error_parts_from_body, warning_text},
     net,
     players::ChatHabits,
     route::uri_component,
@@ -1031,7 +1031,8 @@ fn Roster(r: Signal<Report>, num: Signal<u32>, on_patch: Callback<Value>) -> imp
 #[component]
 fn ImportModal(r: Signal<Report>, on_close: Callback<()>, on_done: Callback<()>) -> impl IntoView {
     let text = RwSignal::new(String::new());
-    let result = RwSignal::new(None::<(bool, Vec<String>)>);
+    // (succeeded, lines; a line flagged `true` is secondary: warnings and diagnostic detail)
+    let result = RwSignal::new(None::<(bool, Vec<(String, bool)>)>);
     let busy = RwSignal::new(false);
     // A4: real <dialog> + showModal() (Esc, focus containment and return, ::backdrop) instead of a
     // plain overlay div. The component only exists in the DOM while import_open is true, so it opens
@@ -1077,35 +1078,43 @@ fn ImportModal(r: Signal<Report>, on_close: Callback<()>, on_done: Callback<()>)
                                 .and_then(Value::as_i64)
                                 .unwrap_or(0)
                         };
-                        let mut lines = vec![format!(
-                            "✓ imported — {} recommendations, {} unsupported, {} unknown fact ids",
-                            n("claims"),
-                            n("unsupported"),
-                            n("unknown_ids")
+                        let mut lines = vec![(
+                            format!(
+                                "✓ imported — {} recommendations, {} unsupported, {} unknown fact ids",
+                                n("claims"),
+                                n("unsupported"),
+                                n("unknown_ids")
+                            ),
+                            false,
                         )];
+                        // warnings are `{"code", args…}`
                         lines.extend(
                             v.get("warnings")
                                 .and_then(Value::as_array)
                                 .into_iter()
                                 .flatten()
-                                .filter_map(Value::as_str)
-                                .map(|w| format!("⚠ {w}")),
+                                .filter_map(warning_text)
+                                .map(|w| (format!("⚠ {w}"), true)),
                         );
                         result.set(Some((true, lines)));
                         on_done.try_run(());
                     } else {
-                        let why = if s == 401 {
-                            "unauthorized — set the admin token in Admin".to_string()
+                        let (why, detail) = if s == 401 {
+                            (
+                                "unauthorized — set the admin token in Admin".to_string(),
+                                None,
+                            )
                         } else {
-                            error_text_from_body(s, &b)
+                            error_parts_from_body(s, &b)
                         };
-                        result.set(Some((
-                            false,
-                            vec![format!("✗ {why}"), "Nothing was changed.".to_string()],
-                        )));
+                        let mut lines = vec![(format!("✗ {why}"), false)];
+                        // the importer's diagnostic (e.g. the serde error): a secondary line, never alone
+                        lines.extend(detail.map(|d| (d, true)));
+                        lines.push(("Nothing was changed.".to_string(), false));
+                        result.set(Some((false, lines)));
                     }
                 }
-                Err(_) => result.set(Some((false, vec!["✗ network error".to_string()]))),
+                Err(_) => result.set(Some((false, vec![("✗ network error".to_string(), false)]))),
             }
             busy.set(false);
         });
@@ -1136,8 +1145,8 @@ fn ImportModal(r: Signal<Report>, on_close: Callback<()>, on_done: Callback<()>)
                         <button type="button" class="ds-btn primary" style="margin-left: auto" aria-disabled=move || busy.get().to_string()
                             on:click=move |_| if !busy.get_untracked() { submit() }>{move || if busy.get() { "Importing…" } else { "Import" }}</button>
                     </div>
-                    {move || result.get().map(|(ok, lines)| lines.into_iter().enumerate().map(|(i, l)| {
-                        let color = if ok && i == 0 { "color: var(--win)" } else if ok { "color: var(--muted-2)" } else { "color: var(--loss-soft)" };
+                    {move || result.get().map(|(ok, lines)| lines.into_iter().enumerate().map(|(i, (l, secondary))| {
+                        let color = if ok && i == 0 { "color: var(--win)" } else if ok || secondary { "color: var(--muted-2)" } else { "color: var(--loss-soft)" };
                         view! { <div class="res" style=color>{l}</div> }
                     }).collect_view())}
                 </div>

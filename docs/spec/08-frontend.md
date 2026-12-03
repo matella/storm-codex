@@ -468,7 +468,7 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   newer server still says something. A value that is not code-shaped (a ledger reason written by an earlier version, a
   transport error) is shown **as written**. `error_text_from_body(status, body)` reads a rejected body: a string `error`
   goes through `error_text` with every other top-level string or number field as an argument, `detail` excluded:
-  `detail` is untranslated diagnostic text and is **never displayed alone**; a body without one is `error.http`.
+  `detail` is untranslated diagnostic text and is **never displayed alone**; the analysis import shows it as a secondary line (`error_parts_from_body` returns the text and the optional string `detail`); a body without one is `error.http`. A success body's notices `{"code", args…}` (the import's warnings) go through `warning_text`, which renders them with the same `error.*` keys.
   Consumers: `standalone::error_message` (folders, rescan, reference sync), the scouting-report analysis import, the
   `/cast` control room (banner, replay inspection, import and game replay, and the Draft tab's actions and replay
   load, `castctl::load_error_line`; the former `castctl::friendly_error`, `replay_error_text` and `load_error_message` are
@@ -501,8 +501,8 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   **It is a subdirectory, and that is load-bearing:** `scripts/check-web-rs-size.sh` measures only top-level files of each
   dist folder, so catalogs are outside the size gate and a language costs no wasm bytes. Measured: app bundle 1,142,593 before i18n;
   1,148,156 bytes brotli with the catalog layer, the language chip (including its degraded-state note) and a complete second language;
-  1,151,398 bytes brotli (+3,242) once server error codes render from the catalog (the English catalog is compiled in, so its
-  123 `error.*` entries count; sources 263,397 and overlay 218,334 bytes gzip). Do not make that script recurse.
+  1,151,699 bytes brotli (+3,543) once server error codes render from the catalog (the English catalog is compiled in, so its
+  126 `error.*` entries count; sources 263,397 and overlay 218,334 bytes gzip). Do not make that script recurse.
 - **CI.** The `prose scanner` step runs `python3 -m unittest discover -s scripts -p 'test_prose_scan.py'`.
   The `i18n lint` step (in the `web-rs` job, before the clippy and trunk steps, so it fails fast) runs `python3 scripts/prose-scan.py --mode lint` over
   `web-rs/{app,core,sources,overlay}/src` with `--catalog web-rs/i18n/en.json`, `--translation web-rs/i18n/fr.json`

@@ -121,7 +121,8 @@ pub enum ImportError {
 pub struct Imported {
     pub analysis: Analysis,
     pub facts_version: Option<i64>,
-    pub warnings: Vec<String>,
+    /// Non-fatal notices as `{"code", args…}` (see `api_error::warning`).
+    pub warnings: Vec<J>,
 }
 
 /// First ```json … ``` block (or ``` … ``` whose content starts with `{`).
@@ -223,14 +224,21 @@ pub fn import(
             })
         }
         Some(_) => {}
-        None => warnings.push("report_id missing — assumed to be this report".to_string()),
+        None => warnings.push(crate::api_error::warning(code!("report_id_assumed"), &[])),
     }
     let facts_version = int(v.get("facts_version"));
     match facts_version {
-        Some(fv) if fv < current_facts_version => warnings.push(format!(
-            "analysis made on facts v{fv}; the report is now at v{current_facts_version} (replays or roster changed since)"
+        Some(fv) if fv < current_facts_version => warnings.push(crate::api_error::warning(
+            code!("facts_version_mismatch"),
+            &[
+                ("got", J::from(fv)),
+                ("expected", J::from(current_facts_version)),
+            ],
         )),
-        None => warnings.push("facts_version missing".to_string()),
+        None => warnings.push(crate::api_error::warning(
+            code!("facts_version_missing"),
+            &[],
+        )),
         _ => {}
     }
     let analysis: Analysis =
@@ -358,7 +366,10 @@ mod tests {
     fn faits_anciens_acceptes_avec_avertissement() {
         let r = import(OK, 7, 5).unwrap();
         assert_eq!(r.warnings.len(), 1);
-        assert!(r.warnings[0].contains("v3"));
+        assert_eq!(
+            r.warnings[0],
+            serde_json::json!({"code": "facts_version_mismatch", "got": 3, "expected": 5})
+        );
     }
 
     #[test]

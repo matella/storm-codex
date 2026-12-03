@@ -73,6 +73,18 @@ pub fn body_with(code: Code, args: &[(&'static str, Value)]) -> Json<Value> {
     Json(Value::Object(m))
 }
 
+/// A non-fatal notice inside a successful body: `{"code": code, arg...}`. Same arguments and
+/// translation rules as an error body, under `code` instead of `error`.
+pub fn warning(code: Code, args: &[(&'static str, Value)]) -> Value {
+    let mut m = Map::new();
+    m.insert("code".into(), json!(code));
+    for (k, v) in args {
+        debug_assert!(*k != "code", "reserved warning key {k:?}");
+        m.insert((*k).into(), v.clone());
+    }
+    Value::Object(m)
+}
+
 /// `{"error": code, "detail": detail}`; `detail` is untranslated diagnostic text.
 pub fn body_with_detail(code: Code, detail: &str) -> Json<Value> {
     Json(json!({ "error": code, "detail": detail }))
@@ -114,6 +126,14 @@ mod tests {
         assert_eq!(
             body_with_detail(code!("parse_failed"), "bad header").0,
             json!({"error": "parse_failed", "detail": "bad header"})
+        );
+    }
+
+    #[test]
+    fn warning_shape() {
+        assert_eq!(
+            warning(code!("facts_version_mismatch"), &[("got", json!(3))]),
+            json!({"code": "facts_version_mismatch", "got": 3})
         );
     }
 

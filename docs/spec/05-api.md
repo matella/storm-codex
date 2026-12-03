@@ -178,7 +178,7 @@ write into `uploads`/`matches`/`match_players`. Every mutation re-triggers the f
 | `DELETE /api/scouting/{id}/replays/{gid}` 🔒 | removes a game |
 | `GET /api/scouting/{id}/pack.md` | Markdown LLM pack (prompt, players `pN`, facts with ids, games, answer format) |
 | `GET /api/scouting/{id}/pack.xlsx` | same facts as a workbook (README, Facts, Players, Heroes, Maps, Draft, Games) |
-| `PUT /api/scouting/{id}/analysis` 🔒 | body = raw text of the LLM answer; extracts/validates/overwrites → `{warnings, tally}`; `422` if the JSON is missing (`analysis_no_json`) or invalid (`analysis_invalid`), `format_version` ≠ 2 (`analysis_format_version`; map-by-map draft plan, v1 is refused) or `report_id` of another report (`analysis_wrong_report`) (nothing is overwritten) |
+| `PUT /api/scouting/{id}/analysis` 🔒 | body = raw text of the LLM answer; extracts/validates/overwrites → `{imported, warnings, tally}`, where each warning is a code object `{"code", args…}` (`report_id_assumed`; `facts_version_mismatch` with `got` and `expected`; `facts_version_missing`) rendered by the SPA like an error code; `422` if the JSON is missing (`analysis_no_json`) or invalid (`analysis_invalid`), `format_version` ≠ 2 (`analysis_format_version`; map-by-map draft plan, v1 is refused) or `report_id` of another report (`analysis_wrong_report`) (nothing is overwritten) |
 | `DELETE /api/scouting/{id}/analysis` 🔒 | removes the analysis |
 
 ## Control room, draft and lobby writes — 🔒 if `ADMIN_TOKEN` is set

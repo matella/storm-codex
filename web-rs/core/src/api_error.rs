@@ -68,6 +68,14 @@ pub const ERROR_KEYS: &[(&str, Key)] = &[
     ),
     ("empty_body", t_key("error.empty_body")),
     ("facts_pending", t_key("error.facts_pending")),
+    (
+        "facts_version_mismatch",
+        t_key("error.facts_version_mismatch"),
+    ),
+    (
+        "facts_version_missing",
+        t_key("error.facts_version_missing"),
+    ),
     ("folders_read_failed", t_key("error.folders_read_failed")),
     ("folders_save_failed", t_key("error.folders_save_failed")),
     (
@@ -142,6 +150,7 @@ pub const ERROR_KEYS: &[(&str, Key)] = &[
         "reference_sync_disabled",
         t_key("error.reference_sync_disabled"),
     ),
+    ("report_id_assumed", t_key("error.report_id_assumed")),
     ("same_player", t_key("error.same_player")),
     ("scale_mismatch", t_key("error.scale_mismatch")),
     ("series_active", t_key("error.series_active")),
@@ -212,15 +221,39 @@ pub fn error_text(code: &str, args: &[(&str, &str)]) -> String {
 /// every other top-level string or number field as an argument (`detail` excluded: it is untranslated
 /// diagnostic text); any other body is `error.http` with `status`.
 pub fn error_text_from_body(status: u16, body: &str) -> String {
+    error_parts_from_body(status, body).0
+}
+
+/// [`error_text_from_body`] plus the body's string `detail`, when it has one: untranslated diagnostic text,
+/// to show only as a secondary line under the translated text (never alone). A non-string `detail` is ignored.
+pub fn error_parts_from_body(status: u16, body: &str) -> (String, Option<String>) {
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(body) else {
-        return http_text(status);
+        return (http_text(status), None);
     };
     let Some(code) = map.get("error").and_then(Value::as_str) else {
-        return http_text(status);
+        return (http_text(status), None);
     };
+    let detail = map
+        .get("detail")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    (text_with_args(code, &map, "error"), detail)
+}
+
+/// Text of a notice `{"code": "...", arg...}` inside a successful body (the analysis import's warnings),
+/// rendered like an error; `None` when `code` is not a string.
+pub fn warning_text(warning: &Value) -> Option<String> {
+    let map = warning.as_object()?;
+    let code = map.get("code")?.as_str()?;
+    Some(text_with_args(code, map, "code"))
+}
+
+/// `error_text(code, args)` with every top-level string or number field except `code_key` and `detail` as an
+/// argument.
+fn text_with_args(code: &str, map: &serde_json::Map<String, Value>, code_key: &str) -> String {
     let values: Vec<(&str, String)> = map
         .iter()
-        .filter(|(k, _)| *k != "error" && *k != "detail")
+        .filter(|(k, _)| *k != code_key && *k != "detail")
         .filter_map(|(k, v)| match v {
             Value::String(s) => Some((k.as_str(), s.clone())),
             Value::Number(n) => Some((k.as_str(), n.to_string())),
@@ -301,6 +334,44 @@ mod tests {
         english();
         let text = error_text_from_body(400, r#"{"error":"too_many_folders","max":20}"#);
         assert!(text.contains("20"), "{text}");
+    }
+
+    #[test]
+    fn detail_is_returned_beside_the_text() {
+        english();
+        let (text, detail) = error_parts_from_body(
+            422,
+            r#"{"error":"analysis_invalid","detail":"missing field `claims` at line 1 column 300"}"#,
+        );
+        assert!(!text.contains("claims"), "{text}");
+        assert_eq!(
+            detail.as_deref(),
+            Some("missing field `claims` at line 1 column 300")
+        );
+    }
+
+    #[test]
+    fn absent_or_non_string_detail_is_none() {
+        english();
+        assert_eq!(error_parts_from_body(400, r#"{"error":"db"}"#).1, None);
+        assert_eq!(
+            error_parts_from_body(400, r#"{"error":"db","detail":{"a":1}}"#).1,
+            None
+        );
+        assert_eq!(error_parts_from_body(502, "<html>").1, None);
+    }
+
+    #[test]
+    fn warning_renders_with_its_arguments() {
+        english();
+        let w: Value =
+            serde_json::from_str(r#"{"code":"facts_version_mismatch","got":3,"expected":5}"#)
+                .unwrap();
+        let text = warning_text(&w).unwrap();
+        assert!(text.contains("v3") && text.contains("v5"), "{text}");
+        let w: Value = serde_json::from_str(r#"{"code":"report_id_assumed"}"#).unwrap();
+        assert!(!warning_text(&w).unwrap().contains("report_id_assumed"));
+        assert_eq!(warning_text(&Value::String("old prose".into())), None);
     }
 
     #[test]
