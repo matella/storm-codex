@@ -10,7 +10,7 @@ mod workspace;
 
 use leptos::{ev, prelude::*, wasm_bindgen::JsCast, web_sys};
 use storm_web_core::{
-    api_error::error_text,
+    api_error::{error_text, is_known_code},
     castctl::{
         obs_overlay_url, scene_from_search, scene_id, scene_label, tab_key_target, OBS_SKINS,
         SCENES,
@@ -247,7 +247,7 @@ pub fn Cast() -> impl IntoView {
                 <ObsSource />
                 {move || err.get().map(|e| {
                     let friendly = error_text(&e, &[]);
-                    let differs = friendly != e;
+                    let differs = is_known_code(&e);
                     view! {
                         <div class="cr-err" role="alert">
                             {friendly}{differs.then(|| view! { <span class="cr-note">{format!(" ({e})")}</span> })}

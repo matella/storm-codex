@@ -63,7 +63,7 @@
   "error.bad_pool": "Le pool de cartes n'est pas valide : 32 cartes au plus, de 64 caractères au plus.",
   "error.bad_session": "L'identifiant de session n'est pas valide.",
   "error.bad_session_header": "L'en-tête de session des données en direct n'est pas valide.",
-  "error.bad_side": "Côté inconnu : utilisez bleu ou rouge.",
+  "error.bad_side": "Côté inconnu : utilisez blue ou red.",
   "error.bad_stored_layout": "La disposition enregistrée est endommagée et ne peut pas être ouverte.",
   "error.bad_stream_header": "L'en-tête de flux des données en direct n'est pas valide.",
   "error.bad_target_team": "L'équipe ciblée n'est pas valide.",

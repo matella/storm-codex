@@ -170,6 +170,11 @@ pub const ERROR_KEYS: &[(&str, Key)] = &[
     ("xlsx", t_key("error.xlsx")),
 ];
 
+/// True when `code` has its own catalog entry in [`ERROR_KEYS`] (not a generic, prefixed or prose fallback).
+pub fn is_known_code(code: &str) -> bool {
+    ERROR_KEYS.binary_search_by(|(c, _)| (*c).cmp(code)).is_ok()
+}
+
 /// Same rule as the server's `api_error::is_code`: non-empty, every byte in `[a-z0-9_]`.
 fn is_code(s: &str) -> bool {
     !s.is_empty()
@@ -256,6 +261,32 @@ mod tests {
             error_text("from_the_future", &[]),
             "Something went wrong (from_the_future)"
         );
+    }
+
+    #[test]
+    fn only_catalogued_codes_are_known() {
+        assert!(is_known_code("not_in_pool"));
+        assert!(is_known_code("draft_complete"));
+        assert!(!is_known_code("from_the_future"));
+        assert!(!is_known_code("http_500"));
+        assert!(!is_known_code("not_imported_incomplete"));
+        assert!(!is_known_code("This map is not in the series pool."));
+    }
+
+    #[test]
+    fn draft_codes_render_as_text() {
+        english();
+        for code in [
+            "draft_complete",
+            "nothing_to_undo",
+            "no_game",
+            "hero_unavailable",
+            "pool",
+            "io",
+        ] {
+            let text = error_text(code, &[]);
+            assert!(!text.contains(code), "{code}: {text}");
+        }
     }
 
     #[test]

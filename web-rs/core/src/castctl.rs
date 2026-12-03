@@ -302,15 +302,10 @@ pub fn seconds_left(next_at_ms: Option<f64>, now_ms: f64) -> i64 {
     next_at_ms.map_or(0, |n| ((n - now_ms) / 1000.0).ceil().max(0.0) as i64)
 }
 
-/// Readable message of a replay-load error code.
-pub fn load_error_message(code: Option<&str>) -> &'static str {
-    match code {
-        Some("not_custom") => "not a custom game — only custom games are accepted",
-        Some("no_draft") => "no draft found in this replay",
-        Some("parse_failed") => "replay could not be read",
-        Some("empty_body") => "empty file",
-        _ => "upload failed",
-    }
+/// Line shown for a draft replay the server refused: the file name, then the error in the UI language
+/// (`api_error::error_text`; a transport error is prose and is shown as written).
+pub fn load_error_line(file: &str, code: &str) -> String {
+    format!("{file} — {}", crate::api_error::error_text(code, &[]))
 }
 
 pub const OBS_SKINS: [&str; 4] = ["nexus", "glass", "tactical", "mono"];
@@ -406,6 +401,28 @@ mod tests {
         assert_eq!(phase_label(&ph[1]), "ban ×2");
         assert_eq!(current_phase(&ph, 2), Some(1));
         assert_eq!(current_phase(&ph, 4), None);
+    }
+
+    #[test]
+    fn a_refused_draft_replay_names_the_file_and_the_translated_error() {
+        crate::i18n::set_active(crate::i18n::Locale::En, None);
+        assert_eq!(
+            load_error_line("a.StormReplay", "no_draft"),
+            "a.StormReplay — No draft was found in this replay."
+        );
+        assert_eq!(
+            load_error_line("a.StormReplay", "not_custom"),
+            "a.StormReplay — Only Custom games can be read from a replay."
+        );
+        assert_eq!(
+            load_error_line("b.StormReplay", "http_413"),
+            "b.StormReplay — Request failed (HTTP 413)"
+        );
+        // A transport error is prose: shown as written.
+        assert_eq!(
+            load_error_line("c.StormReplay", "Failed to fetch"),
+            "c.StormReplay — Failed to fetch"
+        );
     }
 
     #[test]
