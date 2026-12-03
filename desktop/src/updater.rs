@@ -109,6 +109,8 @@ pub enum InstallOutcome {
     Installed,
     /// Refused before anything was stopped.
     Refused(Refused),
+    /// Shutdown could not be confirmed and the installer was not started.
+    StopFailed(String),
     /// The stack was stopped, then the install failed: the app cannot go on as it is.
     Failed(String),
 }
@@ -249,7 +251,7 @@ impl<U: UpdateSource> Updater<U> {
             }
         };
         if let Err(e) = stop_stack() {
-            return InstallOutcome::Failed(format!(
+            return InstallOutcome::StopFailed(format!(
                 "could not stop the database and server before installing {version}: {e}"
             ));
         }
@@ -694,7 +696,7 @@ mod tests {
         updater.tick(&no_log).expect("tick");
         assert!(matches!(
             updater.install(|| Err("Postgres did not stop".into())),
-            InstallOutcome::Failed(m) if m.contains("Postgres did not stop")
+            InstallOutcome::StopFailed(m) if m.contains("Postgres did not stop")
         ));
         assert!(!calls
             .lock()

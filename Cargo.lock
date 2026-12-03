@@ -2092,6 +2092,7 @@ version = "0.1.0"
 dependencies = [
  "fs4",
  "getrandom 0.4.3",
+ "libc",
  "sysinfo",
  "tempfile",
  "thiserror",

@@ -95,6 +95,8 @@ mod imp {
             WM_ENDSESSION => {
                 if let Some(shell) = SHELL.get() {
                     if wparam != 0 {
+                        shell.life.set_session_ending(true);
+                        shell.life.request_stop();
                         // Returns only once the stack is stopped, even if another thread runs
                         // the stop.
                         crate::stop_stack(shell, "Windows session end", StopBudget::SessionEnd);
