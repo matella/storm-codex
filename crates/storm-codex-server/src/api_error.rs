@@ -141,6 +141,7 @@ mod tests {
         "overlay_layout.rs",
         "players/api.rs",
         "rank.rs",
+        "read.rs",
         "read/chat.rs",
         "refdata/mod.rs",
         "scouting/api.rs",
@@ -155,6 +156,73 @@ mod tests {
                 line.match_indices(key)
                     .any(|(i, _)| line[i + key.len()..].trim_start().starts_with(':'))
             })
+    }
+
+    /// Hand-built error keys outside test code, as `(line number, trimmed line)`.
+    ///
+    /// Test code is skipped structurally: `#[cfg(test)]` on an out-of-line
+    /// `mod name;` skips nothing, on an item with a body it skips exactly that
+    /// item (by brace depth). Comment lines are never hits. Braces inside
+    /// string literals are not understood, which is fine for this codebase.
+    fn scan_text(text: &str) -> Vec<(usize, String)> {
+        let mut hits = Vec::new();
+        let mut pending_cfg_test = false;
+        let mut depth = 0usize; // > 0 while inside a skipped test item
+        for (i, line) in text.lines().enumerate() {
+            let t = line.trim();
+            if depth > 0 {
+                depth += line.matches('{').count();
+                depth = depth.saturating_sub(line.matches('}').count());
+                continue;
+            }
+            if t.starts_with("#[cfg(test)]") {
+                pending_cfg_test = true;
+                continue;
+            }
+            if pending_cfg_test {
+                if t.starts_with("#[") {
+                    continue;
+                }
+                pending_cfg_test = false;
+                if t.contains('{') {
+                    depth = line.matches('{').count();
+                    depth = depth.saturating_sub(line.matches('}').count());
+                    continue;
+                }
+                if t.ends_with(';') {
+                    // Out-of-line `mod name;` (or a one-line test item): the
+                    // attribute covers nothing scannable here.
+                    continue;
+                }
+            }
+            if t.starts_with("//") {
+                continue;
+            }
+            if has_hand_built_key(line) {
+                hits.push((i + 1, t.to_string()));
+            }
+        }
+        hits
+    }
+
+    #[test]
+    fn scan_reports_code_after_out_of_line_test_mod() {
+        let src = "#[cfg(test)]\nmod tests;\nfn f() { json!({\"error\": \"db\"}); }\n";
+        assert_eq!(scan_text(src).len(), 1);
+    }
+
+    #[test]
+    fn scan_skips_inline_test_mod_only() {
+        let src = "#[cfg(test)]\n#[allow(clippy::unwrap_used)]\nmod tests {\n    fn t() {\n        json!({\"error\": \"x\"});\n    }\n}\nfn f() { json!({\"error\": \"db\"}); }\n";
+        let hits = scan_text(src);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].0, 8);
+    }
+
+    #[test]
+    fn scan_ignores_comment_lines() {
+        let src = "/// 409 {\"error\": code}\n// {\"error\": \"db\"}\n";
+        assert!(scan_text(src).is_empty());
     }
 
     fn rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -191,15 +259,10 @@ mod tests {
                 continue;
             }
             let text = std::fs::read_to_string(path).expect("read source");
-            let mut file_hits = Vec::new();
-            for (i, line) in text.lines().enumerate() {
-                if line.contains("#[cfg(test)]") {
-                    break;
-                }
-                if has_hand_built_key(line) {
-                    file_hits.push(format!("{rel}:{}: {}", i + 1, line.trim()));
-                }
-            }
+            let file_hits: Vec<String> = scan_text(&text)
+                .into_iter()
+                .map(|(n, l)| format!("{rel}:{n}: {l}"))
+                .collect();
             if NOT_YET_CONVERTED.contains(&rel.as_str()) {
                 if file_hits.is_empty() {
                     stale.push(rel);
