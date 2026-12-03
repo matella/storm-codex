@@ -15,7 +15,6 @@
  Done
  L
  No cached version yet.
- Recording…
  Rejected replays were not imported, and some other replays failed to import.
  Rejected replays were not imported.
  Some replays failed to import.
@@ -280,6 +279,8 @@ CAMERA
 CAPTAIN
 CAST 
 CC s
+Checking for updates…
+Checking game data…
 CODEX
 CONTROL ROOM
 CSV ↓
@@ -302,8 +303,6 @@ Chat
 Chat 
 Check for updates
 Check your connection to Storm Codex and try again.
-Checking for reference updates…
-Checking…
 Choose grouping…
 Clean win. {h} did the job.
 Clear
@@ -557,6 +556,7 @@ L
 LAST SESSION
 LEVEL {}
 LLM pack to copy (Markdown) or download (.md / .xlsx) for ChatGPT, Claude or a local model.
+Loading team fights…
 LOSS
 LOST
 LOW
@@ -596,7 +596,6 @@ Load more
 Load replay
 Loading layouts…
 Loading layout…
-Loading…
 Losses
 Lvl
 L{}
@@ -787,6 +786,7 @@ PB
 PICK
 PLAYING
 POST
+Preparing match image…
 PUT
 Pas cette fois — mais la nuit est jeune.
 Paste the LLM's whole reply (the JSON block can be surrounded by text), or load it from a file.
@@ -841,8 +841,12 @@ Queue
 Queue · series ({})
 Quick Match
 Quiet moment
+Reading import status…
+Recording the replay clip…
 RED
+Refreshing…
 REPORT #{} · CREATED {}
+Restarting to update…
 REWORK
 Raw decoded dump
 Re-process stale parser_version ›
@@ -898,7 +902,6 @@ Rescan now
 Reset
 Resize
 Restart to update
-Restarting…
 Result
 Result unavailable
 Retry
@@ -908,6 +911,8 @@ Rich filters + text search + persistent filters on Matches.
 Role of their first pick · first pick {}
 Roster
 Rough night
+Searching match chat…
+Searching players…
 SELECT
 SIEGE
 SIEGE DAMAGE
@@ -925,7 +930,6 @@ Save roster
 Save teams
 Saved
 Saved layouts
-Saving…
 Scanned folders — found automatically or under your extra folders
 Scene (selects the working tab; the button puts it on air)
 Score
@@ -947,7 +951,6 @@ Search the chat
 Search the chat of every game
 Search the chat of every game…
 Search too short.
-Searching…
 Section
 See games ›
 Select a saved layout
@@ -1131,6 +1134,7 @@ Trop de morts, monsieur. On respire au prochain.
 Type at least {MIN_CHARS} characters.
 UD
 UPDATE
+Uploading replay…
 US
 Unable to load layout
 Unable to load manual sessions.
@@ -1167,11 +1171,11 @@ Voice of the post-game line on the "/queue" OBS source ("/widget" is unaffected,
 Volskaya Foundry
 W
 W+L
+Waiting for the live preview…
 WIN
 WON
 Waiting for a game.
 Waiting for a reference download.
-Waiting for live preview…
 Warcraft
 Warhead Junction
 We ban
@@ -1201,7 +1205,6 @@ With & against
 With {}
 Within 30 s
 Won
-Working…
 Worst
 Worst game
 W{c}
@@ -1627,7 +1630,6 @@ import cancelled
 import_data
 imported
 imported{}
-importing…
 incomplete
 increase
 index
@@ -1682,7 +1684,6 @@ live.updated
 lk
 load
 loading
-loading fights…
 loading…
 lobby
 lobby.detected
@@ -1977,7 +1978,6 @@ search failed — the player stays {}
 search it, or click a player to read only them
 search map…
 search the chat
-searching…
 sec-bm
 sec-board
 sec-camps

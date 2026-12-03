@@ -566,7 +566,8 @@ mark with an accessible status and a skeleton matching the pending content. The 
 mounted, usable results stay visible during same-view refreshes, and appended pages reserve
 row space. Imports report real progress. Actions show activity where they started. A CSS
 delay suppresses visual activity on fast reads. Reduced motion preserves the static shapes
-and labels. Search, no results, errors and idle live feeds remain distinct.
+and labels. Search, no results, errors and idle live feeds remain distinct. The prose
+baseline tracks the scoped catalog labels that replace the previous generic loading messages.
 
 OBS builder activity stays in the operator interface. The branded waiting mark is an
 explicit choice for on-air use through the separate `/v2/overlay/custom?scene=waiting` browser
