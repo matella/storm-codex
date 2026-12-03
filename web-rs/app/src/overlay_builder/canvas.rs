@@ -141,7 +141,11 @@ fn PreviewFrame(
         <iframe node_ref=frame src=format!("{}?preview=1", app_href(CUSTOM))
             title="Live overlay preview" aria-hidden="true" tabindex="-1" />
         <span class="ob-preview-status" role="status" hidden=settled>
-            {move || if failed() { "Could not update live preview." } else { "Waiting for live preview…" }}
+            {move || if failed() {
+                "Could not update live preview.".into_any()
+            } else {
+                view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.preview") /> }.into_any()
+            }}
         </span>
     }
 }

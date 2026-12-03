@@ -1,6 +1,7 @@
 //! Heroes: the hero wall over the filtered set: portrait, games, win rate (coloured gauge).
 //! Port of `web/src/pages/Heroes.tsx`.
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use storm_web_core::{
     aggregates::{
@@ -66,7 +67,7 @@ pub fn Heroes() -> impl IntoView {
 
             <section class="ds-sec" style="margin-top: 26px">
                 {move || match data.get() {
-                    None => view! { <div class="ds-empty">"loading…"</div> }.into_any(),
+                    None => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.heroes") shape=Shape::Cards /> }.into_any(),
                     Some(Err(_)) => ().into_any(),
                     Some(Ok(d)) => {
                         let rows = dim.with(|dm| hero_rows(&d, dm, &role.get(), sort.get()));

@@ -1,6 +1,7 @@
 //! Matches: the filterable archive. Filters live in the URL, so they survive the back button.
 //! Port of `web/src/pages/Matches.tsx` (logic in `core::dashboard`).
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::{
     hooks::{use_location, use_navigate},
@@ -106,6 +107,8 @@ pub fn Matches() -> impl IntoView {
         )
     });
     let paging = RwSignal::new(ArchivePages::default());
+    let result_url = StoredValue::new(String::new());
+    let retained = RwSignal::new(None::<(String, Vec<MatchSummary>, u64)>);
     let request_page = move |(epoch, url): (u64, String)| {
         let request = paging
             .try_update(|p| (p.generation == epoch).then(|| p.start()).flatten())
@@ -122,13 +125,27 @@ pub fn Matches() -> impl IntoView {
                     });
                 // Compare the live generation, not just the last completed page or scheduled reset.
                 if generation.try_with_untracked(|(current, _)| *current == epoch) == Some(true) {
+                    let complete = result.is_ok() && request.offset == 0;
                     paging.update(|p| p.finish(epoch, request, result));
+                    if complete {
+                        retained.set(None);
+                    }
                 }
             });
         }
     };
     Effect::new(move |_| {
         let key = generation.get();
+        if result_url.with_value(|url| url == &key.1) {
+            if let Some(snapshot) = paging
+                .with_untracked(|p| p.total.map(|total| (key.1.clone(), p.rows.clone(), total)))
+            {
+                retained.set(Some(snapshot));
+            }
+        } else {
+            retained.set(None);
+        }
+        result_url.set_value(key.1.clone());
         paging.set(ArchivePages::new(key.0));
         request_page(key);
     });
@@ -139,9 +156,26 @@ pub fn Matches() -> impl IntoView {
             .then(|| paging.with(|p| p.issue.clone()))
             .flatten()
     };
-    let loading = move || total().is_none() && issue().is_none();
+    let refreshing = move || {
+        generation.with(|(_, url)| {
+            retained.with(|old| old.as_ref().is_some_and(|(key, _, _)| key == url))
+                || (result_url.with_value(|key| key == url)
+                    && !current()
+                    && paging.with(|p| p.total.is_some()))
+        })
+    };
+    let loading = move || total().is_none() && issue().is_none() && !refreshing();
     let list = move || {
-        if current() {
+        if total().is_some() {
+            paging.with(|p| p.rows.clone())
+        } else if refreshing() {
+            retained.with(|old| {
+                old.as_ref().map_or_else(
+                    || paging.with(|p| p.rows.clone()),
+                    |(_, rows, _)| rows.clone(),
+                )
+            })
+        } else if result_url.with_value(|url| generation.with(|(_, next)| url == next)) {
             paging.with(|p| p.rows.clone())
         } else {
             Vec::new()
@@ -208,12 +242,14 @@ pub fn Matches() -> impl IntoView {
                 <div class="ds-subtitle" style="cursor: default">
                     {move || {
                         if loading() {
-                            return "loading…".into_any();
+                            return storm_web_core::i18n::t("loading.archive").into_any();
                         }
                         let l = list();
                         let known: Vec<bool> = l.iter().filter_map(|m| archive_player(m).and_then(|p| p.win)).collect();
                         let w = known.iter().filter(|x| **x).count();
-                        let n = total().map_or(l.len(), |t| t as usize);
+                        let n = total().or_else(|| refreshing().then(|| {
+                            retained.with(|old| old.as_ref().map(|(_, _, total)| *total))
+                        }).flatten()).map_or(l.len(), |t| t as usize);
                         view! {
                             {format!("{n} game{}{}", if n == 1 { "" } else { "s" }, if l.len() < n { format!(" (showing {})", l.len()) } else { String::new() })}
                             {(!known.is_empty()).then(|| view! {
@@ -352,7 +388,10 @@ pub fn Matches() -> impl IntoView {
             </header>
 
             <section class="ds-sec" style="margin-top: 26px">
-                {move || loading().then(|| view! { <div class="ds-empty">"loading…"</div> })}
+                {move || (refreshing() && issue().is_none()).then(|| view! {
+                    <div class="ds-loading" role="status"><crate::loading::ActivityText label=storm_web_core::i18n::t("loading.refresh") /></div>
+                })}
+                {move || loading().then(|| view! { <LoadingBlock label=storm_web_core::i18n::t("loading.archive") shape=Shape::List /> })}
                 {move || (total() == Some(0) && issue().is_none()).then(|| view! { <div class="ds-empty">"No match for this filter."</div> })}
                 <div class="ds-mlist">
                     {move || {
@@ -386,6 +425,9 @@ pub fn Matches() -> impl IntoView {
                         }).collect_view()
                     }}
                 </div>
+                {move || (more_busy() && total().is_some()).then(|| view! {
+                    <LoadingBlock label=storm_web_core::i18n::t("loading.more") shape=Shape::List rows=2 indicator=false />
+                })}
                 {move || issue().map(|issue| {
                     let (message, action, restart) = match issue {
                         PageIssue::Failed(e) => (match e.as_str() {
@@ -406,7 +448,8 @@ pub fn Matches() -> impl IntoView {
                 <Show when=move || has_more() && !matches!(issue(), Some(PageIssue::Failed(_)))>
                     <div style="display: flex; justify-content: center; margin-top: 14px">
                         <button type="button" class="ds-btn" disabled=more_busy on:click=move |_| load_more()>
-                            {move || if more_busy() { "loading…" } else { "Load more" }}
+                            {move || more_busy().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.more") /> })}
+                            {move || (!more_busy()).then_some("Load more")}
                         </button>
                     </div>
                 </Show>

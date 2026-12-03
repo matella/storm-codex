@@ -170,6 +170,9 @@ is **rebuildable from the raw archive** (re-upload / reprocess). Keep the raw ar
 
 ## Standalone desktop app
 
+The offline startup window and web app use the same Nexus D activity CSS. Replay
+import progress is reported after the app mounts using the existing job status.
+
 Design: `docs/specs/2026-11-12-standalone-installer-design.md`. The Windows app bundles its own
 Postgres; the supervisor crate `crates/storm-codex-supervisor` drives it.
 

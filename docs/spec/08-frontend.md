@@ -559,6 +559,19 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   the `fonts/` subdirectory copied by Trunk's `copy-dir`, so they are outside the size gate (only the CSS rules count, a few
   hundred bytes). That loop must stay top-level-only.
 
+## Loading feedback
+
+The approved [Nexus loading design](../specs/2026-12-03-nexus-loading-design.md) uses the D
+mark with an accessible status and a skeleton matching the pending content. The shell stays
+mounted, usable results stay visible during same-view refreshes, and appended pages reserve
+row space. Imports report real progress. Actions show activity where they started. A CSS
+delay suppresses visual activity on fast reads. Reduced motion preserves the static shapes
+and labels. Search, no results, errors and idle live feeds remain distinct.
+
+OBS builder activity stays in the operator interface. The branded waiting mark is an
+explicit choice for on-air use through the separate `/v2/overlay/custom?scene=waiting` browser
+source. Existing live sources keep their current output and refresh semantics.
+
 ## Loading (bundles)
 
 One wasm bundle per page family (`overlay`, `sources`, `app`): an OBS source only loads the bundle of its family, and the app is one

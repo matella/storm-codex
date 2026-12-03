@@ -2,6 +2,7 @@
 //! linking to the match page anchored on that message. `?q=` lives in the URL so the back button
 //! and a shared link both work. Pure logic and wire types in `core/chatsearch.rs`.
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use leptos_router::{
     hooks::{use_location, use_navigate},
@@ -196,7 +197,7 @@ pub fn Chat() -> impl IntoView {
                     return view! { <div class="ds-empty" style="margin-top: 18px">{why}</div> }.into_any();
                 }
                 let Some((hits, total)) = found.get() else {
-                    return view! { <div class="ds-empty" style="margin-top: 18px">"Searching…"</div> }.into_any();
+                    return view! { <LoadingBlock label=storm_web_core::i18n::t("loading.chat") shape=Shape::List /> }.into_any();
                 };
                 if hits.is_empty() {
                     return view! { <div class="ds-empty" style="margin-top: 18px">"Nobody ever said that in your games."</div> }.into_any();

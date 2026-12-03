@@ -16,6 +16,8 @@
     <link data-trunk rel="css" href="fonts.css" />
     <link data-trunk rel="css" href="theme.css" />
     <link data-trunk rel="css" href="ds.css" />
+    <link data-trunk rel="css" href="../../desktop/ui/activity.css" />
+    <link data-trunk rel="css" href="loading.css" />
     <link data-trunk rel="css" href="cast.css" />
     <link data-trunk rel="css" href="overlay-builder.css" />
     <link data-trunk rel="copy-dir" href="fonts" />
@@ -25,6 +27,10 @@
           data-wasm-opt-params="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue" />
   </head>
   <body>
+    <div id="nc-startup" class="activity-startup activity-web-startup">
+      <span class="activity-mark working" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <strong>Storm Codex</strong>
+    </div>
     <div id="root"></div>
   </body>
 </html>

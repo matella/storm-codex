@@ -2265,3 +2265,15 @@ full parity · no pre-game · no data migration (backfill + manual recreation)
   (2,652 local replays, reproducible corpus via `spike/sample_corpus.ps1`).
 - Creation of the public GitHub repos (storm-replay/storm-stats) at milestone 6 — until then,
   everything lives in this repo.
+
+## Nexus loading states (2026-12-03)
+
+The approved [loading design](specs/2026-12-03-nexus-loading-design.md) uses the D mark
+throughout startup, replay reads, scouting, export, desktop tasks and the OBS editor.
+Archive keeps its current rows during same-query refreshes and adds placeholders for
+pagination. An optional waiting scene is available at `/overlay/custom?scene=waiting`.
+
+The browser regression uses a real development server seeded with public replay
+fixtures. It covers slow reads, pagination, refresh, failure and retry, empty results,
+Replay 2D, French copy, reduced motion and the opt-in OBS source. The dedicated
+first-run wizard remains coordinated with the internationalisation roadmap.

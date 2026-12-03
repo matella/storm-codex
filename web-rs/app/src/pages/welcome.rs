@@ -62,7 +62,14 @@ fn Body() -> impl IntoView {
     view! {
         <div class="ds-panel">
             <p class=move || if phase.get() == Some(Phase::Error) { "wmsg bad" } else { "wmsg" }>
-                {move || read(status, phase_message)}
+                <span class="ds-activity" role="status">
+                    {move || matches!(phase.get(), Some(Phase::Seeding | Phase::Importing))
+                        .then(|| view! { <crate::loading::ActivityMark /> })}
+                    {move || status.with(|s| s.as_ref().is_some_and(|s|
+                        s.phase == Phase::Ready && s.done > 0 && s.failed.is_empty()))
+                        .then(|| view! { <crate::loading::ActivityMark complete=true /> })}
+                    {move || read(status, phase_message)}
+                </span>
             </p>
             {move || status.get().as_ref().and_then(reprocess_message).map(|m| view! { <p class="wmsg">{m}</p> })}
             <div style:display=move || if matches!(phase.get(), Some(Phase::NoFolders | Phase::Error)) { "none" } else { "block" }>
@@ -164,7 +171,7 @@ pub fn Welcome() -> impl IntoView {
             </header>
             <section class="ds-sec" style="margin-top: 34px">
                 <Show when=move || !ctx.known.get()>
-                    <div class="sa-none">"Loading…"</div>
+                    <div class="sa-none" role="status"><crate::loading::ActivityText label=storm_web_core::i18n::t("loading.starting") /></div>
                 </Show>
                 <Show when=move || ctx.known.get() && !present.get()>
                     <div class="sa-none">"The import screen is only available in the Storm Codex desktop app."</div>

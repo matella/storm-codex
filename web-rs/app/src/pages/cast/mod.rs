@@ -8,6 +8,7 @@ mod pool;
 mod rail;
 mod workspace;
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::{ev, prelude::*, wasm_bindgen::JsCast, web_sys};
 use storm_web_core::{
     api_error::{error_text, is_known_code},
@@ -227,7 +228,7 @@ pub fn Cast() -> impl IntoView {
                     view! { <div class="empty">{format!("cast state unavailable: {e}")}</div> }
                         .into_any()
                 }
-                _ => view! { <div class="empty">"loading…"</div> }.into_any(),
+                _ => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.cast") shape=Shape::Cards /> }.into_any(),
             };
         }
         view! {

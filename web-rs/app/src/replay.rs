@@ -421,7 +421,7 @@ pub fn Replay2D(
 
     move || {
         match model.get() {
-        None => view! { <div class="empty">"loading…"</div> }.into_any(),
+        None => view! { <crate::loading::LoadingBlock label=storm_web_core::i18n::t("loading.replay") shape=crate::loading::Shape::Replay /> }.into_any(),
         Some(Err(_)) => view! { <div class="empty">"replay unavailable"</div> }.into_any(),
         Some(Ok(data)) => {
             view! { <Viewer id=id.clone() data=Arc::new(data) match_data=match_data settings=settings talents=talents dim=dim seek=seek /> }.into_any()
@@ -1034,7 +1034,7 @@ fn Viewer(
                     title=if clip::supported() { None } else { Some("Clip export isn't supported in this browser (missing MediaRecorder / captureStream)") }>"Export clip"</button>
                 {move || recording.get().then(|| view! {
                     <span role="status" aria-label="Recording clip" style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: #e5484d">
-                        <span aria-hidden="true">"●"</span>" Recording…"
+                        <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.clip") />
                     </span>
                 })}
             </div>

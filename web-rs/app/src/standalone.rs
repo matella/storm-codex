@@ -472,9 +472,12 @@ fn Backup() -> impl IntoView {
     let label = move |action: BackupAction, idle: &'static str| {
         move || {
             if busy.get() == Some(action) {
-                action.busy_label()
+                match action {
+                    BackupAction::Export => storm_web_core::i18n::t("loading.backup"),
+                    BackupAction::Import => storm_web_core::i18n::t("loading.restore"),
+                }
             } else {
-                idle
+                idle.to_string()
             }
         }
     };
@@ -483,9 +486,9 @@ fn Backup() -> impl IntoView {
             <div class="ds-label" style="margin-top: 18px">"Backup"</div>
             <div class="sa-row">
                 <button class="ds-btn" disabled=move || busy.get().is_some()
-                    on:click=move |_| run(BackupAction::Export)>{label(BackupAction::Export, "Export my data")}</button>
+                    on:click=move |_| run(BackupAction::Export)>{move || (busy.get()==Some(BackupAction::Export)).then(|| view! { <crate::loading::ActivityMark /> })}{label(BackupAction::Export, "Export my data")}</button>
                 <button class="ds-btn" disabled=move || busy.get().is_some()
-                    on:click=move |_| run(BackupAction::Import)>{label(BackupAction::Import, "Import a backup")}</button>
+                    on:click=move |_| run(BackupAction::Import)>{move || (busy.get()==Some(BackupAction::Import)).then(|| view! { <crate::loading::ActivityMark /> })}{label(BackupAction::Import, "Import a backup")}</button>
                 {move || outcome.get().map(|o| {
                     let class = match o {
                         BackupOutcome::Done(_) => "sa-ok",
@@ -575,7 +578,8 @@ pub fn UpdateBanner() -> impl IntoView {
                     <span class="mono">"Storm Codex "{l}</span>
                 })}
                 <button class="ds-btn small" disabled=move || checking.get() on:click=check_now>
-                    {move || if checking.get() { "Checking…" } else { "Check for updates" }}
+                    {move || checking.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.updates") /> })}
+                    {move || (!checking.get()).then_some("Check for updates")}
                 </button>
                 {move || check_message.get().map(|m| view! { <span class="sa-none">{m}</span> })}
                 {move || failure.get().map(|m| view! { <span class="sa-err">{m}</span> })}
@@ -588,7 +592,8 @@ pub fn UpdateBanner() -> impl IntoView {
                     None => "A new version of Storm Codex is ready to install.".to_string(),
                 }}</span>
                 <button class="ds-btn primary small" disabled=move || busy.get() on:click=install>
-                    {move || if busy.get() { "Restarting…" } else { "Restart to update" }}
+                    {move || busy.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.restart") /> })}
+                    {move || (!busy.get()).then_some("Restart to update")}
                 </button>
                 {move || update.with(|u| u.notes.is_some()).then(|| view! {
                     <button class="ds-btn small" aria-expanded=move || show_notes.get().to_string()

@@ -1,0 +1,60 @@
+/* Shared by the offline startup window, the app, and the opt-in OBS waiting source. */
+.activity-mark {
+  display: inline-block;
+  width: var(--activity-size, 1.1em);
+  height: var(--activity-size, 1.1em);
+  flex: none;
+  position: relative;
+  color: #afa9ec;
+}
+.activity-mark i {
+  position: absolute;
+  inset: 0;
+}
+.activity-mark i:nth-child(2) { rotate: 90deg; }
+.activity-mark i:nth-child(3) { rotate: 180deg; }
+.activity-mark i:nth-child(4) { rotate: 270deg; }
+.activity-mark i::before {
+  content: "";
+  display: block;
+  width: 45%;
+  height: 45%;
+  background: currentColor;
+  clip-path: polygon(0 0, 64% 0, 100% 38%, 100% 45%, 45% 45%, 45% 100%, 33% 100%, 0 64%);
+}
+.activity-mark.working i::before { animation: activity-corner 1.4s ease-in-out 180ms infinite; }
+.activity-mark.working i:nth-child(2)::before { animation-delay: 255ms; }
+.activity-mark.working i:nth-child(3)::before { animation-delay: 330ms; }
+.activity-mark.working i:nth-child(4)::before { animation-delay: 405ms; }
+.activity-mark.complete::after {
+  content: "";
+  position: absolute;
+  inset: 41%;
+  border-radius: 50%;
+  background: var(--gold, #fac775);
+}
+@keyframes activity-corner {
+  0%, 100% { transform: none; opacity: 1; }
+  50% { transform: translate(-11%, -11%); opacity: .7; }
+}
+.activity-startup {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: .75rem;
+  background: #0b0d15;
+  color: #f2f0ff;
+  font: 15px/1.5 system-ui, sans-serif;
+  text-align: center;
+  --activity-size: 2.8rem;
+}
+.activity-web-startup { animation: activity-reveal 0s 180ms both; }
+@keyframes activity-reveal {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-mark.working i::before { animation: none; }
+}

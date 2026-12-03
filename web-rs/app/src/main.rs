@@ -5,6 +5,7 @@ mod card;
 mod clip;
 mod export;
 mod layout;
+mod loading;
 mod matchui;
 mod overlay_builder;
 mod pages;
@@ -113,6 +114,9 @@ fn main() {
             // Screen readers, translation offers and spellcheck read `<html lang>`. Set once: a language change reloads.
             if let Some(el) = leptos::prelude::document().document_element() {
                 let _ = el.set_attribute("lang", in_force.bcp47());
+            }
+            if let Some(startup) = leptos::prelude::document().get_element_by_id("nc-startup") {
+                startup.remove();
             }
             mount_to(root, App).forget();
         });

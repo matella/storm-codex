@@ -2,6 +2,7 @@
 //! player's own baseline (`GET /api/sessions/{id}`, spec `docs/specs/2026-11-19-session-review.md`), its games,
 //! then the recent form (logic in `core::dashboard` and `core::review`).
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::hooks::use_location;
 use serde_json::{json, Value};
@@ -72,7 +73,7 @@ pub fn Session() -> impl IntoView {
                 let account = account.get();
                 match (chosen.get(), latest_id.get()) {
                     (Some(id), _) | (None, Some(Ok(Some(id)))) => view! { <SessionView id=id account=account /> }.into_any(),
-                    (None, None) => view! { <div class="ds-empty" style="margin-top: 24px">"loading…"</div> }.into_any(),
+                    (None, None) => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.session") shape=Shape::Cards /> }.into_any(),
                     (None, Some(Ok(None))) if account.is_some() => view! { <div class="ds-empty">"No sessions for this account."</div> }.into_any(),
                     (None, Some(Ok(None))) => view! { <NoSession /> }.into_any(),
                     (None, Some(Err(_))) => view! { <SessionLoadError /> }.into_any(),
@@ -219,7 +220,7 @@ fn SessionView(id: i64, account: Option<String>) -> impl IntoView {
     });
     move || {
         let Some(res) = review.get() else {
-            return view! { <div class="ds-empty" style="margin-top: 24px">"loading…"</div> }
+            return view! { <LoadingBlock label=storm_web_core::i18n::t("loading.session") shape=Shape::Cards /> }
                 .into_any();
         };
         let latest = account_api("/".into(), account.as_deref());

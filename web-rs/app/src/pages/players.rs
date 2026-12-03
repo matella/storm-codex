@@ -174,15 +174,16 @@ pub fn Players() -> impl IntoView {
                 if failed.get() {
                     return view! { <div class="ds-empty" style="margin-top: 18px">"Search failed. Try again."</div> }.into_any();
                 }
-                let data = hits.get();
-                let list = data.clone().unwrap_or_default();
+                let Some(list) = hits.get() else {
+                    return view! { <crate::loading::LoadingBlock label=storm_web_core::i18n::t("loading.players") shape=crate::loading::Shape::List /> }.into_any();
+                };
                 let t = term.get();
                 view! {
                     <span class="ds-label" style="margin-top: 16px">
-                        {if data.is_none() { "searching…".to_string() } else { format!("{} player{} found", list.len(), if list.len() == 1 { "" } else { "s" }) }}
+                        {format!("{} player{} found", list.len(), if list.len() == 1 { "" } else { "s" })}
                     </span>
                     {list.iter().cloned().map(|h| view! { <HitRow h=h q=t.clone() /> }).collect_view()}
-                    {(data.is_some() && list.is_empty()).then(|| view! { <div class="ds-empty" style="margin-top: 10px">{format!("No player matches “{t}”.")}</div> })}
+                    {(list.is_empty()).then(|| view! { <div class="ds-empty" style="margin-top: 10px">{format!("No player matches “{t}”.")}</div> })}
                 }.into_any()
             }}
         </div>

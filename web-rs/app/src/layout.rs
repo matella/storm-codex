@@ -306,7 +306,7 @@ pub fn Layout() -> impl IntoView {
         <div class="ds-app" node_ref=root_ref>
             <a class="ds-skip" href="#main">"Skip to content"</a>
             <header class="ds-top">
-                <Link to="/" class="ds-brand">"STORM "<b>"CODEX"</b></Link>
+                <Link to="/" class="ds-brand"><crate::loading::ActivityMark working=false />"STORM "<b>"CODEX"</b></Link>
                 <nav class="ds-topnav" aria-label="Main">
                     {NAV
                         .iter()
@@ -363,6 +363,7 @@ pub fn Layout() -> impl IntoView {
 #[component]
 fn LangChip() -> impl IntoView {
     let blocked = RwSignal::new(false);
+    let switching = RwSignal::new(false);
     // What the user asked for, read once at startup: the stored choice and the `?lang=` override.
     let search = web_sys::window()
         .and_then(|w| w.location().search().ok())
@@ -382,10 +383,14 @@ fn LangChip() -> impl IntoView {
                     let loc = w.location();
                     let cleaned = loc.href().ok().and_then(|h| i18n::href_without_lang(&h));
                     // `replace`, not `assign`: the overridden URL must not linger in history.
-                    let _ = match cleaned {
+                    switching.set(true);
+                    let result = match cleaned {
                         Some(url) => loc.replace(&url),
                         None => loc.reload(),
                     };
+                    if result.is_err() {
+                        switching.set(false);
+                    }
                 }
             }
             SwitchOutcome::Blocked => blocked.set(true),
@@ -425,6 +430,7 @@ fn LangChip() -> impl IntoView {
             // Visible text (not `title`), so touch and keyboard users see it too; styled only when non-empty.
             <span class="ds-lang-note" role="status" aria-live="polite">{notice}</span>
         </span>
+        {move || switching.get().then(|| view! { <crate::loading::ActivityMark /> })}
     }
 }
 

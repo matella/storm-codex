@@ -3,6 +3,7 @@
 //! The Replay 2D tab is `replay.rs`.
 //! Port of `web/src/pages/MatchDetail.tsx`.
 
+use crate::loading::{LoadingBlock, Shape};
 use std::{collections::HashMap, sync::Arc};
 
 use leptos::{prelude::*, task::spawn_local, web_sys};
@@ -683,7 +684,8 @@ fn SaveCard(ctx: Arc<Ctx>) -> impl IntoView {
             title="Show in-game player names on the image (never the #tag)" on:click=toggle>"Show player names"</button>
         <button type="button" class="ds-pill" disabled=move || busy.get() on:click=save
             title=move || if busy.get() { "Rendering the image…" } else { "Save a PNG summary of this match (1200 × 675)" }>
-            {move || if busy.get() { "Saving…" } else { "Save as image" }}
+            {move || busy.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.png") /> })}
+            {move || (!busy.get()).then_some("Save as image")}
         </button>
         {move || msg.get().map(|(t, bad)| view! { <span class="muted" style=if bad { "color: var(--loss-soft); font-size: 11px; align-self: center" } else { "font-size: 11px; align-self: center" }>{t}</span> })}
     }
@@ -720,7 +722,7 @@ pub fn MatchDetail() -> impl IntoView {
     });
     move || {
         match data.get() {
-        None => view! { <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">"loading…"</div></div> }.into_any(),
+        None => view! { <div class="ds-page"><LoadingBlock label=storm_web_core::i18n::t("loading.match") shape=Shape::Replay /></div> }.into_any(),
         Some(Ok(d)) if d.is_object() => {
             let names: Vec<String> = operator.get().iter().map(|n| n.to_lowercase()).collect();
             let players: Vec<Value> = get(&d, "players").as_object().map(|o| o.values().cloned().collect()).unwrap_or_default();

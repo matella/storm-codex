@@ -1,3 +1,17 @@
+/* An explicit waiting scene. Existing browser sources keep their assigned layout. */
+.activity-waiting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 20px;
+  background: #0b0d15;
+  color: #f2f0ff;
+  font: 700 clamp(26px, 4vw, 68px) / 1.1 system-ui, sans-serif;
+  --activity-size: clamp(52px, 10vw, 160px);
+}
+
 /* JetBrains Mono is self-hosted (latin subset): an OBS browser source must not depend on Google Fonts. */
 @font-face {
   font-family: 'JetBrains Mono';

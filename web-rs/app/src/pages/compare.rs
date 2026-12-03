@@ -1,6 +1,7 @@
 //! Head to head: two players side by side and the games they shared (spec
 //! `docs/specs/2026-11-17-local-insights-design.md`, F6). `?a=<toon>&b=<toon>` in the URL.
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::{
     hooks::{use_location, use_navigate},
@@ -20,17 +21,20 @@ use crate::ui::{fetch_reference, Link, Portrait, SecHead};
 pub(crate) fn Picker(label: &'static str, on_pick: Callback<String>) -> impl IntoView {
     let q = RwSignal::new(String::new());
     let hits = RwSignal::new(None::<PlayerSearch>);
+    let searching = RwSignal::new(false);
     let find = move || {
         let text = q.get_untracked();
-        if text.trim().chars().count() < 2 {
+        if text.trim().chars().count() < 2 || searching.get_untracked() {
             return;
         }
+        searching.set(true);
         spawn_local(async move {
             let url = format!(
                 "/api/players/search?q={}&limit=8",
                 uri_component(text.trim())
             );
-            hits.set(net::get_json::<PlayerSearch>(&url).await.ok());
+            let _ = hits.try_set(net::get_json::<PlayerSearch>(&url).await.ok());
+            let _ = searching.try_set(false);
         });
     };
     view! {
@@ -40,7 +44,10 @@ pub(crate) fn Picker(label: &'static str, on_pick: Callback<String>) -> impl Int
                 <input class="ds-input" placeholder="player name" prop:value=move || q.get()
                     on:input=move |e| q.set(event_target_value(&e))
                     on:keydown=move |e| if e.key() == "Enter" { find() } />
-                <span class="ds-pill" on:click=move |_| find()>"Find"</span>
+                <button type="button" class="ds-pill" disabled=move || searching.get() on:click=move |_| find()>
+                    {move || searching.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.players") /> })}
+                    {move || (!searching.get()).then_some("Find")}
+                </button>
             </div>
             {move || hits.get().map(|h| if h.hits.is_empty() {
                 view! { <div class="ds-empty">"No player found."</div> }.into_any()
@@ -138,7 +145,7 @@ pub fn ComparePage() -> impl IntoView {
                     return view! { <div class="ds-empty">"Pick two players to compare."</div> }.into_any();
                 }
                 match data.get() {
-                    None => view! { <div class="ds-empty">"loading…"</div> }.into_any(),
+                    None => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.statistics") shape=Shape::Cards /> }.into_any(),
                     Some(Err(e)) => view! { <div class="ds-empty">{format!("Could not compare ({e}).")}</div> }.into_any(),
                     Some(Ok(c)) => {
                         let an = c.a.name.clone().unwrap_or(c.a.toon.clone());

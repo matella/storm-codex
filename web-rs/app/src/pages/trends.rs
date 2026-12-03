@@ -1,6 +1,7 @@
 //! Trends: one HotS build is one patch: how the operator did on it, how much was played, blue-side win rate and
 //! game length. Port of `web/src/pages/Trends.tsx`.
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use storm_web_core::{
     aggregates::{bar_class, tone},
@@ -36,7 +37,7 @@ pub fn Trends() -> impl IntoView {
             </header>
 
             {move || match data.get() {
-                None => view! { <div class="ds-empty" style="margin-top: 20px">"loading…"</div> }.into_any(),
+                None => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.statistics") shape=Shape::Chart /> }.into_any(),
                 Some(Err(_)) => ().into_any(),
                 Some(Ok(d)) if d.is_empty() => view! { <div class="ds-empty" style="margin-top: 20px">"No data."</div> }.into_any(),
                 Some(Ok(d)) => {

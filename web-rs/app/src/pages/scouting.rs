@@ -1,5 +1,6 @@
 //! Scouting: the list of reports and the creation of one. Port of `web/src/pages/Scouting.tsx`.
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::hooks::use_navigate;
 use serde::Deserialize;
@@ -49,15 +50,24 @@ pub fn Scouting() -> impl IntoView {
     let title = RwSignal::new(String::new());
     let target = RwSignal::new(String::new());
     let msg = RwSignal::new(None::<String>);
+    let creating = RwSignal::new(false);
     let create = move || {
+        if creating.get_untracked() {
+            return;
+        }
         let nav = nav.clone();
         if title.get_untracked().trim().is_empty() {
             msg.set(Some("give the report a title".to_string()));
             return;
         }
         let body = serde_json::json!({ "title": title.get_untracked(), "target_name": target.get_untracked() }).to_string();
+        creating.set(true);
         spawn_local(async move {
-            match net::write("POST", "/api/scouting", Some(body), None).await {
+            let result = net::write("POST", "/api/scouting", Some(body), None).await;
+            if creating.try_set(false).is_some() {
+                return;
+            }
+            match result {
                 Ok((401, _)) => msg.set(Some(
                     "✗ unauthorized — set the admin token in Admin".to_string(),
                 )),
@@ -98,14 +108,17 @@ pub fn Scouting() -> impl IntoView {
                         on:input=move |e| target.set(event_target_value(&e)) on:keydown=on_enter />
                     <input class="ds-input" style="flex: 2; min-width: 220px" placeholder="report title (e.g. Week 4 — playoffs)"
                         prop:value=move || title.get() on:input=move |e| title.set(event_target_value(&e)) on:keydown=on_enter2 />
-                    <button type="button" class="ds-btn primary" style="align-self: center" on:click=move |_| create()>"New report"</button>
+                    <button type="button" class="ds-btn primary" style="align-self: center" aria-disabled=move || creating.get().to_string() on:click=move |_| create()>
+                        {move || creating.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.create_report") /> })}
+                        {move || (!creating.get()).then_some("New report")}
+                    </button>
                 </div>
                 {move || msg.get().map(|m| view! { <div class="ds-meta" style="margin-top: 8px; color: var(--loss-soft)">{m}</div> })}
             </header>
             <section class="ds-sec">
                 {move || view! { <SecHead num=count() title="Reports" sub="newest first" /> }}
                 {move || match reports.get() {
-                    None => view! { <div class="ds-empty">"loading…"</div> }.into_any(),
+                    None => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.report") shape=Shape::List /> }.into_any(),
                     Some(Err(_)) => ().into_any(),
                     Some(Ok(list)) if list.is_empty() => view! { <div class="ds-empty">"No report yet — name the team above and create one."</div> }.into_any(),
                     Some(Ok(list)) => view! { <div class="ds-rlist">{list.into_iter().map(|r| view! { <ReportCard r=r /> }).collect_view()}</div> }.into_any(),

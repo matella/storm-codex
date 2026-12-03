@@ -1,6 +1,7 @@
 //! Maps: one tile per map (its art), your record, win rate, blue side, average length.
 //! Port of `web/src/pages/Maps.tsx`.
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use storm_web_core::{
     aggregates::{bar_class, has_map_art, map_pct, map_rate, tone, AggFilter, MapStat},
@@ -107,7 +108,7 @@ pub fn Maps() -> impl IntoView {
 
             <section class="ds-sec" style="margin-top: 26px">
                 {move || match data.get() {
-                    None => view! { <div class="ds-empty">"loading…"</div> }.into_any(),
+                    None => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.maps") shape=Shape::Cards /> }.into_any(),
                     Some(Err(_)) => ().into_any(),
                     Some(Ok(d)) => view! {
                         {d.is_empty().then(|| view! { <div class="ds-empty">"No map for this filter."</div> })}
