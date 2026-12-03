@@ -140,3 +140,41 @@ footer{max-width:1180px;margin:30px auto 0;padding:22px 28px 40px;border-top:1px
 .mboard-hd{flex-direction:column;align-items:flex-start}.mboard-hd::before{clip-path:none;opacity:.35}}
 /* print */
 @media print{.top{position:static}.mboard,.pcard,.gl,.mtile{break-inside:avoid}.reveal,.cover-in>*{animation:none}body{background-image:none}}
+
+/* Match the application shell in the self-contained document. */
+:root {
+  --bg: #08090e; --panel: #10131e; --panel2: #171a29; --line: #252939; --line2: #30344a;
+  --text: #f2f0ff; --text2: #c7cbe0; --muted: #a6aec9; --kicker: #a6aec9;
+  --accent: #afa9ec; --accent2: #afa9ec;
+  --display: "Arial Narrow", "Segoe UI", system-ui, sans-serif;
+  --body: "Segoe UI", system-ui, sans-serif;
+  --mono: Consolas, ui-monospace, monospace;
+}
+body { background-image: none; }
+.top { background: #0b0d15; backdrop-filter: none; }
+.brand { display: inline-flex; align-items: center; gap: .55rem; font: 700 13px var(--body); }
+.brand .activity-mark { --activity-size: 1.45rem; }
+.top-maps a { border-radius: 5px; }
+.cover { padding-top: clamp(28px, 6vw, 64px); }
+.cover::before { inset: 0; opacity: .5; filter: none; }
+.cover-grain { background: linear-gradient(90deg, #10131ef5, #10131e78), linear-gradient(0deg, #08090e 2%, transparent 55%); }
+.kicker { letter-spacing: .08em; }
+.kicker::before { content: none; }
+h1 {
+  font: 785 clamp(33px, 7vw, 80px)/1 var(--display);
+  color: var(--text); background: none; text-transform: none; overflow-wrap: anywhere;
+}
+.stat, .rm, .tell, .mtile, .mboard, .pcard, .gl { border-radius: 7px; }
+.sec { margin-block-start: 36px; scroll-margin-top: 58px; }
+.sec-hd .num { display: none; }
+.sec-hd h2 { font: 750 25px/1.15 var(--display); text-transform: none; letter-spacing: 0; }
+.mboard { scroll-margin-top: 58px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 620px) {
+  .top { display: grid; gap: 8px; padding-inline: 15px; }
+  .sec, .mboard { scroll-margin-top: 88px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .pt, .mtile::before { transition: none; }
+}

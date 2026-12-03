@@ -85,6 +85,7 @@ pub fn Maps() -> impl IntoView {
     });
     view! {
         <div class="ds-page">
+            <crate::ui::AtlasNav />
             <header class="ds-cover" style="margin-top: 18px">
                 <div class="ds-kicker">"Maps"</div>
                 <h1 class="ds-title" style="cursor: default">"Battlegrounds"</h1>

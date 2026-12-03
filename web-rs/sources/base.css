@@ -33,14 +33,14 @@
 /* Tokens and small classes the session sources share (Nexus Codex theme, `web/src/theme.css`). Only what the
    OBS sources read. */
 :root {
-  --surface-2: #13141d;
-  --hairline: #1a1d2a;
-  --hairline-strong: #232636;
-  --text: #e8eaf2;
+  --surface-2: #171a29;
+  --hairline: #252939;
+  --hairline-strong: #30344a;
+  --text: #f2f0ff;
   --text-2: #cfd3e0;
-  --muted-2: #8d93a8;
+  --muted-2: #a6aec9;
   --kicker: #5d6275;
-  --accent: #7f77dd;
+  --accent: #afa9ec;
   --win: #5dcaa5;
   --loss: #e24b4a;
   --loss-soft: #f7c1c1;

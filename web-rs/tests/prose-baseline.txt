@@ -36,7 +36,6 @@
  mode: click = assign to the current step. 
  mode: click = manually (un)ban. Right-click = quick toggle in both modes.
  on
- on {}
  or adjust the roster.
  per game
  s
@@ -53,14 +52,12 @@
  · avg {}
  · build 
  · dmg 
- · draft plan {}{}
  · filtered
  · first pick {}
  · from your games
  · game {n}
  · opponent had first pick
  · phase {}
- · plan by {}
  · plan imported {}{}
  · score from game winners
  · score set by you
@@ -76,16 +73,13 @@
  — switch the picker to 
  — {s}
  — “My heroes” keeps only your accounts.
-#06070b
 #0b0c11
 #181a22
 #1a1500
 #378add
 #5a5d6b
-#5d6275
 #5dcaa5
 #85b7eb
-#9aa0b4
 #afa9ec
 #cfd3e0
 #d85a30
@@ -260,7 +254,6 @@ Blue side
 Blue team
 Blue win
 Blue won
-Blue won {} of {total} team fights
 Boolean
 Bo{b}
 Bo{n}
@@ -444,7 +437,6 @@ Feb
 Finally. {h} put the nemesis down tonight.
 Find
 First fort
-First fort: {}
 First keep
 First objective
 First pick
@@ -554,7 +546,6 @@ Kill feed
 Kills
 L
 LAST SESSION
-LEVEL {}
 LLM pack to copy (Markdown) or download (.md / .xlsx) for ChatGPT, Claude or a local model.
 Loading team fights…
 LOSS
@@ -1046,7 +1037,6 @@ Team XP
 Team XP over time
 Team chat
 Team fights
-Team fights won {} of {total}
 Team level
 Team name
 Team name (editable)
@@ -1628,7 +1618,6 @@ image/webp
 img
 import cancelled
 import_data
-imported
 imported{}
 incomplete
 increase
@@ -1745,7 +1734,6 @@ min_
 min_len
 min_{next}
 min_{prev}
-mine
 mine=1
 mine=true
 minimap_anchors
@@ -1901,7 +1889,6 @@ pool
 pre
 prefer_open=true
 prepare this game
-preview
 processed
 prototype
 pseudo
@@ -1946,13 +1933,11 @@ results
 rgba(12,14,22,0.30)
 rgba(127,119,221,0.18)
 rgba(127,119,221,0.30)
-rgba(14,16,22,0.78)
 rgba(18,20,29,0.85)
 rgba(226,75,74,0.20)
 rgba(250,199,117,0.16)
 rgba(255, 255, 255, {flash})
 rgba(255,255,255,.1)
-rgba(6,7,11,0.55)
 rgba(93,202,165,0.16)
 right
 role
@@ -2043,7 +2028,6 @@ sub
 sup
 svg
 synergies
-tab
 table
 tactical
 tagline
@@ -2306,10 +2290,8 @@ zerg_wave
 {url}&offset={}
 {who} died
 {who} killed by {}
-{}\n       {}\n       <section class="sec" id="maps">\n         <div class="sec-hd reveal"><span class="num">03</span><h2>Map by map</h2><small>bans · picks · what they will play</small></div>\n         {boards}\n       </section>\n       {}\n       {}\n       {}\n       {}
 {} / {n} · auto
 {} KDA ratio
-{} TEAM WINS
 {} UTC
 {} Z
 {} at {time}
@@ -2318,7 +2300,6 @@ zerg_wave
 {} change{} · from HotsPatchNotes
 {} destroyed
 {} events · kills below the line, 🏰 structures and 🎯 objectives above
-{} first to level 10
 {} frames @30fps
 {} games
 {} games measured

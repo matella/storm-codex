@@ -7,7 +7,7 @@ use crate::loading::{LoadingBlock, Shape};
 use std::{collections::HashMap, sync::Arc};
 
 use leptos::{prelude::*, task::spawn_local, web_sys};
-use leptos_router::hooks::use_params_map;
+use leptos_router::hooks::{use_location, use_params_map};
 use serde_json::Value;
 use storm_web_core::{
     aggregates::{has_map_art, minimap_image},
@@ -22,7 +22,7 @@ use storm_web_core::{
         MSG_PING,
     },
     net,
-    route::uri_component,
+    route::{replay_moment, uri_component},
     session::fmt_dur,
 };
 
@@ -708,7 +708,17 @@ fn side_cls(t: &Value) -> &'static str {
 pub fn MatchDetail() -> impl IntoView {
     let params = use_params_map();
     let adv = RwSignal::new(false);
-    let replay = RwSignal::new(false);
+    let search = use_location().search;
+    let replay = RwSignal::new(replay_moment(&search.get_untracked()).is_some());
+    let seek = RwSignal::new(replay_moment(&search.get_untracked()));
+    let selected_moment = RwSignal::new(seek.get_untracked());
+    Effect::new(move |_| {
+        params.track();
+        let moment = replay_moment(&search.get());
+        selected_moment.set(moment);
+        seek.set(moment);
+        replay.set(moment.is_some());
+    });
     let operator = use_operator();
     let toons = use_owner_toons();
     let talents = use_talents();
@@ -737,7 +747,7 @@ pub fn MatchDetail() -> impl IntoView {
                 my_team: me.and_then(|p| get(p, "team").as_f64()).map(|t| t as i64),
                 players,
             });
-            header_and_tabs(ctx, adv, replay, talents, attrs).into_any()
+            header_and_tabs(ctx, adv, replay, (seek, selected_moment), talents, attrs).into_any()
         }
         Some(_) => view! {
             <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">"Match not found. "<Link to="/matches">"Back to matches"</Link></div></div>
@@ -750,6 +760,7 @@ fn header_and_tabs(
     ctx: Arc<Ctx>,
     adv: RwSignal<bool>,
     replay: RwSignal<bool>,
+    moment: (RwSignal<Option<f64>>, RwSignal<Option<f64>>),
     talents: RwSignal<HashMap<String, DimTalent>>,
     attrs: LocalResource<Result<HashMap<String, String>, String>>,
 ) -> impl IntoView {
@@ -795,8 +806,10 @@ fn header_and_tabs(
     let card_ctx = ctx.clone();
     // A moment of the game the page asks the viewer to show. Set by a chat message's clock, which
     // also brings the Replay 2D tab forward.
-    let seek = RwSignal::new(None::<f64>);
+    let match_id = ctx.id;
+    let (seek, selected_moment) = moment;
     let goto = Callback::new(move |at: f64| {
+        selected_moment.set(Some(at));
         seek.set(Some(at));
         replay.set(true);
     });
@@ -819,6 +832,11 @@ fn header_and_tabs(
             <div class="ds-tabs">
                 <button type="button" class=move || pill(!replay.get()) on:click=move |_| replay.set(false)>"Score"</button>
                 <button type="button" class=move || pill(replay.get()) on:click=move |_| replay.set(true)>"Replay 2D"</button>
+                {move || selected_moment.get().filter(|_| replay.get()).map(|time| view! {
+                    <Link class="ds-pill" to=format!("/cast?review={match_id}&moment={time}")>
+                        {storm_web_core::i18n::t("nexus.cast_review")}
+                    </Link>
+                })}
                 <SaveCard ctx=card_ctx />
                 <a class="ds-pill" href=raw_href target="_blank" rel="noreferrer">"raw dump ›"</a>
             </div>

@@ -8,7 +8,7 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", "scripts/build-pages.py", "desktop/icons/128x128.png", ".github/workflows/pages.yml"]
+    paths: ["site/**", "scripts/build-pages.py", "desktop/icons/128x128.png", "assets/minimaps/dragon-shire.jpg", ".github/workflows/pages.yml"]
   workflow_run:
     workflows: [release-desktop]
     types: [completed]

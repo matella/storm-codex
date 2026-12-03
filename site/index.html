@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-  <meta name="theme-color" content="#06070b">
+  <meta name="theme-color" content="#08090e">
   <meta name="referrer" content="no-referrer">
   <title>Storm Codex — Heroes of the Storm replay stats on your PC</title>
   <meta name="description" content="Storm Codex turns your Heroes of the Storm replays into a match history you can browse and analyze, stored on your PC.">
@@ -12,16 +12,22 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <img class="logo" src="icon.png" width="96" height="96" alt="" fetchpriority="high">
-    <p class="kicker">Heroes of the Storm · Windows</p>
-    <h1>Storm Codex</h1>
-    <p class="lead">Turn your replays into a match history you can browse and analyze. Your replays and stats stay on your PC, with no account required.</p>
+  <header class="site-top">
+    <a class="site-brand" href="./"><img src="icon.png" width="30" height="30" alt="">Storm Codex</a>
+    <nav aria-label="Project"><a href="{{RELEASES_URL}}">Releases</a><a href="{{REPO_URL}}">GitHub</a></nav>
   </header>
-
   <main>
-    <section class="cta">
-      {{DOWNLOAD}}
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="kicker">Heroes of the Storm · Windows</p>
+        <h1>Find the fight that turned the game.</h1>
+        <p class="lead">Turn your replays into a match history you can browse and analyze. Your replays and stats stay on your PC, with no account required.</p>
+        <div class="cta">{{DOWNLOAD}}</div>
+      </div>
+      <figure class="hero-art">
+        <img src="battleground.jpg" width="1400" height="1033" alt="Dragon Shire battleground" fetchpriority="high">
+        <figcaption>Dragon Shire</figcaption>
+      </figure>
     </section>
 
     <section class="features">
@@ -38,6 +44,7 @@
         <p>Compare players and see how your results vary by hero and battleground.</p>
       </div>
     </section>
+    <p class="self-host"><a href="{{REPO_URL}}#readme">Run Storm Codex on your own server</a></p>
   </main>
 
   <footer>

@@ -108,7 +108,7 @@ fn Body() -> impl IntoView {
 
 /// Manual names are independent of the read-only folder detections, even while a draft is dirty.
 #[component]
-fn Identity() -> impl IntoView {
+pub(crate) fn Identity() -> impl IntoView {
     let operator = use_operator();
     let typed = RwSignal::new(None::<String>);
     let msg = RwSignal::new(None::<String>);

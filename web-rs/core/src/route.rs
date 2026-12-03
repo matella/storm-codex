@@ -232,6 +232,14 @@ pub fn is_app_route(base: &str, pathname: &str) -> bool {
     !under("/api") && !under("/images") && page_of(path).is_none()
 }
 
+/// A replay clock position in a shared URL. The viewer clamps it to the available replay data.
+pub fn replay_moment(search: &str) -> Option<f64> {
+    query_value(search, "moment")?
+        .parse::<f64>()
+        .ok()
+        .filter(|time| time.is_finite() && *time >= 0.0)
+}
+
 /// `encodeURIComponent`: everything but `A-Za-z0-9 - _ . ! ~ * ' ( )` is percent-encoded (UTF-8).
 pub fn uri_component(s: &str) -> String {
     let mut out = String::new();
@@ -258,7 +266,7 @@ pub fn uri_component(s: &str) -> String {
 /// Top-bar tabs of the app: (path, label catalog key). Same order as `Layout.tsx`. Labels are `nav.*`
 /// catalog keys marked with `t_key`, never display text: the catalog is resolved at runtime, so the render
 /// site calls `t(key)`.
-pub const TABS: [(&str, Key); 15] = [
+pub const TABS: [(&str, Key); 16] = [
     ("/", t_key("nav.session")),
     ("/live", t_key("nav.live")),
     ("/matches", t_key("nav.matches")),
@@ -274,22 +282,19 @@ pub const TABS: [(&str, Key); 15] = [
     ("/cast", t_key("nav.cast")),
     ("/scouting", t_key("nav.scouting")),
     ("/admin", t_key("nav.admin")),
+    ("/overlay-builder", t_key("nav.overlay_builder")),
 ];
 
-/// A top-level entry of the grouped/dropdown nav: either an always-visible top-bar link, or a
-/// labelled category (its label is a catalog key too) whose tabs live in a dropdown. Covers every `TABS` entry exactly once, so the
-/// top bar stays at a handful of items instead of 14 flat links.
+/// Section headings, direct links, and disclosures of the main navigation rail.
 pub enum NavEntry {
+    Section(Key),
     Top(&'static str, Key),
     Group(Key, &'static [(&'static str, Key)]),
 }
 
-pub const NAV_STATS: [(&str, Key); 10] = [
-    ("/matches", t_key("nav.matches")),
+const NAV_STATS: [(&str, Key); 7] = [
     ("/chat", t_key("nav.chat")),
-    ("/players", t_key("nav.players")),
     ("/heroes", t_key("nav.heroes")),
-    ("/maps", t_key("nav.maps")),
     ("/records", t_key("nav.records")),
     ("/synergies", t_key("nav.synergies")),
     ("/patches", t_key("nav.patches")),
@@ -297,18 +302,20 @@ pub const NAV_STATS: [(&str, Key); 10] = [
     ("/leagues", t_key("nav.leagues")),
 ];
 
-pub const NAV_TOOLS: [(&str, Key); 2] = [
-    ("/cast", t_key("nav.cast")),
-    ("/scouting", t_key("nav.scouting")),
-];
-
-/// Session and Live stay always-visible (home + the live indicator matter); Admin stays
-/// top-level (distinct, admin-gated); everything else groups under Stats/Tools dropdowns.
-pub const NAV: [NavEntry; 5] = [
+/// Main destinations in the rail. Secondary research pages share a disclosure.
+pub const NAV: [NavEntry; 13] = [
+    NavEntry::Section(t_key("nexus.analysis")),
     NavEntry::Top("/", t_key("nav.session")),
     NavEntry::Top("/live", t_key("nav.live")),
+    NavEntry::Top("/matches", t_key("nav.matches")),
+    NavEntry::Top("/players", t_key("nav.players")),
+    NavEntry::Top("/maps", t_key("nav.maps")),
     NavEntry::Group(t_key("nav.stats"), &NAV_STATS),
-    NavEntry::Group(t_key("nav.tools"), &NAV_TOOLS),
+    NavEntry::Section(t_key("nexus.broadcast")),
+    NavEntry::Top("/scouting", t_key("nav.scouting")),
+    NavEntry::Top("/cast", t_key("nav.cast")),
+    NavEntry::Top("/overlay-builder", t_key("nav.overlay_builder")),
+    NavEntry::Section(t_key("nexus.application")),
     NavEntry::Top("/admin", t_key("nav.admin")),
 ];
 
@@ -320,6 +327,18 @@ pub fn tab_active(pathname: &str, to: &str) -> bool {
         return p.is_empty();
     }
     p == to || p.strip_prefix(to).is_some_and(|r| r.starts_with('/'))
+}
+
+/// A rail link can represent a detail family while retaining the stable index URL.
+pub fn rail_active(pathname: &str, to: &str) -> bool {
+    let family = match to {
+        "/matches" => "/match/",
+        "/players" => "/player/",
+        "/heroes" => "/hero/",
+        "/patches" => "/patch/",
+        _ => return tab_active(pathname, to),
+    };
+    tab_active(pathname, to) || pathname.starts_with(family)
 }
 
 /// A6: per-route `document.title` (was always "Storm Codex"). Matches a top-bar tab first (longest
@@ -343,7 +362,7 @@ pub fn page_title(pathname: &str) -> Key {
     }
     match p {
         "/compare" => return t_key("nav.compare"),
-        "/welcome" => return t_key("nav.setup"),
+        "/welcome" | "/setup" => return t_key("nav.setup"),
         "/overlay-builder" => return t_key("nav.overlay_builder"),
         _ => {}
     }
@@ -464,6 +483,21 @@ mod tests {
     }
 
     #[test]
+    fn shared_replay_moments_accept_only_finite_positive_or_zero_seconds() {
+        assert_eq!(replay_moment("?review=7&moment=42.5"), Some(42.5));
+        assert_eq!(replay_moment("?moment=0"), Some(0.0));
+        for search in [
+            "",
+            "?moment=-8",
+            "?moment=NaN",
+            "?moment=1e999",
+            "?moment=now",
+        ] {
+            assert_eq!(replay_moment(search), None);
+        }
+    }
+
+    #[test]
     fn app_routes_exclude_the_api_images_and_other_bundles() {
         for base in ["", "/v2"] {
             let at = |p: &str| format!("{base}{p}");
@@ -473,6 +507,7 @@ mod tests {
                 "/players",
                 "/scouting/3",
                 "/overlay-builder",
+                "/setup",
                 "/hero/E.T.C.",
                 "/apiary",
             ] {
@@ -522,6 +557,7 @@ mod tests {
         assert_eq!(page_title("/scouting").as_str(), "nav.scouting");
         assert_eq!(page_title("/compare").as_str(), "nav.compare");
         assert_eq!(page_title("/welcome").as_str(), "nav.setup");
+        assert_eq!(page_title("/setup").as_str(), "nav.setup");
         assert_eq!(page_title("/unknown").as_str(), "nav.storm_codex");
     }
 
@@ -532,7 +568,7 @@ mod tests {
         let mut keys: Vec<Key> = TABS.iter().map(|(_, k)| *k).collect();
         for entry in &NAV {
             match entry {
-                NavEntry::Top(_, k) => keys.push(*k),
+                NavEntry::Top(_, k) | NavEntry::Section(k) => keys.push(*k),
                 NavEntry::Group(k, items) => {
                     keys.push(*k);
                     keys.extend(items.iter().map(|(_, k)| *k));
@@ -569,10 +605,10 @@ mod tests {
             .iter()
             .filter_map(|e| match e {
                 NavEntry::Group(k, _) => Some(format!("ds-navgroup-{}", k.dom_slug())),
-                NavEntry::Top(..) => None,
+                NavEntry::Top(..) | NavEntry::Section(_) => None,
             })
             .collect();
-        assert_eq!(ids, ["ds-navgroup-stats", "ds-navgroup-tools"]);
+        assert_eq!(ids, ["ds-navgroup-stats"]);
         for key in TABS
             .iter()
             .map(|(_, k)| *k)
@@ -589,6 +625,7 @@ mod tests {
         for entry in &NAV {
             match entry {
                 NavEntry::Top(to, label) => flattened.push((*to, *label)),
+                NavEntry::Section(_) => {}
                 NavEntry::Group(_, items) => flattened.extend(items.iter().copied()),
             }
         }

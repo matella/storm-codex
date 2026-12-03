@@ -173,9 +173,10 @@ pub fn Chat() -> impl IntoView {
         None => {}
     });
     view! {
-        <div class="ds-page">
+        <div class="ds-page nexus-search-page">
+            <header class="ds-cover">
             <div class="ds-crumb">"Chat"</div>
-            <div class="ds-kicker">"Search"</div>
+            <div class="ds-kicker">{storm_web_core::i18n::t("nexus.search")}</div>
             <h1 class="ds-title" style="cursor: default; font-size: clamp(40px, 6vw, 72px)">"Chat"</h1>
             <div class="ds-subtitle" style="cursor: default">
                 "Every word said in your games. A hit opens the match on that message."
@@ -183,6 +184,7 @@ pub fn Chat() -> impl IntoView {
             <input class="ds-input" style="width: 100%; margin-top: 18px; font-size: 16px" type="search" autofocus
                 placeholder="Search the chat of every game…" aria-label="Search the chat of every game"
                 prop:value=move || text.get() on:input=move |e| on_input(event_target_value(&e)) />
+            </header>
             {move || {
                 if !enabled() {
                     return view! { <div class="ds-empty" style="margin-top: 18px">{format!("Type at least {MIN_CHARS} characters.")}</div> }.into_any();

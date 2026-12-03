@@ -10,21 +10,25 @@ mod workspace;
 
 use crate::loading::{LoadingBlock, Shape};
 use leptos::{ev, prelude::*, wasm_bindgen::JsCast, web_sys};
+use leptos_router::hooks::use_location;
 use storm_web_core::{
     api_error::{error_text, is_known_code},
     castctl::{
         obs_overlay_url, scene_from_search, scene_id, scene_label, tab_key_target, OBS_SKINS,
         SCENES,
     },
+    i18n,
     logic::{badge_game_number, series_score},
+    matchdetail::fmt_clock,
     model::{CastSeries, Scene},
     net,
+    route::{query_value, replay_moment},
     scenes::team_initials,
 };
 
 use crate::{
     layout::LiveBus,
-    ui::{fetch, use_dim},
+    ui::{fetch, use_dim, Link},
 };
 use api::Runner;
 
@@ -193,6 +197,7 @@ fn InGame(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
 
 #[component]
 pub fn Cast() -> impl IntoView {
+    let search = use_location().search;
     let bus = expect_context::<LiveBus>();
     let data = fetch::<CastSeries>(move || {
         bus.cast.get();
@@ -234,7 +239,7 @@ pub fn Cast() -> impl IntoView {
         view! {
             <div class="cr">
                 <div class="cr-top">
-                    <span class="cr-br">"CAST "<b>"CONTROL ROOM"</b></span>
+                    <h1 class="cr-br">"CAST "<b>"CONTROL ROOM"</b></h1>
                     <SceneTabs on_air=on_air local=active
                         on_pick=Callback::new(move |sc| local.set(if sc == on_air.get_untracked() { None } else { Some(sc) })) />
                     {move || local.get().filter(|l| *l != on_air.get()).map(|next| view! {
@@ -246,6 +251,20 @@ pub fn Cast() -> impl IntoView {
                     {move || (!s.get().active).then(|| view! { <span class="cr-inactive">"no active series"</span> })}
                 </div>
                 <ObsSource />
+                {move || {
+                    let search = search.get();
+                    let id = query_value(&search, "review")?.parse::<i64>().ok().filter(|id| *id > 0)?;
+                    let time = replay_moment(&search)?;
+                    Some(view! {
+                        <aside class="nexus-key-moment nexus-cast-review">
+                            <span class="ds-kicker">{i18n::t("nexus.review_context")}</span>
+                            <strong>{fmt_clock(time)}</strong>
+                            <Link class="ds-btn small" to=format!("/match/{id}?moment={time}")>
+                                {i18n::t("nexus.open_replay")}
+                            </Link>
+                        </aside>
+                    })
+                }}
                 {move || err.get().map(|e| {
                     let friendly = error_text(&e, &[]);
                     let differs = is_known_code(&e);

@@ -1,5 +1,15 @@
 # STATUS — read first, update last
 
+## 2026-12-03 — Nexus workspace rollout
+
+The [Nexus rollout](specs/2026-12-03-nexus-interface-rollout.md) extends the loading change to the
+application rail, session and replay review, research, live and broadcast controls, setup,
+download, and the actual match PNG and offline scouting HTML. It includes the interactive
+design mockups. The new setup and export labels use the active locale and the existing catalog
+fallback. The replay timestamp link joins Session, Replay 2D, and Cast without changing the
+broadcast scene.
+
+
 ## Internationalisation — server error codes (2026-12-03, branch `i18n-2-error-codes`)
 
 Plan 2 of 5, `docs/plans/2026-12-03-i18n-2-error-codes.md`. The server now sends only codes

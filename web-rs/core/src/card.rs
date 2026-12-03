@@ -8,8 +8,9 @@
 use serde_json::Value;
 
 use crate::{
-    insights::MatchInsights,
-    matchdetail::{get, is_num, num, score_rows, text},
+    i18n::{t, t_args},
+    insights::{featured_fight, MatchInsights},
+    matchdetail::{fmt_clock, get, is_num, num, score_rows, text},
     session::{award_label, fmt_dur},
 };
 
@@ -35,9 +36,9 @@ pub const PORTRAIT_R: f64 = 24.0;
 
 const BLUE: &str = "#85b7eb";
 const RED: &str = "#f09595";
-const TEXT: &str = "#e8eaf2";
-const MUTED: &str = "#9aa0b4";
-const KICKER: &str = "#5d6275";
+const TEXT: &str = "#f2f0ff";
+const MUTED: &str = "#a6aec9";
+const KICKER: &str = "#a6aec9";
 const GOLD: &str = "#fac775";
 const ACCENT: &str = "#afa9ec";
 
@@ -119,6 +120,11 @@ pub enum Op {
         color: &'static str,
         align: Align,
     },
+    /// A filled polygon in canvas coordinates.
+    Polygon {
+        points: [(f64, f64); 7],
+        color: &'static str,
+    },
     /// MVP crown drawn as a shape (no emoji font needed), `w` wide, bottom edge at `y`.
     Crown {
         x: f64,
@@ -158,6 +164,7 @@ pub struct CardTeam {
     pub team: u8,
     pub label: String,
     pub level: u32,
+    pub takedowns: Option<u32>,
     pub won: bool,
     pub rows: Vec<CardRow>,
 }
@@ -184,6 +191,7 @@ pub struct Card {
     pub teams: Vec<CardTeam>,
     /// At most 3.
     pub highlights: Vec<String>,
+    pub moment: Option<f64>,
     /// `Heroes of the Storm 2.55.3.91756`, empty without a version.
     pub version: String,
     pub file_name: String,
@@ -298,13 +306,13 @@ pub fn first_to_ten(m: &Value) -> Option<u8> {
 }
 
 /// `Your team` / `Enemy team` from the perspective team, `Blue team` / `Red team` without one.
-fn team_label(team: u8, my_team: Option<u8>) -> &'static str {
-    match my_team {
-        Some(t) if t == team => "Your team",
-        Some(_) => "Enemy team",
-        None if team == 0 => "Blue team",
-        None => "Red team",
-    }
+fn team_label(team: u8, my_team: Option<u8>) -> String {
+    t(match my_team {
+        Some(t) if t == team => "card.own_team",
+        Some(_) => "card.other_team",
+        None if team == 0 => "card.blue_team",
+        None => "card.red_team",
+    })
 }
 
 /// Inputs of `build_card` beyond the match JSON.
@@ -353,8 +361,18 @@ pub fn build_card(input: &CardInput) -> Card {
         .iter()
         .map(|&t| CardTeam {
             team: t,
-            label: team_label(t, my_team).to_string(),
+            label: team_label(t, my_team),
             level: end_level(m, t),
+            takedowns: get(
+                m,
+                if t == 0 {
+                    "team0Takedowns"
+                } else {
+                    "team1Takedowns"
+                },
+            )
+            .as_u64()
+            .and_then(|value| u32::try_from(value).ok()),
             won: winner == Some(t),
             rows: score_rows(&players, t as i64)
                 .into_iter()
@@ -378,13 +396,17 @@ pub fn build_card(input: &CardInput) -> Card {
         })
         .collect();
     let (banner, verdict) = match (my_team, winner) {
-        (Some(t), Some(w)) if t == w => ("VICTORY".to_string(), Verdict::Win),
-        (Some(_), Some(_)) => ("DEFEAT".to_string(), Verdict::Loss),
+        (Some(team), Some(winner)) if team == winner => (t("card.victory"), Verdict::Win),
+        (Some(_), Some(_)) => (t("card.defeat"), Verdict::Loss),
         (None, Some(w)) => (
-            format!("{} TEAM WINS", if w == 1 { "RED" } else { "BLUE" }),
+            t(if w == 1 {
+                "card.red_wins"
+            } else {
+                "card.blue_wins"
+            }),
             Verdict::Neutral,
         ),
-        (_, None) => ("Result unavailable".to_string(), Verdict::Neutral),
+        (_, None) => (t("card.no_result"), Verdict::Neutral),
     };
     let side = |t: u8| team_label(t, my_team);
     let mut highlights = Vec::new();
@@ -394,18 +416,28 @@ pub fn build_card(input: &CardInput) -> Card {
     if let Some(ins) = input.insights.filter(|i| !i.fights.is_empty()) {
         let total = ins.fights.len();
         let won = |t: u8| ins.fights.iter().filter(|f| f.winner == Some(t)).count();
-        highlights.push(match my_team {
-            Some(t) => format!("Team fights won {} of {total}", won(t)),
-            None => format!("Blue won {} of {total} team fights", won(0)),
-        });
+        highlights.push(t_args(
+            if my_team.is_some() {
+                "card.fights_won"
+            } else {
+                "card.blue_fights_won"
+            },
+            &[
+                ("won", &won(my_team.unwrap_or(0)).to_string()),
+                ("total", &total.to_string()),
+            ],
+        ));
     }
     if let Some(t) = first_to_ten(m) {
-        highlights.push(format!("{} first to level 10", side(t)));
+        highlights.push(t_args("card.first_ten", &[("team", &side(t))]));
     } else if let Some(t) = get(m, "firstFort")
         .as_f64()
         .filter(|t| *t == 0.0 || *t == 1.0)
     {
-        highlights.push(format!("First fort: {}", side(t as u8).to_lowercase()));
+        highlights.push(t_args(
+            "card.first_fort",
+            &[("team", &side(t as u8).to_lowercase())],
+        ));
     }
     highlights.truncate(3);
     let map = text(get(m, "map")).unwrap_or("").to_string();
@@ -426,6 +458,10 @@ pub fn build_card(input: &CardInput) -> Card {
         verdict,
         teams,
         highlights,
+        moment: input
+            .insights
+            .and_then(featured_fight)
+            .map(|fight| fight.start),
     }
 }
 
@@ -489,16 +525,16 @@ pub fn layout(
             w: W,
             h: H,
             r: 0.0,
-            fill: "#06070b",
+            fill: "#08090e",
         },
-        Op::Backdrop { alpha: 0.28 },
+        Op::Backdrop { alpha: 0.47 },
         Op::Rect {
             x: 0.0,
             y: 0.0,
             w: W,
             h: H,
             r: 0.0,
-            fill: "rgba(6,7,11,0.55)",
+            fill: "rgba(8,9,14,0.44)",
         },
     ];
     // header: kicker, map, verdict banner
@@ -544,27 +580,70 @@ pub fn layout(
         TEXT,
         Align::Left,
     ));
+    if let Some(moment) = card.moment {
+        let clock = fmt_clock(moment);
+        let label = t_args("card.replay_moment", &[("clock", &clock)]);
+        ops.push(Op::Rect {
+            x: PAD,
+            y: 142.0,
+            w: 3.0,
+            h: 24.0,
+            r: 1.5,
+            fill: GOLD,
+        });
+        ops.push(text_op(
+            PAD + 13.0,
+            160.0,
+            label,
+            Font::Kicker,
+            GOLD,
+            Align::Left,
+        ));
+    }
     // team columns
     for (i, team) in card.teams.iter().take(2).enumerate() {
         let x = column_x(i);
         let color = team_color(team.team);
+        ops.push(Op::Rect {
+            x,
+            y: 204.0,
+            w: COL_W,
+            h: 2.0,
+            r: 1.0,
+            fill: color,
+        });
         ops.push(text_op(
             x,
             TEAM_Y,
             format!(
                 "{}{}",
                 team.label.to_uppercase(),
-                if team.won { " · WIN" } else { "" }
+                if team.won {
+                    t("card.win_suffix")
+                } else {
+                    String::new()
+                }
             ),
             Font::Team,
             color,
             Align::Left,
         ));
+        if let Some(takedowns) = team.takedowns {
+            let score = t_args("card.takedowns", &[("count", &takedowns.to_string())]);
+            ops.push(text_op(
+                x + COL_W - 112.0,
+                TEAM_Y,
+                score,
+                Font::Kicker,
+                color,
+                Align::Right,
+            ));
+        }
         if team.level > 0 {
             ops.push(text_op(
                 x + COL_W,
                 TEAM_Y,
-                format!("LEVEL {}", team.level),
+                t_args("card.level", &[("level", &team.level.to_string())]),
                 Font::Kicker,
                 MUTED,
                 Align::Right,
@@ -606,9 +685,33 @@ pub fn layout(
         ));
         hx += w + 12.0;
     }
-    // footer
+    // The four corners match the D mark in desktop/ui/activity.css.
+    for turn in 0..4 {
+        let points = [
+            (0.0, 0.0),
+            (0.288, 0.0),
+            (0.45, 0.171),
+            (0.45, 0.203),
+            (0.203, 0.203),
+            (0.203, 0.45),
+            (0.0, 0.288),
+        ]
+        .map(|(x, y)| {
+            let (x, y) = match turn {
+                0 => (x, y),
+                1 => (1.0 - y, x),
+                2 => (1.0 - x, 1.0 - y),
+                _ => (y, 1.0 - x),
+            };
+            (PAD + 24.0 * x, FOOTER_Y - 21.0 + 24.0 * y)
+        });
+        ops.push(Op::Polygon {
+            points,
+            color: ACCENT,
+        });
+    }
     ops.push(text_op(
-        PAD,
+        PAD + 36.0,
         FOOTER_Y,
         "STORM CODEX".into(),
         Font::Brand,
@@ -646,7 +749,7 @@ fn row_ops(
         fill: if r.me {
             "rgba(127,119,221,0.30)"
         } else {
-            "rgba(14,16,22,0.78)"
+            "rgba(16,19,30,0.90)"
         },
     }];
     if r.me {
@@ -1021,6 +1124,11 @@ mod tests {
                     }
                     Op::Crown { x, y, w, .. } => {
                         assert!(x >= 0.0 && x + w <= W && y <= H)
+                    }
+                    Op::Polygon { points, .. } => {
+                        assert!(points
+                            .into_iter()
+                            .all(|(x, y)| (0.0..=W).contains(&x) && (0.0..=H).contains(&y)));
                     }
                     Op::Backdrop { .. } => {}
                 }

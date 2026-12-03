@@ -1,0 +1,332 @@
+/* Application surfaces shared by the replay, research, and broadcast workspaces. */
+:root {
+  --bg: #08090e;
+  --surface: #10131e;
+  --panel: #10131e;
+  --panel-2: #171a29;
+  --line: #252939;
+  --line-2: #30344a;
+  --text: #f2f0ff;
+  --text-2: #c7cbe0;
+  --muted: #a6aec9;
+  --muted-2: #a6aec9;
+  --accent: #afa9ec;
+  --accent-2: #afa9ec;
+  --nexus-rail: #0b0d15;
+}
+.ds-app { --topbar-h: 58px; --nexus-rail-width: 188px; }
+.ds-app::before { background: var(--bg); }
+.ds-top {
+  gap: 14px;
+  padding-inline: 21px;
+  background: var(--nexus-rail);
+  border-bottom-color: var(--line);
+  backdrop-filter: none;
+  contain: none;
+}
+.ds-brand { font: 700 14px var(--body); letter-spacing: .095em; }
+.ds-brand b { color: inherit; }
+.ds-top-tools { display: flex; align-items: center; gap: 12px; margin-inline-start: auto; min-inline-size: 0; }
+.nexus-nav-toggle { display: none; }
+.nexus-workspace { display: grid; grid-template-columns: var(--nexus-rail-width) minmax(0, 1fr); align-items: start; }
+.nexus-rail {
+  position: sticky;
+  top: var(--topbar-h);
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--topbar-h));
+  max-height: calc(100dvh - var(--topbar-h));
+  padding: 20px 10px 15px;
+  overflow: auto;
+  background: var(--nexus-rail);
+  border-inline-end: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+.nexus-rail .ds-topnav { display: flex; flex-direction: column; gap: 4px; height: auto; overflow: visible; }
+.nexus-rail .ds-topnav > a,
+.nexus-rail .ds-navgroup > button,
+.nexus-rail .ds-navmenu a {
+  min-height: 36px;
+  text-align: start;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 7px 9px;
+  letter-spacing: 0;
+  font: 600 13px/1.25 var(--body);
+  text-transform: none;
+}
+.nexus-rail .ds-topnav > a.on,
+.nexus-rail .ds-navgroup > button.on,
+.nexus-rail .ds-navmenu a.on {
+  color: var(--accent);
+  background: #afa9ec17;
+  border-color: #afa9ec45;
+}
+.nexus-rail .ds-navgroup { flex-direction: column; }
+.nexus-rail .ds-navgroup > button { justify-content: space-between; min-width: 0; }
+.nexus-rail .ds-navmenu {
+  position: static;
+  max-height: none;
+  min-width: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  margin: 0;
+  padding: 2px 0 6px 7px;
+  border-inline-start: 1px solid var(--line);
+}
+.nexus-rail .ds-navmenu a { font-weight: 500; }
+.nexus-rail .ds-navgroup [aria-expanded="true"] .ds-navgroup-caret { rotate: 180deg; }
+.nexus-nav-label {
+  display: block;
+  padding: 5px 9px;
+  color: var(--accent);
+  font: 400 10px/1.4 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .09em;
+}
+.nexus-rail .nexus-nav-label:not(:first-child) { margin-top: 13px; }
+.nexus-content { min-width: 0; }
+.nexus-content .ds-shell { max-width: 1360px; padding: 5px clamp(16px, 3vw, 42px) 54px; }
+.nexus-content .ds-page { padding-inline: 0; min-width: 0; }
+.nexus-content .ds-cover { border-radius: 9px; padding: clamp(15px, 3vw, 28px); background: var(--panel); }
+.nexus-content .ds-cover > * { animation: none; }
+.nexus-content .ds-cover::after { background: linear-gradient(95deg, #08090ee8, #08090e2e); opacity: .6; }
+.nexus-content .ds-cover::before { filter: none; inset: 0; }
+.nexus-content .ds-title {
+  font-size: clamp(34px, 5vw, 68px) !important;
+  font-weight: 800;
+  line-height: .98;
+  letter-spacing: .005em;
+  text-transform: none;
+  color: var(--text);
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  margin-block: 7px;
+  overflow-wrap: anywhere;
+}
+.nexus-content .ds-kicker,
+.nexus-content .ds-label { color: var(--accent); letter-spacing: .07em; }
+.nexus-content .ds-kicker::before { display: none; }
+.nexus-content .ds-subtitle { font-size: 14px; line-height: 1.45; }
+.nexus-content .ds-sec { margin-block-start: clamp(23px, 3vw, 36px); }
+.nexus-content .ds-sec-hd { gap: 10px; margin-block-end: 12px; }
+.nexus-content .ds-sec-hd h2 { font-size: clamp(23px, 2.7vw, 32px); text-transform: none; letter-spacing: .005em; }
+.nexus-content .ds-sec-hd .num { display: none; }
+.nexus-content .ds-panel,
+.nexus-content .ds-mrow,
+.nexus-content .ds-mapts > *,
+.nexus-content .ds-hcard,
+.nexus-content .ds-rlist > * { border-radius: 7px; }
+.nexus-content .ds-nav { margin-block-start: 11px; background: var(--bg); }
+.nexus-content .ds-nav a,
+.nexus-content .ds-nav button { border-radius: 5px; }
+.nexus-content .ds-input,
+.nexus-content .ds-btn,
+.nexus-content .ds-pill { border-radius: 6px; }
+.nexus-content .ds-btn,
+.nexus-content .ds-pill { text-transform: none; letter-spacing: 0; }
+.nexus-content .ds-btn { font: 600 13px var(--body); }
+.nexus-content .ds-title + .ds-subtitle { margin-block-start: 9px; }
+.nexus-content [role="status"] { overflow-wrap: anywhere; }
+.nexus-key-moment {
+  border-top: 2px solid var(--gold);
+  padding: 12px 14px;
+  background: var(--panel);
+  border-radius: 6px;
+}
+.nexus-key-moment .ds-kicker { color: var(--gold); }
+.nexus-content [data-nexus-view="research"] .ds-cover,
+.nexus-content [data-nexus-view="settings"] .ds-cover { background: var(--nexus-rail); }
+
+@media (max-width: 940px) {
+  .ds-app { --nexus-rail-width: 155px; }
+  .nexus-rail { padding-inline: 7px; }
+  .nexus-content .ds-shell { padding-inline: 17px; }
+}
+@media (max-width: 735px) {
+  .nexus-workspace { display: block; }
+  .nexus-nav-toggle { display: inline-flex; }
+  .nexus-rail { display: none; }
+  .nexus-rail[data-open="true"] {
+    display: flex;
+    position: sticky;
+    inset-block-start: var(--topbar-h);
+    z-index: 19;
+    min-height: 0;
+    max-height: min(66dvh, 520px);
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .ds-top { gap: 8px; padding-inline: 10px; }
+  .ds-top-tools { gap: 7px; }
+  .ds-top-tools .ds-live { display: none; }
+  .nexus-content .ds-shell { padding-inline: 12px; }
+  .nexus-content .ds-cover-grid { grid-template-columns: 1fr; gap: 12px; }
+  .nexus-content .ds-sec-hd small { display: block; }
+  .ds-brand { font-size: 12px; }
+}
+@media (max-width: 380px) {
+  .ds-top-tools { gap: 4px; }
+  .ds-brand { letter-spacing: .035em; }
+  .ds-brand .activity-mark { margin-inline-end: 4px; }
+  .nexus-content .ds-sec-hd { flex-wrap: wrap; }
+  .nexus-content .ds-sec-hd small { margin-inline-start: 0; text-align: start; }
+}
+@media (pointer: coarse) {
+  .nexus-rail .ds-topnav > a, .nexus-rail .ds-navgroup > button, .nexus-rail .ds-navmenu a,
+  .nexus-nav-toggle { min-height: 44px; }
+}
+
+.nexus-setup {
+  display: grid;
+  grid-template-columns: minmax(180px, 30%) minmax(0, 1fr);
+  min-height: min(615px, 75vh);
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+}
+.nexus-setup-art {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 18px;
+  padding: 32px 16px;
+  color: var(--accent);
+  background: linear-gradient(155deg, #151327dc, #0e101cf0), var(--img) center / cover;
+  border-inline-end: 1px solid var(--hairline);
+}
+.nexus-setup-mark {
+  display: grid;
+  place-items: center;
+  width: 88px;
+  aspect-ratio: 1;
+  border: 1px solid #afa9ec69;
+  border-radius: 24px;
+  background: #0b0d15d9;
+  box-shadow: 0 16px 55px #0a0919b0;
+}
+.nexus-setup-mark .activity-mark { width: 51px; height: 51px; }
+.nexus-setup-brand { font: 750 1.125rem var(--display); color: var(--text); }
+.nexus-setup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: clamp(20px, 4vw, 52px);
+}
+.nexus-setup-steps,
+.nexus-setup-actions,
+.nexus-setup-languages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.nexus-setup-steps {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.nexus-setup-steps li {
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  color: var(--muted);
+  padding: 5px 9px;
+  font-size: .78rem;
+}
+.nexus-setup-steps li.done { color: var(--win-soft); }
+.nexus-setup-steps [aria-current="true"],
+.nexus-setup-languages [aria-pressed="true"],
+.nexus-setup .primary {
+  color: #eeeaff;
+  border-color: #8e86c8;
+  background: #2d2846;
+}
+.nexus-setup-panel { min-height: 150px; animation: nexus-step-in 230ms ease-out both; }
+.nexus-setup-panel h2 { font: 730 1.45rem var(--display); }
+.nexus-setup-panel p { color: var(--muted); }
+.nexus-setup-actions { margin-top: auto; }
+.nexus-setup-actions > :first-child { margin-inline-end: auto; }
+@keyframes nexus-step-in {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 690px) {
+  .nexus-setup { grid-template-columns: 1fr; min-height: 0; }
+  .nexus-setup-art { grid-auto-flow: column; justify-content: start; padding: 14px 20px; border-inline-end: 0; }
+  .nexus-setup-mark { width: 42px; border-radius: 12px; }
+  .nexus-setup-mark .activity-mark { width: 25px; height: 25px; }
+  .nexus-setup .sa-row input { min-width: 0 !important; max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nexus-setup-panel { animation: none; }
+}
+
+/* Screen-specific layouts share the same surface and team tokens. */
+.nexus-session .ds-cover-grid { grid-template-columns: minmax(0, 1.15fr) minmax(260px, .85fr); align-items: stretch; }
+.nexus-session .ds-cover-grid > :first-child { align-self: center; }
+.nexus-session .ds-bigrec { font-size: clamp(62px, 9vw, 105px); }
+.nexus-session .nexus-win { color: var(--win); }
+.nexus-session .nexus-loss { color: var(--loss-soft); }
+.nexus-open-archive { margin-block-start: 12px; }
+.nexus-session-detail { display: grid; align-content: start; gap: 9px; }
+.nexus-session .ds-lastgame {
+  gap: 15px;
+  border-radius: 9px;
+  background: #10131eef;
+  padding: 14px;
+  min-width: 0;
+}
+.nexus-session .ds-lastgame strong { font: 750 clamp(21px, 3vw, 34px)/1.1 var(--display); overflow-wrap: anywhere; }
+.nexus-session .ds-lastgame .ds-pt { flex: 0 0 auto; max-width: 86px; max-height: 86px; }
+.nexus-key-moment { display: flex; flex-wrap: wrap; gap: 7px 11px; align-items: center; }
+.nexus-key-moment strong { color: var(--gold); font: 650 15px var(--mono); }
+.nexus-key-moment .ds-btn { margin-inline-start: auto; }
+.nexus-live-board {
+  background: linear-gradient(90deg, #10131e 24%, #10131eae 62%, #10131ed9), var(--img, none) right center / cover;
+  border-radius: 10px;
+}
+.nexus-live-board .ds-lv-clock strong { font: 650 clamp(22px, 4vw, 45px)/1 var(--mono); }
+.nexus-archive .ds-filters { padding: 12px; border: 1px solid var(--line); background: #0b0d15e8; border-radius: 7px; }
+.nexus-archive .ds-mrow { background: var(--panel); border-color: var(--line); }
+.nexus-archive .ds-mrow:is(:hover, :focus-within) { border-color: var(--accent); }
+.nexus-content .ds-mhead { padding: clamp(17px, 3vw, 33px); margin-top: 13px; border-radius: 11px; }
+.nexus-content .ds-mhead::before { clip-path: none; opacity: .58; }
+.nexus-content .ds-mhead::after { background: linear-gradient(90deg, #10131ef7 22%, #10131e91 63%, #10131ebd); }
+.nexus-content .ds-score { gap: 12px clamp(12px, 2.3vw, 26px); }
+.nexus-content .ds-score > div { padding: 10px 13px; background: #10131edc; border: 1px solid var(--line); border-radius: 7px; }
+.nexus-atlas-nav { display: flex; gap: 7px; flex-wrap: wrap; margin: 17px 0 -5px; }
+.nexus-atlas-nav a {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text-2);
+  font-weight: 600;
+}
+.nexus-atlas-nav a:is(:hover, .on) { border-color: var(--accent); color: var(--accent); background: #afa9ec14; }
+.nexus-search-page > .ds-cover { margin-top: 18px; }
+.nexus-search-page .ds-cover input { position: relative; background: var(--bg); }
+.nexus-content .cr,
+.nexus-content .ob-page { margin-top: 18px; }
+.nexus-content .cr-br { margin: 0; font-size: clamp(22px, 3vw, 38px); letter-spacing: 0; }
+.nexus-content .cr-prev-box,
+.nexus-content .ob-canvas { border-radius: 9px; background-color: var(--nexus-rail); }
+.nexus-content .cr-team,
+.nexus-content .cr-box,
+.nexus-content .cr-scene { border-radius: 7px; }
+.nexus-content .ob-toolbar,
+.nexus-content .ob-inspector { padding: 12px; border: 1px solid var(--line); background: var(--panel); border-radius: 7px; }
+.nexus-content .admin .ds-sec > .ds-panel { border-inline-start: 2px solid #afa9ec65; }
+.nexus-content .admin .ds-sec .ds-input { max-width: 100%; }
+@media (max-width: 1080px) {
+  .nexus-content .cr-body { grid-template-columns: minmax(0, 1fr); }
+  .nexus-content .cr-rail { border-right: 0; padding-inline-end: 0; }
+}
+@media (max-width: 770px) {
+  .nexus-content .nexus-session .ds-cover-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 500px) {
+  .nexus-content .ds-score > div { padding: 7px 9px; }
+  .nexus-content .ds-score strong { font-size: 28px; }
+}

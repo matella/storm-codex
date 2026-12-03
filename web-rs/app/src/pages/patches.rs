@@ -58,6 +58,7 @@ pub fn Patches() -> impl IntoView {
     };
     view! {
         <div class="ds-page">
+            <crate::ui::AtlasNav />
             <header class="ds-cover" style="margin-top: 18px">
                 <div class="ds-kicker">"Patch notes"</div>
                 <h1 class="ds-title" style="cursor: default">"Patch notes"</h1>

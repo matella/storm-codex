@@ -160,13 +160,15 @@ pub fn Players() -> impl IntoView {
         None => {}
     });
     view! {
-        <div class="ds-page">
+        <div class="ds-page nexus-search-page">
+            <header class="ds-cover">
             <div class="ds-crumb">"Players"</div>
-            <div class="ds-kicker">"Search"</div>
+            <div class="ds-kicker">{storm_web_core::i18n::t("nexus.search")}</div>
             <h1 class="ds-title" style="cursor: default; font-size: clamp(40px, 6vw, 72px)">"Players"</h1>
             <div class="ds-subtitle" style="cursor: default">"Current names, old names, or part of a name — only players seen in your replays."</div>
             <input class="ds-input" style="width: 100%; margin-top: 18px; font-size: 16px" node_ref=input autofocus placeholder="Search a player…"
                 prop:value=move || text.get() on:input=move |e| on_input(event_target_value(&e)) aria-label="Search a player" />
+            </header>
             {move || {
                 if !enabled() {
                     return view! { <div class="ds-empty" style="margin-top: 18px">{format!("Type at least {MIN_CHARS} characters.")}</div> }.into_any();

@@ -30,6 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SITE_DIR = ROOT / "site"
 ICON = ROOT / "desktop" / "icons" / "128x128.png"
+BATTLEGROUND = ROOT / "assets" / "minimaps" / "dragon-shire.jpg"
 TAG_RE = re.compile(r"^desktop-v(\d+\.\d+\.\d+)$")
 API_TIMEOUT_S = 30
 
@@ -135,6 +136,7 @@ def build(repo: str, out: Path, release: dict | None) -> str:
     (out / "index.html").write_text(render(template, repo, stable), encoding="utf-8")
     shutil.copyfile(SITE_DIR / "style.css", out / "style.css")
     shutil.copyfile(ICON, out / "icon.png")
+    shutil.copyfile(BATTLEGROUND, out / "battleground.jpg")
     (out / ".nojekyll").write_text("", encoding="utf-8")
     return f"offering {stable.version}: {stable.url}" if stable else f"no download button: {reason}"
 

@@ -115,6 +115,9 @@ GitHub private vulnerability reports, dependency and secret alerts, and CodeQL f
 
 ## Download page (GitHub Pages)
 
+The download page uses the Nexus D icon from the Windows package and the same Dragon Shire map
+asset as the replay interface. The Pages build packages both locally with the stable release metadata.
+
 `https://matella.github.io/storm-codex/` (spec `docs/specs/2026-11-19-github-pages-download.md`). Repository
 setting: Pages source **GitHub Actions** (no `gh-pages` branch).
 
@@ -169,6 +172,10 @@ is **rebuildable from the raw archive** (re-upload / reprocess). Keep the raw ar
 `/data/archive`) and a database backup for user-authored data that cannot be rebuilt.
 
 ## Standalone desktop app
+
+A new browser profile can open the five-step Windows setup wizard from the home page. Its account,
+folder, and reference steps call the same settings controls. It directs users to Welcome when the
+import needs attention or is still running. The installer and Windows taskbar use the Nexus D icon.
 
 The offline startup window and web app use the same Nexus D activity CSS. Replay
 import progress is reported after the app mounts using the existing job status.

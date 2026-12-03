@@ -41,6 +41,7 @@ NON_PROSE_FNS = {
     "expect", "get_element_by_id", "query_selector", "query_selector_all", "set_attribute",
     "remove_attribute", "get_attribute", "get_item", "set_item", "remove_item",
     "add_event_listener_with_callback", "from_str", "from_static", "new_with_str", "dispatch_event",
+    "query_value", "map_art",
 }
 
 # Filter class 1: an HTML fragment (a literal starting with `<`) is markup, not prose.

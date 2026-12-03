@@ -5,6 +5,7 @@
 use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use storm_web_core::{
+    aggregates::has_map_art,
     herodetail::decamelize,
     livegame::{
         ability_label, ability_lag_sec, current_talents, feed_text, game_clock, is_stale, me_json,
@@ -16,7 +17,7 @@ use storm_web_core::{
 
 use crate::{
     layout::LiveBus,
-    ui::{use_interval, use_talents, Avatar},
+    ui::{map_art, use_interval, use_talents, Avatar},
 };
 
 fn player_name(p: &LivePlayer) -> String {
@@ -297,9 +298,10 @@ fn LiveBoard(
         }
     };
     let hero_of2 = hero_of.clone();
+    let map_style = v.map.as_deref().filter(|map| has_map_art(map)).map(map_art);
     view! {
         <div class="ds-lv">
-            <section class="ds-panel ds-lv-head">
+            <section class="ds-panel ds-lv-head nexus-live-board" style=map_style>
                 <div class="ds-lv-clock"><span class="ds-label">"Game clock"</span><strong>{clock.clone()}</strong></div>
                 <div class="ds-lv-meta">
                     <div class="ds-lv-line">

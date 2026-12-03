@@ -38,6 +38,7 @@ pub fn Heroes() -> impl IntoView {
     };
     view! {
         <div class="ds-page">
+            <crate::ui::AtlasNav />
             <header class="ds-cover" style="margin-top: 18px">
                 <div class="ds-kicker">"Heroes"</div>
                 <h1 class="ds-title" style="cursor: default">"Hero pool"</h1>

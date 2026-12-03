@@ -47,54 +47,55 @@ async function snapshot(page, name) {
 }
 
 const checks = {};
-for (const width of [1440, 390]) {
-  for (const [group, item, path] of [['Stats', 'Players', '/players'], ['Tools', 'Cast', '/cast']]) {
-    checks[`pointer ${width} ${group}`] = async page => {
-      await page.setViewportSize({ width, height: 844 });
-      await archive(page);
-      const nav = page.getByRole('navigation', { name: 'Main' });
-      const trigger = nav.getByRole('button', { name: group, exact: true });
-      // Expose the trigger in the compact horizontal nav, but never scroll the flyout entry into view.
-      await trigger.scrollIntoViewIfNeeded();
-      await pointer(page, trigger, group);
-      assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
-      await snapshot(page, `nav-${width}-${group}`);
-      await pointer(page, nav.getByRole('link', { name: item, exact: true }), `${group} → ${item}`);
-      await page.waitForURL(origin + path);
-      assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
-    };
-    checks[`escape ${width} ${group}`] = async page => {
-      await page.setViewportSize({ width, height: 844 });
-      await archive(page);
-      const trigger = page.getByRole('button', { name: group, exact: true });
-      const other = page.getByRole('button', { name: group === 'Stats' ? 'Tools' : 'Stats', exact: true });
-      await trigger.focus();
-      await page.keyboard.press('Space');
-      assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
-      await page.keyboard.press('Tab');
-      assert.ok(await page.evaluate(() => document.activeElement.matches('.ds-navmenu a')));
-      await page.keyboard.press('Escape');
-      assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
-      assert.ok(await active(trigger), `Escape should return focus to ${group}`);
-      assert.equal(await trigger.getAttribute('aria-haspopup'), null);
-      await page.keyboard.press('Enter');
-      await other.focus();
-      await page.keyboard.press('Escape');
-      assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
-      assert.ok(await active(other), 'Escape must not steal outside focus');
-    };
-  }
+async function rail(page) {
+  const menu = page.getByRole('button', { name: 'Menu', exact: true });
+  if (await menu.isVisible()) await menu.click();
+  return page.getByRole('navigation', { name: 'Main' });
 }
 
-for (const [key, destination] of [['Tab', 'Tools'], ['Shift+Tab', 'Live']]) {
+for (const width of [1440, 390]) {
+  checks[`pointer ${width} Stats`] = async page => {
+    await page.setViewportSize({ width, height: 844 });
+    await archive(page);
+    const nav = await rail(page);
+    const trigger = nav.getByRole('button', { name: 'Stats', exact: true });
+    await trigger.scrollIntoViewIfNeeded();
+    await pointer(page, trigger, 'Stats');
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+    await snapshot(page, `nav-${width}-stats`);
+    await pointer(page, nav.getByRole('link', { name: 'Chat', exact: true }), 'Stats → Chat');
+    await page.waitForURL(origin + '/chat');
+    assert.equal(await page.locator('button[aria-controls="ds-navgroup-stats"]').getAttribute('aria-expanded'), 'false');
+  };
+  checks[`escape ${width} Stats`] = async page => {
+    await page.setViewportSize({ width, height: 844 });
+    await archive(page);
+    const nav = await rail(page);
+    const trigger = nav.getByRole('button', { name: 'Stats', exact: true });
+    await trigger.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+    await page.keyboard.press('Tab');
+    assert.ok(await page.evaluate(() => document.activeElement.matches('.ds-navmenu a')));
+    await page.keyboard.press('Escape');
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+    assert.ok(await active(trigger), 'Escape should return focus to Stats');
+    assert.equal(await trigger.getAttribute('aria-haspopup'), null);
+    await page.keyboard.press('Enter');
+    const other = nav.getByRole('link', { name: 'Scouting', exact: true });
+    await other.focus();
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+    assert.ok(await active(other), 'Leaving the disclosure should keep focus on the next entry');
+  };
+}
+
+for (const [key, destination] of [['Tab', 'Scouting'], ['Shift+Tab', 'Maps']]) {
   checks[`390px Stats focus out with ${key}`] = async page => {
     await page.setViewportSize({ width: 390, height: 844 });
     await archive(page);
-    const nav = page.getByRole('navigation', { name: 'Main' });
+    const nav = await rail(page);
     const trigger = nav.getByRole('button', { name: 'Stats', exact: true });
-    const next = key === 'Tab'
-      ? nav.getByRole('button', { name: destination, exact: true })
-      : nav.getByRole('link', { name: destination, exact: true });
+    const next = nav.getByRole('link', { name: destination, exact: true });
     await tabTo(page, trigger);
     await page.keyboard.press('Enter');
     assert.equal(await trigger.getAttribute('aria-expanded'), 'true');

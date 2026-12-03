@@ -51,7 +51,7 @@ class BuildPagesTest(unittest.TestCase):
         self.assertIn("Version 0.1.2 · 2026-11-20 · 52 MB", page)
         self.assertIn("releases/tag/desktop-v0.1.2", page)
         self.assertNotIn("{{", page)
-        self.assertEqual(files, [".nojekyll", "icon.png", "index.html", "style.css"])
+        self.assertEqual(files, [".nojekyll", "battleground.jpg", "icon.png", "index.html", "style.css"])
 
     def test_no_release_renders_no_button(self):
         msg, page, _ = self.build(None)

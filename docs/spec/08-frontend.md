@@ -106,6 +106,22 @@ surgical. Windows WebView2 and real-OBS acceptance are out of scope for this web
 
 
 
+## Nexus workspace
+
+The application uses a shared desktop rail and a narrow-screen menu. Session, Live, replay
+analysis, research, broadcast, and Settings share the slate surfaces and lavender focus states.
+Blue and red identify teams, green and red identify results, and gold identifies a replay moment.
+The [Nexus design](../specs/2026-12-03-nexus-interface-rollout.md) links to the approved mockups.
+
+`/setup` offers language and readiness on a server installation. It also offers in-game accounts,
+replay folders, and game data on Windows, using the existing controls. `/welcome` continues to show
+import progress. Settings and the navigation can reopen Setup. Existing setup state is recognised.
+
+`/match/:id?moment=<seconds>` opens Replay 2D at the requested time. The Session hero panel offers
+the detected fight with the largest takedown difference. The Cast handoff links back to that
+time and uses the current independent controls for OBS scenes. The D mark also appears on the
+match PNG and the offline scouting HTML.
+
 ## Routes (source of truth: `web-rs/app/src/main.rs` and `web-rs/core/src/route.rs`)
 
 > The behaviour descriptions in this section and in the other tables were written against the React app and are reproduced by the

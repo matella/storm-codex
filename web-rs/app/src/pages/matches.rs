@@ -235,7 +235,7 @@ pub fn Matches() -> impl IntoView {
         f.api_query(a.as_deref(), b.as_deref(), &[("limit", limit)])
     };
     view! {
-        <div class="ds-page">
+        <div class="ds-page nexus-archive">
             <header class="ds-cover" style="margin-top: 18px">
                 <div class="ds-kicker">"Archive"</div>
                 <h1 class="ds-title" style="cursor: default">"Matches"</h1>

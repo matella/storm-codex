@@ -601,7 +601,7 @@ fn Viewer(
         Effect::new(move |_| {
             if let Some(at) = seek.get() {
                 playing.set(false);
-                t.set(at.max(0.0));
+                t.set(at.clamp(0.0, duration.max(0.0)));
                 seek.set(None);
             }
         });

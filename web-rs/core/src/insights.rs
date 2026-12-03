@@ -83,6 +83,25 @@ pub struct MatchInsights {
     pub teamfight_totals: Vec<TeamfightTotal>,
 }
 
+/// Choose the clearest takedown swing, using the earliest fight to break ties.
+pub fn featured_fight(insights: &MatchInsights) -> Option<&Fight> {
+    insights
+        .fights
+        .iter()
+        .filter(|fight| fight.start.is_finite() && fight.start >= 0.0 && fight.lost != [0, 0])
+        .max_by(|a, b| {
+            let impact = |fight: &Fight| {
+                (
+                    fight.lost[0].abs_diff(fight.lost[1]),
+                    u64::from(fight.lost[0]) + u64::from(fight.lost[1]),
+                )
+            };
+            impact(a)
+                .cmp(&impact(b))
+                .then_with(|| b.start.total_cmp(&a.start))
+        })
+}
+
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct RecordRow {
     pub value: f64,

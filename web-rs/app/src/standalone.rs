@@ -57,7 +57,8 @@ pub fn provide_standalone() -> Standalone {
                 net::session_set(WELCOME_DECIDED_KEY, "1");
                 let here = net::pathname();
                 if redirects_to_welcome(s.phase)
-                    && storm_web_core::route::app_path(&here) != "/welcome"
+                    && matches!(storm_web_core::route::app_path(&here), "/")
+                    && !crate::layout::first_run_pending()
                 {
                     nav("/welcome", Default::default());
                 }
