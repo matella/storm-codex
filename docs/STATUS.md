@@ -1,5 +1,46 @@
 # STATUS — read first, update last
 
+## Internationalisation — server error codes (2026-12-03, branch `i18n-2-error-codes`)
+
+Plan 2 of 5, `docs/plans/2026-12-03-i18n-2-error-codes.md`. The server now sends only codes
+(`^[a-z0-9_]+$`), never prose, and the SPA renders them in the UI language.
+
+Shipped: `crates/storm-codex-server/src/api_error.rs` (`code!`, `body`, `body_with`, `body_with_detail`; codes
+checked at compile time) and the source scan test `no_hand_built_error_bodies`, whose `NOT_YET_CONVERTED` list
+is now empty and stays empty. Cast and draft codes became snake_case (**breaking**): `NotInPool` →
+`not_in_pool`; draft 409s are `hero_unavailable`, `draft_complete`, `nothing_to_undo`, `no_game` (were
+`Unavailable`/`Complete`/`NothingToUndo`/`NoGame`, the Debug names). The replay 422 carries its English
+diagnostic under `detail` (was `message`). Plain-text French bodies (raw, replay2d) became codes, and the last
+French diagnostics are English. The standalone watcher's rejection reasons are codes (`<server code>`,
+`not_imported_<class>`, `not_imported`, `http_<status>`). The SPA renders them through
+`web-rs/core/src/api_error.rs` (`error_text`, `error_text_from_body`; ~125 `error.*` keys in `en.json` and
+`fr.json`; a sync test reads the server and watcher sources so a new code without a catalog key fails).
+`docs/spec/05-api.md` carries the code table.
+
+`client-rs` (Hots-Overlay repo) reads only HTTP status codes, never the error text (checked 2026-12-02 against
+a local checkout that was not fetched first), so no transition window is needed; re-check after fetching.
+
+Measured: app 1,151,398 br (was 1,148,156 at `c321cf6`; cap 1,250,000); sources 263,397 gzip (was 263,368);
+overlay 218,334 gzip (was 218,332); cap 300,000.
+
+**Checks run**: the acceptance scan `grep -rnE '"error"\s*:' crates/storm-codex-server/src | grep -v -e
+api_error.rs -e tests.rs` shows only test-module assertions and doc comments; `cargo test -p storm-codex-server
+api_error` 7 passed, 0 failed.
+**Not run, and why**: the Postgres-backed server tests (no local database; they first run in PR CI); the manual
+check against a running server in English and French (needs Postgres) — **the operator should do it before
+merge**: an admin action without the token, a bad folder in Admin → This PC (standalone), a cast action with no
+series running; each should show catalog text in the active language.
+
+**Deferred minors** (later plans): matches/chat error wrappers are still hard-coded English with nested
+parentheses (plan 4 extraction); a caller that drops arguments would show `{max}`-style placeholders literally
+(latent: `cast/api.rs`, `welcome.rs`); the draft decoder-panic `parse_failed` has no `detail` while cast's has
+one; the error-body scan is line-based (braces in strings and `cfg(all(test, …))` are not understood).
+
+**Open for the operator**: the French error texts need review.
+
+**Next step**: the more-languages spec amendment the operator asked for (all 12 dataset locales) comes first;
+then i18n plan 3 (game vocabulary: `locale` columns, `frfr` ingest, `dim_maps`, spec D4).
+
 ## Internationalisation — foundation, with French shipping (2026-12-01 → 02, branch `worktree-i18n-foundation`, PR #109)
 
 Spec `docs/specs/2026-12-01-i18n-and-first-run-design.md` (approved 2026-12-01); plan 1 of 5,
