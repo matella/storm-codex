@@ -134,6 +134,29 @@ fn view_transition_click(
     cb.forget();
 }
 
+fn nexus_view(path: &str) -> &'static str {
+    match path.trim_matches('/').split('/').next() {
+        Some("") | Some("live") => "play",
+        Some("matches" | "match") => "replays",
+        Some(
+            "chat" | "players" | "player" | "heroes" | "hero" | "maps" | "patches" | "patch"
+            | "hero-changes" | "synergies" | "records" | "compare" | "trends" | "leagues",
+        ) => "research",
+        Some("scouting" | "cast" | "overlay-builder") => "production",
+        _ => "settings",
+    }
+}
+
+#[component]
+pub(crate) fn RailLink(to: &'static str, label: String) -> impl IntoView {
+    let loc = use_location();
+    let on = move || rail_active(app_path(&loc.pathname.get()), to);
+    view! {
+        <a href=app_href(to) class=move || if on() { "on" } else { "" }
+            aria-current=move || on().then_some("page")>{label}</a>
+    }
+}
+
 #[component]
 pub fn Layout() -> impl IntoView {
     // desktop app: import status (404 on the box: nothing shown), first-load redirect to /welcome
@@ -393,29 +416,6 @@ pub fn Layout() -> impl IntoView {
             <Onboarding force=tour />
             <WhatsNew />
         </div>
-    }
-}
-
-fn nexus_view(path: &str) -> &'static str {
-    match path.trim_matches('/').split('/').next() {
-        Some("") | Some("live") => "play",
-        Some("matches" | "match") => "replays",
-        Some(
-            "chat" | "players" | "player" | "heroes" | "hero" | "maps" | "patches" | "patch"
-            | "hero-changes" | "synergies" | "records" | "compare" | "trends" | "leagues",
-        ) => "research",
-        Some("scouting" | "cast" | "overlay-builder") => "production",
-        _ => "settings",
-    }
-}
-
-#[component]
-pub(crate) fn RailLink(to: &'static str, label: String) -> impl IntoView {
-    let loc = use_location();
-    let on = move || rail_active(app_path(&loc.pathname.get()), to);
-    view! {
-        <a href=app_href(to) class=move || if on() { "on" } else { "" }
-            aria-current=move || on().then_some("page")>{label}</a>
     }
 }
 
