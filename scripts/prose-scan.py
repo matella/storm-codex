@@ -9,7 +9,7 @@ This is a heuristic lexer, not a Rust parser. It is meant to back a lint: a fals
 by an allowlist and a false negative by a later pass, so it is deliberately not chasing perfection.
 
 Usage: python3 scripts/prose-scan.py --mode inventory <dir>...
-       python3 scripts/prose-scan.py --mode lint <dir>... --catalog en.json --translation fr.json --allowlist FILE
+       python3 scripts/prose-scan.py --mode lint <dir>... --manifest web-rs/i18n/manifest.json --allowlist FILE
 """
 
 import argparse
@@ -332,30 +332,136 @@ def _plural_partner(key: str):
     return None
 
 
-def lint(dirs, catalog, translation, allowlist) -> tuple[int, list[str]]:
-    """Run the seven independent i18n checks; returns (exit code, messages). Never stops at the first.
+_CATEGORIES = ("zero", "one", "two", "few", "many", "other")  # the CLDR plural categories
+_TIERS = ("reference", "maintained", "best-effort")
+_NOT_CATALOGS = ("manifest.json", "qps.json")  # JSON files in the catalog folder that are not catalogs
+
+
+def _plural_form(key: str, en):
+    """(base, category) when `key` is `base.<category>` and English has `base.one` and `base.other`, else None."""
+    for cat in _CATEGORIES:
+        suffix = "." + cat
+        if key.endswith(suffix) and len(key) > len(suffix):
+            base = key[: -len(suffix)]
+            if f"{base}.one" in en and f"{base}.other" in en:
+                return base, cat
+    return None
+
+
+def _english_plural_bases(en) -> list[str]:
+    return sorted({b for k in en if k.endswith(".one") and (b := k[:-4]) and f"{b}.other" in en})
+
+
+def _load_manifest(manifest) -> tuple[list[dict], list[str]]:
+    """The manifest rows that are well formed, plus a message for each row that is not."""
+    rows = json.loads(Path(manifest).read_text(encoding="utf-8"))
+    problems: list[str] = []
+    good: list[dict] = []
+    shown = Path(manifest).as_posix()
+    for row in rows:
+        code = row.get("code") if isinstance(row, dict) else None
+        if not isinstance(code, str) or not code:
+            problems.append(f"{shown}: row {row!r} has no usable code")
+        elif row.get("tier") not in _TIERS:
+            problems.append(f"{shown}: {code!r} has tier {row.get('tier')!r}, expected one of {list(_TIERS)}")
+        elif not isinstance(row.get("plurals"), list) or not set(row["plurals"]) <= set(_CATEGORIES):
+            problems.append(f"{shown}: {code!r} has plurals {row.get('plurals')!r}, expected CLDR categories")
+        else:
+            good.append(row)
+    return good, problems
+
+
+def _read_catalogs(manifest, rows):
+    """{code: catalog dict} for the rows whose `<manifest dir>/<code>.json` exists."""
+    folder = Path(manifest).parent
+    return {
+        row["code"]: json.loads((folder / f"{row['code']}.json").read_text(encoding="utf-8"))
+        for row in rows
+        if (folder / f"{row['code']}.json").is_file()
+    }
+
+
+def coverage_lines(manifest) -> list[str]:
+    """`coverage de: 169/169 (100%)` per best-effort catalog, in manifest order. An English key counts as
+    covered when the catalog has it non-empty or, for an English plural form (`base.one`, `base.other`),
+    when the catalog has every category of its own `plurals` for that base, non-empty."""
+    rows, _ = _load_manifest(manifest)
+    catalogs = _read_catalogs(manifest, rows)
+    refs = [r for r in rows if r["tier"] == "reference"]
+    if len(refs) != 1 or refs[0]["code"] not in catalogs:
+        return []
+    en = catalogs[refs[0]["code"]]
+    lines = []
+    for row in rows:
+        if row["tier"] != "best-effort" or row["code"] not in catalogs:
+            continue
+        cat = catalogs[row["code"]]
+        covered = 0
+        for key in en:
+            form = _plural_form(key, en)
+            if form is not None and form[1] in ("one", "other"):
+                keys = [f"{form[0]}.{c}" for c in row["plurals"]]
+            else:
+                keys = [key]
+            covered += all(isinstance(cat.get(k), str) and cat[k] != "" for k in keys)
+        percent = 100 * covered // len(en) if en else 100
+        lines.append(f"coverage {row['code']}: {covered}/{len(en)} ({percent}%)")
+    return lines
+
+
+def lint(dirs, manifest, allowlist) -> tuple[int, list[str]]:
+    """Run the independent i18n checks; returns (exit code, messages). Never stops at the first.
+
+    Catalogs are `<manifest dir>/<code>.json`, one per row of `manifest` (`code`, `tier`, `plurals`); the
+    `reference` row is the English catalog, called `en` below. `manifest.json` and the debug `qps.json` are not
+    catalogs.
 
     1. A prose literal in a source file that matches no allowlist prefix (it is not wrapped in a lookup).
-    2. A `t()`/`t_args()` key used in source (outside tests) that `catalog` (en.json) does not define.
-    3. A key of `catalog` that `translation` (fr.json) does not define.
+    2. A `t()`/`t_args()` key used in source (outside tests) that `en` does not define.
+    3. A key of `en` that a `maintained` catalog does not define (`""` counts as defined). A plural form
+       counts as defined when the catalog has every category of its own `plurals` for that base. A
+       `best-effort` catalog is never a failure here: `coverage_lines` reports how much of `en` it covers.
     4. A work-queue (non-permanent) allowlist entry that matches no scanned file, or only files with no
        prose literal left: the area is done, so the line must go. This is what makes the queue shrink.
     5. A hardcoded BCP 47 tag (`"en-GB"`, `"fr-FR"`) in any scanned file but `core/src/i18n.rs`: formatting
        must take its locale from `active().bcp47()`. Literals inside `#[cfg(test)]` blocks are ignored.
-    6. A key whose `{name}` placeholders (as a multiset) differ between `catalog` and `translation`: a value
-       that drops `{count}` renders a sentence without its number, one that adds `{foo}` renders `{foo}`
-       literally, because `t_args` leaves an unmatched placeholder as written. An empty translation (`""`) is
-       exempt: it means "not translated yet" and renders the English string, so a PR can add a key without
-       translating it.
-    7. A plural sibling key without its partner, in `catalog` or `translation`: `x.one` needs `x.other` and
-       the reverse. Plural keys are built at runtime (`format!("{base}.{}", plural(n, loc))`), so check 2 cannot
-       see them and `t` would render the bare key for a missing sibling.
+    6. In a non-reference catalog, a key whose `{name}` placeholders (as a multiset) differ from `en`'s: a
+       value that drops `{count}` renders a sentence without its number, one that adds `{foo}` renders `{foo}`
+       literally, because `t_args` leaves an unmatched placeholder as written. A plural form `base.<cat>` is
+       compared with `en`'s `base.other`. An empty value (`""`) is exempt: it means "not translated yet" and
+       renders the English string, so a PR can add a key without translating it.
+    7. A plural base (`base.<cat>` where `en` has `base.one` and `base.other`) in a catalog that lacks a
+       category of that catalog's `plurals`, or has one outside them (Polish needs `one`, `few` and `many`;
+       Korean only `other`). Plural keys are built at runtime (`format!("{base}.{}", plural(n, loc))`), so
+       check 2 cannot see them and `t` would render the bare key for a missing form. `en` itself keeps the
+       one/other sibling rule: `x.one` needs `x.other` and the reverse.
+    8. In a non-reference catalog, a key that is not in `en` (a typo, or a key that was removed from `en`).
+       Plural forms of an English plural base are check 7's business, so they are not reported here.
+    9. A `lang.<code>` key (`<code>` a manifest code) whose value differs from `en`'s: endonyms are never translated.
+       Other `lang.*` keys (`lang.switch`, ...) are ordinary UI text and translated.
+    10. A manifest row with no `<code>.json`, a catalog file with no manifest row, a manifest without exactly
+       one `reference` row, or a `tier` outside `reference | maintained | best-effort`.
     Scan directories that are missing, or a scan that finds no file, are reported too.
     """
     messages: list[str] = []
     entries = read_allowlist(allowlist)
-    en = json.loads(Path(catalog).read_text(encoding="utf-8"))
-    fr = json.loads(Path(translation).read_text(encoding="utf-8"))
+    folder = Path(manifest).parent
+    rows, problems = _load_manifest(manifest)
+    messages.extend(problems)
+    refs = [r for r in rows if r["tier"] == "reference"]
+    if len(refs) != 1:
+        messages.append(f"{Path(manifest).as_posix()}: expected exactly one reference row, found {len(refs)}")
+    for row in rows:
+        if not (folder / f"{row['code']}.json").is_file():
+            messages.append(f"{(folder / (row['code'] + '.json')).as_posix()}: catalog is listed in the manifest but the file is missing")
+    listed = {f"{r['code']}.json" for r in rows}
+    for path in sorted(folder.glob("*.json")):
+        if path.name not in _NOT_CATALOGS and path.name not in listed:
+            messages.append(f"{path.as_posix()}: catalog has no row in {Path(manifest).as_posix()}")
+    catalogs = _read_catalogs(manifest, rows)
+    en_row = refs[0] if len(refs) == 1 else None
+    en = catalogs.get(en_row["code"]) if en_row else None
+    en_path = (folder / f"{en_row['code']}.json").as_posix() if en_row else "the English catalog"
     for d in dirs:
         if not Path(d).is_dir():
             messages.append(f"{Path(d).as_posix()}: scan path is not a directory")
@@ -374,27 +480,64 @@ def lint(dirs, catalog, translation, allowlist) -> tuple[int, list[str]]:
         if not name.endswith(LANG_TAG_HOME):
             for tag in dict.fromkeys(language_tags(path)):
                 messages.append(f"{name}: hardcoded locale tag {tag!r}: use active().bcp47()")
-        for key in dict.fromkeys(catalog_keys(path)):
-            if key not in en:
-                messages.append(f"{name}: key {key!r} is used but missing from {Path(catalog).as_posix()}")
-    for key in en:
-        if key not in fr:
-            messages.append(f"{Path(translation).as_posix()}: key {key!r} is in {Path(catalog).as_posix()} but missing here")
-    for key, value in en.items():
-        # An empty value is "not translated yet": the runtime renders the English string for it, so its
-        # placeholders are never used. Only the exact empty string; the runtime renders " ".
-        if key in fr and fr[key] != "":
-            wanted, got = _placeholders(value), _placeholders(fr[key])
-            if wanted != got:
-                messages.append(
-                    f"{Path(translation).as_posix()}: key {key!r} has placeholders {_show(got)} "
-                    f"but {Path(catalog).as_posix()} has {_show(wanted)}"
-                )
-    for label, cat in ((catalog, en), (translation, fr)):
-        for key in cat:
+        if en is not None:
+            for key in dict.fromkeys(catalog_keys(path)):
+                if key not in en:
+                    messages.append(f"{name}: key {key!r} is used but missing from {en_path}")
+    if en is not None:
+        for key in en:  # the English one/other sibling rule
             partner = _plural_partner(key)
-            if partner is not None and partner not in cat:
-                messages.append(f"{Path(label).as_posix()}: plural key {key!r} has no sibling {partner!r}")
+            if partner is not None and partner not in en:
+                messages.append(f"{en_path}: plural key {key!r} has no sibling {partner!r}")
+        others = [r for r in rows if r is not en_row and r["code"] in catalogs]
+        for row in others:  # check 3, maintained catalogs only
+            if row["tier"] != "maintained":
+                continue
+            cat, shown = catalogs[row["code"]], (folder / f"{row['code']}.json").as_posix()
+            for key in en:
+                if _plural_form(key, en) is None and key not in cat:
+                    messages.append(f"{shown}: key {key!r} is in {en_path} but missing here")
+            for base in _english_plural_bases(en):  # plural forms: this catalog's own categories
+                gone = [f"{base}.{c}" for c in row["plurals"] if f"{base}.{c}" not in cat]
+                if gone:
+                    messages.append(f"{shown}: plural forms {gone} of {base!r} are in {en_path} but missing here")
+        for row in others:
+            cat, shown = catalogs[row["code"]], (folder / f"{row['code']}.json").as_posix()
+            plurals = set(row["plurals"])
+            codes = {r["code"] for r in rows}
+            for key, value in cat.items():  # check 6: placeholders
+                # An empty value is "not translated yet": the runtime renders the English string for it, so its
+                # placeholders are never used. Only the exact empty string; the runtime renders " ".
+                if value == "":
+                    continue
+                form = _plural_form(key, en)
+                source = f"{form[0]}.other" if form else key
+                if source in en:
+                    wanted, got = _placeholders(en[source]), _placeholders(value)
+                    if wanted != got:
+                        messages.append(
+                            f"{shown}: key {key!r} has placeholders {_show(got)} "
+                            f"but {en_path} has {_show(wanted)}"
+                        )
+            for base in _english_plural_bases(en):  # check 7: the catalog's own plural categories
+                present = [c for c in _CATEGORIES if f"{base}.{c}" in cat]
+                if not present:
+                    continue
+                anchor = f"{base}.{present[0]}"
+                for c in row["plurals"]:
+                    if c not in present:
+                        messages.append(f"{shown}: plural key {anchor!r} has no form '{base}.{c}'")
+                for c in present:
+                    if c not in plurals:
+                        messages.append(
+                            f"{shown}: plural key '{base}.{c}' is outside this locale's plurals {row['plurals']}"
+                        )
+            for key in cat:  # check 8: keys English does not have
+                if key not in en and _plural_form(key, en) is None:
+                    messages.append(f"{shown}: key {key!r} is not in {en_path}")
+            for key, value in cat.items():  # check 9: endonyms
+                if key.removeprefix("lang.") in codes and key.startswith("lang.") and key in en and value != en[key]:
+                    messages.append(f"{shown}: key {key!r} is {value!r} but {en_path} has {en[key]!r}: endonyms are never translated")
     for prefix, permanent in entries:
         if permanent:
             continue
@@ -409,17 +552,18 @@ def lint(dirs, catalog, translation, allowlist) -> tuple[int, list[str]]:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--mode", choices=["inventory", "lint"], default="inventory")
-    parser.add_argument("--catalog", type=Path, help="lint: the English catalog (en.json)")
-    parser.add_argument("--translation", type=Path, help="lint: a translated catalog that must cover every English key")
+    parser.add_argument("--manifest", type=Path, help="lint: web-rs/i18n/manifest.json; catalogs sit beside it as <code>.json")
     parser.add_argument("--allowlist", type=Path, help="lint: path prefixes whose files are not linted")
     parser.add_argument("dirs", nargs="+", type=Path)
     args = parser.parse_args(argv)
     if args.mode == "lint":
-        if not (args.catalog and args.translation and args.allowlist):
-            parser.error("--mode lint needs --catalog, --translation and --allowlist")
-        code, messages = lint(args.dirs, args.catalog, args.translation, args.allowlist)
+        if not (args.manifest and args.allowlist):
+            parser.error("--mode lint needs --manifest and --allowlist")
+        code, messages = lint(args.dirs, args.manifest, args.allowlist)
         for message in messages:
             print(message)
+        for line in coverage_lines(args.manifest):
+            print(line)
         print(f"i18n lint: {len(messages)} problem(s)" if messages else "i18n lint: ok")
         return code
     for line in inventory(args.dirs):

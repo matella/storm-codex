@@ -151,11 +151,11 @@ jobs:
       - name: format (web-rs)
         run: cargo fmt --all -- --check
         working-directory: web-rs
-      - name: i18n lint (unwrapped prose, catalog key parity)
+      - name: i18n lint (unwrapped prose, catalog tiers and plurals)
         run: >
           python3 scripts/prose-scan.py --mode lint
           web-rs/app/src web-rs/core/src web-rs/sources/src web-rs/overlay/src
-          --catalog web-rs/i18n/en.json --translation web-rs/i18n/fr.json
+          --manifest web-rs/i18n/manifest.json
           --allowlist web-rs/i18n-allowlist.txt
       - name: fonts (checksums and pins verified, fonts.css is generated)
         run: |
