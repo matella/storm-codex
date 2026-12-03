@@ -9,7 +9,7 @@ use axum::{
     Json, Router,
 };
 use chrono::{DateTime, SecondsFormat, Utc};
-use serde_json::Value;
+use serde_json::{json, Value};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -54,6 +54,8 @@ async fn require_admin(State(state): State<AppState>, req: Request, next: Next) 
 enum LayoutError {
     #[error("invalid layout: {}", .0.as_str())]
     Invalid(Code),
+    #[error("too many widgets (at most {MAX_WIDGETS})")]
+    TooManyWidgets,
     #[error("invalid layout JSON")]
     Json(#[from] JsonRejection),
     #[error("layout not found")]
@@ -69,6 +71,7 @@ impl LayoutError {
     fn code(&self) -> Code {
         match self {
             Self::Invalid(code) => *code,
+            Self::TooManyWidgets => code!("too_many_widgets"),
             Self::Json(_) => code!("bad_layout_json"),
             Self::Missing => code!("layout_not_found"),
             Self::InvalidStoredLayout => code!("bad_stored_layout"),
@@ -80,7 +83,7 @@ impl LayoutError {
 impl IntoResponse for LayoutError {
     fn into_response(self) -> Response {
         let status = match &self {
-            Self::Invalid(_) => StatusCode::BAD_REQUEST,
+            Self::Invalid(_) | Self::TooManyWidgets => StatusCode::BAD_REQUEST,
             Self::Json(e) => match e.status() {
                 StatusCode::UNPROCESSABLE_ENTITY => StatusCode::BAD_REQUEST,
                 status => status,
@@ -92,7 +95,13 @@ impl IntoResponse for LayoutError {
                 StatusCode::INTERNAL_SERVER_ERROR
             }
         };
-        (status, api_error::body(self.code())).into_response()
+        let body = match self {
+            Self::TooManyWidgets => {
+                api_error::body_with(self.code(), &[("max", json!(MAX_WIDGETS))])
+            }
+            _ => api_error::body(self.code()),
+        };
+        (status, body).into_response()
     }
 }
 
@@ -129,7 +138,7 @@ impl SaveOverlayLayout {
             return Err(LayoutError::Invalid(code!("bad_layout_name")));
         }
         if self.widgets.len() > MAX_WIDGETS {
-            return Err(LayoutError::Invalid(code!("too_many_widgets")));
+            return Err(LayoutError::TooManyWidgets);
         }
         for widget in &self.widgets {
             let WidgetPlacement {
@@ -270,6 +279,7 @@ async fn delete(
 mod overlay_layout_tests;
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -287,5 +297,16 @@ mod tests {
         for (e, code) in cases {
             assert_eq!(e.code().as_str(), code);
         }
+    }
+
+    #[tokio::test]
+    async fn too_many_widgets_reports_the_limit() {
+        let response = LayoutError::TooManyWidgets.into_response();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v, json!({"error": "too_many_widgets", "max": MAX_WIDGETS}));
     }
 }

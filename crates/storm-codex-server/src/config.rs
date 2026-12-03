@@ -50,7 +50,7 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Config, String> {
-        let var = |k: &str| std::env::var(k).map_err(|_| format!("variable {k} manquante"));
+        let var = |k: &str| std::env::var(k).map_err(|_| format!("variable {k} missing"));
         Ok(Config {
             database_url: var("DATABASE_URL")?,
             bind_addr: std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8088".into()),

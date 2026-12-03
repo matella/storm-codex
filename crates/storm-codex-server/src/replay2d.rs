@@ -4,7 +4,9 @@
 //! every request (the cache never stores that metadata).
 //! Never any mass pre-decoding — the spec's 3rd data tier.
 
-use crate::raw::{enforce_lru, filetime_now, json_response};
+use crate::raw::{
+    archive_not_found, decode_failed, decode_panicked, enforce_lru, filetime_now, json_response,
+};
 use crate::AppState;
 use axum::{
     extract::{Path, State},
@@ -38,11 +40,7 @@ pub async fn get_replay2d(State(s): State<AppState>, Path(id): Path<i64>) -> Res
     .ok()
     .flatten();
     let Some(file) = archived.map(|a| s.cfg.archived_file(&a)) else {
-        return (
-            StatusCode::NOT_FOUND,
-            "match ou fichier archivé introuvable",
-        )
-            .into_response();
+        return archive_not_found();
     };
 
     // The disk cache holds only what the archived replay determines: the viewer model and the
@@ -78,13 +76,8 @@ pub async fn get_replay2d(State(s): State<AppState>, Path(id): Path<i64>) -> Res
                 .await;
             let (model, toons) = match decoded {
                 Ok(Ok(v)) => v,
-                Ok(Err(e)) => {
-                    return (StatusCode::INTERNAL_SERVER_ERROR, format!("décodage : {e}"))
-                        .into_response()
-                }
-                Err(_) => {
-                    return (StatusCode::INTERNAL_SERVER_ERROR, "panic décodage").into_response()
-                }
+                Ok(Err(e)) => return decode_failed(&e.to_string()),
+                Err(_) => return decode_panicked(),
             };
             // An unserialisable model is an error, never a cached `null`.
             let e = match Entry::new(&model, toons) {

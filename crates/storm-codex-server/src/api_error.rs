@@ -74,8 +74,6 @@ pub fn body_with(code: Code, args: &[(&'static str, Value)]) -> Json<Value> {
 }
 
 /// `{"error": code, "detail": detail}`; `detail` is untranslated diagnostic text.
-// Task 3 (cast and draft) is the first caller.
-#[allow(dead_code)]
 pub fn body_with_detail(code: Code, detail: &str) -> Json<Value> {
     Json(json!({ "error": code, "detail": detail }))
 }

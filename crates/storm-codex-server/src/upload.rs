@@ -304,7 +304,7 @@ async fn run_parse(
             &state.db,
             upload_id,
             "no_fingerprint",
-            "fingerprint indisponible",
+            "fingerprint unavailable",
         )
         .await;
         return Outcome {

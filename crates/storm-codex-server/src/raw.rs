@@ -2,6 +2,7 @@
 //! on the fly (storm-replay) with a **bounded LRU** disk cache (RAW_CACHE_MAX_BYTES). Never
 //! any mass pre-decoding — the spec's 3rd data tier.
 
+use crate::api_error::{self, Code};
 use crate::AppState;
 use axum::{
     extract::{Path, Query, State},
@@ -31,6 +32,39 @@ const STREAMS: [&str; 7] = [
     "message",
 ];
 
+/// 400 for a `stream` outside the allow-list.
+fn unknown_stream(stream: &str) -> (StatusCode, axum::Json<J>) {
+    (
+        StatusCode::BAD_REQUEST,
+        api_error::body_with(
+            code!("unknown_stream"),
+            &[("stream", serde_json::json!(stream))],
+        ),
+    )
+}
+
+fn failure(status: StatusCode, code: Code) -> Response {
+    (status, api_error::body(code)).into_response()
+}
+
+/// 404 shared with `replay2d.rs`: no parsed upload with an archived file for this match.
+pub(crate) fn archive_not_found() -> Response {
+    failure(StatusCode::NOT_FOUND, code!("archive_not_found"))
+}
+
+/// 500 shared with `replay2d.rs`: the decoder's text is untranslated `detail`.
+pub(crate) fn decode_failed(e: &str) -> Response {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        api_error::body_with_detail(code!("decode_failed"), e),
+    )
+        .into_response()
+}
+
+pub(crate) fn decode_panicked() -> Response {
+    failure(StatusCode::INTERNAL_SERVER_ERROR, code!("decode_panicked"))
+}
+
 pub async fn get_raw(
     State(s): State<AppState>,
     Path(id): Path<i64>,
@@ -38,11 +72,7 @@ pub async fn get_raw(
 ) -> Response {
     // The cache file name only ever embeds the allow-listed constant, never the query string.
     let Some(stream) = STREAMS.iter().copied().find(|s| *s == q.stream) else {
-        return (
-            StatusCode::BAD_REQUEST,
-            format!("stream inconnu : {}", q.stream),
-        )
-            .into_response();
+        return unknown_stream(&q.stream).into_response();
     };
     // archived file of an upload that produced this match
     let archived: Option<String> = sqlx::query_scalar(
@@ -55,11 +85,7 @@ pub async fn get_raw(
     .ok()
     .flatten();
     let Some(file) = archived.map(|a| s.cfg.archived_file(&a)) else {
-        return (
-            StatusCode::NOT_FOUND,
-            "match ou fichier archivé introuvable",
-        )
-            .into_response();
+        return archive_not_found();
     };
 
     let cache = s.cfg.raw_cache_dir.join(format!("{id}-{stream}.json"));
@@ -73,10 +99,8 @@ pub async fn get_raw(
     let decoded = tokio::task::spawn_blocking(move || decode_stream(&file, stream)).await;
     let json = match decoded {
         Ok(Ok(v)) => v,
-        Ok(Err(e)) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, format!("décodage : {e}")).into_response()
-        }
-        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "panic décodage").into_response(),
+        Ok(Err(e)) => return decode_failed(&e),
+        Err(_) => return decode_panicked(),
     };
     let bytes = serde_json::to_vec(&json).unwrap_or_default();
     let _ = tokio::fs::write(&cache, &bytes).await;
@@ -145,7 +169,7 @@ fn decode_stream(path: &std::path::Path, stream: &str) -> Result<J, String> {
         "tracker" => events_to_json(replay.tracker_events().map_err(to_err)?),
         "game" => events_to_json(replay.game_events().map_err(to_err)?),
         "message" => events_to_json(replay.message_events().map_err(to_err)?),
-        _ => return Err(format!("stream inconnu {stream}")),
+        _ => return Err(format!("unknown stream {stream}")),
     })
 }
 
@@ -172,5 +196,20 @@ fn value_to_json(v: &Value) -> J {
                 .map(|(n, v)| (n.to_string(), value_to_json(v)))
                 .collect(),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_stream_is_a_code_naming_the_stream() {
+        let (status, body) = unknown_stream("bogus");
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            body.0,
+            serde_json::json!({"error": "unknown_stream", "stream": "bogus"})
+        );
     }
 }
