@@ -127,9 +127,9 @@ pub fn replay_error_text(code: &str) -> String {
     match code {
         "series_changed" => "series_changed: the series was replaced after these replays were read. Read them again for the current series.".into(),
         "map_mismatch" => "map_mismatch: this replay is not from the map chosen for its game. Pick the replay's own map in the list.".into(),
-        "MapNotChosen" => "MapNotChosen: this map is not picked or decider in the pool, or it is already played.".into(),
-        "UnknownMap" => "UnknownMap: this map is not in the series pool.".into(),
-        "SeriesInactive" => "SeriesInactive: create or start a series first.".into(),
+        "map_not_chosen" => "MapNotChosen: this map is not picked or decider in the pool, or it is already played.".into(),
+        "unknown_map" => "UnknownMap: this map is not in the series pool.".into(),
+        "series_inactive" => "SeriesInactive: create or start a series first.".into(),
         "not_custom" => "not_custom: only Custom games can be read from a replay.".into(),
         "parse_failed" => "parse_failed: the replay could not be decoded.".into(),
         "incomplete" => "incomplete: the replay lacks the winner, duration or takedowns.".into(),
@@ -141,16 +141,16 @@ pub fn replay_error_text(code: &str) -> String {
 /// Plain-language text of the cast API error codes (the raw code stays as a fallback).
 pub fn friendly_error(code: &str) -> String {
     let known = match code {
-        "NotInPool" => "This map is not in the series pool.",
-        "SeriesInactive" => "No series is running. Create one first.",
-        "MapAlreadyPlayed" => "This map has already been played in this series.",
-        "MapNotChosen" => "Pick or decide the map before starting the game.",
-        "DuplicateDecider" => "A decider map is already set.",
-        "UnknownMap" => "Unknown map.",
-        "UnknownGame" => "No game with this number.",
-        "WinnerAlreadySet" => "This game already has a winner.",
-        "GameHasResult" => "This game already has a result.",
-        "NotLastGame" => "Only the last game can be changed or removed.",
+        "not_in_pool" => "This map is not in the series pool.",
+        "series_inactive" => "No series is running. Create one first.",
+        "map_already_played" => "This map has already been played in this series.",
+        "map_not_chosen" => "Pick or decide the map before starting the game.",
+        "duplicate_decider" => "A decider map is already set.",
+        "unknown_map" => "Unknown map.",
+        "unknown_game" => "No game with this number.",
+        "winner_already_set" => "This game already has a winner.",
+        "game_has_result" => "This game already has a result.",
+        "not_last_game" => "Only the last game can be changed or removed.",
         "series_changed" => {
             "The series changed while the replay was decoding. Load the replay again."
         }
@@ -451,7 +451,7 @@ mod tests {
     #[test]
     fn error_codes_have_plain_text() {
         assert_eq!(
-            friendly_error("NotInPool"),
+            friendly_error("not_in_pool"),
             "This map is not in the series pool."
         );
         assert!(friendly_error("not_custom").starts_with("not_custom:"));

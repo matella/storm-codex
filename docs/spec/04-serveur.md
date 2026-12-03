@@ -506,8 +506,8 @@ so that a more recent mutation is not overwritten by the snapshot of an older on
 (`store::load`): database read error logged at `error`, unreadable JSON at `warn`, `schema_version`
 newer than the code at `warn` (loaded anyway, tolerant reading). Errors: `CastError::code()` gives
 the stable code returned by the routes. Open mode like
-`/api/draft`. Rules: `mark_map` refuses an already-played map (`MapAlreadyPlayed`); every mutation except
-`POST /api/cast/series` and `/scene` requires `active` (`SeriesInactive`).
+`/api/draft`. Rules: `mark_map` refuses an already-played map (`map_already_played`); every mutation except
+`POST /api/cast/series` and `/scene` requires `active` (`series_inactive`).
 `POST /api/cast/series` also aligns the draft (format, steps, fresh game and series: `DraftState::align_to_series`, after the teams/score/Bo sync, locks never held together); the replay queue is kept but its current game is deselected and auto-play stopped (like `/api/draft/config`), so that the engine never diverges from the series format.
 Design: `docs/specs/2026-10-25-cast-control-room-design.md`.
 

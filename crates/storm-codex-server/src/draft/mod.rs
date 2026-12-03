@@ -1,6 +1,7 @@
 //! HotS draft engine — pure (no I/O). A format = an ordered list of steps (each step =
 //! order role and action); the state machine "walks" on it. The visual side (blue/red) is
 //! decoupled from the order: `first_pick` says which side plays the First role. Serialisable (persistence, WS).
+use crate::api_error::Code;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -69,6 +70,18 @@ pub enum DraftError {
     NothingToUndo,
     /// No replay game loaded/selected (or index outside the queue).
     NoGame,
+}
+
+impl DraftError {
+    /// Stable code returned by the routes (`409 {"error": code}`), independent of the Rust name.
+    pub fn code(&self) -> Code {
+        match self {
+            Self::Unavailable => code!("hero_unavailable"),
+            Self::Complete => code!("draft_complete"),
+            Self::NothingToUndo => code!("nothing_to_undo"),
+            Self::NoGame => code!("no_game"),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

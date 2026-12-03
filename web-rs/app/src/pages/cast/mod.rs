@@ -1,6 +1,6 @@
 //! Cast control room (`/cast`): series rail on the left, scene bar, OBS preview, workspace. Port of `Cast.tsx`
 //! and `web/src/cast/*`; spec: docs/specs/2026-10-25-cast-control-room-design.md. Server errors (409:
-//! `NotInPool`, `SeriesInactive`, `MapAlreadyPlayed`...) are shown to the operator as they come.
+//! `not_in_pool`, `series_inactive`, `map_already_played`...) are shown to the operator as they come.
 
 mod api;
 mod draft;

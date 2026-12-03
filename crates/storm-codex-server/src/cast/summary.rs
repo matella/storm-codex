@@ -8,11 +8,11 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum SummaryError {
-    #[error("partie non personnalisée : seules les parties Custom sont acceptées")]
+    #[error("not a Custom game: only Custom games are accepted")]
     NotCustom,
-    #[error("replay illisible (statut storm-stats {0})")]
+    #[error("unreadable replay (storm-stats status {0})")]
     Parse(i64),
-    #[error("valeur absente de la sortie storm-stats : {0}")]
+    #[error("value missing from the storm-stats output: {0}")]
     Missing(&'static str),
 }
 

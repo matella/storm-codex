@@ -1,8 +1,8 @@
 //! REST routes of the draft. Each mutation takes the write-lock, persists, then broadcasts `draft.updated`
 //! on the WS (the clients refetch `GET /api/draft`). Write failure → `500 persist_failed` (R24, like
 //! cast: the state stays applied in memory and is broadcast). Open mode (local self-hosting), no auth.
-use crate::draft::{DraftState, Format, Side, TeamInfo};
-use crate::AppState;
+use crate::draft::{DraftError, DraftState, Format, Side, TeamInfo};
+use crate::{api_error, AppState};
 use axum::{extract::State, http::StatusCode, Json};
 use serde::Deserialize;
 use serde_json::{json, Value as J};
@@ -45,7 +45,7 @@ async fn save_versioned(s: &AppState, snapshot: DraftState, v: u64) -> Result<()
 pub(crate) fn persist_failed() -> Resp {
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({ "error": "persist_failed" })),
+        api_error::body(code!("persist_failed")),
     )
 }
 
@@ -59,7 +59,7 @@ pub(crate) async fn series_format(s: &AppState) -> Option<Format> {
 fn series_active() -> Resp {
     (
         StatusCode::CONFLICT,
-        Json(json!({ "error": "series_active" })),
+        api_error::body(code!("series_active")),
     )
 }
 
@@ -125,6 +125,11 @@ pub struct HeroBody {
     hero: String,
 }
 
+/// `409 {"error": <DraftError code>}`.
+pub(super) fn conflict(e: DraftError) -> Resp {
+    (StatusCode::CONFLICT, api_error::body(e.code()))
+}
+
 /// POST /api/draft/action — assigns a hero to the current step.
 pub async fn action(State(s): State<AppState>, Json(b): Json<HeroBody>) -> Resp {
     let res = { s.draft.write().await.apply(&b.hero) };
@@ -133,10 +138,7 @@ pub async fn action(State(s): State<AppState>, Json(b): Json<HeroBody>) -> Resp 
             Ok(()) => (StatusCode::OK, Json(json!({ "ok": true }))),
             Err(_) => persist_failed(),
         },
-        Err(e) => (
-            StatusCode::CONFLICT,
-            Json(json!({ "error": format!("{e:?}") })),
-        ),
+        Err(e) => conflict(e),
     }
 }
 
@@ -148,10 +150,7 @@ pub async fn undo(State(s): State<AppState>) -> Resp {
             Ok(()) => (StatusCode::OK, Json(json!({ "ok": true }))),
             Err(_) => persist_failed(),
         },
-        Err(e) => (
-            StatusCode::CONFLICT,
-            Json(json!({ "error": format!("{e:?}") })),
-        ),
+        Err(e) => conflict(e),
     }
 }
 
@@ -244,6 +243,23 @@ mod tests {
     use crate::api_tests::{call, test_state};
     use axum::http::StatusCode;
     use serde_json::json;
+
+    /// Every `DraftError` variant answers `409 {"error": <snake_case code>}`.
+    #[test]
+    fn draft_errors_are_codes() {
+        use crate::draft::DraftError;
+        for (e, code) in [
+            (DraftError::Unavailable, "hero_unavailable"),
+            (DraftError::Complete, "draft_complete"),
+            (DraftError::NothingToUndo, "nothing_to_undo"),
+            (DraftError::NoGame, "no_game"),
+        ] {
+            assert_eq!(e.code().as_str(), code);
+            let (st, body) = super::conflict(e);
+            assert_eq!(st, StatusCode::CONFLICT);
+            assert_eq!(body.0, json!({"error": code}));
+        }
+    }
 
     fn team(n: &str) -> serde_json::Value {
         json!({"name": n, "players": ["a", "b", "c", "d", "e"]})

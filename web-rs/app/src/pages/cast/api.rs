@@ -1,5 +1,5 @@
 //! HTTP calls of the cast control room (`castApi.ts` + the draft calls of `api.ts`). Server errors are
-//! `{"error":"<code>"}` (409: a `CastError` variant such as `NotInPool`): they are returned as `Err(code)`.
+//! `{"error":"<code>"}` (409: a `CastError` variant such as `not_in_pool`): they are returned as `Err(code)`.
 
 use std::future::Future;
 

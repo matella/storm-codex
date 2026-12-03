@@ -118,13 +118,9 @@ mod tests {
     }
 
     /// Files (relative to `src/`, sorted) that still build error bodies by
-    /// hand. The list can only shrink: a listed file with no hit fails.
-    const NOT_YET_CONVERTED: &[&str] = &[
-        "cast/api.rs",
-        "cast/replay.rs",
-        "draft/api.rs",
-        "draft/replay_api.rs",
-    ];
+    /// hand. Every file is converted: this list stays empty, and a new file
+    /// must use `api_error::body*` from the start. A listed file with no hit fails.
+    const NOT_YET_CONVERTED: &[&str] = &[];
 
     /// Whether `line` has a quoted `error` key followed by `:`. Every
     /// hand-built error body has one; `detail`/`message` also name patch data.
