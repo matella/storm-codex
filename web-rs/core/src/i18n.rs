@@ -1155,10 +1155,10 @@ mod tests {
         // RELEASE_LOCALES, not shipped(): the manifest describes what a release ships, and shipped()
         // adds a debug-only locale.
         #[derive(serde::Deserialize)]
+        // `plurals` is checked by `plural_categories_match_the_manifest`; serde ignores it here.
         struct Row {
             code: String,
             tier: String,
-            plurals: Vec<String>,
         }
         let m: Vec<Row> = serde_json::from_str(include_str!("../../i18n/manifest.json")).unwrap();
         let got: Vec<&str> = m.iter().map(|r| r.code.as_str()).collect();
