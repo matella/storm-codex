@@ -6,7 +6,7 @@ The previous React/Vite front-end (`web/`) was removed once the Rust one covered
 design (spec `docs/specs/2026-09-27-design-dossier-app-design.md`): tokens in `web-rs/app/theme.css`, global `ds-` classes in
 `web-rs/app/ds.css`. **Self-hosted** fonts (`app/fonts/`, Fontsource files, SIL OFL: Big Shoulders Display, Figtree, JetBrains
 Mono, `unicode-range`) — no Google Fonts request from the app. The `body` keeps its original font: OBS sources do not change.
-UI language: **English and French**, chosen per browser (see "Internationalisation" below).
+UI language: **English and French**, plus ten best-effort machine-translated catalogs, chosen per browser (see "Internationalisation" below).
 
 ## Production UI audit fixes (0.1.4)
 
@@ -442,6 +442,33 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   | `Ko` | `ko` | `ko-KR` | best-effort | other |
   | `ZhHans` | `zh-Hans` | `zh-CN` | best-effort | other |
   | `ZhHant` | `zh-Hant` | `zh-TW` | best-effort | other |
+
+  **Review state of the best-effort catalogs.** Each `web-rs/i18n/<code>.json` below has all 169 English keys (the
+  lint's `coverage` lines) and was written by the AI agent from `en.json`, with `fr.json` read for meaning. None has had
+  a native reader yet; a catalog changes state here only when one signs it off. No badge in the UI: the picker lists
+  languages plainly (approved spec 2026-12-03, D-L6).
+
+  | Catalog | Review state | Form of address |
+  |---|---|---|
+  | `de` | machine-translated (agent), unreviewed, 2026-12-03 | du |
+  | `es` | machine-translated (agent), unreviewed, 2026-12-03 | tú, Peninsular usage |
+  | `es-MX` | machine-translated (agent), unreviewed, 2026-12-03 | tú, Mexican usage |
+  | `it` | machine-translated (agent), unreviewed, 2026-12-03 | tu |
+  | `pl` | machine-translated (agent), unreviewed, 2026-12-03 | ty |
+  | `pt-BR` | machine-translated (agent), unreviewed, 2026-12-03 | você |
+  | `ru` | machine-translated (agent), unreviewed, 2026-12-03 | вы |
+  | `ko` | machine-translated (agent), unreviewed, 2026-12-03 | 합니다 statements, -세요 requests |
+  | `zh-Hans` | machine-translated (agent), unreviewed, 2026-12-03 | 你 |
+  | `zh-Hant` | machine-translated (agent), unreviewed, 2026-12-03 | 你, Taiwan usage |
+
+  German, Spanish, Italian, Polish and Portuguese are likely serviceable as they stand; **`ru`, `ko`, `zh-Hans` and
+  `zh-Hant` need a native reader first** before they can be called good. `zh-Hant` is written for Taiwan (伺服器, 檔案,
+  設定), not character-converted from `zh-Hans`. Game terms follow the Heroes of the Storm client where the agent knew
+  them; a reviewer should check first the terms the agent was unsure of: replay, draft, ban, takedowns, rank and custom
+  game in every best-effort catalog, "session" in Chinese (会话 / 工作階段) and "Maps" (kept as plain "map": Карты, 맵,
+  地图 / 地圖, not the client's "battleground"). A native test
+  (`every_shipped_catalog_parses_with_the_runtime_parser`) parses every catalog the manifest lists with the runtime
+  parser, so a non-string value (a translator's `null`) fails CI instead of falling that language back to English.
 
   **Plurals.** `plural(n, locale)` returns the CLDR category (`one`, `few`, `many` or `other`) of `n.unsigned_abs()`:
   `one` iff n = 1 in en, de, es, es-MX and it; `one` iff n is 0 or 1 in fr and pt-BR; in pl `one` iff n = 1, `few` iff

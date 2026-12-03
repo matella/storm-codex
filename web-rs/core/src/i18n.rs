@@ -895,16 +895,30 @@ mod tests {
     }
 
     #[test]
-    fn shipped_french_catalog_parses_with_the_runtime_parser() {
+    fn every_shipped_catalog_parses_with_the_runtime_parser() {
         // The runtime rejects a catalog whole if any value is not a string, so a translator's `null` for an
-        // untranslated entry, or a number, would fall every French user back to English with the warning.
-        // The i18n lint checks keys and placeholders, not value types; this uses the parser the app runs.
-        let fr = Catalog::from_json(include_str!("../../i18n/fr.json"));
-        assert!(
-            fr.is_ok(),
-            "fr.json would be rejected at runtime: {:?}",
-            fr.err()
-        );
+        // untranslated entry, or a number, would fall every user of that language back to English with the
+        // warning. The i18n lint checks keys and placeholders, not value types; this uses the parser the app
+        // runs, on every catalog the manifest lists.
+        #[derive(serde::Deserialize)]
+        struct Row {
+            code: String,
+        }
+        let m: Vec<Row> = serde_json::from_str(include_str!("../../i18n/manifest.json")).unwrap();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../i18n");
+        assert!(m.len() > 2, "the manifest lists more than en and fr");
+        for r in &m {
+            let path = dir.join(format!("{}.json", r.code));
+            let body = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("{} cannot be read: {e}", path.display()));
+            let cat = Catalog::from_json(&body);
+            assert!(
+                cat.is_ok(),
+                "{}.json would be rejected at runtime: {:?}",
+                r.code,
+                cat.err()
+            );
+        }
     }
 
     #[test]
