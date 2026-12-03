@@ -194,7 +194,7 @@ def _suppresses(toks, idx: int, test_block_pending: bool) -> bool:
 
 # `t`/`t_args` look a key up at once. `t_key` is the identity marker for a key held in a const table
 # (`("/live", t_key("nav.live"))`): the render site calls `t(key)`, but the lint still sees the literal,
-# so it is neither reported as prose nor exempt from the en.json / fr.json key checks.
+# so it is neither reported as prose nor exempt from the en.json key check.
 LOOKUP_FNS = ("t", "t_args", "t_key")
 
 

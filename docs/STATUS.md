@@ -45,6 +45,10 @@ reviewer's wording notes for zh, ko, ru, it, pl and es-MX are in the PR descript
 **Next step**: i18n plan 3 — game vocabulary for every shipped locale (spec D-L7: box ingests all twelve;
 standalone syncs `enus` plus the active locale).
 
+**Carried to plan 4**: the i18n lint does not know `t_plural` yet (`LOOKUP_FNS` in `scripts/prose-scan.py`): the first
+caller would be flagged as an unwrapped string `'<base>'` and its base not checked against `en.json`; teach the lint
+`t_plural` (require `base.one` and `base.other` in English) with that first caller.
+
 ## Internationalisation — server error codes (2026-12-03, branch `i18n-2-error-codes`)
 
 Plan 2 of 5, `docs/plans/2026-12-03-i18n-2-error-codes.md`. The server now sends only codes

@@ -423,8 +423,9 @@ fn LangChip() -> impl IntoView {
         let v = event_target_value(&e);
         if let Some(&l) = i18n::shipped().iter().find(|l| l.code() == v) {
             pick(l);
-            // A native select keeps what the user picked. When the choice could not be saved the page stays in
-            // the language in force, so the control goes back to it beside the note instead of showing an unsaved one.
+            // A native select keeps what the user picked. When the choice could not be saved the page does not
+            // reload, so the control goes back to `requested` (the language the user had chosen, the select's initial
+            // state) beside the note instead of showing an unsaved one.
             if blocked.get_untracked() {
                 event_target::<web_sys::HtmlSelectElement>(&e).set_value(requested.code());
             }

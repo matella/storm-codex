@@ -206,7 +206,7 @@ impl Key {
 
 /// Marks a catalog key held in a `const` table (the catalog is resolved at runtime, so a const cannot hold a
 /// translation). The i18n lint recognises `t_key("..")` like `t("..")`: the literal is not reported as prose
-/// and is checked against both catalogs.
+/// and has its key checked against the English catalog (`en.json`).
 pub const fn t_key(key: &'static str) -> Key {
     Key(key)
 }
