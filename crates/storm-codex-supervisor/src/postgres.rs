@@ -739,23 +739,24 @@ impl Postgres {
     }
 
     fn inspect_postmaster(&self, pid: u32) -> Result<PidFile, PgError> {
-        let pid = Pid::from_u32(pid);
+        let process_id = Pid::from_u32(pid);
         let mut sys = System::new().map_err(PgError::ProcessInspection)?;
         sys.refresh_processes_specifics(
-            ProcessesToUpdate::Some(&[pid]),
+            ProcessesToUpdate::Some(&[process_id]),
             true,
             ProcessRefreshKind::nothing()
                 .with_exe(UpdateKind::Always)
                 .with_cmd(UpdateKind::Always),
         );
-        let Some(process) = sys.process(pid) else {
-            return Ok(if process_confirmed_dead(pid.as_u32()) {
-                PidFile::Stale
-            } else {
-                PidFile::Unknown(pid.as_u32())
+        let ownership = sys
+            .process(process_id)
+            .map_or(PidFile::Unknown(pid), |process| {
+                self.classify_postmaster(pid, process.exe(), process.cmd())
             });
-        };
-        Ok(self.classify_postmaster(pid.as_u32(), process.exe(), process.cmd()))
+        if ownership != PidFile::Stale && process_confirmed_dead(pid) {
+            return Ok(PidFile::Stale);
+        }
+        Ok(ownership)
     }
 
     fn classify_postmaster(
@@ -1104,8 +1105,8 @@ fn random_hex() -> Result<String, PgError> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-// A missing sysinfo entry can also mean access was denied. Only a definite "no such
-// process" authorizes removal of a PID file whose process could not be inspected.
+// A missing sysinfo entry can also mean access was denied. Use an OS liveness
+// check before treating an unidentifiable process as stale.
 #[cfg(unix)]
 fn process_confirmed_dead(pid: u32) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
@@ -1119,17 +1120,23 @@ fn process_confirmed_dead(pid: u32) -> bool {
 
 #[cfg(windows)]
 fn process_confirmed_dead(pid: u32) -> bool {
-    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER};
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0};
+    use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
 
     // SAFETY: OpenProcess accepts a PID. A successful call returns a handle we own.
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
     if handle.is_null() {
         return io::Error::last_os_error().raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32);
     }
-    // SAFETY: handle is non-null and owned by this function.
-    unsafe { CloseHandle(handle) };
-    false
+    // A terminated process can still be opened while another handle keeps its process
+    // object alive. A signalled process handle confirms exit even in this state.
+    // SAFETY: handle is non-null, has SYNCHRONIZE access, and is owned here.
+    unsafe {
+        let exited = WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
+        CloseHandle(handle);
+        exited
+    }
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -1247,6 +1254,26 @@ mod tests {
             pg.classify_postmaster(42, Some(&postgres), &[]),
             PidFile::Unknown(42)
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn terminated_process_with_an_open_handle_is_stale() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let pg = Postgres::new(tmp.path().join("bin"), tmp.path().to_path_buf(), 5432);
+        let mut child = Command::new("cmd")
+            .args(["/C", "exit 0"])
+            .spawn()
+            .expect("spawn child");
+        let pid = child.id();
+        assert!(child.wait().expect("wait for child").success());
+        assert!(process_confirmed_dead(pid));
+
+        let pid_file = tmp.path().join("postmaster.pid");
+        std::fs::write(&pid_file, format!("{pid}\n")).expect("write PID file");
+        pg.clean_stale().expect("clean stale PID file");
+        assert!(!pid_file.exists());
+        drop(child);
     }
 
     #[test]

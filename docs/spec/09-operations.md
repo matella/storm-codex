@@ -271,7 +271,8 @@ Postgres folder resolves all of its imports. The Tauri shell already links the C
   `<bin>/postgres.exe` and was started with `-D <our pg dir>`. A confirmed dead PID or a PID
   confirmed to belong to another process is stale: the file is deleted and the process is
   never signalled. If required process metadata is missing or process existence cannot be
-  confirmed, ownership is unknown.
+  confirmed, ownership is unknown. On Windows an exited process can still have open handles.
+  A signalled process handle confirms exit, so a hard kill can leave a safely removable PID file.
   Only the first line (PID) is read, as bytes: on Windows line 2 holds the data directory in the
   ANSI code page, which is not UTF-8 for accented paths.
 - `clean_stale`: deletes a stale `postmaster.pid`; preserves it when the process is ours or
@@ -774,17 +775,16 @@ secrets. Cutting a real release (below) is unaffected and still requires a human
 
 **Supply-chain rules of the release job** (it holds `contents: write` and the signing key):
 - every action pinned to a full commit SHA with the version in a comment (`actions/checkout`
-  v7.0.1, Node 24; `dtolnay/rust-toolchain` at the commit of its `stable` branch tip on 2026-11-14 — the
-  toolchain itself is pinned by `toolchain: 1.94.0`, env `RUST_TOOLCHAIN`, the version the build is
-  checked with locally). Bumping an action = resolve the new tag's commit
+  v7.0.1, Node 24; `dtolnay/rust-toolchain` at the commit of its `stable` branch tip on 2026-11-15 — the
+  compiler for the release and preview builds is pinned to `1.100.1` via `RUST_TOOLCHAIN`). Bumping an action = resolve the new tag's commit
   (`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`, which dereferences an annotated tag) and replace
   SHA and comment together (Dependabot does it for tagged actions);
 - **no build cache** (no `rust-cache`): a restored `~/.cargo/bin` or `target/` could supply a
   `cargo-tauri` or a build output to the step that holds the key. Clean build, releases are rare.
 - tauri-cli and Trunk are the projects' official prebuilt Windows binaries, each checked against a
-  SHA-256 **committed** in the workflow (`TAURI_CLI_SHA256` next to `TAURI_CLI_VERSION`, 2026-11-18,
+  SHA-256 **committed** in the workflow (`TAURI_CLI_SHA256` next to `TAURI_CLI_VERSION`,
   equal to the digest GitHub lists for `cargo-tauri-x86_64-pc-windows-msvc.zip`; `TRUNK_SHA256` next
-  to `TRUNK_VERSION`, 2026-11-14), not a hash from the same release, and `cargo tauri --version` must
+  to `TRUNK_VERSION`, both verified against the release asset digests on 2026-12-03), and `cargo tauri --version` must
   print the pinned version. Bump each version and hash together. The prebuilt tauri-cli replaced a
   `cargo install --locked --force` that compiled it from source (~11 of the run's ~33 min,
   measured 2026-11-18);
@@ -824,8 +824,8 @@ then `python3 scripts/release-notes.py --repo matella/storm-codex --version X.Y.
    version, else the workflow fails).
 3. The workflow (windows-latest): refuses a placeholder updater pubkey or a missing signing secret;
    fetches pinned Postgres 17 (SHA-256 checked);
-   installs pinned tools (Rust `1.94.0` + `wasm32-unknown-unknown`; Trunk prebuilt `0.22.0-beta.1`,
-   SHA-256 checked against the committed `TRUNK_SHA256`; tauri-cli `2.12.4` prebuilt, checked against
+   installs pinned tools (Rust `1.100.1` + `wasm32-unknown-unknown`; Trunk prebuilt `0.22.2`,
+   SHA-256 checked against the committed `TRUNK_SHA256`; tauri-cli `2.13.0` prebuilt, checked against
    TAURI_CLI_SHA256`; NSIS is downloaded by the Tauri bundler itself); builds the three `web-rs` bundles,
    runs the compression test and the same Node compression script as Docker using the runner's Node,
    then `cargo build --release --locked -p

@@ -22,16 +22,16 @@ concurrency:
   group: release-desktop
   cancel-in-progress: false
 env:
-  TAURI_CLI_VERSION: "2.12.4"
-  # SHA-256 of cargo-tauri-x86_64-pc-windows-msvc.zip from release tauri-cli-v2.12.4 (7,763,590 bytes; equal to the
-  # digest GitHub lists for the asset), computed on download 2026-11-18. Change it together with TAURI_CLI_VERSION.
+  TAURI_CLI_VERSION: "2.13.0"
+  # SHA-256 of cargo-tauri-x86_64-pc-windows-msvc.zip from release tauri-cli-v2.13.0, verified against the
+  # digest GitHub lists for the asset on 2026-12-03. Change it together with TAURI_CLI_VERSION.
   # The prebuilt binary replaces a `cargo install` that compiled tauri-cli from source (~11 min per run).
-  TAURI_CLI_SHA256: "3e8687fb184bd7f10ebd8642f7715f79f4a605c0694c142a21507e8a24dc0f8b"
-  TRUNK_VERSION: "0.22.0-beta.1" # same as the Dockerfile
-  # SHA-256 of trunk-x86_64-pc-windows-msvc.zip v0.22.0-beta.1 (10,270,358 bytes), computed on download 2026-11-14.
+  TAURI_CLI_SHA256: "bc23ef46bd4fa12d8492a7b47c671b3da91aaff1599d127a39782d6fbd87d154"
+  TRUNK_VERSION: "0.22.2" # same as the Dockerfile
+  # SHA-256 of trunk-x86_64-pc-windows-msvc.zip v0.22.2, verified against GitHub's asset digest on 2026-12-03.
   # Change it together with TRUNK_VERSION.
-  TRUNK_SHA256: "5324764f6a7d130753e9087e3713a8c3398d7c4cef2985a698042de91b8d3f51"
-  RUST_TOOLCHAIN: "1.94.0" # the toolchain the release build is checked with locally
+  TRUNK_SHA256: "d8bb35a396c6bc3df97ce108b945cb4b2f15f71b8be0972efd48b5e02664bcef"
+  RUST_TOOLCHAIN: "1.100.1" # exact compiler used for release builds
 jobs:
   release:
     runs-on: windows-latest
@@ -84,7 +84,7 @@ jobs:
         run: ./scripts/fetch-postgres.ps1
       # Pinned to the commit of the action's `stable` branch tip on 2026-11-14 (b725eda, committed 2026-10-16); the
       # toolchain itself is pinned by `toolchain:` (the branch name only selects the action's default).
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch, 2026-10-16
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-15
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
