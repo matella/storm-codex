@@ -15,6 +15,7 @@
 # --- PERMANENT ---
 web-rs/core/src/sanitize.rs  @permanent  # HTML tag/attribute allowlist of the sanitizer: data, not UI text
 web-rs/app/src/card.rs  @permanent  # canvas API keywords and developer error strings of the card renderer: data, not UI text
+web-rs/core/src/api_error.rs  @permanent  # server error codes, reason prefixes and error-body field names: wire data matched against the server, not UI text (every message is a catalog key)
 web-rs/core/src/i18n.rs  @permanent  # catalog-loader diagnostics and CLDR plural category names: developer-facing, cannot be translated. NOTE: permanent for the whole file, so a genuine default UI message added here later would never be linted: put UI text in the catalog, not in this file
 
 # --- WORK QUEUE (shrinks as each area is extracted) ---

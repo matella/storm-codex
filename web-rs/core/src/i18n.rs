@@ -174,6 +174,11 @@ pub fn tk(key: Key) -> String {
     t(key.0)
 }
 
+/// [`t_args`] for a [`Key`] from a const table.
+pub fn tk_args(key: Key, args: &[(&str, &str)]) -> String {
+    t_args(key.0, args)
+}
+
 /// Translates `key`: active catalog, then English, then the key itself.
 pub fn t(key: &str) -> String {
     ACTIVE.with(|a| {

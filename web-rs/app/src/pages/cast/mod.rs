@@ -10,9 +10,10 @@ mod workspace;
 
 use leptos::{ev, prelude::*, wasm_bindgen::JsCast, web_sys};
 use storm_web_core::{
+    api_error::error_text,
     castctl::{
-        friendly_error, obs_overlay_url, scene_from_search, scene_id, scene_label, tab_key_target,
-        OBS_SKINS, SCENES,
+        obs_overlay_url, scene_from_search, scene_id, scene_label, tab_key_target, OBS_SKINS,
+        SCENES,
     },
     logic::{badge_game_number, series_score},
     model::{CastSeries, Scene},
@@ -245,7 +246,7 @@ pub fn Cast() -> impl IntoView {
                 </div>
                 <ObsSource />
                 {move || err.get().map(|e| {
-                    let friendly = friendly_error(&e);
+                    let friendly = error_text(&e, &[]);
                     let differs = friendly != e;
                     view! {
                         <div class="cr-err" role="alert">

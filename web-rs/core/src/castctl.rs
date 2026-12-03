@@ -122,46 +122,6 @@ pub fn interval_seconds(raw: &str) -> Option<i64> {
     Some((v.round() as i64).clamp(INTERVAL_MIN, INTERVAL_MAX))
 }
 
-/// Message for a refused replay upload; `side_mismatch` (R16) gets an instruction, other codes stay as they are.
-pub fn replay_error_text(code: &str) -> String {
-    match code {
-        "series_changed" => "series_changed: the series was replaced after these replays were read. Read them again for the current series.".into(),
-        "map_mismatch" => "map_mismatch: this replay is not from the map chosen for its game. Pick the replay's own map in the list.".into(),
-        "map_not_chosen" => "MapNotChosen: this map is not picked or decider in the pool, or it is already played.".into(),
-        "unknown_map" => "UnknownMap: this map is not in the series pool.".into(),
-        "series_inactive" => "SeriesInactive: create or start a series first.".into(),
-        "not_custom" => "not_custom: only Custom games can be read from a replay.".into(),
-        "parse_failed" => "parse_failed: the replay could not be decoded.".into(),
-        "incomplete" => "incomplete: the replay lacks the winner, duration or takedowns.".into(),
-        "side_mismatch" => "side_mismatch: the replay's winner contradicts the recorded winner and no linked player tells the sides apart. Tick \"Swap sides\" if this series' Blue team played as the replay's second team, otherwise check the recorded winner.".into(),
-        other => other.into(),
-    }
-}
-
-/// Plain-language text of the cast API error codes (the raw code stays as a fallback).
-pub fn friendly_error(code: &str) -> String {
-    let known = match code {
-        "not_in_pool" => "This map is not in the series pool.",
-        "series_inactive" => "No series is running. Create one first.",
-        "map_already_played" => "This map has already been played in this series.",
-        "map_not_chosen" => "Pick or decide the map before starting the game.",
-        "duplicate_decider" => "A decider map is already set.",
-        "unknown_map" => "Unknown map.",
-        "unknown_game" => "No game with this number.",
-        "winner_already_set" => "This game already has a winner.",
-        "game_has_result" => "This game already has a result.",
-        "not_last_game" => "Only the last game can be changed or removed.",
-        "series_changed" => {
-            "The series changed while the replay was decoding. Load the replay again."
-        }
-        "persist_failed" => "The server could not save the change. Try again.",
-        "bad_index" => "Slide number out of range.",
-        "series_active" => "The series is running: edit teams and score in the rail.",
-        _ => return replay_error_text(code),
-    };
-    known.into()
-}
-
 pub const SLIDE_NAMES: [&str; 5] = ["Maps", "Hero damage", "Healing", "Siege", "Takedowns"];
 
 /// Slide label in the console: `(text, title)`, with the "auto" reminder while the rotation runs.
@@ -446,16 +406,6 @@ mod tests {
         assert_eq!(phase_label(&ph[1]), "ban ×2");
         assert_eq!(current_phase(&ph, 2), Some(1));
         assert_eq!(current_phase(&ph, 4), None);
-    }
-
-    #[test]
-    fn error_codes_have_plain_text() {
-        assert_eq!(
-            friendly_error("not_in_pool"),
-            "This map is not in the series pool."
-        );
-        assert!(friendly_error("not_custom").starts_with("not_custom:"));
-        assert_eq!(friendly_error("weird"), "weird");
     }
 
     #[test]

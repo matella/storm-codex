@@ -32,13 +32,14 @@ pub async fn get_json<T: serde::de::DeserializeOwned>(path: &str) -> Result<T, S
 }
 
 /// `GET path` decoded as JSON, with the `X-Total-Count` header (`GET /api/matches`). A rejected request yields the
-/// server's `{"error": "<code>"}` code when there is one, else `path → status`.
+/// server's `{"error": "<code>"}` code when there is one, else `http_<status>`: a code the caller can branch on,
+/// rendered for the user with `api_error::error_text`.
 pub async fn get_json_counted<T: serde::de::DeserializeOwned>(
     path: &str,
 ) -> Result<(T, Option<u64>), String> {
     let r = Request::get(path).send().await.map_err(|e| e.to_string())?;
     if !r.ok() {
-        let fallback = format!("{path} → {}", r.status());
+        let fallback = format!("http_{}", r.status());
         return Err(r
             .json::<serde_json::Value>()
             .await

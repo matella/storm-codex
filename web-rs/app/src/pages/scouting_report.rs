@@ -7,6 +7,7 @@ use leptos::{ev, html, prelude::*, task::spawn_local};
 use leptos_router::hooks::{use_navigate, use_params_map};
 use serde_json::Value;
 use storm_web_core::{
+    api_error::error_text_from_body,
     net,
     players::ChatHabits,
     route::uri_component,
@@ -1096,10 +1097,7 @@ fn ImportModal(r: Signal<Report>, on_close: Callback<()>, on_done: Callback<()>)
                         let why = if s == 401 {
                             "unauthorized — set the admin token in Admin".to_string()
                         } else {
-                            v.get("error")
-                                .and_then(Value::as_str)
-                                .map(str::to_string)
-                                .unwrap_or_else(|| format!("HTTP {s}"))
+                            error_text_from_body(s, &b)
                         };
                         result.set(Some((
                             false,

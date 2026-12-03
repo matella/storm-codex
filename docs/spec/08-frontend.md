@@ -458,6 +458,26 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   The scanner also ignores the lowercase CSS edge names and the `{k}:{v}px` template of `route.rs`'s inline-style builder
   (filter class 6), and `scripts/prose-baseline-check.py` compares the committed baseline with the live inventory and
   `en.json`: it exits non-zero when a baseline string is in neither (strings the scanner no longer calls prose are listed as reclassified, not lost).
+- **Server errors** (`web-rs/core/src/api_error.rs`). The server answers every error as a code
+  (`{"error": "<code>", ...args}`, `05-api.md` "Error bodies"), never prose, and the SPA turns it into catalog text in the
+  UI language. `ERROR_KEYS` holds one `(code, t_key("error.<code>"))` per code the server and the standalone watcher can
+  send, sorted by code; `error_text(code, args)` renders a known code from the catalog with its `{name}` arguments
+  (`i18n::tk_args`), a watcher reason `not_imported_<class>` as `error.not_imported` with `class` (bare `not_imported` as
+  `error.not_imported_unclassified`), `http_<status>` as `error.http` with `status`, and any other code-shaped value
+  (same rule as the server's `is_code`: non-empty, `[a-z0-9_]` only) as `error.generic` with the code, so a code from a
+  newer server still says something. A value that is not code-shaped (a ledger reason written by an earlier version, a
+  transport error) is shown **as written**. `error_text_from_body(status, body)` reads a rejected body: a string `error`
+  goes through `error_text` with every other top-level string or number field as an argument, `detail` excluded:
+  `detail` is untranslated diagnostic text and is **never displayed alone**; a body without one is `error.http`.
+  Consumers: `standalone::error_message` (folders, rescan, reference sync), the scouting-report analysis import, the
+  `/cast` control room (banner, replay inspection, import and game replay; the former `castctl::friendly_error` and
+  `replay_error_text` are gone, their texts are catalog entries, minus the old `<code>: ` prefix), the rejected replays
+  of the welcome page (`rejected[].reason`), and the matches and chat pages. `net::get_json_counted` and
+  `/cast`'s `api.rs` still return the **code** (`http_<status>` when the body has none), because those pages branch on
+  it (`perspective_required`, `bad_filter`, `q_too_short`); they call `error_text` where the text is shown. A native
+  test (`every_server_code_has_a_key`) collects every `code!("…")` literal of `crates/storm-codex-server/src` and
+  `crates/storm-codex-watcher/src` and fails on a code missing from `ERROR_KEYS`, or on an unsorted or duplicated table.
+  `api_error.rs` is a **permanent** allowlist entry: its literals are wire codes and body field names, not UI text.
 - **Startup.** `main.rs` resolves the locale, awaits `load_active_catalog`, then mounts, so there is no English flash. The
   fetch is raced against a 2 s timeout. A network failure, a non-2xx status, a timeout, a malformed body, JSON that is not
   an object or a non-string value all keep English: the page always mounts.
@@ -478,7 +498,9 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   `rel="copy-dir"` from the shared `web-rs/i18n/` (`href="../i18n"` in `web-rs/app/index.html`; Trunk puts the directory under its own name, so the served path is unchanged). The prefix must agree with `public_url` in `web-rs/app/Trunk.toml`.
   **It is a subdirectory, and that is load-bearing:** `scripts/check-web-rs-size.sh` measures only top-level files of each
   dist folder, so catalogs are outside the size gate and a language costs no wasm bytes. Measured: app bundle 1,142,593 before i18n;
-  1,148,156 bytes brotli with the catalog layer, the language chip (including its degraded-state note) and a complete second language. Do not make that script recurse.
+  1,148,156 bytes brotli with the catalog layer, the language chip (including its degraded-state note) and a complete second language;
+  1,151,482 bytes brotli (+3,326) once server error codes render from the catalog (the English catalog is compiled in, so its
+  123 `error.*` entries count; sources 263,397 and overlay 218,334 bytes gzip). Do not make that script recurse.
 - **CI.** The `prose scanner` step runs `python3 -m unittest discover -s scripts -p 'test_prose_scan.py'`.
   The `i18n lint` step (in the `web-rs` job, before the clippy and trunk steps, so it fails fast) runs `python3 scripts/prose-scan.py --mode lint` over
   `web-rs/{app,core,sources,overlay}/src` with `--catalog web-rs/i18n/en.json`, `--translation web-rs/i18n/fr.json`
@@ -487,7 +509,7 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   (2) a `t("..")` / `t_args("..", ..)` key used in source (outside `#[cfg(test)]`) and absent from `en.json`; (3) a key of
   `en.json` absent from `fr.json`; (4) a stale work-queue allowlist entry, one that matches no scanned file or only files with no prose literal left (the line must be deleted, which is what makes the queue shrink); (5) a hardcoded BCP 47 tag (a string literal that is exactly `xx-XX`, such as `"en-GB"`) in any scanned file except `web-rs/core/src/i18n.rs`, which defines them: use `active().bcp47()`; comments, prose that merely mentions a tag and `#[cfg(test)]` blocks are ignored. (6) a key whose `{name}` placeholders, compared as a multiset, differ between `en.json` and `fr.json` (a value that drops `{count}` loses its number; one that adds `{foo}` shows it literally, because `t_args` leaves an unmatched placeholder as written). **An empty French value (`""`) is exempt and is the way to add a string without translating it:** the runtime treats it as missing and renders the English, so a PR adding UI text needs only an `en.json` entry and a `""` in `fr.json` — the spec's anti-goal is any PR needing translation work before it can merge. Only the exact empty string; `" "` is rendered, so its placeholders still count; (7) a plural sibling without its partner, in either catalog (`x.one` needs `x.other` and the reverse): plural keys are built at runtime with `plural(n, locale)`, so check 2 cannot see them and a missing sibling would render the bare key. A scan directory that is missing, or a scan that finds no `.rs` file, is also an error. The key check sees only literal keys: a key held in a variable is invisible to it. There
   is no browser job in CI, so this static scan is the proof that every string goes through a catalog.
-  The committed prose baseline is `web-rs/tests/prose-baseline.txt` (2,451 strings, captured before the catalog layer).
+  The committed prose baseline is `web-rs/tests/prose-baseline.txt` (2,451 strings, captured before the catalog layer; 2,447 since the error-code change, which replaced the lines of reworded error texts and dropped four `/cast` replay texts that duplicated a kept catalog entry).
   The `prose baseline check` step (first job, network-free) runs `python3 scripts/prose-baseline-check.py` and its unit tests. It fails on a lost string **and** on a reclassified one (a baseline string the scanner no longer calls prose) unless it is listed with a reason in `web-rs/tests/prose-reclassified.txt` (`string<TAB>reason`). That closes the escape hatch where a filter that wrongly drops a real UI string is excused by the same filter. The file starts with the five CSS strings of `route.rs` (filter class 6); every new line is a reviewed decision.
 - **Pseudo-locale `qps`** (debug only). `python3 scripts/gen-pseudo-locale.py` writes `web-rs/i18n/qps.json` from `en.json`:
   ASCII letters outside `{placeholders}` become accented look-alikes, the text is padded by about 30% with repeated vowels
@@ -503,7 +525,7 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   (CI builds from a clean checkout, where it does not exist); the file is inert without the variant but is not meant to ship.
 - **Allowlist** (`web-rs/i18n-allowlist.txt`). One path prefix per line, each with a comment naming its area; a file matching
   no entry is linted. It has two sections. **Permanent** entries are files that hold data or developer-facing text, not UI
-  copy (`core/src/sanitize.rs`, `app/src/card.rs`, `core/src/i18n.rs`), tagged `@permanent` before the comment: they are never extracted and never reported stale. The **work queue** is every
+  copy (`core/src/sanitize.rs`, `app/src/card.rs`, `core/src/i18n.rs`, `core/src/api_error.rs`), tagged `@permanent` before the comment: they are never extracted and never reported stale. The **work queue** is every
   other file that still holds unwrapped UI strings; extracting an area deletes its lines, so the list only shrinks (check 4 enforces the deletion) and a
   change must never add a work-queue line to pass; growth is visible only as a diff of the file. The first extraction
   (the navigation labels, `core/src/route.rs`) took the queue from 86 entries to **85**.

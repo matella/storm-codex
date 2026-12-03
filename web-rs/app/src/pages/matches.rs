@@ -8,6 +8,7 @@ use leptos_router::{
 };
 use storm_web_core::{
     aggregates::{has_map_art, HeroStat, MapStat, MODES},
+    api_error::error_text,
     dashboard::{
         archive_player,
         paging::{ArchivePages, PageIssue},
@@ -388,9 +389,11 @@ pub fn Matches() -> impl IntoView {
                 {move || issue().map(|issue| {
                     let (message, action, restart) = match issue {
                         PageIssue::Failed(e) => (match e.as_str() {
-                            "perspective_required" => "These filters apply to your own games: set your in-game name first (Admin → My identity).".to_string(),
-                            "bad_filter" => "A filter value is not valid.".to_string(),
-                            _ => format!("Could not load the matches ({e})."),
+                            "perspective_required" | "bad_filter" => error_text(&e, &[]),
+                            code => {
+                                let e = error_text(code, &[]);
+                                format!("Could not load the matches ({e}).")
+                            }
                         }, "Retry", false),
                         PageIssue::NoProgress { .. } => ("This page did not add any matches.".to_string(), "Reload results", true),
                     };
