@@ -564,7 +564,8 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
 The approved [Nexus loading design](../specs/2026-12-03-nexus-loading-design.md) uses the D
 mark with an accessible status and a skeleton matching the pending content. The shell stays
 mounted, usable results stay visible during same-view refreshes, and appended pages reserve
-row space. Imports report real progress. Actions show activity where they started. A CSS
+row space. Imports report real progress. Scouting uploads show D beside the active replay in the queue.
+Actions show activity where they started. A CSS
 delay suppresses visual activity on fast reads. Reduced motion preserves the static shapes
 and labels. Search, no results, errors and idle live feeds remain distinct. The prose
 baseline tracks the scoped catalog labels that replace the previous generic loading messages.

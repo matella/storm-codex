@@ -788,11 +788,11 @@ fn Games(
         spawn_local(async move {
             for (i, f) in list.iter().enumerate() {
                 let set = move |s: String| {
-                    queue.update(|q| {
+                    let _ = queue.try_update(|q| {
                         if let Some(row) = q.get_mut(i) {
                             row.1 = s;
                         }
-                    })
+                    });
                 };
                 set("uploading…".to_string());
                 let state = match net::read_file_bytes(f).await {
@@ -915,7 +915,18 @@ fn Games(
                     } />
             </div>
             {move || { let q = queue.get(); (!q.is_empty()).then(|| view! {
-                <div class="ds-queue">{q.into_iter().map(|(n, s)| { let c = cls(&s); view! { <div><span>{n}</span><span class=c>{s}</span></div> } }).collect_view()}</div>
+                <div class="ds-queue">{q.into_iter().map(|(n, s)| {
+                    let c = cls(&s);
+                    view! { <div><span>{n}</span>
+                        {if s == "uploading…" {
+                            view! {
+                                <span class=c role="status"><crate::loading::ActivityText label=storm_web_core::i18n::t("loading.upload") /></span>
+                            }.into_any()
+                        } else {
+                            view! { <span class=c>{s}</span> }.into_any()
+                        }}
+                    </div> }
+                }).collect_view()}</div>
             }) }}
             {move || {
                 let rep = r.get();
