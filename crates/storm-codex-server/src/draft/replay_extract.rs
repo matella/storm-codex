@@ -7,11 +7,11 @@ use std::collections::HashSet;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ReplayError {
-    #[error("partie non personnalisée : seules les parties Custom sont acceptées")]
+    #[error("not a Custom game: only Custom games are accepted")]
     NotCustom,
-    #[error("aucun draft exploitable dans ce replay")]
+    #[error("no usable draft in this replay")]
     NoDraft,
-    #[error("replay illisible (statut storm-stats {0})")]
+    #[error("unreadable replay (storm-stats status {0})")]
     Parse(i64),
 }
 

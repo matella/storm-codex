@@ -8,6 +8,7 @@ use leptos_router::{
     NavigateOptions,
 };
 use storm_web_core::{
+    api_error::error_text,
     chatsearch::{group_by_match, highlight, ChatHit, ChatLine, MatchGroup, MIN_CHARS},
     matchdetail::fmt_clock,
     net,
@@ -186,7 +187,12 @@ pub fn Chat() -> impl IntoView {
                     return view! { <div class="ds-empty" style="margin-top: 18px">{format!("Type at least {MIN_CHARS} characters.")}</div> }.into_any();
                 }
                 if let Some(e) = failed.get() {
-                    let why = if e == "q_too_short" { "Search too short.".to_string() } else { format!("Search failed ({e}).") };
+                    let why = if e == "q_too_short" {
+                        error_text(&e, &[])
+                    } else {
+                        let e = error_text(&e, &[]);
+                        format!("Search failed ({e}).")
+                    };
                     return view! { <div class="ds-empty" style="margin-top: 18px">{why}</div> }.into_any();
                 }
                 let Some((hits, total)) = found.get() else {

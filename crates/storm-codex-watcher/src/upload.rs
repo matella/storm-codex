@@ -3,8 +3,9 @@
 //! The request body is the raw replay (`Content-Type: application/octet-stream`); the file
 //! name travels percent-encoded in `X-Filename`. Answers map to [`UploadResult`]:
 //! 2xx → `Uploaded` (except a body `{"status":"parse_failed", "error_class": c}`, the server's
-//! answer for a stored replay that gave no match → `Rejected("not imported: c")`), 409 →
-//! `Duplicate`, content errors (400, 413, 415, 422) → `Rejected(body)` (never retried); network error, 5xx and any other 4xx (auth, config,
+//! answer for a stored replay that gave no match → `Rejected("not_imported_c")`), 409 →
+//! `Duplicate`, content errors (400, 413, 415, 422) → `Rejected(code)`, the `error` code of the
+//! server's `{"error": code}` body, else `http_<status>` (never retried); network error, 5xx and any other 4xx (auth, config,
 //! rate limit) → retried with a `2^n` backoff, `Retryable` once [`MAX_ATTEMPTS`] are spent.
 //! A `Retryable` file must not be recorded in the ledger. An optional bearer token
 //! ([`Uploader::with_token`]) is sent as `Authorization: Bearer <token>`.
@@ -18,14 +19,15 @@ use tokio::time::sleep;
 /// Attempts per file before giving up with [`UploadResult::Retryable`].
 pub const MAX_ATTEMPTS: u32 = 5;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
-/// Rejection reasons are shown in the UI and stored in the ledger: keep them short.
+/// Rejection reasons are codes stored in the ledger: guard their length.
 const MAX_REASON_CHARS: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UploadResult {
     Uploaded,
     Duplicate,
-    /// Refused by the server (4xx other than 409), with the response body.
+    /// Refused by the server, with a code (`<server code>`, `not_imported_<class>` or
+    /// `http_<status>`), never prose.
     Rejected(String),
     /// Network error or 5xx still failing after every attempt (or the file was unreadable).
     Retryable(String),
@@ -151,21 +153,44 @@ const CONTENT_REJECTIONS: [u16; 4] = [400, 413, 415, 422];
 fn classify(status: u16, body: String) -> Attempt {
     match status {
         200..=299 => Attempt::Done(match parse_failed_class(&body) {
-            Some(class) => UploadResult::Rejected(format!("not imported: {class}")),
+            Some(class) => UploadResult::Rejected(not_imported_reason(&class)),
             None => UploadResult::Uploaded,
         }),
         409 => Attempt::Done(UploadResult::Duplicate),
-        s if CONTENT_REJECTIONS.contains(&s) => {
-            let reason: String = body.trim().chars().take(MAX_REASON_CHARS).collect();
-            let reason = if reason.is_empty() {
-                format!("HTTP {status}")
-            } else {
-                reason
-            };
-            Attempt::Done(UploadResult::Rejected(reason))
-        }
+        s if CONTENT_REJECTIONS.contains(&s) => Attempt::Done(UploadResult::Rejected(
+            error_code(&body).unwrap_or_else(|| format!("http_{status}")),
+        )),
         _ => Attempt::Retry(format!("HTTP {status}: {}", body.trim())),
     }
+}
+
+/// `not_imported_<class>`, or `not_imported` alone when the class is not code-shaped.
+fn not_imported_reason(class: &str) -> String {
+    if is_code(class) {
+        format!("not_imported_{class}")
+    } else {
+        "not_imported".into()
+    }
+}
+
+/// The `error` code of a `{"error": code}` body, when it is code-shaped and within
+/// [`MAX_REASON_CHARS`]; `None` for any other body (HTML, prose, other JSON).
+fn error_code(body: &str) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        error: Option<String>,
+    }
+    let code = serde_json::from_str::<Answer>(body).ok()?.error?;
+    (is_code(&code) && code.len() <= MAX_REASON_CHARS).then_some(code)
+}
+
+/// Non-empty, every byte in `[a-z0-9_]`. Private twin of
+/// `crates/storm-codex-server/src/api_error.rs::is_code`: the watcher does not depend on the
+/// server crate, so keep the two in step.
+fn is_code(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 /// The error class of a storm-codex-server `200 {"status":"parse_failed", "error_class": ...}`
@@ -208,4 +233,56 @@ pub(crate) fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reason(status: u16, body: &str) -> String {
+        match classify(status, body.to_string()) {
+            Attempt::Done(UploadResult::Rejected(reason)) => reason,
+            _ => panic!("expected a rejection"),
+        }
+    }
+
+    #[test]
+    fn rejection_uses_the_server_code() {
+        assert_eq!(reason(400, r#"{"error":"bad_json"}"#), "bad_json");
+    }
+
+    #[test]
+    fn rejection_without_a_code_is_http_status() {
+        assert_eq!(reason(413, "<html>Payload Too Large</html>"), "http_413");
+        assert_eq!(reason(415, ""), "http_415");
+    }
+
+    #[test]
+    fn rejection_with_a_prose_error_is_http_status() {
+        assert_eq!(reason(400, r#"{"error":"some prose"}"#), "http_400");
+        assert_eq!(reason(422, r#"{"error":7}"#), "http_422");
+    }
+
+    #[test]
+    fn parse_failed_is_not_imported_class() {
+        assert_eq!(
+            reason(
+                200,
+                r#"{"status":"parse_failed","error_class":"incomplete"}"#
+            ),
+            "not_imported_incomplete"
+        );
+        assert_eq!(
+            reason(200, r#"{"status":"parse_failed"}"#),
+            "not_imported_parse_failed"
+        );
+    }
+
+    #[test]
+    fn parse_failed_with_a_non_code_class_is_not_imported() {
+        assert_eq!(
+            reason(200, r#"{"status":"parse_failed","error_class":"Too Old!"}"#),
+            "not_imported"
+        );
+    }
 }

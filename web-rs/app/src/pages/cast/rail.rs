@@ -9,9 +9,10 @@ use std::sync::{
 use leptos::{ev, prelude::*, task::spawn_local, web_sys};
 use serde_json::{json, Value};
 use storm_web_core::{
+    api_error::error_text,
     castctl::{
-        next_hint, propose_imports, reconcile_team, replay_error_text, replay_import_order,
-        replay_note, resync_team, setup_steps, toggle_pool, MAPS,
+        next_hint, propose_imports, reconcile_team, replay_import_order, replay_note, resync_team,
+        setup_steps, toggle_pool, MAPS,
     },
     logic::{series_score, startable_maps},
     model::{CastSeries, Side, Team},
@@ -277,7 +278,7 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
             for file in files {
                 match api::replay_inspect(&file).await {
                     Ok(v) => decoded.push((file, Some(v), None)),
-                    Err(e) => decoded.push((file, None, Some(replay_error_text(&e)))),
+                    Err(e) => decoded.push((file, None, Some(error_text(&e, &[])))),
                 }
             }
             busy.set(false);
@@ -364,7 +365,7 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                         patch(it.key, &|x| { x.state = St::Done; x.note = note.clone(); });
                     }
                     Err(e) => {
-                        let error = replay_error_text(&e);
+                        let error = error_text(&e, &[]);
                         patch(it.key, &|x| { x.state = St::Failed; x.error = Some(error.clone()); });
                     }
                 }

@@ -4,6 +4,28 @@ Routes defined in `crates/storm-codex-server/src/main.rs` (source of truth). Aut
 routes marked 🔒 require `Authorization: Bearer` (personal upload token for uploads;
 `ADMIN_TOKEN` for admin — **if set**, otherwise open mode).
 
+## Error bodies
+
+`error` is always a `^[a-z0-9_]+$` code; other top-level fields are arguments for the client's
+message; `detail`, when present, is untranslated diagnostic text. Server code builds every body
+through `api_error::body*`, whose `code!` is checked at compile time, so prose cannot reach the
+wire. A database failure is always `db` (the error is logged, never sent). The SPA translates
+each code; the codes below replace the former French and English sentences (`api_error.rs`,
+spec `docs/specs/` i18n plan 2).
+
+| Area | Codes |
+|---|---|
+| Admin guard (all 🔒 admin routes) | `admin_required` (401) |
+| Raw and 2D replay dumps | `unknown_stream` (+ `stream`), `archive_not_found`, `decode_failed` (+ `detail`), `decode_panicked`, `model_serialize_failed` (+ `detail`), `players_serialize_failed` (+ `detail`) |
+| Reads, builds, players | `unknown_match`, `unknown_build`, `player_not_in_match`, `hero_not_recorded`, `no_talents_recorded`, `unknown_player`, `cannot_link_self` |
+| Management | `bad_brief_voice`, `object_expected`, `unknown_token`, `bad_goal_kind`, `bad_goal_target` |
+| Overlay layouts | `bad_layout_id`, `bad_layout_json`, `layout_not_found`, `bad_stored_layout`, `bad_layout_name`, `too_many_widgets` (+ `max`), `bad_widget_rect` |
+| Scouting | `unknown_report`, `title_required`, `bad_target_team`, `unknown_match`, `facts_pending`, `analysis_no_json`, `analysis_invalid` (+ `detail`), `analysis_format_version` (+ `got`), `analysis_wrong_report` (+ `expected`, `got`) |
+| Cast control room (`cast/`) | `409`: `unknown_map`, `not_in_pool`, `duplicate_decider`, `map_not_chosen`, `unknown_game`, `winner_already_set`, `not_last_game`, `game_has_result`, `map_already_played`, `series_inactive`, `side_mismatch`, `series_changed`, `map_mismatch`; `400`: `bad_bo`, `bad_pool`, `bad_team`, `bad_index`, `bad_toon`, `too_many_players`, `empty_body`; logo: `bad_side`, `unsupported_mime`, `mime_mismatch`, `logo_too_large`, `no_logo`; replay `422`: `not_custom`, `parse_failed`, `incomplete` (all + `detail`); `500`: `persist_failed`, `db`, `pool`, `io` |
+| Draft (`draft/`) | `409`: `hero_unavailable`, `draft_complete`, `nothing_to_undo`, `no_game` (`DraftError::code()`), `series_active`; `400`: `bad_interval`, `empty_body`; replay `422`: `not_custom`, `no_draft`, `parse_failed` (+ `detail`); `500`: `persist_failed`, `pool`, `io` |
+| Lobby, live | `no_current_lobby`; live also `bad_session_header`, `bad_stream_header`, `bad_offset_header`, `bad_build_header` (body keeps `status: "bad_request"`) |
+| Standalone | `bad_host`, `cross_origin`, `identity_read_failed`, `identity_confirm_failed`, `identity_unconfirm_failed`, `too_many_folders` (+ `max`), `not_a_folder` (+ `folder`), `folders_read_failed`, `folders_save_failed`, `folders_saved_worker_stopped`, `worker_stopped`, `reference_save_failed`, `reference_sync_disabled` |
+
 ## Upload
 
 | Route | Role |
@@ -20,13 +42,13 @@ routes marked 🔒 require `Authorization: Bearer` (personal upload token for up
 | `GET /api/matches.csv` | CSV export: same filters (including `player` and the replay search filters), errors, perspective selection, order and `offset` as `/api/matches`; `limit` default 5,000, max 50,000 (the UI's "JSON export" = `/api/matches` with a high `limit`) |
 | `GET /api/chat` | **cross-match chat search** over the `match_messages` read table (migration 0025). `q` **required**, ≥ 2 characters after trimming (else **400** `{error:"q_too_short", param:"q"}`); optional `player` (author's toon), `mode`, `from`/`to` (ISO `YYYY-MM-DD` or RFC 3339, `from` included / `to` excluded, validated — a malformed value is **400** `{error:"bad_filter", param}` rather than a 500), `limit` (default 50, clamped 1–200) / `offset` (≥ 0). Matching ignores case **and accents** (`chat_fold`, same mapping as the front-end `core::matchdetail::fold`), and is a plain substring match, so `ort` finds `report`. The body is a bare array, newest game first, each row `{match_id, seq, loop, time_s, team, recipient, text, played_at, map, mode, toon, name, prev, next}` where `name` is the author resolved from `match_players` and `prev`/`next` are the neighbouring messages of the same game (`{toon, time_s, text}` or `null`) — the context that makes a one-line hit readable. **`X-Total-Count`** carries the number of matching messages ignoring `limit`/`offset`, from the same snapshot as the page. Chat only (`type` = 0): pings and callouts have no text. **Budget: p95 < 100 ms is met for a short search and not for a long needle; the relaxed budget was accepted for this route (operator, 2026-12-01)** — numbers and condition in `01-architecture.md` |
 | `GET /api/matches/{id}` | full detail `{id, fingerprint, parser_version, match, players}` (each player carries **`apm`**, `null` before re-process) — `match` = full storm-stats object (timeline, objectives, `messages`…) |
-| `GET /api/matches/{id}/raw?stream=…` | dump decoded on the fly (7 heroprotocol streams) + LRU cache |
+| `GET /api/matches/{id}/raw?stream=…` | dump decoded on the fly (7 heroprotocol streams) + LRU cache. Errors: `400 {error:"unknown_stream", stream}`; `404 archive_not_found`; `500 decode_failed` (+ `detail`) or `decode_panicked`; `/replay2d` also `500 model_serialize_failed` / `players_serialize_failed` (+ `detail`); the same 404/500 codes apply to `/replay2d` |
 | `GET /api/matches/{id}/replay2d` | 2D viewer model decoded on the fly, plus `players[] {playerId, name, hero, team, win}`. The LRU disk cache (`RAW_CACHE_DIR`) holds only the replay-derived model and toon mapping; player metadata is read from Postgres on every request, so in-place hero repairs are visible on the next read |
 | `GET /api/players/search?q=&limit=` | player search: `{hits:[{toon, name, matched_name, matched_old, games, wins, roles[2], last_seen}]}`. Searches the current name **and all former ones** (substring, case-insensitive, literal `_`/`%`); < 2 characters → `hits: []`; `limit` default 20, max 50; order exact > prefix > substring then games. Static route: takes priority over `{toon}` (axum). Measured on the dev corpus (2,723 games, 7,618 players): p95 26 ms (budget < 100 ms) |
 | `GET /api/players/{toon}` | player summary + hero pool; **`avg_apm`** = mean of measured APMs (NULLs ignored, `null` if no game measured), `apm_games` = measured games, `recent[].apm` = the game's APM (rounded); `name` = current name (dated history), `names` = all names seen, **most recent first** |
-| `GET /api/players/{toon}/identity` | Identity tab: `{toon, name, names:[{name, first_seen, last_seen, games}], profiles:[{name, first_seen, last_seen, games}], suggestions:[{toon, name, level:"high"\|"low", score, reasons:[{kind, text}]}], confirmed:[{toon, name, decided_at}]}`. `suggestions` = **estimate** of accounts belonging to the same person (pure scoring `players/similarity.rs`, preselection bounded to 30 candidates `players/identity.rs`); `profiles` = non-ignored hotkey profile names (`players/profiles.rs`); a **non-generic** name shared by two accounts (reason `profile`, strong signal) is enough on its own for the HIGH level and makes the account a candidate even if it is otherwise excluded; excludes the operator, upload-token owners (except token/profile signal), accounts already met in a game, decided pairs. 404 if the player is unknown. ~400 ms on the dev corpus |
-| `GET /api/players/{toon}/chat` | chat habits of an account, **measurements only**: `{games, messages, per_game, all_share, team_share, timing:{early,mid,late}, top_words:[{word,count}], enough}`. Source `matches.data.messages` (type 0, `player` = toon), the account's **500 most recent games** (`games` and `messages` cover that same window; ~65 ms measured on the largest account on the box, 2,128 games); `all_share + team_share` may be < 1 (recipient other than all/team); `top_words` = at most 8 words present in ≥ 3 **distinct messages** (stop words, < 3 and > 20 characters excluded); **never the text**, no toxicity score; `enough` = ≥ 5 games. 404 if the player is unknown |
-| `PUT /api/players/{toon}/links/{other}` 🔒 | body `{status:"confirmed"\|"dismissed"}`: "same person" note or dismissed suggestion (**no profile merge**). Normalised pair (A→B ≡ B→A), idempotent; 400 if `toon == other`, 404 if unknown, 422 if the status is invalid |
+| `GET /api/players/{toon}/identity` | Identity tab: `{toon, name, names:[{name, first_seen, last_seen, games}], profiles:[{name, first_seen, last_seen, games}], suggestions:[{toon, name, level:"high"\|"low", score, reasons:[{kind, text}]}], confirmed:[{toon, name, decided_at}]}`. `suggestions` = **estimate** of accounts belonging to the same person (pure scoring `players/similarity.rs`, preselection bounded to 30 candidates `players/identity.rs`); `profiles` = non-ignored hotkey profile names (`players/profiles.rs`); a **non-generic** name shared by two accounts (reason `profile`, strong signal) is enough on its own for the HIGH level and makes the account a candidate even if it is otherwise excluded; excludes the operator, upload-token owners (except token/profile signal), accounts already met in a game, decided pairs. 404 `unknown_player` if the player is unknown. ~400 ms on the dev corpus |
+| `GET /api/players/{toon}/chat` | chat habits of an account, **measurements only**: `{games, messages, per_game, all_share, team_share, timing:{early,mid,late}, top_words:[{word,count}], enough}`. Source `matches.data.messages` (type 0, `player` = toon), the account's **500 most recent games** (`games` and `messages` cover that same window; ~65 ms measured on the largest account on the box, 2,128 games); `all_share + team_share` may be < 1 (recipient other than all/team); `top_words` = at most 8 words present in ≥ 3 **distinct messages** (stop words, < 3 and > 20 characters excluded); **never the text**, no toxicity score; `enough` = ≥ 5 games. 404 `unknown_player` if the player is unknown |
+| `PUT /api/players/{toon}/links/{other}` 🔒 | body `{status:"confirmed"\|"dismissed"}`: "same person" note or dismissed suggestion (**no profile merge**). Normalised pair (A→B ≡ B→A), idempotent; 400 `cannot_link_self` if `toon == other`, 404 `unknown_player` if unknown, 422 if the status is invalid |
 | `GET /api/heroes` · `GET /api/hero/{hero}` · `GET /api/hero/{hero}/patches` | hero aggregates; cross-reference with patch notes |
 | `GET /api/hero-changes` · `GET /api/hero-changes/heroes` | hero sections of the patch notes (buff/nerf); PTR candidates (`channel = ptr`) excluded |
 | `GET /api/synergies` | hero pairs (winrates with/against) |
@@ -66,8 +88,8 @@ and the other eight types take `{}`.
 Null and unknown settings are rejected. Read responses project only the listed fields. If stored widget data violates
 the wire contract, the read fails with a generic **500** rather than returning the invalid data.
 Valid types: `ticker`, `widget`, `queue`, `recap`, `stream-pool`, `patch-banner`,
-`record-flash`, `nemesis`, `goal`. Invalid UUIDs or invalid JSON/placements return **400**; unknown
-valid UUIDs **404**; wrong content type **415**; save bodies over 64 KiB **413**.
+`record-flash`, `nemesis`, `goal`. Invalid UUIDs or invalid JSON/placements return **400** (`bad_layout_id`, `bad_layout_json`, `bad_layout_name`, `too_many_widgets` + `max`, `bad_widget_rect`); unknown
+valid UUIDs **404** `layout_not_found`; corrupt stored widget data **500** `bad_stored_layout`; wrong content type **415**; save bodies over 64 KiB **413**.
 
 ## Local insights (`insights/`) — spec `docs/specs/2026-11-17-local-insights-design.md`
 
@@ -126,11 +148,11 @@ then records 35 ms, early leads 6 ms, player insights 75–100 ms, compare 12 ms
 
 | Route | Role |
 |---|---|
-| `PUT /api/admin/settings` | writes `app_settings`: `operator_names` (always sent) and, when present, `brief_voice` (`fr`/`en`/`off`, case-insensitive; omitted leaves the stored value unchanged; unknown value → `400`) |
-| `GET/PUT /api/admin/goal` | daily goal tracker: `GET` reads the current goal (`{kind, target}`, both `null` if none); `PUT {"kind","target"}` sets it (`kind` ∈ `wins_today`/`games_today`, `target` a positive integer, `400` otherwise); `PUT` with `kind` omitted/`null` clears it (idempotent). Single row (`app_goal`, `id=1`), upserted — never a second row |
+| `PUT /api/admin/settings` | writes `app_settings`: `operator_names` (always sent) and, when present, `brief_voice` (`fr`/`en`/`off`, case-insensitive; omitted leaves the stored value unchanged; unknown value → `400 bad_brief_voice`; a non-object body → `400 object_expected`) |
+| `GET/PUT /api/admin/goal` | daily goal tracker: `GET` reads the current goal (`{kind, target}`, both `null` if none); `PUT {"kind","target"}` sets it (`kind` ∈ `wins_today`/`games_today`, `target` a positive integer, otherwise `400 bad_goal_kind` / `400 bad_goal_target`); `PUT` with `kind` omitted/`null` clears it (idempotent). Single row (`app_goal`, `id=1`), upserted — never a second row |
 | `GET/POST /api/teams` · `PUT/DELETE /api/teams/{id}` | teams (+ `league` field) |
 | `GET/POST /api/collections` · `DELETE /api/collections/{id}` | match collections |
-| `POST /api/admin/tokens` · `DELETE /api/admin/tokens/{id}` | personal upload tokens (the plaintext is only shown at creation); idempotent revocation (date of the 1st revocation kept), `404` if the id does not exist |
+| `POST /api/admin/tokens` · `DELETE /api/admin/tokens/{id}` | personal upload tokens (the plaintext is only shown at creation); idempotent revocation (date of the 1st revocation kept), `404 unknown_token` if the id does not exist |
 | `GET /api/admin/uploads` | upload health (statuses, failure classes) |
 | `POST /api/admin/reprocess` | idempotent re-parse (driven by `parser_version`); also covers `scouting_games`, then recomputes the affected reports |
 
@@ -156,7 +178,7 @@ write into `uploads`/`matches`/`match_players`. Every mutation re-triggers the f
 | `DELETE /api/scouting/{id}/replays/{gid}` 🔒 | removes a game |
 | `GET /api/scouting/{id}/pack.md` | Markdown LLM pack (prompt, players `pN`, facts with ids, games, answer format) |
 | `GET /api/scouting/{id}/pack.xlsx` | same facts as a workbook (README, Facts, Players, Heroes, Maps, Draft, Games) |
-| `PUT /api/scouting/{id}/analysis` 🔒 | body = raw text of the LLM answer; extracts/validates/overwrites → `{warnings, tally}`; `422` if the JSON is missing/invalid, `format_version` ≠ 2 (map-by-map draft plan; v1 is refused) or `report_id` of another report (nothing is overwritten) |
+| `PUT /api/scouting/{id}/analysis` 🔒 | body = raw text of the LLM answer; extracts/validates/overwrites → `{imported, warnings, tally}`, where each warning is a code object `{"code", args…}` (`report_id_assumed`; `facts_version_mismatch` with `got` and `expected`; `facts_version_missing`) rendered by the SPA like an error code; `422` if the JSON is missing (`analysis_no_json`) or invalid (`analysis_invalid`), `format_version` ≠ 2 (`analysis_format_version`; map-by-map draft plan, v1 is refused) or `report_id` of another report (`analysis_wrong_report`) (nothing is overwritten) |
 | `DELETE /api/scouting/{id}/analysis` 🔒 | removes the analysis |
 
 ## Control room, draft and lobby writes — 🔒 if `ADMIN_TOKEN` is set
@@ -164,13 +186,12 @@ write into `uploads`/`matches`/`match_players`. Every mutation re-triggers the f
 Any **non GET/HEAD/OPTIONS** request on `/api/cast`, `/api/cast/*`, `/api/draft`,
 `/api/draft/*`, `/api/lobby` or `/api/lobby/*` (except `POST /api/lobby`, ingestion authenticated
 by upload token) requires `Authorization: Bearer <ADMIN_TOKEN>` when `ADMIN_TOKEN` is set, otherwise
-`401 {"error":"admin token requis"}` (middleware `auth::guard_writes`, before the handler; the error
-value is a stable string kept as is). Reads stay open (OBS overlays send no token). In open mode (no
+`401 {"error":"admin_required"}` (middleware `auth::guard_writes`, before the handler). Reads stay open (OBS overlays send no token). In open mode (no
 `ADMIN_TOKEN`), nothing changes. The front-end sends the token entered in Admin (`authHeaders()`).
 
 ## Draft simulator (`draft/api.rs`)
 
-`GET /api/draft` (state) · `POST /api/draft/config` · `/action` (pick/ban) · `/undo` · `/reset` ·
+`GET /api/draft` (state) · `POST /api/draft/config` · `/action` (pick/ban; `409 hero_unavailable` or `draft_complete`) · `/undo` (`409 nothing_to_undo`) · `/reset` ·
 `/unavailable` (fearless) · `/score` · `/teams` (names) · `/series/next` · `/series/new`.
 Each mutation → WS `draft.updated`; the overlay and the console re-fetch.
 **R24** (same contract as cast): if writing the draft to the database fails, the mutation (including the
@@ -185,9 +206,9 @@ is the source of truth); `/config` is still accepted but ignores `blue`/`red`/`b
 
 **Draft from a replay** (`draft/replay_api.rs`, open mode) — Custom only, nothing written to the database:
 `POST /api/draft/replay/load` (body = `.StormReplay` bytes, optional `X-Filename`; decoded under `parse_sem`, temporary file write, decoding and deletion **inside** the `spawn_blocking` with a drop guard — file deleted even on failure, panic or disconnected client, like the cast replay; `201` public queue; `500 {"error":"io"}` if the temporary file cannot be written;
-`400` empty body; `422` `{error: not_custom|no_draft|parse_failed}`; `500` `{error: pool|io}`: parsing semaphore closed / temporary file not written) · `GET /api/draft/replay` (queue
+`400` empty body; `422` `{error: not_custom|no_draft|parse_failed, detail}` (`detail` = untranslated English diagnostic, absent for a decoder panic); `500` `{error: pool|io}`: parsing semaphore closed / temporary file not written) · `GET /api/draft/replay` (queue
 **with scripts**, for the remote-control page) · `POST …/replay/next` · `/back` · `/reset` (one **phase** at a time;
-`409` with no game / at the start / at the end) · `/select {index}` · `/fearless {value}` (active cast series: `/select`,
+`409 {"error": <DraftError code>}`: `no_game` with no game / an index outside the queue, `draft_complete` at the end, `nothing_to_undo` at the start of `/back`) · `/select {index}` · `/fearless {value}` (active cast series: `/select`,
 `/fearless` and the automatic selection of `/load` follow the **series format**, not `replay.fearless` — M5) ·
 `/play {playing, interval_ms?}` (default 30,000 ms per phase; `400` outside 10 ms–1 h; the timer is server-side,
 stops at the end of the draft) · `POST …/replay/queue/move {from,to}` · `DELETE …/replay/queue/{i}`.
@@ -199,17 +220,17 @@ Spec: `docs/specs/2026-10-25-draft-replay-design.md`.
 (`blue`/`red` = full team — name, record, players, captain, logo — all fields optional, `{name}` alone accepted; a missing `logo` keeps the current logo; creates/restarts in a single call: new `series_id` identity (uuid), `active=true`, games/score/slideshow reset, scene kept; **draft aligned (R20)**: the draft engine takes the series' `format` and `steps`, fresh game (cursor 0) and new series (history and series bans cleared), keeping map, first_pick, manual pre-bans, replay queue (kept, but current game deselected and auto-play stopped, like `/api/draft/config`) and synced teams (`DraftState::align_to_series`); `bo` ∈ {1,3,5,7}
 otherwise `400 {"error":"bad_bo"}`, state unchanged; **input bounds**: pool ≤ 32 maps of ≤ 64 characters (`400 bad_pool`), team name/record/player name/toon ≤ 64 characters, free line ≤ 120, logo URL ≤ 512 (`400 bad_team`, on `POST /api/cast/series` and `PUT /api/cast/teams`); **JSON body of `/api/cast/*` routes limited to 64 KiB** (`413` beyond; the logo and the replay have their own limits); pool deduplication is linear) ·
 `PUT /api/cast/teams {blue, red}` · `POST /api/cast/pool/map {name, status: available|banned|picked|decider, by?}` ·
-`POST /api/cast/games/start {map}` → `{number}` · `POST /api/cast/games/{n}/winner {side, takedowns?: [blue, red], duration_secs?}` (**R21**: a hand-entered winner is **corrected** by a new call — score, lineup mode and draft sync follow; refused with `WinnerAlreadySet` only if the game has a replay summary, which carries its own winner/orientation) · `DELETE /api/cast/games/{n}` (**R21**, game started by mistake: only the **last** one — otherwise `409 NotLastGame` — and with no winner or summary — otherwise `409 GameHasResult`; the map keeps its picked/decider status and becomes startable again, a game pinned in the slideshow is unpinned; draft sync) ·
+`POST /api/cast/games/start {map}` → `{number}` · `POST /api/cast/games/{n}/winner {side, takedowns?: [blue, red], duration_secs?}` (**R21**: a hand-entered winner is **corrected** by a new call — score, lineup mode and draft sync follow; refused with `winner_already_set` only if the game has a replay summary, which carries its own winner/orientation) · `DELETE /api/cast/games/{n}` (**R21**, game started by mistake: only the **last** one — otherwise `409 not_last_game` — and with no winner or summary — otherwise `409 game_has_result`; the map keeps its picked/decider status and becomes startable again, a game pinned in the slideshow is unpinned; draft sync) ·
 `POST /api/cast/score {blue, red}` or `null` (back to the computed score) · `POST /api/cast/scene {scene: lineups|series|draft|ingame|hide}` ·
 `POST /api/cast/lineup-mode {mode: auto|a|b}` · `POST /api/cast/slide {game?, index?, auto?, interval_ms?}`
-(partial; `game: 0` unpins the displayed game → `slide.game` = null, "latest game"; numbers start at 1; **R25**: any other `game` must be the number of an existing game, otherwise `409 UnknownGame`; `index` ≤ 99 otherwise `400 {"error":"bad_index"}` (checked **after** the `409 SeriesInactive` guard: an inactive series answers 409 even with an invalid `index`; the overlay takes it modulo the number of slides); state unchanged on refusal; `interval_ms` bounded to 500 ms–1 h, the control room enters 1–3600 s). Mutations answer with the full `Series` (`games/start`: `{number}`). **Rotation anchor** (2026-10-31): `slide` carries `since_ms` (ms, server clock), set on **every** successful `POST /api/cast/slide`; auto-rotation is computed client-side as `floor((now − since_ms) / interval_ms)` steps from the index, so that the OBS overlay and the control room preview show the same slide (clock skew between machines ≈ a few ms on a LAN).
-`CastError` errors → `409 {"error": "<code>"}` — stable codes (`CastError::code()`, independent of the Rust name):
-`UnknownMap`, `NotInPool`, `DuplicateDecider`, `MapNotChosen`, `UnknownGame`, `WinnerAlreadySet`, `NotLastGame`,
-`GameHasResult`, `MapAlreadyPlayed`, `SeriesInactive`, `side_mismatch`, `series_changed` — state unchanged.
+(partial; `game: 0` unpins the displayed game → `slide.game` = null, "latest game"; numbers start at 1; **R25**: any other `game` must be the number of an existing game, otherwise `409 unknown_game`; `index` ≤ 99 otherwise `400 {"error":"bad_index"}` (checked **after** the `409 series_inactive` guard: an inactive series answers 409 even with an invalid `index`; the overlay takes it modulo the number of slides); state unchanged on refusal; `interval_ms` bounded to 500 ms–1 h, the control room enters 1–3600 s). Mutations answer with the full `Series` (`games/start`: `{number}`). **Rotation anchor** (2026-10-31): `slide` carries `since_ms` (ms, server clock), set on **every** successful `POST /api/cast/slide`; auto-rotation is computed client-side as `floor((now − since_ms) / interval_ms)` steps from the index, so that the OBS overlay and the control room preview show the same slide (clock skew between machines ≈ a few ms on a LAN).
+`CastError` errors → `409 {"error": "<code>"}` — stable snake_case codes (`CastError::code()`, independent of the Rust name; they were CamelCase before the i18n error-code change):
+`unknown_map`, `not_in_pool`, `duplicate_decider`, `map_not_chosen`, `unknown_game`, `winner_already_set`, `not_last_game`,
+`game_has_result`, `map_already_played`, `series_inactive`, `side_mismatch`, `series_changed` — state unchanged.
 **R24**: if writing the series to the database fails, the mutation answers `500 {"error":"persist_failed"}`; the state
 stays applied in memory and `cast.updated` is broadcast (the operator sees the error in the control room banner). Edge case: if the v2 write fails and then a concurrent v1 save succeeds, the database keeps v1 while memory keeps v2; the v2 caller received `500 persist_failed` (consistent with R24; a restart would reload v1).
 Writes are versioned: an older snapshot never overwrites a newer one (see 04-serveur).
-Every mutation except `/series` and `/scene` returns `409 SeriesInactive` while `active=false`.
+Every mutation except `/series` and `/scene` returns `409 series_inactive` while `active=false`.
 `POST /api/cast/logo/{side}` (`blue`|`red`; body = bytes, `Content-Type` png/jpeg/webp; 1 byte–512 KB;
 `415 unsupported_mime` type not accepted, `400` empty body, `413` too large, `415 mime_mismatch` if the first bytes are
 not the signature of the declared type — PNG `89 50 4E 47`, JPEG `FF D8 FF`, WebP `RIFF....WEBP` — nothing is stored;
@@ -243,9 +264,9 @@ Evidence = simple majority of the matches (tie = no evidence); a player listed i
 series is ignored. Persistence + draft sync (score) + WS `cast.updated` like the other mutations; the response is
 the oriented summary **plus** `orientation` ∈ `evidence` (evidence from the players) | `assumed` (no evidence: team 0
 = Blue) | `forced` (`?swap=1`), and `forced_against_evidence: true` when the forced swap contradicts direct
-orientation evidence (accepted, the control room displays it). Errors: `400 {"error":"empty_body"}`; `409 SeriesInactive` / `409 UnknownGame` (game `n` missing) /
+orientation evidence (accepted, the control room displays it). Errors: `400 {"error":"empty_body"}`; `409 series_inactive` / `409 unknown_game` (game `n` missing) /
 `409 side_mismatch` / `409 series_changed` (the `series_id` identity **or the map of game `n`** read before decoding no longer match: a new series was started, or game `n` was removed (R21) and then restarted on another map during decoding — nothing changes);
-`422 {"error", "message"}` with `error` ∈ `not_custom` (non-Custom replay), `parse_failed` (unreadable,
+`422 {"error", "detail"}` (`detail` = untranslated English diagnostic, never shown on its own) with `error` ∈ `not_custom` (non-Custom replay), `parse_failed` (unreadable,
 truncated bytes, storm-stats status ≠ 1), `incomplete` (winner, duration or takedowns missing from the output) — never 500
 on invalid input; `500 {"error":"pool"}` (parsing semaphore closed) or `500 {"error":"io"}` (temporary file not written) are server failures. Decoding budget < 500 ms (measured: full route 178–203 ms in release, local upload
 included, conditions undocumented — a later run under load gave 417–444 ms, see `docs/STATUS.md`; `storm-stats-dump --bench` on 6 Custom replays: median 177 ms, max 319 ms).
@@ -256,7 +277,7 @@ included, conditions undocumented — a later run under load gave 417–444 ms, 
 `POST /api/cast/replays/import?map=<map>&series_id=<id>[&swap=1]` — body = raw bytes; `series_id` = identity of the series read at inspection (required: without it, `400` plain text from the extractor). Creates the game for map `map` (pool `picked`/`decider`,
 not played, next number) and fills it from the replay, in **a single mutation** (replay refused → no game created).
 `201` = the game (`GameRecord`) + `orientation`, `forced_against_evidence`, `summary`. `409 map_mismatch` (replay map ≠ `map`);
-`409 series_changed` (the series was replaced since inspection: nothing is created); `409` `MapNotChosen` / `UnknownMap` / `SeriesInactive` (`CastError` errors); `400 empty_body`; `422` like the game route.
+`409 series_changed` (the series was replaced since inspection: nothing is created); `409` `map_not_chosen` / `unknown_map` / `series_inactive` (`CastError` errors); `400 empty_body`; `422` like the game route.
 **End-of-game rank (OCR, Aegis)** (`rank.rs`, spec `docs/specs/2026-10-31-ocr-rang-fin-de-partie-design.md`):
 `POST /api/rank/result` 🔒 (upload token). Header `X-Session` = hex SHA-256 of the battlelobby (64 characters, lowercase accepted). JSON body: `{status: valide|indisponible, rank_name?, total_points?, promotion_required?, points_delta?, reason?}` (the `status` values are French literals of the contract: `valide` = valid, `indisponible` = unavailable). `valide`: non-empty `rank_name` and `total_points` ∈ [0, 1000]; if `promotion_required` is provided, `total_points + promotion_required = 1000`. `indisponible`: non-empty `reason`, no numbers, no `rank_name`. `|points_delta| ≤ 1000`. A single reading per session (UNIQUE constraint, atomic write): the latest **valid** one wins, and an `indisponible` never overwrites a `valide`. Responses: `201 {id}` (recorded); `200 {id, kept: true}` (`indisponible` ignored, a `valide` exists); `401` without a valid token (checked before any processing of the body); `413` if the body exceeds 64 KB; `422 {error}`: `missing_session`, `bad_session`, `bad_json`, `bad_text`, `rank_required`, `total_required`, `bad_points`, `scale_mismatch`, `reason_required`, `numbers_on_unavailable`, `rank_on_unavailable`; `500 {error: db}`. Table `ranked_results` (migration 0014). Attachment to the match: `match_id` if the current lobby is linked to an existing game (`content_hash` = session); otherwise the reading stays pending and is attached at the game's upload (`lier_match`, `upload.rs::link_lobby`: matched on a copy outside the lobby lock, applied only if the lobby still has the same `content_hash` and is still unlinked — a replacement with a different `content_hash` is not stamped). Each game projection (`project_match`) then attaches by fingerprint (`match_fingerprint`), which survives a re-process. Known gaps: (1) a reading whose lobby was never linked (lobby replaced, more than 6 h, different BattleTags) stays without a match; attachment by replay fingerprint, planned by the spec, requires Aegis to provide the fingerprint (not done yet); (2) attachment by fingerprint is best-effort, outside the projection transaction. Not exposed for reading yet (`GET`).
 
@@ -270,7 +291,7 @@ time, no table.
 
 | Route | Role |
 |---|---|
-| `POST /api/live/chunk` 🔑 | bytes appended to a stream, upload `Bearer`. Headers: `X-Session` (≤ 128 chars; **hex SHA-256 of the game's battlelobby** — the only way for the server to match the session to the current lobby and derive the map and operator from it; a new id **replaces** the session), `X-Stream` (`tracker` \| `game`), `X-Offset` (position of the chunk in the stream), `X-Build` (optional; missing = latest embedded protocol). → `200 {status: "applied", consumed, last_loop, events}`; `200 {status: "duplicate"}` (already received); `200 {status: "unreadable"}` (unreadable session); `409 {status: "gap", expected_offset}` (resend from there); `413 {status: "too_large"}` (stream > 64 MB); `400` invalid header; `401` |
+| `POST /api/live/chunk` 🔑 | bytes appended to a stream, upload `Bearer`. Headers: `X-Session` (≤ 128 chars; **hex SHA-256 of the game's battlelobby** — the only way for the server to match the session to the current lobby and derive the map and operator from it; a new id **replaces** the session), `X-Stream` (`tracker` \| `game`), `X-Offset` (position of the chunk in the stream), `X-Build` (optional; missing = latest embedded protocol). → `200 {status: "applied", consumed, last_loop, events}`; `200 {status: "duplicate"}` (already received); `200 {status: "unreadable"}` (unreadable session); `409 {status: "gap", expected_offset}` (resend from there); `413 {status: "too_large"}` (stream > 64 MB); `400 {status: "bad_request", error}` with `error` ∈ `bad_session_header`, `bad_stream_header`, `bad_offset_header`, `bad_build_header`; `401` |
 | `POST /api/live/end` 🔑 | `{session}` → status `ended`; `404` if it is not the current session |
 | `GET /api/live?scope=self\|allies\|all&me=<playerId>` | filtered view (default `scope=self`); `204` if no game. Fields: `status` (`live`/`ended`/`unreadable` + `reason`), `session`, `map` and operator taken from the lobby **only if its hash = session id**, `me` + `me_source` (`explicit`/`lobby`/`single_human`/`null` — undetermined = no ability in `self`), `gates_loop`, `tracker_loop`, `game_loop`, `last_chunk_at`, `protocol {build, fallback, assumed_latest}`, `team_levels`, `players[]` (`player_id`, `team`, `hero`, `hero_unit`, `level`, `talents[{tree_id, loop}]`, `deaths`, `takedowns`, `abilities` = `null` if outside the level, otherwise `[{link, cmd, count, recent[loops of the last 3 minutes]}]`), `feed[]` (200 most recent: `death`/`talent`/`level`/`camp`/`objective`) |
 | `DELETE /api/live` 🔒 | closes the session (`ADMIN_TOKEN` guard, open mode if it is not configured) |
@@ -282,7 +303,11 @@ status change → WS `live.updated` (signal only).
 
 `GET /api/standalone/status`, `GET /api/standalone/identity`, `PUT /api/standalone/folders`, `POST /api/standalone/rescan`,
 `POST /api/standalone/shutdown`: 404 when the server is not in standalone mode.
-Rescan returns 202 only when queued; rescan and folder save return 503 if the import worker
+`GET /api/standalone/status` `rejected[].reason` is always a code (`^[a-z0-9_]+$`), never prose: the server's `error`
+code for a refused upload (`{"error": code}` body), `not_imported_<class>` for a `parse_failed` answer (`<class>` = its
+`error_class`; `not_imported` alone if the class is not code-shaped), or `http_<status>` when the body carries no code.
+Ledger entries written by earlier versions may still hold text; clients show a non-code value as is.
+Rescan returns 202 only when queued; rescan (`worker_stopped`) and folder save (`folders_saved_worker_stopped`) return 503 if the import worker
 cannot accept the command. A folder list already persisted before that failure is used on restart.
 Overlapping folder saves queue their updates in persistence order.
 In standalone mode **every** route of this page (and the pages, images and `/ws`) accepts only

@@ -4,6 +4,7 @@
 
 use super::cache::{self, Corpus};
 use super::logic::{self, MatchFacts};
+use crate::api_error::{self, Code};
 use crate::AppState;
 use axum::{
     extract::{Path, Query, State},
@@ -22,12 +23,12 @@ fn db_err(e: sqlx::Error) -> Err {
     tracing::error!("insights: {e}");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({ "error": "db" })),
+        api_error::body(code!("db")),
     )
 }
 
-fn bad(msg: &str) -> Err {
-    (StatusCode::BAD_REQUEST, Json(json!({ "error": msg })))
+fn bad(code: Code) -> Err {
+    (StatusCode::BAD_REQUEST, api_error::body(code))
 }
 
 /// Operator accounts (`operator_names`, lower case), shared CTE of the queries below.
@@ -55,7 +56,7 @@ pub async fn match_insights(
         .await
         .map_err(db_err)?;
     let Some(data) = data else {
-        return Err((StatusCode::NOT_FOUND, Json(json!({ "error": "not_found" }))));
+        return Err((StatusCode::NOT_FOUND, api_error::body(code!("not_found"))));
     };
     let rows: Vec<(String, Option<i32>, Option<J>)> = sqlx::query_as(
         "SELECT toon_handle, team, data->'gameStats' FROM match_players WHERE match_id = $1 ORDER BY team, id",
@@ -78,7 +79,7 @@ pub async fn match_insights(
             Some(logic::window(&facts, &toons, a, b))
         }
         (None, None) => None,
-        _ => return Err(bad("from_and_to")),
+        _ => return Err(bad(code!("from_and_to"))),
     };
     let teamfight: Vec<J> = rows
         .iter()
@@ -281,7 +282,7 @@ pub fn tally_leads(games: &[LeadGame]) -> J {
 pub async fn early_leads(State(s): State<AppState>, Query(q): Query<AggQuery>) -> Resp {
     let date = |v: &Option<String>| -> Result<Option<DateTime<Utc>>, Err> {
         v.as_deref()
-            .map(|d| d.parse::<DateTime<Utc>>().map_err(|_| bad("date")))
+            .map(|d| d.parse::<DateTime<Utc>>().map_err(|_| bad(code!("date"))))
             .transpose()
     };
     let (from, to) = (date(&q.from)?, date(&q.to)?);
@@ -369,10 +370,10 @@ pub fn player_card(corpus: &Corpus, toon: &str, name: Option<String>) -> J {
 /// GET /api/compare?a=<toon>&b=<toon> — two players side by side, and the games they shared.
 pub async fn compare(State(s): State<AppState>, Query(q): Query<CompareQuery>) -> Resp {
     let (Some(a), Some(b)) = (q.a.filter(|x| !x.is_empty()), q.b.filter(|x| !x.is_empty())) else {
-        return Err(bad("a_and_b"));
+        return Err(bad(code!("a_and_b")));
     };
     if a == b {
-        return Err(bad("same_player"));
+        return Err(bad(code!("same_player")));
     }
     let corpus = cache::corpus(&s.db).await.map_err(db_err)?;
     let name = |t: &str| {
@@ -603,14 +604,14 @@ pub async fn session_windows(State(s): State<AppState>, Query(q): Query<Sessions
 
 fn require_default_view(q: &SessionsQuery) -> Result<(), Err> {
     if q.account.is_some() {
-        Err(bad("account_read_only"))
+        Err(bad(code!("account_read_only")))
     } else {
         Ok(())
     }
 }
 
-fn session_error(status: StatusCode, error: &str) -> Err {
-    (status, Json(json!({"error": error})))
+fn session_error(status: StatusCode, code: Code) -> Err {
+    (status, api_error::body(code))
 }
 
 // Serialize window transitions, including a start racing an end. Take timestamps after acquiring
@@ -639,7 +640,8 @@ pub async fn start_session(
     .await
     .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
-    let id = id.ok_or_else(|| session_error(StatusCode::CONFLICT, "session_already_open"))?;
+    let id =
+        id.ok_or_else(|| session_error(StatusCode::CONFLICT, code!("session_already_open")))?;
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
 }
 
@@ -658,13 +660,13 @@ pub async fn end_session(
     tx.commit().await.map_err(db_err)?;
     found
         .map(|id| Json(json!({ "id": id })))
-        .ok_or_else(|| session_error(StatusCode::NOT_FOUND, "not_found"))
+        .ok_or_else(|| session_error(StatusCode::NOT_FOUND, code!("not_found")))
 }
 
 fn stored_session_id(id: i64) -> Result<i64, Err> {
     id.checked_neg()
         .filter(|&id| id > 0)
-        .ok_or_else(|| bad("manual_session_id"))
+        .ok_or_else(|| bad(code!("manual_session_id")))
 }
 
 #[derive(Deserialize)]
@@ -686,7 +688,7 @@ pub async fn rename_session(
         .map(str::trim)
         .filter(|n| !n.is_empty());
     if name.is_some_and(|n| n.chars().count() > 80 || n.contains('\0')) {
-        return Err(bad("session_name"));
+        return Err(bad(code!("session_name")));
     }
     let found: Option<i64> =
         sqlx::query_scalar("UPDATE manual_sessions SET name = $2 WHERE id = $1 RETURNING -id")
@@ -697,7 +699,7 @@ pub async fn rename_session(
             .map_err(db_err)?;
     found
         .map(|id| Json(json!({ "id": id })))
-        .ok_or_else(|| session_error(StatusCode::NOT_FOUND, "not_found"))
+        .ok_or_else(|| session_error(StatusCode::NOT_FOUND, code!("not_found")))
 }
 
 #[derive(Deserialize)]
@@ -728,7 +730,7 @@ pub async fn assign_session(
             if !exists {
                 return Err(session_error(
                     StatusCode::NOT_FOUND,
-                    "manual_session_not_found",
+                    code!("manual_session_not_found"),
                 ));
             }
             Some(stored)
@@ -768,7 +770,7 @@ pub async fn assign_session(
     if !query.fetch_one(&s.db).await.map_err(db_err)? {
         return Err(session_error(
             StatusCode::NOT_FOUND,
-            "eligible_match_not_found",
+            code!("eligible_match_not_found"),
         ));
     }
     Ok(Json(json!({ "match_id": id })))
@@ -787,7 +789,7 @@ async fn session_games(
         account,
     };
     if !who.known() {
-        return Err(bad("account"));
+        return Err(bad(code!("account")));
     }
     let corpus = cache::corpus(&s.db).await.map_err(db_err)?;
     Ok(super::session::my_games(&corpus, &who))
@@ -815,7 +817,7 @@ pub async fn session_review(
     let groups = session::groups(&games, &windows, &overrides, q.account.is_some());
     match session::review(&games, &groups, id) {
         Some(r) => Ok(Json(json!(r))),
-        None => Err((StatusCode::NOT_FOUND, Json(json!({ "error": "not_found" })))),
+        None => Err((StatusCode::NOT_FOUND, api_error::body(code!("not_found")))),
     }
 }
 

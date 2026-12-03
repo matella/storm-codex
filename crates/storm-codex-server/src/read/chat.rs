@@ -13,7 +13,7 @@ use serde_json::Value as J;
 use sqlx::{Postgres, QueryBuilder};
 
 use super::{db_err, TOTAL_COUNT};
-use crate::AppState;
+use crate::{api_error::Code, AppState};
 
 /// Shortest search accepted. Below three characters pg_trgm cannot use the index, and one or two
 /// characters match most of the archive anyway; two is the floor the design settled on.
@@ -35,10 +35,10 @@ pub struct ChatQuery {
     offset: Option<i64>,
 }
 
-fn bad(error: &str, param: &str) -> (StatusCode, Json<J>) {
+fn bad(error: Code, param: &str) -> (StatusCode, Json<J>) {
     (
         StatusCode::BAD_REQUEST,
-        Json(serde_json::json!({"error": error, "param": param})),
+        crate::api_error::body_with(error, &[("param", serde_json::json!(param))]),
     )
 }
 
@@ -61,11 +61,11 @@ pub async fn search(
 ) -> Result<axum::response::Response, (StatusCode, Json<J>)> {
     let q = f.q.unwrap_or_default().trim().to_string();
     if q.chars().count() < MIN_Q {
-        return Err(bad("q_too_short", "q"));
+        return Err(bad(code!("q_too_short"), "q"));
     }
     for (name, value) in [("from", &f.from), ("to", &f.to)] {
         if value.as_deref().is_some_and(|v| !is_timestamp(v)) {
-            return Err(bad("bad_filter", name));
+            return Err(bad(code!("bad_filter"), name));
         }
     }
     let limit = f.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);

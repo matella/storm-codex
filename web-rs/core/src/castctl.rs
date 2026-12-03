@@ -122,46 +122,6 @@ pub fn interval_seconds(raw: &str) -> Option<i64> {
     Some((v.round() as i64).clamp(INTERVAL_MIN, INTERVAL_MAX))
 }
 
-/// Message for a refused replay upload; `side_mismatch` (R16) gets an instruction, other codes stay as they are.
-pub fn replay_error_text(code: &str) -> String {
-    match code {
-        "series_changed" => "series_changed: the series was replaced after these replays were read. Read them again for the current series.".into(),
-        "map_mismatch" => "map_mismatch: this replay is not from the map chosen for its game. Pick the replay's own map in the list.".into(),
-        "MapNotChosen" => "MapNotChosen: this map is not picked or decider in the pool, or it is already played.".into(),
-        "UnknownMap" => "UnknownMap: this map is not in the series pool.".into(),
-        "SeriesInactive" => "SeriesInactive: create or start a series first.".into(),
-        "not_custom" => "not_custom: only Custom games can be read from a replay.".into(),
-        "parse_failed" => "parse_failed: the replay could not be decoded.".into(),
-        "incomplete" => "incomplete: the replay lacks the winner, duration or takedowns.".into(),
-        "side_mismatch" => "side_mismatch: the replay's winner contradicts the recorded winner and no linked player tells the sides apart. Tick \"Swap sides\" if this series' Blue team played as the replay's second team, otherwise check the recorded winner.".into(),
-        other => other.into(),
-    }
-}
-
-/// Plain-language text of the cast API error codes (the raw code stays as a fallback).
-pub fn friendly_error(code: &str) -> String {
-    let known = match code {
-        "NotInPool" => "This map is not in the series pool.",
-        "SeriesInactive" => "No series is running. Create one first.",
-        "MapAlreadyPlayed" => "This map has already been played in this series.",
-        "MapNotChosen" => "Pick or decide the map before starting the game.",
-        "DuplicateDecider" => "A decider map is already set.",
-        "UnknownMap" => "Unknown map.",
-        "UnknownGame" => "No game with this number.",
-        "WinnerAlreadySet" => "This game already has a winner.",
-        "GameHasResult" => "This game already has a result.",
-        "NotLastGame" => "Only the last game can be changed or removed.",
-        "series_changed" => {
-            "The series changed while the replay was decoding. Load the replay again."
-        }
-        "persist_failed" => "The server could not save the change. Try again.",
-        "bad_index" => "Slide number out of range.",
-        "series_active" => "The series is running: edit teams and score in the rail.",
-        _ => return replay_error_text(code),
-    };
-    known.into()
-}
-
 pub const SLIDE_NAMES: [&str; 5] = ["Maps", "Hero damage", "Healing", "Siege", "Takedowns"];
 
 /// Slide label in the console: `(text, title)`, with the "auto" reminder while the rotation runs.
@@ -342,15 +302,10 @@ pub fn seconds_left(next_at_ms: Option<f64>, now_ms: f64) -> i64 {
     next_at_ms.map_or(0, |n| ((n - now_ms) / 1000.0).ceil().max(0.0) as i64)
 }
 
-/// Readable message of a replay-load error code.
-pub fn load_error_message(code: Option<&str>) -> &'static str {
-    match code {
-        Some("not_custom") => "not a custom game — only custom games are accepted",
-        Some("no_draft") => "no draft found in this replay",
-        Some("parse_failed") => "replay could not be read",
-        Some("empty_body") => "empty file",
-        _ => "upload failed",
-    }
+/// Line shown for a draft replay the server refused: the file name, then the error in the UI language
+/// (`api_error::error_text`; a transport error is prose and is shown as written).
+pub fn load_error_line(file: &str, code: &str) -> String {
+    format!("{file} — {}", crate::api_error::error_text(code, &[]))
 }
 
 pub const OBS_SKINS: [&str; 4] = ["nexus", "glass", "tactical", "mono"];
@@ -449,13 +404,25 @@ mod tests {
     }
 
     #[test]
-    fn error_codes_have_plain_text() {
+    fn a_refused_draft_replay_names_the_file_and_the_translated_error() {
+        crate::i18n::set_active(crate::i18n::Locale::En, None);
         assert_eq!(
-            friendly_error("NotInPool"),
-            "This map is not in the series pool."
+            load_error_line("a.StormReplay", "no_draft"),
+            "a.StormReplay — No draft was found in this replay."
         );
-        assert!(friendly_error("not_custom").starts_with("not_custom:"));
-        assert_eq!(friendly_error("weird"), "weird");
+        assert_eq!(
+            load_error_line("a.StormReplay", "not_custom"),
+            "a.StormReplay — Only Custom games can be read from a replay."
+        );
+        assert_eq!(
+            load_error_line("b.StormReplay", "http_413"),
+            "b.StormReplay — Request failed (HTTP 413)"
+        );
+        // A transport error is prose: shown as written.
+        assert_eq!(
+            load_error_line("c.StormReplay", "Failed to fetch"),
+            "c.StormReplay — Failed to fetch"
+        );
     }
 
     #[test]

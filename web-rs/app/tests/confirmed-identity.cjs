@@ -42,7 +42,7 @@ async function open(page, fixture) {
       fixture.calls.push(['confirm', request.headers()['authorization'] || null]);
       if (fixture.rejectNext) {
         fixture.rejectNext = false;
-        return route.fulfill({ status: 401, json: { error: 'admin token requis' } });
+        return route.fulfill({ status: 401, json: { error: 'admin_required' } });
       }
       fixture.confirmed = true;
       return route.fulfill({ status: 200, json: {} });

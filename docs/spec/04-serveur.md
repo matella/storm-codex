@@ -145,7 +145,7 @@ settles directly into `ready` with zero counters. `failed` lists the files that 
 (retried at the next start), `rejected` the files refused as bad content during the run: a 4xx
 content error, or a `200 {"status": "parse_failed", "error_class": c}` answer (the replay is
 archived but gave no match: too old, unsupported mode, computer players, stats failure...),
-listed with reason `not imported: c` and recorded in the ledger as rejected (never re-sent: the
+listed with reason `not_imported_c` and recorded in the ledger as rejected (never re-sent: the
 server keeps the archived copy, and `POST /api/admin/reprocess` re-parses `parse_failed` uploads).
 
 Overlapping folder saves resolve their folder lists before persisting them. Persistence,
@@ -161,8 +161,8 @@ awaited for at most 10 s (then aborted) before the HTTP server drains and `run()
 |---|---|
 | `GET /api/standalone/status` | `{phase, folders, extraFolders, total, done, duplicates, rejected: [{file, reason}], failed: [file], freeBytes, neededBytes, dataDir, version, reprocessTotal, reprocessDone}` — `phase` ∈ `seeding`, `importing`, `ready`, `no-folders`, `disk-full`, `error`; `folders` = effective folders (detected + replay folders found under each extra); `extraFolders` = the extra folders exactly as saved (the raw list `PUT /folders` replaces, loaded from `app_settings` before the server listens — so already right during `seeding` — and updated on each `PUT`; a refused `PUT` (400) changes nothing; `[]` when none) — clients edit this list, never `folders`; `freeBytes`/`neededBytes` `null` before the first disk gate; `dataDir` = parent of `ARCHIVE_DIR`; `version` = server crate version; `reprocessTotal` / `reprocessDone` = background re-process after a parser bump (step 1) |
 | `GET /api/standalone/identity` | `[{folder, toon, name, aliases, confirmed}]` in effective-folder order. Unresolved folders have `toon: null`, `name: null`, and `aliases: []`; `confirmed` is `true` when the folder's toon is in the persisted confirmed set (below). Read-only; never changes manual names. |
-| `PUT /api/standalone/folders` | body `{folders: [path]}` replaces the extra folders (send `extraFolders` ± one path). Each must be an existing plain local directory (no UNC, device or verbatim path; saved entries failing that rule are dropped on load, so a restored backup cannot point the watcher at a share), else **400** `{error: "not an existing folder: …"}`; more than 64 entries → **400** `{error: "too many folders …"}`, a body over 64 KiB → **413**; only directory listings are read. Saved
-| `POST /api/standalone/rescan` | **202**; re-detects the folders (a HotS replay folder created since, e.g. after the first game or for a new account, is picked up and watched), then checks for pending work. **503** `{error: …}` if the worker queue is closed |
+| `PUT /api/standalone/folders` | body `{folders: [path]}` replaces the extra folders (send `extraFolders` ± one path). Each must be an existing plain local directory (no UNC, device or verbatim path; saved entries failing that rule are dropped on load, so a restored backup cannot point the watcher at a share), else **400** `{error: "not_a_folder", folder}`; more than 64 entries → **400** `{error: "too_many_folders", max: 64}`, a body over 64 KiB → **413**; only directory listings are read. Saved
+| `POST /api/standalone/rescan` | **202**; re-detects the folders (a HotS replay folder created since, e.g. after the first game or for a new account, is picked up and watched), then checks for pending work. **503** `{error: "worker_stopped"}` if the worker queue is closed |
 | `POST /api/standalone/shutdown` | **202**; same graceful shutdown as Ctrl-C (used by the desktop shell before it stops Postgres) |
 | `POST /api/admin/identity/confirm` 🔒 | body `{toon}` — idempotent upsert into `confirmed_identity` (`docs/specs/2026-11-21-standalone-confirmed-identity.md`); admin-gated like `PUT /api/admin/settings`. **404** if `toon` is empty; no other validation (the server only ever sees toons it itself produced and displayed) |
 | `DELETE /api/admin/identity/confirm/{toon}` 🔒 | idempotent delete from `confirmed_identity`; same admin gating. **404** if `toon` is empty |
@@ -506,8 +506,8 @@ so that a more recent mutation is not overwritten by the snapshot of an older on
 (`store::load`): database read error logged at `error`, unreadable JSON at `warn`, `schema_version`
 newer than the code at `warn` (loaded anyway, tolerant reading). Errors: `CastError::code()` gives
 the stable code returned by the routes. Open mode like
-`/api/draft`. Rules: `mark_map` refuses an already-played map (`MapAlreadyPlayed`); every mutation except
-`POST /api/cast/series` and `/scene` requires `active` (`SeriesInactive`).
+`/api/draft`. Rules: `mark_map` refuses an already-played map (`map_already_played`); every mutation except
+`POST /api/cast/series` and `/scene` requires `active` (`series_inactive`).
 `POST /api/cast/series` also aligns the draft (format, steps, fresh game and series: `DraftState::align_to_series`, after the teams/score/Bo sync, locks never held together); the replay queue is kept but its current game is deselected and auto-play stopped (like `/api/draft/config`), so that the engine never diverges from the series format.
 Design: `docs/specs/2026-10-25-cast-control-room-design.md`.
 

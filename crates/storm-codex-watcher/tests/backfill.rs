@@ -5,7 +5,7 @@ mod common;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use common::{spawn_server, write_replay, REJECT_BODY};
+use common::{spawn_server, write_replay};
 use storm_codex_watcher::backfill::{self, Progress};
 use storm_codex_watcher::ledger::{Ledger, Outcome};
 use storm_codex_watcher::upload::Uploader;
@@ -115,7 +115,7 @@ async fn backfill_skips_already_recorded_and_counts_rejected() {
     assert_eq!(progress.uploaded(), 1);
     assert_eq!(progress.rejected(), 1);
     assert_eq!(progress.failed(), 0);
-    let expected = vec![("bad.StormReplay".to_string(), REJECT_BODY.to_string())];
+    let expected = vec![("bad.StormReplay".to_string(), "not_custom".to_string())];
     assert_eq!(progress.rejected_files(), expected);
     assert_eq!(ledger.rejected(), expected);
 

@@ -2,6 +2,7 @@
 //! Spec: `docs/specs/2026-10-31-ocr-rang-fin-de-partie-design.md`. The server guesses nothing: a
 //! `valide` reading must be consistent (total + required for promotion = 1000 when the requirement exists).
 //! A single reading per session: the last one wins, and keeps the link already acquired.
+use crate::api_error::{self, Code};
 use crate::upload::token_id;
 use crate::AppState;
 use axum::{
@@ -51,17 +52,17 @@ pub struct RankResultBody {
 }
 
 /// Session from `X-Session`: hex SHA-256 of the battlelobby (64 characters), normalised to lowercase.
-pub fn session_from_headers(headers: &HeaderMap) -> Result<String, &'static str> {
+pub fn session_from_headers(headers: &HeaderMap) -> Result<String, Code> {
     let raw = headers
         .get("x-session")
-        .ok_or("missing_session")?
+        .ok_or(code!("missing_session"))?
         .to_str()
-        .map_err(|_| "bad_session")?;
+        .map_err(|_| code!("bad_session"))?;
     let s = raw.trim();
     if s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()) {
         Ok(s.to_ascii_lowercase())
     } else {
-        Err("bad_session")
+        Err(code!("bad_session"))
     }
 }
 
@@ -71,7 +72,7 @@ fn blank(s: &Option<String>) -> bool {
 }
 
 /// Error code (stable, readable by Aegis) if the body is inconsistent; `Ok` otherwise.
-pub fn validate(b: &RankResultBody) -> Result<(), &'static str> {
+pub fn validate(b: &RankResultBody) -> Result<(), Code> {
     if b.rank_name
         .as_deref()
         .is_some_and(|s| s.chars().count() > MAX_TEXT)
@@ -79,40 +80,40 @@ pub fn validate(b: &RankResultBody) -> Result<(), &'static str> {
             .as_deref()
             .is_some_and(|s| s.chars().count() > MAX_REASON)
     {
-        return Err("bad_text");
+        return Err(code!("bad_text"));
     }
     if let Some(d) = b.points_delta {
         if d.unsigned_abs() > RANK_SCALE as u32 {
-            return Err("bad_points");
+            return Err(code!("bad_points"));
         }
     }
     match b.status {
         Status::Indisponible => {
             if blank(&b.reason) || b.reason.is_none() {
-                return Err("reason_required");
+                return Err(code!("reason_required"));
             }
             if b.total_points.is_some()
                 || b.promotion_required.is_some()
                 || b.points_delta.is_some()
             {
-                return Err("numbers_on_unavailable");
+                return Err(code!("numbers_on_unavailable"));
             }
             if b.rank_name.is_some() {
-                return Err("rank_on_unavailable");
+                return Err(code!("rank_on_unavailable"));
             }
             Ok(())
         }
         Status::Valide => {
             if blank(&b.rank_name) || b.rank_name.is_none() {
-                return Err("rank_required");
+                return Err(code!("rank_required"));
             }
-            let total = b.total_points.ok_or("total_required")?;
+            let total = b.total_points.ok_or(code!("total_required"))?;
             if !(0..=RANK_SCALE).contains(&total) {
-                return Err("bad_points");
+                return Err(code!("bad_points"));
             }
             if let Some(req) = b.promotion_required {
                 if total.checked_add(req) != Some(RANK_SCALE) {
-                    return Err("scale_mismatch");
+                    return Err(code!("scale_mismatch"));
                 }
             }
             Ok(())
@@ -169,6 +170,10 @@ fn reply(code: StatusCode, body: J) -> (StatusCode, Json<J>) {
     (code, Json(body))
 }
 
+fn fail(status: StatusCode, code: Code) -> (StatusCode, Json<J>) {
+    (status, api_error::body(code))
+}
+
 /// POST /api/rank/result — `X-Session` header, `RankResultBody` JSON body. Spec rule: the last
 /// **valide** reading of the session wins; an `indisponible` reading never overwrites a `valide` one.
 /// 201 `{id}` (reading recorded); 200 `{id, kept: true}` (`indisponible` reading ignored, a `valide` one
@@ -180,23 +185,18 @@ pub async fn post_result(
     body: Bytes,
 ) -> (StatusCode, Json<J>) {
     let Some(token) = token_id(&s.db, &headers).await else {
-        return reply(StatusCode::UNAUTHORIZED, json!({ "error": "unauthorized" }));
+        return fail(StatusCode::UNAUTHORIZED, code!("unauthorized"));
     };
     let session = match session_from_headers(&headers) {
         Ok(s) => s,
-        Err(code) => return reply(StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": code })),
+        Err(code) => return fail(StatusCode::UNPROCESSABLE_ENTITY, code),
     };
     let b: RankResultBody = match serde_json::from_slice(&body) {
         Ok(b) => b,
-        Err(_) => {
-            return reply(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                json!({ "error": "bad_json" }),
-            )
-        }
+        Err(_) => return fail(StatusCode::UNPROCESSABLE_ENTITY, code!("bad_json")),
     };
     if let Err(code) = validate(&b) {
-        return reply(StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": code }));
+        return fail(StatusCode::UNPROCESSABLE_ENTITY, code);
     }
 
     // The lobby read lock stays held until the commit: `run_parse` cannot link the lobby
@@ -210,7 +210,7 @@ pub async fn post_result(
     );
     let db_error = |e: sqlx::Error| {
         tracing::error!("rank insert: {e}");
-        reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "db" }))
+        fail(StatusCode::INTERNAL_SERVER_ERROR, code!("db"))
     };
     // A linked match that no longer exists (re-process in progress or finished) must not be set: broken foreign key.
     let (match_id, fingerprint) = match linked {
@@ -305,13 +305,16 @@ mod tests {
     fn scale_1000_is_checked_when_promotion_is_shown() {
         // observed reading: 535 + 465 = 1000
         assert_eq!(validate(&valid(535, Some(465))), Ok(()));
-        assert_eq!(validate(&valid(535, Some(460))), Err("scale_mismatch"));
+        assert_eq!(
+            validate(&valid(535, Some(460))),
+            Err(code!("scale_mismatch"))
+        );
         // no displayed threshold (e.g. Grandmaster): no cross-check
         assert_eq!(validate(&valid(535, None)), Ok(()));
         // overflowing addition: refused, no panic
         assert_eq!(
             validate(&valid(1000, Some(i32::MAX))),
-            Err("scale_mismatch")
+            Err(code!("scale_mismatch"))
         );
     }
 
@@ -319,11 +322,11 @@ mod tests {
     fn valid_result_needs_rank_and_total_in_range() {
         let mut b = valid(535, Some(465));
         b.rank_name = None;
-        assert_eq!(validate(&b), Err("rank_required"));
+        assert_eq!(validate(&b), Err(code!("rank_required")));
         b.rank_name = Some("   ".into());
-        assert_eq!(validate(&b), Err("rank_required"));
-        assert_eq!(validate(&valid(1001, None)), Err("bad_points"));
-        assert_eq!(validate(&valid(-1, None)), Err("bad_points"));
+        assert_eq!(validate(&b), Err(code!("rank_required")));
+        assert_eq!(validate(&valid(1001, None)), Err(code!("bad_points")));
+        assert_eq!(validate(&valid(-1, None)), Err(code!("bad_points")));
     }
 
     #[test]
@@ -332,25 +335,31 @@ mod tests {
         b.points_delta = Some(486);
         assert_eq!(validate(&b), Ok(()));
         b.points_delta = Some(i32::MIN);
-        assert_eq!(validate(&b), Err("bad_points"));
+        assert_eq!(validate(&b), Err(code!("bad_points")));
     }
 
     #[test]
     fn unavailable_has_no_rank_name_either() {
         let mut b = unavailable(Some("titre non lu"));
         b.rank_name = Some("Diamond 1".into());
-        assert_eq!(validate(&b), Err("rank_on_unavailable"));
+        assert_eq!(validate(&b), Err(code!("rank_on_unavailable")));
     }
 
     #[test]
     fn unavailable_has_non_blank_reason_and_no_numbers() {
-        assert_eq!(validate(&unavailable(None)), Err("reason_required"));
-        assert_eq!(validate(&unavailable(Some(""))), Err("reason_required"));
-        assert_eq!(validate(&unavailable(Some("   "))), Err("reason_required"));
+        assert_eq!(validate(&unavailable(None)), Err(code!("reason_required")));
+        assert_eq!(
+            validate(&unavailable(Some(""))),
+            Err(code!("reason_required"))
+        );
+        assert_eq!(
+            validate(&unavailable(Some("   "))),
+            Err(code!("reason_required"))
+        );
         assert_eq!(validate(&unavailable(Some("titre non lu"))), Ok(()));
         let mut b = unavailable(Some("titre non lu"));
         b.points_delta = Some(12);
-        assert_eq!(validate(&b), Err("numbers_on_unavailable"));
+        assert_eq!(validate(&b), Err(code!("numbers_on_unavailable")));
     }
 
     #[test]
@@ -368,9 +377,9 @@ mod tests {
     #[test]
     fn session_header_must_be_sha256_hex_and_is_lowercased() {
         let mut h = HeaderMap::new();
-        assert_eq!(session_from_headers(&h), Err("missing_session"));
+        assert_eq!(session_from_headers(&h), Err(code!("missing_session")));
         h.insert("x-session", HeaderValue::from_static("xyz"));
-        assert_eq!(session_from_headers(&h), Err("bad_session"));
+        assert_eq!(session_from_headers(&h), Err(code!("bad_session")));
         let upper = "AB".repeat(32);
         h.insert("x-session", HeaderValue::from_str(&upper).unwrap());
         assert_eq!(session_from_headers(&h), Ok("ab".repeat(32)));

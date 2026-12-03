@@ -1,6 +1,6 @@
 //! Cast control room (`/cast`): series rail on the left, scene bar, OBS preview, workspace. Port of `Cast.tsx`
 //! and `web/src/cast/*`; spec: docs/specs/2026-10-25-cast-control-room-design.md. Server errors (409:
-//! `NotInPool`, `SeriesInactive`, `MapAlreadyPlayed`...) are shown to the operator as they come.
+//! `not_in_pool`, `series_inactive`, `map_already_played`...) are shown to the operator as they come.
 
 mod api;
 mod draft;
@@ -10,9 +10,10 @@ mod workspace;
 
 use leptos::{ev, prelude::*, wasm_bindgen::JsCast, web_sys};
 use storm_web_core::{
+    api_error::{error_text, is_known_code},
     castctl::{
-        friendly_error, obs_overlay_url, scene_from_search, scene_id, scene_label, tab_key_target,
-        OBS_SKINS, SCENES,
+        obs_overlay_url, scene_from_search, scene_id, scene_label, tab_key_target, OBS_SKINS,
+        SCENES,
     },
     logic::{badge_game_number, series_score},
     model::{CastSeries, Scene},
@@ -245,8 +246,8 @@ pub fn Cast() -> impl IntoView {
                 </div>
                 <ObsSource />
                 {move || err.get().map(|e| {
-                    let friendly = friendly_error(&e);
-                    let differs = friendly != e;
+                    let friendly = error_text(&e, &[]);
+                    let differs = is_known_code(&e);
                     view! {
                         <div class="cr-err" role="alert">
                             {friendly}{differs.then(|| view! { <span class="cr-note">{format!(" ({e})")}</span> })}

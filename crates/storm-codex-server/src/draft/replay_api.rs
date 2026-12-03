@@ -1,10 +1,10 @@
 //! REST routes of the draft from a replay + auto playback timer. Each mutation takes the
 //! write-lock only once (so a manual "Next" and a tick never collide),
 //! persists, then broadcasts `draft.updated` (write failure → `500 persist_failed`, R24). Open mode like the rest of `/api/draft`.
-use super::api::{persist, persist_failed, series_format};
+use super::api::{conflict, persist, persist_failed, series_format};
 use super::replay_extract::{loaded_game_from_output, ReplayError};
 use super::{DraftError, ReplayState};
-use crate::AppState;
+use crate::{api_error, AppState};
 use axum::{
     body::Bytes,
     extract::{Path, State},
@@ -12,7 +12,7 @@ use axum::{
     Json,
 };
 use serde::Deserialize;
-use serde_json::{json, Value as J};
+use serde_json::Value as J;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,13 +27,6 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
-}
-
-fn conflict(e: DraftError) -> Resp {
-    (
-        StatusCode::CONFLICT,
-        Json(json!({ "error": format!("{e:?}") })),
-    )
 }
 
 fn ok_state(r: &ReplayState) -> Resp {
@@ -106,7 +99,7 @@ async fn decode_in(
     let Ok(permit) = sem.acquire_owned().await else {
         return Err((
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": "pool" })),
+            api_error::body(code!("pool")),
         ));
     };
     let parsed = tokio::task::spawn_blocking(move || {
@@ -123,11 +116,11 @@ async fn decode_in(
         Ok(Some(out)) => Ok(out),
         Ok(None) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": "io" })),
+            api_error::body(code!("io")),
         )),
         Err(_) => Err((
             StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({ "error": "parse_failed" })),
+            api_error::body(code!("parse_failed")),
         )),
     }
 }
@@ -138,7 +131,7 @@ pub async fn load(State(s): State<AppState>, headers: HeaderMap, bytes: Bytes) -
     if bytes.is_empty() {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "empty_body" })),
+            api_error::body(code!("empty_body")),
         );
     }
     let name = crate::upload::filename(&headers).unwrap_or_else(|| "replay.StormReplay".into());
@@ -162,18 +155,21 @@ pub async fn load(State(s): State<AppState>, headers: HeaderMap, bytes: Bytes) -
                 Json(serde_json::to_value(r).unwrap_or(J::Null)),
             )
         }
-        Err(e) => {
-            let code = match e {
-                ReplayError::NotCustom => "not_custom",
-                ReplayError::NoDraft => "no_draft",
-                ReplayError::Parse(_) => "parse_failed",
-            };
-            (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({ "error": code, "message": e.to_string() })),
-            )
-        }
+        Err(e) => replay_error_resp(e),
     }
+}
+
+/// `422 {"error": code, "detail": <English diagnostic>}` for a replay with no usable draft.
+fn replay_error_resp(e: ReplayError) -> Resp {
+    let code = match e {
+        ReplayError::NotCustom => code!("not_custom"),
+        ReplayError::NoDraft => code!("no_draft"),
+        ReplayError::Parse(_) => code!("parse_failed"),
+    };
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        api_error::body_with_detail(code, &e.to_string()),
+    )
 }
 
 /// Applies a mutation under a single write-lock, persists, answers with the public queue.
@@ -310,7 +306,7 @@ pub async fn play(State(s): State<AppState>, Json(b): Json<PlayBody>) -> Resp {
     {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "bad_interval" })),
+            api_error::body(code!("bad_interval")),
         );
     }
     mutate(&s, |d| {
@@ -333,6 +329,22 @@ pub async fn play(State(s): State<AppState>, Json(b): Json<PlayBody>) -> Resp {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
+    /// The replay `422` carries the English diagnostic under `detail`, never `message`.
+    #[test]
+    fn replay_error_body_has_code_and_detail() {
+        for (e, code) in [
+            (ReplayError::NotCustom, "not_custom"),
+            (ReplayError::NoDraft, "no_draft"),
+            (ReplayError::Parse(7), "parse_failed"),
+        ] {
+            let text = e.to_string();
+            let (st, body) = replay_error_resp(e);
+            assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(body.0, json!({"error": code, "detail": text}));
+            assert!(body.0.get("message").is_none());
+        }
+    }
+
     use super::*;
     use crate::api_tests::{call, test_state};
     use crate::draft::replay::LoadedGame;

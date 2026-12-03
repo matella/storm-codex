@@ -316,12 +316,9 @@ pub fn update_failed_message(reason: &str) -> String {
     }
 }
 
-/// `error` of a `{error}` answer, or `HTTP <status>` when the body is something else.
+/// Text of a rejected `/api/standalone/*` answer in the UI language (`api_error::error_text_from_body`).
 pub fn error_message(status: u16, body: &str) -> String {
-    serde_json::from_str::<Value>(body)
-        .ok()
-        .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string))
-        .unwrap_or_else(|| format!("HTTP {status}"))
+    crate::api_error::error_text_from_body(status, body)
 }
 
 /// State of the desktop shell's updater.
@@ -801,11 +798,21 @@ mod tests {
 
     #[test]
     fn server_errors_are_read_from_the_body() {
+        crate::i18n::set_active(crate::i18n::Locale::En, None);
+        assert_eq!(
+            error_message(400, r#"{"error":"not_a_folder","folder":"X"}"#),
+            "Not an existing folder: \"X\""
+        );
+        assert_eq!(
+            error_message(400, r#"{"error":"too_many_folders","max":20}"#),
+            "You can add at most 20 folders."
+        );
+        // A ledger or server from an earlier version may still answer with prose: shown as written.
         assert_eq!(
             error_message(400, r#"{"error":"not an existing folder: \"X\""}"#),
             "not an existing folder: \"X\""
         );
-        assert_eq!(error_message(500, "oops"), "HTTP 500");
+        assert_eq!(error_message(500, "oops"), "Request failed (HTTP 500)");
     }
 
     #[test]

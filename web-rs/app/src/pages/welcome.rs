@@ -4,6 +4,7 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use storm_web_core::{
+    api_error::error_text,
     net,
     standalone::{
         human_bytes, names_text, parse_names, phase_message, progress_percent, reprocess_message,
@@ -78,7 +79,7 @@ fn Body() -> impl IntoView {
             </div>
             <details style:display=move || if rejected.with(Vec::is_empty) { "none" } else { "block" }>
                 <summary>{move || format!("Rejected replays, not valid games ({})", rejected.with(Vec::len))}</summary>
-                <ul>{move || rejected.get().into_iter().map(|r| view! { <li>{format!("{} — {}", r.file, r.reason)}</li> }).collect_view()}</ul>
+                <ul>{move || rejected.get().into_iter().map(|r| view! { <li>{format!("{} — {}", r.file, error_text(&r.reason, &[]))}</li> }).collect_view()}</ul>
             </details>
             <details style:display=move || if failed.with(Vec::is_empty) { "none" } else { "block" }>
                 <summary>{move || format!("Failed uploads, retried at the next start ({})", failed.with(Vec::len))}</summary>

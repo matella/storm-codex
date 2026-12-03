@@ -6,8 +6,9 @@ use leptos::{ev, prelude::*, task::spawn_local, web_sys};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use storm_web_core::{
+    api_error::error_text,
     castctl::{
-        current_phase, load_error_message, phase_label, phases_of, seconds_left, side_id, MAPS,
+        current_phase, load_error_line, phase_label, phases_of, seconds_left, side_id, MAPS,
     },
     model::{CastSeries, DraftAction, DraftState, Side},
     net,
@@ -553,7 +554,7 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
             err.set(None);
             spawn_local(async move {
                 if let Err(e) = f.await {
-                    err.set(Some(e))
+                    err.set(Some(error_text(&e, &[])))
                 }
                 bus.draft.update(|n| *n += 1);
             });
@@ -570,11 +571,7 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
         spawn_local(async move {
             for f in files {
                 if let Err(e) = api::draft_replay_load(&f).await {
-                    err.set(Some(format!(
-                        "{} — {}",
-                        f.name(),
-                        load_error_message(Some(&e))
-                    )));
+                    err.set(Some(load_error_line(&f.name(), &e)));
                 }
             }
             busy.set(false);

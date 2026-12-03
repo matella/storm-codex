@@ -289,7 +289,7 @@ async fn run_parse(
             &state.db,
             upload_id,
             class,
-            &format!("statut storm-stats {}", out.status),
+            &format!("storm-stats status {}", out.status),
         )
         .await;
         return Outcome {
@@ -304,7 +304,7 @@ async fn run_parse(
             &state.db,
             upload_id,
             "no_fingerprint",
-            "fingerprint indisponible",
+            "fingerprint unavailable",
         )
         .await;
         return Outcome {

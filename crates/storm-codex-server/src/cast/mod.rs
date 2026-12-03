@@ -1,6 +1,7 @@
 //! Cast control room — pure series state (no I/O): teams, map pool, games, score,
 //! current scene. Serialisable (persistence, WS). The `Side`/`Format` types come from `draft`
 //! (JSON: `"blue"`/`"red"`, `"standard"`/`"normal"`/`"fearless"`).
+use crate::api_error::Code;
 use crate::draft::{Format, Side};
 use serde::{Deserialize, Serialize};
 
@@ -281,20 +282,20 @@ pub enum CastError {
 impl CastError {
     /// Stable code returned by the routes (`409 {"error": code}`) — API contract (docs/spec/05-api.md),
     /// independent of the Rust name of the variant.
-    pub fn code(&self) -> &'static str {
+    pub fn code(&self) -> Code {
         match self {
-            Self::UnknownMap => "UnknownMap",
-            Self::NotInPool => "NotInPool",
-            Self::DuplicateDecider => "DuplicateDecider",
-            Self::MapNotChosen => "MapNotChosen",
-            Self::UnknownGame => "UnknownGame",
-            Self::WinnerAlreadySet => "WinnerAlreadySet",
-            Self::NotLastGame => "NotLastGame",
-            Self::GameHasResult => "GameHasResult",
-            Self::MapAlreadyPlayed => "MapAlreadyPlayed",
-            Self::SeriesInactive => "SeriesInactive",
-            Self::SideMismatch => "side_mismatch",
-            Self::SeriesChanged => "series_changed",
+            Self::UnknownMap => code!("unknown_map"),
+            Self::NotInPool => code!("not_in_pool"),
+            Self::DuplicateDecider => code!("duplicate_decider"),
+            Self::MapNotChosen => code!("map_not_chosen"),
+            Self::UnknownGame => code!("unknown_game"),
+            Self::WinnerAlreadySet => code!("winner_already_set"),
+            Self::NotLastGame => code!("not_last_game"),
+            Self::GameHasResult => code!("game_has_result"),
+            Self::MapAlreadyPlayed => code!("map_already_played"),
+            Self::SeriesInactive => code!("series_inactive"),
+            Self::SideMismatch => code!("side_mismatch"),
+            Self::SeriesChanged => code!("series_changed"),
         }
     }
 }

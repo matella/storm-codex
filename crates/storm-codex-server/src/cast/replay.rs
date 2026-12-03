@@ -4,6 +4,7 @@
 use super::api::{conflict, mutate_ex, DraftSync};
 use super::summary::{summary_from_output, SummaryError};
 use super::{CastError, GameSummary, Orientation};
+use crate::api_error::{self, Code};
 use crate::AppState;
 use axum::{
     body::Bytes,
@@ -19,10 +20,10 @@ use tokio::sync::Semaphore;
 
 type Resp = (StatusCode, Json<J>);
 
-fn unprocessable(code: &str, message: String) -> Resp {
+fn unprocessable(code: Code, detail: String) -> Resp {
     (
         StatusCode::UNPROCESSABLE_ENTITY,
-        Json(json!({ "error": code, "message": message })),
+        api_error::body_with_detail(code, &detail),
     )
 }
 
@@ -46,7 +47,7 @@ async fn decode_in(sem: Arc<Semaphore>, dir: PathBuf, bytes: Bytes) -> Result<Ga
     let Ok(permit) = sem.acquire_owned().await else {
         return Err((
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": "pool" })),
+            api_error::body(code!("pool")),
         ));
     };
     let parsed = tokio::task::spawn_blocking(move || {
@@ -64,16 +65,21 @@ async fn decode_in(sem: Arc<Semaphore>, dir: PathBuf, bytes: Bytes) -> Result<Ga
         Ok(None) => {
             return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": "io" })),
+                api_error::body(code!("io")),
             ))
         }
-        Err(_) => return Err(unprocessable("parse_failed", "le décodeur a échoué".into())),
+        Err(_) => {
+            return Err(unprocessable(
+                code!("parse_failed"),
+                "the decoder failed".into(),
+            ))
+        }
     };
     summary_from_output(&out).map_err(|e| {
         let code = match e {
-            SummaryError::NotCustom => "not_custom",
-            SummaryError::Parse(_) => "parse_failed",
-            SummaryError::Missing(_) => "incomplete",
+            SummaryError::NotCustom => code!("not_custom"),
+            SummaryError::Parse(_) => code!("parse_failed"),
+            SummaryError::Missing(_) => code!("incomplete"),
         };
         unprocessable(code, e.to_string())
     })
@@ -129,7 +135,7 @@ pub struct ReplayQuery {
 }
 
 /// POST /api/cast/games/{n}/replay — body = raw bytes of the replay. 201 `GameSummary`;
-/// 400 `empty_body`; 409 `SeriesInactive` / `UnknownGame` / `side_mismatch` / `series_changed`; 422 `not_custom` /
+/// 400 `empty_body`; 409 `series_inactive` / `unknown_game` / `side_mismatch` / `series_changed`; 422 `not_custom` /
 /// `parse_failed` / `incomplete`. `?swap=1` forces the side swap.
 pub async fn load_game_replay(
     State(s): State<AppState>,
@@ -141,7 +147,7 @@ pub async fn load_game_replay(
     if bytes.is_empty() {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "empty_body" })),
+            api_error::body(code!("empty_body")),
         );
     }
     let (series_id, map) = {
@@ -167,7 +173,7 @@ pub async fn inspect(State(s): State<AppState>, bytes: Bytes) -> Resp {
     if bytes.is_empty() {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "empty_body" })),
+            api_error::body(code!("empty_body")),
         );
     }
     match decode(&s, bytes).await {
@@ -200,7 +206,7 @@ pub(super) async fn import_to(
     force_swap: bool,
 ) -> Resp {
     if summary.map.as_deref() != Some(map) {
-        return conflict_code("map_mismatch");
+        return conflict_code(code!("map_mismatch"));
     }
     let res = mutate_ex(s, true, DraftSync::Sync, |c| {
         if c.series_id != series_id {
@@ -236,14 +242,14 @@ pub(super) async fn import_to(
     }
 }
 
-fn conflict_code(code: &str) -> Resp {
-    (StatusCode::CONFLICT, Json(json!({ "error": code })))
+fn conflict_code(code: Code) -> Resp {
+    (StatusCode::CONFLICT, api_error::body(code))
 }
 
 /// POST /api/cast/replays/import?map=…&swap=… — body = raw bytes. Creates the game of map
 /// `map` (next number) and fills it from the replay. 201 = the game (`GameRecord`) +
-/// `orientation`, `forced_against_evidence`, `summary`; 409 `map_mismatch` / `SeriesInactive` /
-/// `MapNotChosen` / `UnknownMap` / `side_mismatch`…; 400 `empty_body`; 422 like the game route.
+/// `orientation`, `forced_against_evidence`, `summary`; 409 `map_mismatch` / `series_inactive` /
+/// `map_not_chosen` / `unknown_map` / `side_mismatch`…; 400 `empty_body`; 422 like the game route.
 pub async fn import_replay(
     State(s): State<AppState>,
     Query(q): Query<ImportQuery>,
@@ -253,7 +259,7 @@ pub async fn import_replay(
     if bytes.is_empty() {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "empty_body" })),
+            api_error::body(code!("empty_body")),
         );
     }
     match decode(&s, bytes).await {
@@ -440,6 +446,14 @@ mod tests {
         let out = storm_stats::process_replay(&dir, "x.StormReplay");
         let _ = std::fs::remove_file(&dir);
         crate::upload::game_fingerprint(&out).unwrap()
+    }
+
+    /// The replay `422` carries the English diagnostic under `detail`, never `message`.
+    #[test]
+    fn unprocessable_body_has_detail_not_message() {
+        let (st, body) = unprocessable(code!("not_custom"), "why".into());
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body.0, json!({"error": "not_custom", "detail": "why"}));
     }
 
     /// M2: the temporary file disappears after a successful decoding (ARAM → `not_custom`) as
@@ -667,7 +681,8 @@ mod tests {
             let (st, v) = post(&state, 1, bytes).await;
             assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
             assert_eq!(v["error"], code);
-            assert!(v["message"].is_string());
+            assert!(v["detail"].is_string());
+            assert!(v.get("message").is_none());
         }
         assert_eq!(*state.cast.read().await, before);
     }
@@ -682,13 +697,13 @@ mod tests {
         let (st, v) = post(&state, 1, vec![7u8; 64]).await;
         assert_eq!(
             (st, v["error"].as_str()),
-            (StatusCode::CONFLICT, Some("SeriesInactive"))
+            (StatusCode::CONFLICT, Some("series_inactive"))
         );
         with_game(&state).await;
         let (st, v) = post(&state, 9, vec![7u8; 64]).await;
         assert_eq!(
             (st, v["error"].as_str()),
-            (StatusCode::CONFLICT, Some("UnknownGame"))
+            (StatusCode::CONFLICT, Some("unknown_game"))
         );
     }
 

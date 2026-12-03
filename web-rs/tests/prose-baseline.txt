@@ -492,7 +492,6 @@ HEALING
 HERO DAMAGE
 HIGH
 HL
-HTTP {status}
 HTTP {s}
 HTTP {}
 Had first pick
@@ -638,7 +637,6 @@ Map by map
 Map choice
 Map pool
 Map to start
-MapNotChosen: this map is not picked or decider in the pool, or it is already played.
 Maps
 Maps & games
 Maps · session vs usual
@@ -704,6 +702,7 @@ No deaths. A masterclass, sir.
 No draft plan imported yet — the numbers come straight from the replays.
 No draft plan imported yet.
 No draft plan yet — 
+No draft was found in this replay.
 No folder identities available yet.
 No free room for that widget. Move, resize, or remove a widget first.
 No game for the early leads.
@@ -767,6 +766,7 @@ On rebondit à la prochaine, monsieur.
 On this page
 On-screen badge: BO {} · GAME {} · {}{}
 One more for the tally.
+Only Custom games can be read from a replay.
 Only the last game can be changed or removed.
 Only the map strip: load the shown game's Custom replay to add the post-game breakdown.
 Open 
@@ -893,6 +893,7 @@ Replays · batch import
 Replays · custom games only
 Report not found. 
 Reports
+Request failed (HTTP {status})
 Rescan now
 Reset
 Resize
@@ -958,7 +959,6 @@ Series
 Series bans · {}
 Series bans — fearless (automatic, previous games) · {}
 Series · slides
-SeriesInactive: create or start a series first.
 Session
 Session change refused. Set the admin token in Admin and try again.
 Session games
@@ -1064,12 +1064,16 @@ That's {streak}, sir. The night is yours.
 The active series is managed from the series rail (New series there resets the draft too)
 The best single games
 The draft plan was written on facts v{}; replays or roster changed since (now v{}). Copy the pack again and re-import to refresh it.
+The file is empty.
 The game in progress, read from the replay files HotS writes while you play — stats about 10 s behind, ability presses up to a minute or more.
 The import could not start. Restart Storm Codex; if it happens again, report the problem with the log files from the data folder.
 The import screen is only available in the Storm Codex desktop app.
 The live feed is unreachable — is the server running?
 The live view fills in once the uploader sends the first block of an in-progress game.
 The loss takes nothing away from that MVP.
+The replay could not be decoded.
+The replay lacks the winner, duration or takedowns.
+The replay's winner contradicts the recorded winner and no linked player tells the sides apart. Tick "Swap sides" if this series' Blue team played as the replay's second team, otherwise check the recorded winner.
 The series changed while the replay was decoding. Load the replay again.
 The series is running: edit teams and score in the rail.
 The series' Blue team played as the replay's second team
@@ -1095,6 +1099,7 @@ This layout already has 100 widgets.
 This map has already been played in this series.
 This map is not in the series pool.
 This page did not add any matches.
+This replay is not from the map chosen for its game. Pick the replay's own map in the list.
 This session is not available in this view.
 Thrown leads
 Throws
@@ -1137,7 +1142,6 @@ Une victoire de plus sur {map}, monsieur.
 Unknown
 Unknown map
 Unknown map.
-UnknownMap: this map is not in the series pool.
 Unnamed team
 Unranked
 Unsaved changes
@@ -1498,7 +1502,6 @@ early / mid / late
 em
 embed
 empty
-empty file
 empty_body
 en
 en-GB
@@ -1626,7 +1629,6 @@ imported
 imported{}
 importing…
 incomplete
-incomplete: the replay lacks the winner, duration or takedowns.
 increase
 index
 infernal-shrines
@@ -1712,7 +1714,6 @@ map-{}
 map={}
 map={}&series_id={}{}
 map_mismatch
-map_mismatch: this replay is not from the map chosen for its game. Pick the replay's own map in the list.
 maps
 margin
 mark
@@ -1788,7 +1789,6 @@ no clipboard
 no collections
 no document
 no document for download
-no draft found in this replay
 no failures
 no game of yours
 no linked player to tell the sides apart: check Blue/Red in the Series tab
@@ -1813,13 +1813,11 @@ none
 normal
 noscript
 not a blob
-not a custom game — only custom games are accepted
 not detected — pick
 not enough data
 not found
 not in these replays
 not_custom
-not_custom: only Custom games can be read from a replay.
 notes
 null
 numeric
@@ -1860,7 +1858,6 @@ p
 pack ready
 page
 parse_failed
-parse_failed: the replay could not be decoded.
 parser 
 parser_version
 patch
@@ -1932,7 +1929,6 @@ referrerpolicy
 rejected
 remove
 remove {h}
-replay could not be read
 replay loaded · {} won · {}–{} · {}
 replay time
 replay unavailable
@@ -1998,7 +1994,6 @@ self
 series
 series_active
 series_changed
-series_changed: the series was replaced after these replays were read. Read them again for the current series.
 session
 session-name-{id}
 session_id
@@ -2011,7 +2006,6 @@ show all {n_names}
 show all {n_sugg}
 side
 side_mismatch
-side_mismatch: the replay's winner contradicts the recorded winner and no linked player tells the sides apart. Tick "Swap sides" if this series' Blue team played as the replay's second team, otherwise check the recorded winner.
 siege_damage
 skin=
 skip
@@ -2135,7 +2129,6 @@ unreadable
 unsupported
 upd
 update_status
-upload failed
 uploading…
 url(
 url(#lvl-dn)

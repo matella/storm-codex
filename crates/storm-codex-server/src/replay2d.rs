@@ -4,7 +4,10 @@
 //! every request (the cache never stores that metadata).
 //! Never any mass pre-decoding — the spec's 3rd data tier.
 
-use crate::raw::{enforce_lru, filetime_now, json_response};
+use crate::api_error::{self, Code};
+use crate::raw::{
+    archive_not_found, decode_failed, decode_panicked, enforce_lru, filetime_now, json_response,
+};
 use crate::AppState;
 use axum::{
     extract::{Path, State},
@@ -38,11 +41,7 @@ pub async fn get_replay2d(State(s): State<AppState>, Path(id): Path<i64>) -> Res
     .ok()
     .flatten();
     let Some(file) = archived.map(|a| s.cfg.archived_file(&a)) else {
-        return (
-            StatusCode::NOT_FOUND,
-            "match ou fichier archivé introuvable",
-        )
-            .into_response();
+        return archive_not_found();
     };
 
     // The disk cache holds only what the archived replay determines: the viewer model and the
@@ -78,24 +77,13 @@ pub async fn get_replay2d(State(s): State<AppState>, Path(id): Path<i64>) -> Res
                 .await;
             let (model, toons) = match decoded {
                 Ok(Ok(v)) => v,
-                Ok(Err(e)) => {
-                    return (StatusCode::INTERNAL_SERVER_ERROR, format!("décodage : {e}"))
-                        .into_response()
-                }
-                Err(_) => {
-                    return (StatusCode::INTERNAL_SERVER_ERROR, "panic décodage").into_response()
-                }
+                Ok(Err(e)) => return decode_failed(&e.to_string()),
+                Err(_) => return decode_panicked(),
             };
             // An unserialisable model is an error, never a cached `null`.
             let e = match Entry::new(&model, toons) {
                 Ok(e) => e,
-                Err(e) => {
-                    return (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("modèle 2D : {e}"),
-                    )
-                        .into_response()
-                }
+                Err(e) => return serialize_failed(code!("model_serialize_failed"), &e.to_string()),
             };
             // The cache is best-effort: a failed write only costs a decode on the next request.
             match e.to_bytes() {
@@ -146,12 +134,17 @@ pub async fn get_replay2d(State(s): State<AppState>, Path(id): Path<i64>) -> Res
 
     match serde_json::to_vec(&players) {
         Ok(players) => json_response(entry.splice(&players)),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("joueurs 2D : {e}"),
-        )
-            .into_response(),
+        Err(e) => serialize_failed(code!("players_serialize_failed"), &e.to_string()),
     }
+}
+
+/// 500 when the model or the player list cannot be serialised; the text is untranslated `detail`.
+fn serialize_failed(code: Code, detail: &str) -> Response {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        api_error::body_with_detail(code, detail),
+    )
+        .into_response()
 }
 
 /// Writes `bytes` to a unique temporary file next to `path`, then renames it into place, so a
@@ -383,5 +376,25 @@ mod tests {
         let e = Entry::new(&build_model(&r).unwrap(), player_toons(&r).unwrap()).unwrap();
         let out: serde_json::Value = serde_json::from_slice(&e.splice(b"[]")).unwrap();
         assert!(out["meta"].is_object() && out["heroes"].is_array());
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod serialize_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn serialisation_failures_are_codes_with_detail() {
+        let response = serialize_failed(code!("model_serialize_failed"), "boom");
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let v: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+        assert_eq!(
+            v,
+            serde_json::json!({"error": "model_serialize_failed", "detail": "boom"})
+        );
     }
 }

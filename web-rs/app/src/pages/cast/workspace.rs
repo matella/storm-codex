@@ -3,9 +3,10 @@
 use leptos::{prelude::*, task::spawn_local};
 use serde_json::{json, Value};
 use storm_web_core::{
+    api_error::error_text,
     castctl::{
-        interval_seconds, mode_a_hint, replay_error_text, replay_note, slide_label, INTERVAL_MAX,
-        INTERVAL_MIN, SLIDE_NAMES,
+        interval_seconds, mode_a_hint, replay_note, slide_label, INTERVAL_MAX, INTERVAL_MIN,
+        SLIDE_NAMES,
     },
     logic::{display_name, shown_game, slide_count, slide_index, slide_tick},
     model::{CastLineup, CastSeries, HeroCount, LineupMode, Side},
@@ -34,7 +35,7 @@ fn GameRow(n: u32, s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                 .exec(async {
                     api::game_replay(n, &file, sw)
                         .await
-                        .map_err(|e| replay_error_text(&e))
+                        .map_err(|e| error_text(&e, &[]))
                 })
                 .await;
             note.set(res.and_then(|v| {

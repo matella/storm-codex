@@ -257,7 +257,7 @@ where
     let Some(st) = guard.as_mut() else {
         return (
             StatusCode::NOT_FOUND,
-            Json(json!({ "error": "aucun lobby courant" })),
+            crate::api_error::body(code!("no_current_lobby")),
         );
     };
     f(st);

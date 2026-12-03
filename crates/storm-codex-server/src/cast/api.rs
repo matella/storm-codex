@@ -2,6 +2,7 @@
 //! copy: an error never changes the state), then persists and broadcasts `cast.updated` on the WS
 //! (the clients refetch `GET /api/cast`). Open mode like `/api/draft`, no auth.
 use super::{lineup, CastError, LineupMode, MapStatus, Scene, Series, Team};
+use crate::api_error::{self, Code};
 use crate::draft::{Format, Side};
 use crate::AppState;
 use axum::{
@@ -66,12 +67,12 @@ pub(super) async fn persist(s: &AppState, snapshot: &Series, v: u64) -> Result<(
 fn persist_failed() -> Resp {
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({ "error": "persist_failed" })),
+        api_error::body(code!("persist_failed")),
     )
 }
 
 pub(super) fn conflict(e: CastError) -> Resp {
-    (StatusCode::CONFLICT, Json(json!({ "error": e.code() })))
+    (StatusCode::CONFLICT, api_error::body(e.code()))
 }
 
 /// Series → draft sync after a mutation.
@@ -108,7 +109,7 @@ fn series_json(s: &Series) -> Resp {
 }
 
 /// Applies `f` under a single write-lock, on a copy (failure → state unchanged, no persist).
-/// `gated`: refuses (409 `SeriesInactive`) as long as the series is not active.
+/// `gated`: refuses (409 `series_inactive`) as long as the series is not active.
 async fn mutate<T>(
     s: &AppState,
     gated: bool,
@@ -185,8 +186,8 @@ const MAX_TEXT: usize = 64;
 const MAX_TAGLINE: usize = 120;
 const MAX_URL: usize = 512;
 
-fn bad_input(code: &'static str) -> Resp {
-    (StatusCode::BAD_REQUEST, Json(json!({ "error": code })))
+fn bad_input(code: Code) -> Resp {
+    (StatusCode::BAD_REQUEST, api_error::body(code))
 }
 
 /// A team respects the input bounds (name, record, logo, nicknames, free lines, toons).
@@ -219,13 +220,13 @@ pub struct SeriesBody {
 /// scene is kept), `active = true`.
 pub async fn start_series(State(s): State<AppState>, Json(b): Json<SeriesBody>) -> Resp {
     if !matches!(b.bo, 1 | 3 | 5 | 7) {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "bad_bo" })));
+        return bad_input(code!("bad_bo"));
     }
     if b.pool.len() > MAX_POOL || b.pool.iter().any(|n| n.chars().count() > MAX_TEXT) {
-        return bad_input("bad_pool");
+        return bad_input(code!("bad_pool"));
     }
     if !team_within_limits(&b.blue) || !team_within_limits(&b.red) {
-        return bad_input("bad_team");
+        return bad_input(code!("bad_team"));
     }
     // R20: starting a series also resets the draft engine to its format/steps (new game + new
     // series), in the same pass as the sync (`DraftSync::Align`).
@@ -262,7 +263,7 @@ pub struct TeamsBody {
 /// PUT /api/cast/teams — replaces both teams (name, logo, record, players, captain).
 pub async fn put_teams(State(s): State<AppState>, Json(b): Json<TeamsBody>) -> Resp {
     if !team_within_limits(&b.blue) || !team_within_limits(&b.red) {
-        return bad_input("bad_team");
+        return bad_input(code!("bad_team"));
     }
     mutate_series_ex(&s, true, DraftSync::Sync, |c| {
         c.blue = b.blue;
@@ -401,14 +402,14 @@ fn now_ms() -> i64 {
 
 /// POST /api/cast/slide — partial update of the slideshow (missing fields unchanged).
 /// R25: `index` ≤ 99 otherwise `400 bad_index`; `game` = 0 (unpin) or an existing game
-/// number, otherwise `409 UnknownGame` (state unchanged). The `SeriesInactive` guard (409) comes before the
+/// number, otherwise `409 unknown_game` (state unchanged). The `series_inactive` guard (409) comes before the
 /// validation of `index` (400).
 pub async fn set_slide(State(s): State<AppState>, Json(b): Json<SlideBody>) -> Resp {
     if !s.cast.read().await.active {
         return conflict(CastError::SeriesInactive);
     }
     if b.index.is_some_and(|i| i > SLIDE_INDEX_MAX) {
-        return err(StatusCode::BAD_REQUEST, "bad_index");
+        return err(StatusCode::BAD_REQUEST, code!("bad_index"));
     }
     mutate_series(&s, true, |c| {
         // game: 0 = unpin ("last game"); game numbers start at 1.
@@ -460,8 +461,8 @@ fn side_str(side: &str) -> Option<&'static str> {
     }
 }
 
-fn err(code: StatusCode, e: &str) -> Resp {
-    (code, Json(json!({ "error": e })))
+fn err(status: StatusCode, code: Code) -> Resp {
+    (status, api_error::body(code))
 }
 
 /// POST /api/cast/logo/{side} — body = image bytes, `Content-Type` png/jpeg/webp, 1..=512 KB.
@@ -473,7 +474,7 @@ pub async fn upload_logo(
     body: Bytes,
 ) -> Resp {
     let Some(side) = side_str(&side) else {
-        return err(StatusCode::NOT_FOUND, "bad_side");
+        return err(StatusCode::NOT_FOUND, code!("bad_side"));
     };
     let mime = headers
         .get(header::CONTENT_TYPE)
@@ -487,16 +488,19 @@ pub async fn upload_logo(
         })
         .unwrap_or_default();
     if !LOGO_MIMES.contains(&mime.as_str()) {
-        return err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_mime");
+        return err(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            code!("unsupported_mime"),
+        );
     }
     if body.is_empty() {
-        return err(StatusCode::BAD_REQUEST, "empty_body");
+        return err(StatusCode::BAD_REQUEST, code!("empty_body"));
     }
     if body.len() > LOGO_MAX {
-        return err(StatusCode::PAYLOAD_TOO_LARGE, "logo_too_large");
+        return err(StatusCode::PAYLOAD_TOO_LARGE, code!("logo_too_large"));
     }
     if !magic_matches(&mime, &body) {
-        return err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "mime_mismatch");
+        return err(StatusCode::UNSUPPORTED_MEDIA_TYPE, code!("mime_mismatch"));
     }
     let version: Result<i64, sqlx::Error> = sqlx::query_scalar(
         "INSERT INTO cast_logo (side, mime, bytes, updated_at) VALUES ($1, $2, $3, now())
@@ -512,7 +516,7 @@ pub async fn upload_logo(
         Ok(v) => v,
         Err(e) => {
             tracing::error!("cast logo save: {e}");
-            return err(StatusCode::INTERNAL_SERVER_ERROR, "db");
+            return err(StatusCode::INTERNAL_SERVER_ERROR, code!("db"));
         }
     };
     let url = format!("/api/cast/logo/{side}?v={version}");
@@ -535,7 +539,7 @@ pub async fn upload_logo(
 /// as a second barrier.
 pub async fn get_logo(State(s): State<AppState>, Path(side): Path<String>) -> Response {
     let Some(side) = side_str(&side) else {
-        return err(StatusCode::NOT_FOUND, "bad_side").into_response();
+        return err(StatusCode::NOT_FOUND, code!("bad_side")).into_response();
     };
     let row: Result<Option<(String, Vec<u8>)>, sqlx::Error> =
         sqlx::query_as("SELECT mime, bytes FROM cast_logo WHERE side = $1")
@@ -545,11 +549,11 @@ pub async fn get_logo(State(s): State<AppState>, Path(side): Path<String>) -> Re
     match row {
         Ok(Some((mime, _))) if !LOGO_MIMES.contains(&mime.as_str()) => {
             tracing::warn!("cast logo {side}: stored type {mime:?} is not an image, not served");
-            err(StatusCode::NOT_FOUND, "no_logo").into_response()
+            err(StatusCode::NOT_FOUND, code!("no_logo")).into_response()
         }
         Ok(Some((mime, bytes))) if !magic_matches(&mime, &bytes) => {
             tracing::warn!("cast logo {side}: stored bytes do not match {mime:?}, not served");
-            err(StatusCode::NOT_FOUND, "no_logo").into_response()
+            err(StatusCode::NOT_FOUND, code!("no_logo")).into_response()
         }
         Ok(Some((mime, bytes))) => (
             [
@@ -564,10 +568,10 @@ pub async fn get_logo(State(s): State<AppState>, Path(side): Path<String>) -> Re
             bytes,
         )
             .into_response(),
-        Ok(None) => err(StatusCode::NOT_FOUND, "no_logo").into_response(),
+        Ok(None) => err(StatusCode::NOT_FOUND, code!("no_logo")).into_response(),
         Err(e) => {
             tracing::error!("cast logo load: {e}");
-            err(StatusCode::INTERNAL_SERVER_ERROR, "db").into_response()
+            err(StatusCode::INTERNAL_SERVER_ERROR, code!("db")).into_response()
         }
     }
 }
@@ -599,13 +603,10 @@ fn split_toons(s: &str) -> Option<Vec<String>> {
 /// one list per player in the order received (empty if unlinked or < 5 games). A single SQL query.
 pub async fn get_lineup(State(s): State<AppState>, Query(q): Query<LineupQuery>) -> Resp {
     let (Some(blue), Some(red)) = (split_toons(&q.blue), split_toons(&q.red)) else {
-        return err(StatusCode::BAD_REQUEST, "bad_toon");
+        return err(StatusCode::BAD_REQUEST, code!("bad_toon"));
     };
     if blue.len() > lineup::MAX_PER_SIDE || red.len() > lineup::MAX_PER_SIDE {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "too_many_players" })),
-        );
+        return bad_input(code!("too_many_players"));
     }
     let all: Vec<String> = blue.iter().chain(red.iter()).cloned().collect();
     match lineup::recent_heroes_many(&s.db, &all).await {
@@ -615,10 +616,7 @@ pub async fn get_lineup(State(s): State<AppState>, Query(q): Query<LineupQuery>)
         }
         Err(e) => {
             tracing::error!("cast lineup: {e}");
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": "db" })),
-            )
+            err(StatusCode::INTERNAL_SERVER_ERROR, code!("db"))
         }
     }
 }
@@ -899,7 +897,7 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::CONFLICT);
-        assert_eq!(v["error"], "NotInPool");
+        assert_eq!(v["error"], "not_in_pool");
         assert_eq!(*state.cast.read().await, before);
     }
 
@@ -932,7 +930,7 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::CONFLICT);
-        assert_eq!(v["error"], "MapAlreadyPlayed");
+        assert_eq!(v["error"], "map_already_played");
     }
 
     #[tokio::test]
@@ -960,7 +958,7 @@ mod tests {
         for (m, p, b) in cases {
             let (st, v) = call(&state, m, p, Some(b)).await;
             assert_eq!(st, StatusCode::CONFLICT, "{p}");
-            assert_eq!(v["error"], "SeriesInactive", "{p}");
+            assert_eq!(v["error"], "series_inactive", "{p}");
         }
         assert!(!state.cast.read().await.active);
         let (st, _) = call(
@@ -1363,7 +1361,7 @@ mod tests {
         .await;
         assert_eq!(
             (st, v["error"].as_str()),
-            (StatusCode::CONFLICT, Some("SeriesInactive"))
+            (StatusCode::CONFLICT, Some("series_inactive"))
         );
     }
 
@@ -1378,7 +1376,7 @@ mod tests {
         let (st, v) = call(&state, "POST", "/api/cast/slide", Some(json!({"game":1}))).await;
         assert_eq!(
             (st, v["error"].as_str()),
-            (StatusCode::CONFLICT, Some("UnknownGame"))
+            (StatusCode::CONFLICT, Some("unknown_game"))
         );
         let (st, v) = call(
             &state,
@@ -1582,7 +1580,7 @@ mod tests {
         let (st, v) = call(&state, "DELETE", "/api/cast/games/1", None).await;
         assert_eq!(
             (st, v["error"].as_str()),
-            (StatusCode::CONFLICT, Some("NotLastGame"))
+            (StatusCode::CONFLICT, Some("not_last_game"))
         );
         let mut rx = state.events.subscribe();
         let (st, v) = call(&state, "DELETE", "/api/cast/games/2", None).await;
@@ -1599,14 +1597,14 @@ mod tests {
         let (st, v) = call(&state, "DELETE", "/api/cast/games/2", None).await;
         assert_eq!(
             (st, v["error"].as_str()),
-            (StatusCode::CONFLICT, Some("UnknownGame"))
+            (StatusCode::CONFLICT, Some("unknown_game"))
         );
         // game 1 has a winner: not removable
         let before = state.cast.read().await.clone();
         let (st, v) = call(&state, "DELETE", "/api/cast/games/1", None).await;
         assert_eq!(
             (st, v["error"].as_str()),
-            (StatusCode::CONFLICT, Some("GameHasResult"))
+            (StatusCode::CONFLICT, Some("game_has_result"))
         );
         assert_eq!(*state.cast.read().await, before);
         // map B relaunches with the same number
@@ -1730,22 +1728,24 @@ mod tests {
     #[test]
     fn cast_error_codes_are_stable() {
         let all = [
-            (CastError::UnknownMap, "UnknownMap"),
-            (CastError::NotInPool, "NotInPool"),
-            (CastError::DuplicateDecider, "DuplicateDecider"),
-            (CastError::MapNotChosen, "MapNotChosen"),
-            (CastError::UnknownGame, "UnknownGame"),
-            (CastError::WinnerAlreadySet, "WinnerAlreadySet"),
-            (CastError::NotLastGame, "NotLastGame"),
-            (CastError::GameHasResult, "GameHasResult"),
-            (CastError::MapAlreadyPlayed, "MapAlreadyPlayed"),
-            (CastError::SeriesInactive, "SeriesInactive"),
+            (CastError::UnknownMap, "unknown_map"),
+            (CastError::NotInPool, "not_in_pool"),
+            (CastError::DuplicateDecider, "duplicate_decider"),
+            (CastError::MapNotChosen, "map_not_chosen"),
+            (CastError::UnknownGame, "unknown_game"),
+            (CastError::WinnerAlreadySet, "winner_already_set"),
+            (CastError::NotLastGame, "not_last_game"),
+            (CastError::GameHasResult, "game_has_result"),
+            (CastError::MapAlreadyPlayed, "map_already_played"),
+            (CastError::SeriesInactive, "series_inactive"),
             (CastError::SideMismatch, "side_mismatch"),
             (CastError::SeriesChanged, "series_changed"),
         ];
         for (e, code) in all {
-            assert_eq!(e.code(), code);
-            assert_eq!(conflict(e).1 .0, json!({"error": code}));
+            assert_eq!(e.code().as_str(), code);
+            let (st, body) = conflict(e);
+            assert_eq!(st, StatusCode::CONFLICT);
+            assert_eq!(body.0, json!({"error": code}));
         }
     }
 

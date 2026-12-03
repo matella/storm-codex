@@ -18,7 +18,7 @@ fn is_admin(headers: &HeaderMap, state: &AppState) -> bool {
 fn forbidden() -> (StatusCode, Json<J>) {
     (
         StatusCode::UNAUTHORIZED,
-        Json(serde_json::json!({"error": "admin token requis"})),
+        crate::api_error::body(code!("admin_required")),
     )
 }
 
@@ -56,7 +56,7 @@ pub async fn create_token(
             tracing::error!("create_token: {e}");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": "db"})),
+                crate::api_error::body(code!("db")),
             )
         }
     }
@@ -81,14 +81,14 @@ pub async fn revoke_token(
     {
         Ok(r) if r.rows_affected() == 0 => (
             StatusCode::NOT_FOUND,
-            Json(serde_json::json!({"error": "token inconnu"})),
+            crate::api_error::body(code!("unknown_token")),
         ),
         Ok(_) => (StatusCode::OK, Json(serde_json::json!({"revoked": id}))),
         Err(e) => {
             tracing::error!("revoke_token {id}: {e}");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": "db"})),
+                crate::api_error::body(code!("db")),
             )
         }
     }
@@ -117,7 +117,7 @@ pub async fn uploads_health(
     .bind(PARSER_VERSION)
     .fetch_one(&s.db)
     .await
-    .unwrap_or_else(|_| serde_json::json!({"error": "db"}));
+    .unwrap_or_else(|_| crate::api_error::body(code!("db")).0);
     (StatusCode::OK, Json(v))
 }
 
@@ -142,7 +142,7 @@ pub async fn reprocess(State(s): State<AppState>, headers: HeaderMap) -> (Status
             tracing::error!("reprocess: selection failed: {e}");
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": "db"})),
+                crate::api_error::body(code!("db")),
             );
         }
     };
