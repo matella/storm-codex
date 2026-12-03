@@ -443,7 +443,14 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   | `ZhHans` | `zh-Hans` | `zh-CN` | best-effort | other |
   | `ZhHant` | `zh-Hant` | `zh-TW` | best-effort | other |
 
-  Until the CLDR plural rules land, `plural()` applies the English rule to the ten newer locales (temporary).
+  **Plurals.** `plural(n, locale)` returns the CLDR category (`one`, `few`, `many` or `other`) of `n.unsigned_abs()`:
+  `one` iff n = 1 in en, de, es, es-MX and it; `one` iff n is 0 or 1 in fr and pt-BR; in pl `one` iff n = 1, `few` iff
+  n % 10 is 2 to 4 and n % 100 is not 12 to 14, else `many`; in ru `one` iff n % 10 = 1 and n % 100 is not 11, `few` and
+  `many` as in pl; ko, zh-Hans and zh-Hant are always `other`; `qps` follows English. The table's category column is
+  the single source: `manifest.json`'s `plurals` per locale, which a native test checks against `plural()` over 0 to 200.
+  `t_plural(base, n, args)` reads `<base>.<category>` from the active catalog and, when that key is absent, the
+  **English** text for English's own category of `n` (never the active locale's category against English, which has no
+  `few` or `many`), so a best-effort catalog missing a form shows the English sentence, not a bare key.
 - **Language choice.** One of the twelve locales, stored per browser under the `lang` key of `localStorage`. A `?lang=` query
   parameter overrides it; it is matched by exact equality against the codes of the shipped locales (`resolve_locale`), so
   an unknown, encoded or padded value is ignored and never overrides the stored choice. The top bar carries a **language chip**
@@ -506,7 +513,7 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   the UI. Set once: a language change reloads the page.
 - **Number, date and time formatting.** The `Intl` helpers in `web-rs/core/src/net.rs` (`fmt_n`, `fmt_time`, `hhmm`,
   `long_date`, `fmt_date_short`, `date_block`, the queue-panel day label) take their locale from `active().bcp47()`, so
-  formatting follows the language in force: English is `en-GB`, French `fr-FR`. No front-end file but `i18n.rs` holds a literal locale tag: `net.rs` and `export.rs` (the exported report's timestamp)
+  formatting follows the language in force: every locale formats with its `bcp47()` tag from the locale table above. No front-end file but `i18n.rs` holds a literal locale tag: `net.rs` and `export.rs` (the exported report's timestamp)
   use `active().bcp47()`, and the i18n lint's fifth check enforces it across all four crates (a fast local guard test,
   `net_rs_holds_no_hardcoded_locale`, also reads `net.rs`, which is wasm-only). **Behaviour change
   for existing English users:** numbers were previously always formatted `fr-FR` (a narrow no-break space as thousands

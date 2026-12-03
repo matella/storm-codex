@@ -237,9 +237,13 @@ pub fn t(key: &str) -> String {
 /// Like [`t`], then replaces each `{name}` with the matching argument's value. Unmatched placeholders
 /// stay as written; values are copied verbatim and never rescanned for further placeholders.
 pub fn t_args(key: &str, args: &[(&str, &str)]) -> String {
-    let template = t(key);
+    substitute(&t(key), args)
+}
+
+/// Replaces each `{name}` in `template` with the matching argument; see [`t_args`].
+fn substitute(template: &str, args: &[(&str, &str)]) -> String {
     let mut out = String::with_capacity(template.len());
-    let mut rest = template.as_str();
+    let mut rest = template;
     while let Some(open) = rest.find('{') {
         out.push_str(&rest[..open]);
         let after = &rest[open + 1..];
@@ -264,30 +268,73 @@ pub fn t_args(key: &str, args: &[(&str, &str)]) -> String {
     out
 }
 
-/// CLDR plural category for `n`: `"one"` or `"other"`. French treats 0 as singular, English does not.
+/// CLDR plural category of `n` in `locale`: `"one"`, `"few"`, `"many"` or `"other"` (`zero` and `two` are
+/// not used by any shipped locale). Rules apply to `n.unsigned_abs()`. French and Brazilian Portuguese put 0
+/// in `one`, English does not; Polish and Russian have `few` and `many` and no `other`; Korean and Chinese
+/// have only `other`. Each locale's category set is declared in `i18n/manifest.json`, and a test pins them.
 pub fn plural(n: i64, locale: Locale) -> &'static str {
-    let one = match locale {
-        Locale::En => n == 1,
-        Locale::Fr => n == 0 || n == 1,
-        // Temporary: the English rule until the CLDR rules land.
-        Locale::De
-        | Locale::Es
-        | Locale::EsMx
-        | Locale::It
-        | Locale::Pl
-        | Locale::PtBr
-        | Locale::Ru
-        | Locale::Ko
-        | Locale::ZhHans
-        | Locale::ZhHant => n == 1,
+    let n = n.unsigned_abs();
+    let few = (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100));
+    match locale {
+        Locale::En | Locale::De | Locale::Es | Locale::EsMx | Locale::It => {
+            if n == 1 {
+                "one"
+            } else {
+                "other"
+            }
+        }
         #[cfg(debug_assertions)]
-        Locale::Qps => n == 1,
-    };
-    if one {
-        "one"
-    } else {
-        "other"
+        Locale::Qps => {
+            if n == 1 {
+                "one"
+            } else {
+                "other"
+            }
+        }
+        Locale::Fr | Locale::PtBr => {
+            if n <= 1 {
+                "one"
+            } else {
+                "other"
+            }
+        }
+        Locale::Pl => {
+            if n == 1 {
+                "one"
+            } else if few {
+                "few"
+            } else {
+                "many"
+            }
+        }
+        Locale::Ru => {
+            if n % 10 == 1 && n % 100 != 11 {
+                "one"
+            } else if few {
+                "few"
+            } else {
+                "many"
+            }
+        }
+        Locale::Ko | Locale::ZhHans | Locale::ZhHant => "other",
     }
+}
+
+/// Plural lookup for a count: `"{base}.{category}"` in the active catalog, then the English text of
+/// `"{base}.{category in English}"`, with `args` substituted as in [`t_args`]. The fallback uses English's
+/// own category, never the active locale's: English has no `few` or `many`, so a Polish count whose
+/// catalog lacks `matches.few` shows English's `matches.other`, not the bare key.
+pub fn t_plural(base: &str, n: i64, args: &[(&str, &str)]) -> String {
+    let key = format!("{base}.{}", plural(n, active()));
+    let template = ACTIVE
+        .with(|a| {
+            a.borrow()
+                .catalog
+                .as_ref()
+                .and_then(|c| c.get(&key).map(str::to_string))
+        })
+        .unwrap_or_else(|| english(&format!("{base}.{}", plural(n, Locale::En))).to_string());
+    substitute(&template, args)
 }
 
 /// Name shared by the `localStorage` key holding the chosen locale code and the `?lang=` query parameter.
@@ -714,6 +761,92 @@ mod tests {
     }
 
     #[test]
+    fn plural_matches_cldr_for_integers() {
+        const NS: [i64; 13] = [0, 1, 2, 5, 11, 12, 21, 22, 25, 101, 102, 111, 112];
+        let pl = "many one few many many many many few many many few many many";
+        let ru = "many one few many many many one few many one few many many";
+        let fr = "one one other other other other other other other other other other other";
+        let en = "other one other other other other other other other other other other other";
+        let ko = "other other other other other other other other other other other other other";
+        let table = [
+            (Locale::En, en),
+            (Locale::Fr, fr),
+            (Locale::De, en),
+            (Locale::Es, en),
+            (Locale::EsMx, en),
+            (Locale::It, en),
+            (Locale::Pl, pl),
+            (Locale::PtBr, fr),
+            (Locale::Ru, ru),
+            (Locale::Ko, ko),
+            (Locale::ZhHans, ko),
+            (Locale::ZhHant, ko),
+        ];
+        for (l, want) in table {
+            let got: Vec<&str> = NS.iter().map(|n| plural(*n, l)).collect();
+            assert_eq!(got.join(" "), want, "{}", l.code());
+        }
+    }
+
+    #[test]
+    fn plural_ignores_the_sign() {
+        assert_eq!(plural(-1, Locale::En), "one");
+        assert_eq!(plural(-22, Locale::Pl), "few");
+        assert_eq!(plural(i64::MIN, Locale::Ru), "many");
+    }
+
+    #[test]
+    fn plural_categories_match_the_manifest() {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            code: String,
+            plurals: Vec<String>,
+        }
+        let m: Vec<Row> = serde_json::from_str(include_str!("../../i18n/manifest.json")).unwrap();
+        for r in &m {
+            let l = *RELEASE_LOCALES
+                .iter()
+                .find(|l| l.code() == r.code)
+                .expect("manifest code is a release locale");
+            let got: std::collections::BTreeSet<&str> = (0..=200).map(|n| plural(n, l)).collect();
+            let want: std::collections::BTreeSet<&str> =
+                r.plurals.iter().map(String::as_str).collect();
+            assert_eq!(got, want, "{}", r.code);
+        }
+    }
+
+    fn pl_catalog(json: &str) {
+        set_active(Locale::Pl, Some(Catalog::from_json(json).unwrap()));
+    }
+
+    #[test]
+    fn t_plural_falls_back_to_english_category() {
+        pl_catalog(r#"{"matches.one": "{count} mecz na {map}"}"#);
+        let got = t_plural("matches", 5, &[("count", "5"), ("map", "X")]);
+        reset();
+        assert_eq!(got, "5 matches on X");
+    }
+
+    #[test]
+    fn t_plural_uses_the_active_category() {
+        pl_catalog(r#"{"matches.few": "{count} mecze na {map}"}"#);
+        let got = t_plural("matches", 22, &[("count", "22"), ("map", "X")]);
+        reset();
+        assert_eq!(got, "22 mecze na X");
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn debug_shipped_is_the_release_locales_then_qps() {
+        let want: Vec<Locale> = RELEASE_LOCALES
+            .iter()
+            .copied()
+            .chain([Locale::Qps])
+            .collect();
+        assert_eq!(shipped(), want.as_slice());
+    }
+
+    #[test]
     fn english_plural_puts_zero_in_other() {
         for (n, want) in [(0, "other"), (1, "one"), (2, "other")] {
             assert_eq!(plural(n, Locale::En), want);
@@ -985,7 +1118,6 @@ mod tests {
         struct Row {
             code: String,
             tier: String,
-            #[allow(dead_code)]
             plurals: Vec<String>,
         }
         let m: Vec<Row> = serde_json::from_str(include_str!("../../i18n/manifest.json")).unwrap();
