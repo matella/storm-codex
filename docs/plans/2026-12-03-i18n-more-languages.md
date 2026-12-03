@@ -238,7 +238,7 @@ Latin glyphs keep the vendored faces because they come first; Han and Hangul gly
 - [ ] **Step 2: Browser-check** a release build with `?lang=zh-Hans`, `?lang=zh-Hant`, `?lang=ko` and `?lang=ru`:
   - the nav renders in a CJK system face. Check with `document.fonts` / computed `font-family`, and screenshot each.
   - `?lang=ru` still loads `noto-sans-cyrillic-*` and `oswald-cyrillic-*` from `fonts/`.
-  - an error message renders in each of the twelve languages (spec acceptance criterion 5): an admin action without the token against a dev server. Without a server, add a native test, `every_catalog_renders_admin_token_required`, that installs each manifest catalog and checks `error_text("admin_token_required", …)` is that catalog's value. Say which was done.
+  - an error message renders in each of the twelve languages (spec acceptance criterion 5): an admin action without the token against a dev server. Without a server, add a native test, `every_catalog_renders_admin_required`, that installs each manifest catalog and checks `error_text("admin_required", …)` is that catalog's value. Say which was done.
 - [ ] **Step 3: Run the full gates**, as CI:
   - root: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`;
   - web-rs: fmt, clippy native and wasm, `cargo test`;
