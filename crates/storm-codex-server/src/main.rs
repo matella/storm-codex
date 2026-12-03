@@ -3,6 +3,8 @@
 //! `migrate [--to <version>]`: migrations only (`migrate_cmd`); `refdata trim`: standalone
 //! reference bundle (`refdata::load::trim`).
 
+#[macro_use]
+mod api_error;
 mod admin;
 mod auth;
 mod azure;
