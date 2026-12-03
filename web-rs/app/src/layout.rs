@@ -357,7 +357,17 @@ pub fn Layout() -> impl IntoView {
     }
 }
 
-/// Language chip: one button per shipped locale. Switching persists the choice and reloads once (the catalog
+/// The picker label: the endonym from the catalog key `lang.<code>`. `Qps` (debug builds only) has no catalog
+/// key, so it shows its own code.
+fn option_label(l: Locale) -> String {
+    #[cfg(debug_assertions)]
+    if l == Locale::Qps {
+        return l.code().to_string();
+    }
+    i18n::t(&format!("lang.{}", l.code()))
+}
+
+/// Language chip: a `<select>` of the shipped locales by endonym. Switching persists the choice and reloads once (the catalog
 /// is resolved at startup); when storage is blocked it stays put and explains why instead of looping.
 /// A `?lang=` override would win again after a plain reload, so a click navigates to the URL without it.
 #[component]
@@ -408,19 +418,25 @@ fn LangChip() -> impl IntoView {
         ChipNotice::StorageBlocked => i18n::t("lang.blocked"),
         ChipNotice::CatalogUnavailable => i18n::t("lang.unavailable"),
     };
+    // The DOM value is mapped back by exact match against the shipped codes and trusted no further.
+    let on_change = move |e: web_sys::Event| {
+        let v = event_target_value(&e);
+        if let Some(&l) = i18n::shipped().iter().find(|l| l.code() == v) {
+            pick(l);
+        }
+    };
     view! {
-        <span class="ds-lang" role="group" aria-label=i18n::t("lang.switch")>
-            {i18n::shipped()
-                .iter()
-                .map(|&l| {
-                    view! {
-                        <button type="button" aria-pressed=(l == i18n::active()).to_string()
-                            on:click=move |_| pick(l)>
-                            {l.code().to_uppercase()}
-                        </button>
-                    }
-                })
-                .collect_view()}
+        <span class="ds-lang">
+            <select class="ds-lang-select" aria-label=i18n::t("lang.switch") on:change=on_change>
+                {i18n::shipped()
+                    .iter()
+                    .map(|&l| {
+                        view! {
+                            <option value=l.code() selected=l == requested>{option_label(l)}</option>
+                        }
+                    })
+                    .collect_view()}
+            </select>
             // Always in the DOM so a screen reader registers the live region before its text changes.
             // Visible text (not `title`), so touch and keyboard users see it too; styled only when non-empty.
             <span class="ds-lang-note" role="status" aria-live="polite">{notice}</span>

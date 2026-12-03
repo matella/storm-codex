@@ -869,6 +869,32 @@ mod tests {
     }
 
     #[test]
+    fn every_release_locale_has_an_endonym_key() {
+        // The language picker labels each option with `t("lang.<code>")`; a missing key would show the bare key.
+        let expected = [
+            ("en", "English"),
+            ("fr", "Français"),
+            ("de", "Deutsch"),
+            ("es", "Español (España)"),
+            ("es-MX", "Español (México)"),
+            ("it", "Italiano"),
+            ("pl", "Polski"),
+            ("pt-BR", "Português (Brasil)"),
+            ("ru", "Русский"),
+            ("ko", "한국어"),
+            ("zh-Hans", "简体中文"),
+            ("zh-Hant", "繁體中文"),
+        ];
+        assert_eq!(RELEASE_LOCALES.len(), expected.len());
+        for (l, (code, endonym)) in RELEASE_LOCALES.iter().zip(expected) {
+            assert_eq!(l.code(), code);
+            let key = format!("lang.{}", l.code());
+            assert_ne!(english(&key), key, "{key} is missing from en.json");
+            assert_eq!(english(&key), endonym);
+        }
+    }
+
+    #[test]
     fn shipped_french_catalog_parses_with_the_runtime_parser() {
         // The runtime rejects a catalog whole if any value is not a string, so a translator's `null` for an
         // untranslated entry, or a number, would fall every French user back to English with the warning.

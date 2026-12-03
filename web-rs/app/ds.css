@@ -347,10 +347,10 @@ dialog.ds-modal::backdrop { background: rgba(0,0,0,.65); backdrop-filter: blur(3
 .ds-live { display: flex; gap: 6px; align-items: center; font: 600 10px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--win); white-space: nowrap; }
 .ds-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--win); box-shadow: 0 0 10px var(--win); }
 .ds-live.off { color: var(--kicker); } .ds-live.off i { background: var(--kicker); box-shadow: none; }
-.ds-lang { display: flex; gap: 2px; align-items: center; font: 600 10px var(--mono); letter-spacing: .1em; }
-.ds-lang button { appearance: none; background: none; border: 1px solid transparent; border-radius: 4px; padding: 3px 6px; font: inherit; letter-spacing: inherit; color: var(--kicker); cursor: pointer; }
-.ds-lang button:hover { color: var(--text); }
-.ds-lang button[aria-pressed="true"] { color: var(--win); border-color: var(--line-2); cursor: default; }
+.ds-lang { display: flex; align-items: center; font: 600 10px var(--mono); letter-spacing: .1em; }
+.ds-lang-select { appearance: auto; background: var(--surface); border: 1px solid var(--line-2); border-radius: 4px; padding: 3px 6px; font: inherit; letter-spacing: inherit; color: var(--kicker); cursor: pointer; }
+.ds-lang-select:hover { color: var(--text); }
+@media (max-width: 480px) { .ds-lang-select { max-width: 16ch; text-overflow: ellipsis; } }
 .ds-lang-note:not(:empty) { max-width: 24ch; margin-left: 6px; padding: 2px 6px; border: 1px solid var(--loss); border-radius: 4px; color: var(--loss-soft); font: 500 10px/1.3 var(--mono); letter-spacing: normal; text-transform: none; }
 .ds-lang-note:not(:empty)::before { content: "! "; font-weight: 700; }
 /* On compact screens the notice would be starved to a sliver beside the chip and overflow the fixed-height
