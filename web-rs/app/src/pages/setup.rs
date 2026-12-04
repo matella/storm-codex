@@ -3,14 +3,17 @@
 use leptos::{prelude::*, web_sys};
 use leptos_router::hooks::{use_location, use_navigate};
 use storm_web_core::{
-    i18n, net, route::app_href, standalone::redirects_to_welcome, whatsnew::APP_VERSION,
+    i18n, net,
+    route::app_href,
+    standalone::{redirects_to_welcome, Phase},
+    whatsnew::APP_VERSION,
 };
 
 use crate::{
     layout::{first_run_pending, ONBOARDING_KEY, WHATSNEW_KEY},
     loading::ActivityMark,
     reference::ReferenceControls,
-    standalone::{use_standalone, FolderEditor, CSS},
+    standalone::{use_standalone, use_status_poll, FolderEditor, CSS},
     ui::{map_art, Link},
 };
 
@@ -51,6 +54,7 @@ impl Step {
 #[component]
 pub fn Setup() -> impl IntoView {
     let standalone = use_standalone();
+    use_status_poll(standalone);
     let desktop = move || standalone.status.with(Option::is_some);
     let steps = move || {
         if desktop() {
@@ -86,17 +90,20 @@ pub fn Setup() -> impl IntoView {
     };
     let go = use_navigate();
     let SetupDone(done) = expect_context::<SetupDone>();
-    let finish = move |_| {
+    let complete = move || {
         if first_run_pending() {
             net::storage_set(WHATSNEW_KEY, APP_VERSION);
         }
         done.set(true);
         net::storage_set(ONBOARDING_KEY, "1");
         net::session_set(ONBOARDING_KEY, "1");
+    };
+    let finish = move |_| {
+        complete();
         let destination = if standalone.status.with(|status| {
-            status
-                .as_ref()
-                .is_some_and(|s| redirects_to_welcome(s.phase))
+            status.as_ref().is_some_and(|s| {
+                redirects_to_welcome(s.phase) || (s.phase == Phase::Ready && s.total == 0)
+            })
         }) {
             "/welcome"
         } else {
@@ -140,6 +147,7 @@ pub fn Setup() -> impl IntoView {
                         Step::Ready => view! { <section class="nexus-setup-panel">
                             <h2>{i18n::t("setup.ready")}</h2>
                             <p>{if desktop() { i18n::t("setup.ready_desktop") } else { i18n::t("setup.ready_web") }}</p>
+                            {desktop().then(|| view! { <crate::pages::welcome::FirstReplay on_review=Callback::new(move |_| complete()) /> })}
                             {(!desktop()).then(|| view! {
                                 <Link to="/admin" class="ds-btn">{i18n::t("setup.open_settings")}</Link>
                             })}

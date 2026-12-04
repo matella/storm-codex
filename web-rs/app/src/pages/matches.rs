@@ -37,6 +37,15 @@ fn pill(on: bool) -> &'static str {
 }
 
 const LIMIT: &str = "100";
+const ARCHIVE_SEARCH_KEY: &str = "archive_search";
+
+pub(super) fn archive_return_path() -> String {
+    let search = net::session_get(ARCHIVE_SEARCH_KEY).unwrap_or_default();
+    format!(
+        "/matches{}",
+        if search.starts_with('?') { &search } else { "" }
+    )
+}
 
 #[component]
 pub fn Matches() -> impl IntoView {
@@ -45,6 +54,14 @@ pub fn Matches() -> impl IntoView {
     let loc = use_location();
 
     let search = move || loc.search.get();
+    Effect::new(move |_| {
+        let query = search();
+        if query.is_empty() || query.starts_with('?') {
+            net::session_set(ARCHIVE_SEARCH_KEY, &query);
+        } else {
+            net::session_set(ARCHIVE_SEARCH_KEY, &format!("?{query}"));
+        }
+    });
     let filter = Memo::new(move |_| MatchFilter::from_search(&search()));
     // sets URL parameters (empty value = removed), replacing the history entry
     let set_params_url = StoredValue::new_local(move |kv: Vec<(String, String)>| {

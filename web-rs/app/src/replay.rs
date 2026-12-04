@@ -22,12 +22,16 @@ use leptos::{
 };
 use serde_json::Value;
 use storm_web_core::{
+    i18n,
+    insights::MatchInsights,
     net,
     replay2d::{
-        advance, baked_anchor, cast_flash, clip_frames, deaths_near, feed_aria_label, feed_label,
-        feed_rows, fmt_clock, highlight_idx, minions_near, objective_aria_label, objective_label,
-        sample_at, solve_similarity, Anchor, FeedRow, HeroTrack, PlayerMeta, Replay2D as Model,
+        adjacent_review_stop, advance, baked_anchor, cast_flash, clip_frames, deaths_near,
+        feed_aria_label, feed_label, feed_rows, fmt_clock, highlight_idx, minions_near,
+        objective_aria_label, objective_label, review_stops, sample_at, solve_similarity, Anchor,
+        FeedRow, HeroTrack, PlayerMeta, Replay2D as Model,
     },
+    route::app_href,
     session::map_slug,
 };
 
@@ -667,6 +671,35 @@ fn Viewer(
         }
     }
 
+    let match_id = id.clone();
+    let insights =
+        fetch_reference::<MatchInsights>(move || format!("/api/matches/{match_id}/insights"));
+    let review_data = data.clone();
+    let stops = Memo::new(move |_| {
+        let insights = insights.get().and_then(Result::ok);
+        review_stops(&review_data, insights.as_ref())
+    });
+    let marker = move |next| stops.with(|times| adjacent_review_stop(times, t.get(), next));
+    let jump = move |next| {
+        if let Some(time) = marker(next) {
+            playing.set(false);
+            t.set(time);
+        }
+    };
+    let moment_base = format!("{}{}", net::origin(), app_href(&format!("/match/{id}")));
+    let moment_base = StoredValue::new(moment_base);
+    let copy_state = RwSignal::new(None::<Result<(), String>>);
+    let copy_moment = move |_| {
+        let moment = format!(
+            "{}?moment={:.2}",
+            moment_base.get_value(),
+            t.get_untracked()
+        );
+        spawn_local(async move {
+            let copy = net::copy_text(&moment).await.map_err(|_| moment);
+            let _ = copy_state.try_set(Some(copy));
+        });
+    };
     let rows = Arc::new(feed_rows(&data));
     let hl = {
         let rows = rows.clone();
@@ -1018,6 +1051,19 @@ fn Viewer(
                         on:change=move |e| show_minions.set(event_target_checked(&e)) />
                     "Minions / camps"
                 </label>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap">
+                <button type="button" class="pill" disabled=move || recording.get() || marker(false).is_none()
+                    on:click=move |_| jump(false)>{i18n::t("replay.previous_event")}</button>
+                <button type="button" class="pill" disabled=move || recording.get() || marker(true).is_none()
+                    on:click=move |_| jump(true)>{i18n::t("replay.next_event")}</button>
+                <button type="button" class="pill" on:click=copy_moment>{i18n::t("replay.copy_moment")}</button>
+                <span role="status" class="muted">{move || copy_state.with(|copy| copy.as_ref().map(|copied| {
+                    i18n::t(if copied.is_ok() { "replay.copied_moment" } else { "replay.copy_failed" })
+                }))}</span>
+                {move || copy_state.get().and_then(Result::err).map(|url| view! {
+                    <input readonly class="ds-input" aria-label=i18n::t("replay.moment_url") value=url />
+                })}
             </div>
             <div style="display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap">
                 <span class="cap" style="font-size: 10px">"Clip export"</span>

@@ -1,6 +1,6 @@
 # Download page on GitHub Pages (docs/specs/2026-11-19-github-pages-download.md, docs/spec/09-operations.md).
 # Renders site/ with the latest *stable* desktop release (scripts/build-pages.py) and deploys it to
-# https://matella.github.io/storm-codex/. The installer itself stays on GitHub Releases; the page only links to it.
+# https://matella.github.io/storm-codex/. The installer stays on GitHub Releases. The site also mirrors the signed desktop manifest.
 # Triggers: site changes on main; every completed release-desktop run (a release created with GITHUB_TOKEN emits no
 # `release` event, so workflow_run is the hook); manual release edits; manual run.
 # Supply chain: actions pinned to full commit SHAs, checkout without persisted credentials, read-only contents.
@@ -32,7 +32,8 @@ jobs:
           ref: main # the published site always comes from main, whatever event started the run
       - name: tests
         run: python3 -m unittest discover -s scripts -p 'test_build_pages.py'
-      - name: render (latest stable release)
+      - name: render (latest stable desktop release)
+        shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}

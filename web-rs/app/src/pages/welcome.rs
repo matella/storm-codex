@@ -5,7 +5,8 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use storm_web_core::{
     api_error::error_text,
-    net,
+    i18n, net,
+    session::MatchSummary,
     standalone::{
         human_bytes, names_text, parse_names, phase_message, progress_percent, reprocess_message,
         Phase, Status,
@@ -13,8 +14,9 @@ use storm_web_core::{
 };
 
 use crate::{
+    layout::LiveBus,
     standalone::{rescan, use_standalone, use_status_poll, FolderEditor, CSS},
-    ui::{use_operator, FolderIdentities, Link},
+    ui::{fetch, use_operator, FolderIdentities, Link},
 };
 
 const PAGE_CSS: &str = r#"
@@ -151,14 +153,76 @@ pub(crate) fn Identity() -> impl IntoView {
     }
 }
 
+/// Database results drive the link, so rejected files never make an empty library look ready.
+#[component]
+pub(super) fn FirstReplay(#[prop(optional)] on_review: Option<Callback<()>>) -> impl IntoView {
+    let status = use_standalone().status;
+    let imported = Memo::new(move |_| status.with(|s| s.as_ref().map(|s| s.done)));
+    let bus = expect_context::<LiveBus>();
+    let latest = fetch::<Vec<MatchSummary>>(move || {
+        imported.track();
+        bus.matches.track();
+        "/api/matches?limit=1".to_owned()
+    });
+    let replay = RwSignal::new(None::<(i64, Option<String>)>);
+    let loaded = RwSignal::new(false);
+    let empty = move || {
+        loaded.get()
+            && replay.with(Option::is_none)
+            && status.with(|s| {
+                s.as_ref()
+                    .is_some_and(|s| matches!(s.phase, Phase::Ready | Phase::NoFolders))
+            })
+    };
+    Effect::new(move |_| {
+        if let Some(Ok(items)) = latest.get() {
+            loaded.set(true);
+            replay.set(
+                items
+                    .into_iter()
+                    .find(|item| item.id > 0)
+                    .map(|item| (item.id, item.map)),
+            );
+        }
+    });
+    view! {
+        <div class="ds-panel nexus-first-replay">
+            <div>
+                <strong>{i18n::t("first_replay.title")}</strong>
+                <p>{move || replay.with(|r| r.as_ref().and_then(|(_, map)| map.clone()))
+                    .unwrap_or_else(|| i18n::t(if empty() { "first_replay.empty" } else { "first_replay.sample_hint" }))}</p>
+            </div>
+            {move || replay.get().map(|(id, _)| view! {
+                <Link to=format!("/match/{id}?moment=0") class="ds-btn primary"
+                    on:click=move |_| { if let Some(review) = on_review { review.run(()); } }>
+                    {i18n::t("first_replay.review")}
+                </Link>
+            }.into_any()).unwrap_or_else(|| view! {
+                <Link to="/matches" class="ds-btn">
+                    {i18n::t("nav.matches")}
+                </Link>
+            }.into_any())}
+            <Show when=empty>
+                <Link to="/setup?step=folders" class="ds-btn">{i18n::t("first_replay.choose_folder")}</Link>
+            </Show>
+            <a class="ds-btn" target="_blank" rel="noreferrer" href="https://matella.github.io/storm-codex/#replay-preview">
+                {i18n::t("first_replay.sample")}
+            </a>
+        </div>
+    }
+}
+
 #[component]
 pub fn Welcome() -> impl IntoView {
     let ctx = use_standalone();
     use_status_poll(ctx);
     // the folder editor stays mounted while the status refreshes every second (keeps the typed path)
-    let no_folders = Memo::new(move |_| {
-        ctx.status
-            .with(|s| s.as_ref().is_some_and(|s| s.phase == Phase::NoFolders))
+    let needs_folder = Memo::new(move |_| {
+        ctx.status.with(|s| {
+            s.as_ref().is_some_and(|s| {
+                s.phase == Phase::NoFolders || (s.phase == Phase::Ready && s.total == 0)
+            })
+        })
     });
     let present = Memo::new(move |_| ctx.status.with(Option::is_some));
     view! {
@@ -177,10 +241,11 @@ pub fn Welcome() -> impl IntoView {
                     <div class="sa-none">"The import screen is only available in the Storm Codex desktop app."</div>
                 </Show>
                 <Show when=move || present.get()>
+                    <FirstReplay />
                     <Body />
                     <Identity />
                 </Show>
-                <Show when=move || no_folders.get()>
+                <Show when=move || needs_folder.get()>
                     <div class="ds-panel" style="margin-top: 14px">
                         <div class="ds-label">"Add a replay folder"</div>
                         <p class="sa-none" style="margin: 0 0 10px">"Usually Documents\\Heroes of the Storm\\Accounts\\…\\Replays\\Multiplayer. Any folder above it works too."</p>

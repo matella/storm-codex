@@ -330,3 +330,14 @@
   .nexus-content .ds-score > div { padding: 7px 9px; }
   .nexus-content .ds-score strong { font-size: 28px; }
 }
+
+.nexus-first-replay {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+  margin-block-end: .7rem;
+  border-inline-start: 2px solid var(--accent);
+}
+.nexus-first-replay > div { flex: 1 1 15rem; }
+.nexus-first-replay > div p { margin: .2rem 0 0; color: var(--muted); }

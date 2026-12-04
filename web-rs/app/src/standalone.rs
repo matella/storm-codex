@@ -14,7 +14,7 @@ use storm_web_core::{
     route::app_href,
     standalone::{
         autostart_args, autostart_error, backup_outcome, check_now_message, error_message,
-        extras_with, extras_without, parse_autostart, parse_update_status, poll_ms,
+        extras_with, extras_without, human_bytes, parse_autostart, parse_update_status, poll_ms,
         redirects_to_welcome, release_page_url, reloads_after, update_failed_message,
         version_label, BackupAction, BackupOutcome, Status, StatusRequests, UpdateState,
         UpdateStatus, GET_AUTOSTART, SET_AUTOSTART,
@@ -506,11 +506,13 @@ fn Backup() -> impl IntoView {
     })
 }
 
+const DEFERRED_UPDATE_KEY: &str = "deferred_update";
+
 /// Version display and update controls of the desktop shell, rendered once, globally: always shows the running
 /// build's version (`app_version`, fetched once on mount) and, while no update is ready, a "Check for updates"
 /// button (`check_for_update_now`) with a brief busy state and an inline "You're up to date" confirmation when
 /// nothing was found. Once an update is ready it shows the existing "Restart to update" banner instead. Polls
-/// `update_status` every 60 s when `window.__TAURI__` exists; outside the shell it renders nothing and never
+/// `update_status` every two seconds when `window.__TAURI__` exists; outside the shell it renders nothing and never
 /// polls or fetches.
 #[component]
 pub fn UpdateBanner() -> impl IntoView {
@@ -522,16 +524,27 @@ pub fn UpdateBanner() -> impl IntoView {
     let failure = RwSignal::new(None::<String>);
     let check_message = RwSignal::new(None::<String>);
     let show_notes = RwSignal::new(false);
+    let deferred = RwSignal::new(net::session_get(DEFERRED_UPDATE_KEY));
+    let dismissed = move || update.with(|u| u.version.is_some() && u.version == deferred.get());
+    let progress = move || update.with(|u| u.progress);
+    let poll_epoch = RwSignal::new(0u32);
     if shell {
         let check = move || {
+            let epoch = poll_epoch.get_untracked().wrapping_add(1);
+            poll_epoch.set(epoch);
             spawn_local(async move {
                 if let Ok(v) = invoke("update_status").await {
-                    update.set(parse_update_status(&v));
+                    if poll_epoch.get_untracked() == epoch {
+                        let next = parse_update_status(&v);
+                        if update.with_untracked(|current| current != &next) {
+                            update.set(next);
+                        }
+                    }
                 }
             })
         };
         check();
-        use_interval(60_000, check);
+        use_interval(2_000, check);
         spawn_local(async move {
             if let Ok(v) = invoke("app_version").await {
                 version.set(v.as_str().map(str::to_string));
@@ -563,6 +576,7 @@ pub fn UpdateBanner() -> impl IntoView {
             match invoke("check_for_update_now").await {
                 Ok(v) => {
                     let status = parse_update_status(&v);
+                    poll_epoch.update(|epoch| *epoch = epoch.wrapping_add(1));
                     check_message.set(check_now_message(&status));
                     update.set(status);
                 }
@@ -573,20 +587,48 @@ pub fn UpdateBanner() -> impl IntoView {
     };
     view! {
         <style>{CSS}</style>
-        <Show when=move || shell && update.with(|u| u.state != UpdateState::Ready)>
+        <Show when=move || shell && update.with(|u| matches!(u.state, UpdateState::None | UpdateState::Failed))>
             <div class="sa-version">
                 {move || version.get().and_then(|v| version_label(&v)).map(|l| view! {
                     <span class="mono">"Storm Codex "{l}</span>
                 })}
                 <button class="ds-btn small" disabled=move || checking.get() on:click=check_now>
                     {move || checking.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.updates") /> })}
-                    {move || (!checking.get()).then_some("Check for updates")}
+                    {move || (!checking.get()).then(|| storm_web_core::i18n::t(
+                        if update.with(|u| u.state == UpdateState::Failed) { "update.retry" } else { "update.check" }
+                    ))}
                 </button>
-                {move || check_message.get().map(|m| view! { <span class="sa-none">{m}</span> })}
+                {move || (update.with(|u| u.state == UpdateState::Failed) && failure.with(Option::is_none))
+                    .then(|| view! { <span role="status" class="sa-err">{storm_web_core::i18n::t("update.download_failed")}</span> })}
+                {move || (update.with(|u| u.state == UpdateState::None)).then(|| check_message.get()).flatten()
+                    .map(|m| view! { <span class="sa-none" role="status">{m}</span> })}
                 {move || failure.get().map(|m| view! { <span class="sa-err">{m}</span> })}
             </div>
         </Show>
-        <Show when=move || update.with(|u| u.state == UpdateState::Ready)>
+        <Show when=move || update.with(|u| matches!(u.state, UpdateState::Downloading | UpdateState::Verifying))>
+            <div class="sa-update">
+                <span role="status" class="ds-activity"><crate::loading::ActivityMark />{move || {
+                    if update.with(|u| u.state == UpdateState::Verifying) {
+                        storm_web_core::i18n::t("update.verifying")
+                    } else {
+                        storm_web_core::i18n::t("update.downloading")
+                    }
+                }}</span>
+                <progress max="100" value=move || progress().and_then(|p| p.percent()).map(|p| p.to_string())
+                    aria-label=storm_web_core::i18n::t("update.progress")></progress>
+                {move || progress().filter(|p| p.downloaded_bytes > 0).map(|p| {
+                    let done = human_bytes(p.downloaded_bytes);
+                    p.total_bytes.map_or(done.clone(), |total| format!("{done} / {}", human_bytes(total)))
+                })}
+            </div>
+        </Show>
+        <Show when=move || update.with(|u| u.state == UpdateState::Ready) && dismissed()>
+            <div class="sa-version"><button type="button" class="ds-btn small" on:click=move |_| {
+                net::session_set(DEFERRED_UPDATE_KEY, "");
+                deferred.set(None);
+            }>{storm_web_core::i18n::t("update.available")}</button></div>
+        </Show>
+        <Show when=move || update.with(|u| u.state == UpdateState::Ready) && !dismissed()>
             <div class="sa-update">
                 <span>{move || match update.with(|u| u.version.clone()) {
                     Some(v) => format!("Storm Codex {v} is ready to install."),
@@ -596,6 +638,14 @@ pub fn UpdateBanner() -> impl IntoView {
                     {move || busy.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.restart") /> })}
                     {move || (!busy.get()).then_some("Restart to update")}
                 </button>
+                {move || update.with(|u| u.version.is_some()).then(|| view! {
+                    <button type="button" class="ds-btn small" disabled=move || busy.get() on:click=move |_| {
+                        if let Some(version) = update.with_untracked(|u| u.version.clone()) {
+                            net::session_set(DEFERRED_UPDATE_KEY, &version);
+                            deferred.set(Some(version));
+                        }
+                    }>{storm_web_core::i18n::t("update.later")}</button>
+                })}
                 {move || update.with(|u| u.notes.is_some()).then(|| view! {
                     <button class="ds-btn small" aria-expanded=move || show_notes.get().to_string()
                         on:click=move |_| show_notes.update(|s| *s = !*s)>

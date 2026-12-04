@@ -5,7 +5,7 @@
 //! and its bytes kept in memory. `install_update` (web banner or tray "Restart to update")
 //! stops the stack, then installs those bytes (`Update::install`, NSIS `passive` mode) and
 //! restarts the app. A check or download failure goes back to `None` with a log line and is
-//! retried on the next tick.
+//! retried on the next tick. Download failures remain visible until retry.
 //!
 //! Every network/installer step goes through [`UpdateSource`] so the state machine and the
 //! install flow are tested with fakes.
@@ -23,12 +23,14 @@ pub const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateStatus {
-    /// `"none"`, `"downloading"` or `"ready"`.
+    /// `"none"`, `"downloading"`, `"verifying"`, `"failed"` or `"ready"`.
     pub state: &'static str,
     pub version: Option<String>,
     /// Plain-text release notes of the announced update (latest.json `notes`), `None` when
     /// the manifest has none.
     pub notes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<DownloadProgress>,
 }
 
 impl UpdateStatus {
@@ -38,8 +40,18 @@ impl UpdateStatus {
             state: "none",
             version: None,
             notes: None,
+            progress: None,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadProgress {
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    #[serde(skip)]
+    pub verifying: bool,
 }
 
 /// An update announced by the endpoint.
@@ -58,7 +70,11 @@ pub trait UpdateSource: Send + Sync {
     /// `Ok(None)` when the app is up to date.
     fn check(&self) -> Result<Option<UpdateInfo<Self::Pending>>, String>;
     /// Downloads and verifies the package.
-    fn download(&self, pending: &Self::Pending) -> Result<Vec<u8>, String>;
+    fn download(
+        &self,
+        pending: &Self::Pending,
+        on_progress: &dyn Fn(DownloadProgress),
+    ) -> Result<Vec<u8>, String>;
     /// Runs the installer. On Windows a successful install exits the process (the installer
     /// relaunches the app); it returns only on other platforms or on failure.
     fn install(&self, pending: &Self::Pending, bytes: &[u8]) -> Result<(), String>;
@@ -77,6 +93,7 @@ impl Announced {
             state,
             version: Some(self.version.clone()),
             notes: self.notes.clone(),
+            progress: None,
         }
     }
 }
@@ -84,13 +101,24 @@ impl Announced {
 enum Phase<P> {
     None,
     Checking,
-    Downloading(Announced),
+    Downloading(Announced, DownloadProgress),
+    Failed(Announced),
     Ready {
         update: Announced,
         pending: P,
         bytes: Vec<u8>,
     },
     Installing(Announced),
+}
+
+fn download_status(update: &Announced, progress: DownloadProgress) -> UpdateStatus {
+    let mut status = update.status(if progress.verifying {
+        "verifying"
+    } else {
+        "downloading"
+    });
+    status.progress = Some(progress);
+    status
 }
 
 /// Why `install_update` did nothing (the stack was not touched).
@@ -155,7 +183,8 @@ impl<U: UpdateSource> Updater<U> {
     pub fn status(&self) -> UpdateStatus {
         match &*self.lock() {
             Phase::None | Phase::Checking => UpdateStatus::none(),
-            Phase::Downloading(update) => update.status("downloading"),
+            Phase::Downloading(update, progress) => download_status(update, *progress),
+            Phase::Failed(update) => update.status("failed"),
             // Installing reads as ready: the banner button stays disabled meanwhile.
             Phase::Ready { update, .. } | Phase::Installing(update) => update.status("ready"),
         }
@@ -167,10 +196,10 @@ impl<U: UpdateSource> Updater<U> {
         {
             let mut phase = self.lock();
             match &*phase {
-                Phase::None => *phase = Phase::Checking,
+                Phase::None | Phase::Failed(_) => *phase = Phase::Checking,
                 Phase::Checking => return Err(CheckError::Busy),
-                Phase::Downloading(update) => {
-                    return Ok(TickOutcome::Status(update.status("downloading")));
+                Phase::Downloading(update, progress) => {
+                    return Ok(TickOutcome::Status(download_status(update, *progress)));
                 }
                 Phase::Ready { update, .. } | Phase::Installing(update) => {
                     return Ok(TickOutcome::Status(update.status("ready")));
@@ -198,8 +227,13 @@ impl<U: UpdateSource> Updater<U> {
                 .filter(|n| !n.is_empty())
                 .map(str::to_string),
         };
-        *self.lock() = Phase::Downloading(announced.clone());
-        match self.source.download(&info.pending) {
+        *self.lock() = Phase::Downloading(announced.clone(), DownloadProgress::default());
+        let on_progress = |progress| {
+            if let Phase::Downloading(_, current) = &mut *self.lock() {
+                *current = progress;
+            }
+        };
+        match self.source.download(&info.pending, &on_progress) {
             Ok(bytes) => {
                 log(&format!(
                     "update {} downloaded ({} bytes), ready to install",
@@ -219,7 +253,7 @@ impl<U: UpdateSource> Updater<U> {
                     "update {} download failed: {e}",
                     announced.version
                 ));
-                *self.lock() = Phase::None;
+                *self.lock() = Phase::Failed(announced);
                 Err(CheckError::DownloadFailed)
             }
         }
@@ -295,9 +329,30 @@ impl UpdateSource for TauriSource {
         }))
     }
 
-    fn download(&self, pending: &Self::Pending) -> Result<Vec<u8>, String> {
-        tauri::async_runtime::block_on(pending.download(|_, _| {}, || {}))
-            .map_err(|e| e.to_string())
+    fn download(
+        &self,
+        pending: &Self::Pending,
+        on_progress: &dyn Fn(DownloadProgress),
+    ) -> Result<Vec<u8>, String> {
+        let progress = std::cell::Cell::new(DownloadProgress::default());
+        tauri::async_runtime::block_on(pending.download(
+            |bytes, total_bytes| {
+                let next = DownloadProgress {
+                    downloaded_bytes: progress.get().downloaded_bytes.saturating_add(bytes as u64),
+                    total_bytes,
+                    verifying: false,
+                };
+                progress.set(next);
+                on_progress(next);
+            },
+            || {
+                on_progress(DownloadProgress {
+                    verifying: true,
+                    ..progress.get()
+                })
+            },
+        ))
+        .map_err(|e| e.to_string())
     }
 
     fn install(&self, pending: &Self::Pending, bytes: &[u8]) -> Result<(), String> {
@@ -366,12 +421,26 @@ mod tests {
                 })
             })
         }
-        fn download(&self, pending: &String) -> Result<Vec<u8>, String> {
+        fn download(
+            &self,
+            pending: &String,
+            on_progress: &dyn Fn(DownloadProgress),
+        ) -> Result<Vec<u8>, String> {
             self.call(format!("download({pending})"));
+            let progress = DownloadProgress {
+                downloaded_bytes: 1,
+                total_bytes: Some(3),
+                verifying: false,
+            };
+            on_progress(progress);
             if let Some((entered, release)) = &self.hold_download {
                 entered.send(()).expect("entered");
                 release.lock().expect("rx").recv().expect("release");
             }
+            on_progress(DownloadProgress {
+                verifying: true,
+                ..progress
+            });
             self.script.lock().expect("script").download.remove(0)
         }
         fn install(&self, pending: &String, bytes: &[u8]) -> Result<(), String> {
@@ -471,6 +540,11 @@ mod tests {
             state: "downloading",
             version: Some("0.2.0".into()),
             notes: None,
+            progress: Some(DownloadProgress {
+                downloaded_bytes: 1,
+                total_bytes: Some(3),
+                verifying: false,
+            }),
         };
         assert_eq!(updater.status(), downloading);
         assert_eq!(updater.tick(&no_log), Ok(TickOutcome::Status(downloading)));
@@ -479,6 +553,7 @@ mod tests {
             state: "ready",
             version: Some("0.2.0".into()),
             notes: None,
+            progress: None,
         };
         assert_eq!(
             ticker.join().expect("join"),
@@ -539,7 +614,7 @@ mod tests {
     }
 
     #[test]
-    fn failures_return_to_none_with_a_log_and_are_retried_next_tick() {
+    fn failed_checks_and_downloads_can_retry_on_the_next_tick() {
         let calls = calls();
         let updater = Updater::new(FakeSource::new(
             Script {
@@ -559,7 +634,7 @@ mod tests {
         assert_eq!(updater.tick(&log), Err(CheckError::CheckFailed));
         assert_eq!(updater.status().state, "none");
         assert_eq!(updater.tick(&log), Err(CheckError::DownloadFailed));
-        assert_eq!(updater.status().state, "none");
+        assert_eq!(updater.status().state, "failed");
         assert_eq!(
             updater.tick(&log),
             Ok(TickOutcome::Status(UpdateStatus::none()))
@@ -569,7 +644,8 @@ mod tests {
             Ok(TickOutcome::Downloaded(UpdateStatus {
                 state: "ready",
                 version: Some("0.2.0".into()),
-                notes: None
+                notes: None,
+                progress: None,
             }))
         );
         assert_eq!(updater.status().state, "ready");
@@ -729,6 +805,7 @@ mod tests {
         assert_eq!(
             up["endpoints"],
             serde_json::json!([
+                "https://matella.github.io/storm-codex/desktop/latest.json",
                 "https://github.com/matella/storm-codex/releases/latest/download/latest.json"
             ])
         );

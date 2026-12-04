@@ -67,6 +67,16 @@ fallback. The replay timestamp link joins Session, Replay 2D, and Cast without c
 broadcast scene.
 
 
+## 2026-12-04 — First replay and desktop updates
+
+[Follow-up specification](specs/2026-12-04-first-replay-and-desktop-updates.md). Setup and
+Welcome expose an indexed replay as soon as it can be reviewed, with folder recovery and a
+public sample. Replay 2D has event navigation and timestamp links, and match detail can return
+to the tab's archive filters. The OBS editor measures its preview canvas and preserves the
+source viewport when resizing. The download page independently selects the stable desktop
+release and validates its updater manifest. The updater exposes download, verification, retry,
+and deferral.
+
 ## Dependency refresh and Windows Postgres recovery (2026-12-03)
 
 Apply the updates in #118–#122 together so the root, desktop and web lockfiles

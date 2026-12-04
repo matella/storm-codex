@@ -23,10 +23,12 @@
         <h1>Find the fight that turned the game.</h1>
         <p class="lead">Turn your replays into a match history you can browse and analyze. Your replays and stats stay on your PC, with no account required.</p>
         <div class="cta">{{DOWNLOAD}}</div>
+        <p class="install-requirements">Requires a 64-bit Windows PC. Replays and stats stay on this PC.</p>
+        <p class="platform-links"><a href="#replay-preview">Explore a sample</a> · <a href="#other-platforms">Using a Mac?</a></p>
       </div>
       <figure class="hero-art">
-        <img src="battleground.jpg" width="1400" height="1033" alt="Dragon Shire battleground" fetchpriority="high">
-        <figcaption>Dragon Shire</figcaption>
+        <img src="replay-preview/fight.png" width="470" height="470" alt="Replay 2D showing the two teams in a fight on Industrial District" fetchpriority="high">
+        <figcaption>Replay 2D · Industrial District</figcaption>
       </figure>
     </section>
 
@@ -44,7 +46,42 @@
         <p>Compare players and see how your results vary by hero and battleground.</p>
       </div>
     </section>
-    <p class="self-host"><a href="{{REPO_URL}}#readme">Run Storm Codex on your own server</a></p>
+    <section class="sample" id="replay-preview" aria-labelledby="sample-title">
+      <div class="sample-copy">
+        <h2 id="sample-title">Explore a replay</h2>
+        <p>Industrial District · ARAM</p>
+        <p>Use the timeline to see three moments in a real match. The blue and red markers show where each team was on the map.</p>
+      </div>
+      <fieldset class="sample-player">
+        <legend>Replay timeline</legend>
+        <input type="radio" name="moment" id="sample-start" checked>
+        <label for="sample-start">0:00 · Opening</label>
+        <input type="radio" name="moment" id="sample-takedown">
+        <label for="sample-takedown">1:20 · Takedown</label>
+        <input type="radio" name="moment" id="sample-fight">
+        <label for="sample-fight">5:40 · Team fight</label>
+        <div class="sample-frames">
+          <figure class="sample-start">
+            <img src="replay-preview/start.png" width="470" height="470" loading="lazy" alt="Replay 2D with both teams grouped near their starting positions">
+            <figcaption>Both teams start near their own core.</figcaption>
+          </figure>
+          <figure class="sample-takedown">
+            <img src="replay-preview/takedown.png" width="470" height="470" loading="lazy" alt="Replay 2D with players spread along the lane after a takedown">
+            <figcaption>A takedown lands early in the lane.</figcaption>
+          </figure>
+          <figure class="sample-fight">
+            <img src="replay-preview/fight.png" width="470" height="470" loading="lazy" alt="Replay 2D with blue and red heroes close together near midfield">
+            <figcaption>Both teams converge on the fight at 5:40.</figcaption>
+          </figure>
+        </div>
+      </fieldset>
+    </section>
+
+    <section class="self-host" id="other-platforms">
+      <h2>Using a Mac or Linux?</h2>
+      <p>Open the sample above in your browser, or run Storm Codex on a server and connect to it from your browser.</p>
+      <a href="{{REPO_URL}}#readme">Self-hosting instructions</a>
+    </section>
   </main>
 
   <footer>

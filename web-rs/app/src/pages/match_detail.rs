@@ -830,6 +830,9 @@ fn header_and_tabs(
             </header>
 
             <div class="ds-tabs">
+                <Link to=super::matches::archive_return_path() class="ds-pill">
+                    {storm_web_core::i18n::t("archive.return")}
+                </Link>
                 <button type="button" class=move || pill(!replay.get()) on:click=move |_| replay.set(false)>"Score"</button>
                 <button type="button" class=move || pill(replay.get()) on:click=move |_| replay.set(true)>"Replay 2D"</button>
                 {move || selected_moment.get().filter(|_| replay.get()).map(|time| view! {

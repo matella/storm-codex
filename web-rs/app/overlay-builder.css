@@ -19,7 +19,7 @@
    than a plain bright panel. Visual only; widgets and the live preview still paint over it. */
 .ob-canvas {
   position: relative; isolation: isolate; overflow: hidden; aspect-ratio: 16 / 9;
-  container-type: inline-size; outline: 1px solid var(--line, #49526e); background: #0d1220;
+  outline: 1px solid var(--line, #49526e); background: #0d1220;
   background-image: linear-gradient(45deg, #141b31 25%, transparent 25%, transparent 75%, #141b31 75%),
                      linear-gradient(45deg, #141b31 25%, transparent 25%, transparent 75%, #141b31 75%);
   background-size: 20px 20px;
@@ -33,7 +33,7 @@
 }
 .ob-canvas iframe {
   position: absolute; inset: 0; border: 0; width: 1920px; height: 1080px; pointer-events: none;
-  transform-origin: top left; transform: scale(tan(atan2(100cqw, 1920px)));
+  transform-origin: top left; transform: scale(var(--ob-scale, 0));
 }
 .ob-preview-status { position: absolute; top: 0.5rem; right: 0.5rem; padding: 0.2rem 0.45rem; background: #141b31; color: #fff; }
 .ob-handles { position: absolute; outline: 1px dashed #a6bcfa; outline-offset: -1px; }

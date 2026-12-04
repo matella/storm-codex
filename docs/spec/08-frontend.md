@@ -122,6 +122,13 @@ the detected fight with the largest takedown difference. The Cast handoff links 
 time and uses the current independent controls for OBS scenes. The D mark also appears on the
 match PNG and the offline scouting HTML.
 
+The setup Ready step and Welcome query the real replay archive as import counters advance.
+A review shortcut opens the first available result in Replay 2D while imports continue. Empty
+libraries expose the folder editor and link to the public download page's replay sample.
+Replay review jumps to the previous or next fight, objective, or camp. A timestamp can be
+copied, or selected manually if the browser blocks clipboard access. Match detail offers a
+return link to the archive's last filter URL in the same browser tab.
+
 ## Routes (source of truth: `web-rs/app/src/main.rs` and `web-rs/core/src/route.rs`)
 
 > The behaviour descriptions in this section and in the other tables were written against the React app and are reproduced by the
@@ -185,7 +192,9 @@ widget instance, a `ResizeObserver` measures the unscaled layout box on mount an
 content changes size. The renderer scales uniformly from the rectangle's top left by the smaller
 of the width and height ratios, refitting when either the measurement or the placement changes.
 Empty widgets stay blank, and any extra space from an aspect-ratio mismatch stays on the right
-or bottom. The editor scales the whole iframe; fixed single-widget OBS routes are unchanged.
+or bottom. The editor measures the canvas with a ResizeObserver and applies its width ratio to the
+fixed 1920×1080 iframe. Preview readiness and sizing are independent. Tests assert visible
+content and dimensions after reloading a saved layout and after resize.
 The widget-fill release measured 259,326 bytes gzip for `sources` (254,925 before; cap 300,000).
 
 The app loads `route::app_href("/overlay/custom") + "?preview=1"` in a same-origin iframe. The child
@@ -399,9 +408,12 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
 - **Onboarding.** The first-launch modal (admin token, uploader) is the box setup: it is not opened automatically in standalone
   mode (the `?` button still opens it).
 - **Update banner** (`UpdateBanner`, under the top bar). Contract with the desktop shell: when `window.__TAURI__.core.invoke` exists
-  (read defensively with `Reflect`, never panics), the app calls the Tauri command `update_status` at startup and every 60 s; it
-  answers `{state: "none" | "downloading" | "ready", version: string | null, notes: string | null}` (`parse_update_status`: any
-  other shape or state = `none`; `notes` is optional, absent from older shells, and a blank or non-string value counts as none).
+  (read defensively with `Reflect`, never panics), the app calls the Tauri command `update_status` at startup and every two seconds.
+  States are `none`, `downloading`, `verifying`, `failed`, and `ready`. Optional progress
+  contains `downloadedBytes` and a nullable `totalBytes`. An unknown size displays an
+  indeterminate progress bar. Check and download failures can be retried. **Later** defers
+  the offered version for the tab session and an **Update available** button reopens it.
+  Release notes and progress are optional for older shells.
   While an update is not ready, `app_version` supplies the running version and **Check for updates**
   calls `check_for_update_now`. The button is disabled while the call is pending. A `none` response
   shows "You're up to date.", an invocation rejection shows an inline error and allows retry, and

@@ -78,12 +78,24 @@ async function checkDesktop(page) {
   await failure.waitFor();
   assert.equal(await check.isEnabled(), true);
 
-  await check.click();
+  const phase = status => page.evaluate(status => { window.updateFixture.status = status; }, status);
+  await phase({ state: 'downloading', version: '0.1.5', progress: { downloadedBytes: 12000000, totalBytes: 48000000 } });
+  await text('Downloading the update…').waitFor();
+  const progress = page.getByRole('progressbar', { name: 'Update download progress' });
+  assert.equal(await progress.getAttribute('value'), '25');
+  await phase({ state: 'verifying', version: '0.1.5' });
+  await text('Verifying the update…').waitFor();
+  assert.equal(await progress.getAttribute('value'), null);
+  await phase({ state: 'failed', version: '0.1.5' });
+  await button('Retry update download').click();
   await checking.waitFor();
   assert.equal(await failure.count(), 0);
   await settle(command, 'resolve', { state: 'ready', version: '0.1.5', notes: 'Fixture release notes' });
   await text('Storm Codex 0.1.5 is ready to install.').waitFor();
   assert.equal(await check.count(), 0);
+  await button('Later').click();
+  assert.equal(await restart.count(), 0);
+  await button('Update available').click();
   await restart.click();
   const restarting = button('Restarting…');
   await restarting.waitFor();
@@ -120,7 +132,7 @@ async function main() {
       assert.deepEqual(errors, []);
       await page.close();
     }
-    console.log('manual-update: version, check busy/current/error, ready, install retry, and web-only hiding');
+    console.log('manual-update: version, check busy/current/error, progress, verification, retry, deferral, and web-only hiding');
   } finally {
     await browser.close();
   }

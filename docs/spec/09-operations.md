@@ -122,15 +122,19 @@ asset as the replay interface. The Pages build packages both locally with the st
 setting: Pages source **GitHub Actions** (no `gh-pages` branch).
 
 - **Content**: `site/index.html` + `site/style.css`, static, no JavaScript, no web fonts, no analytics, strict CSP.
-  `scripts/build-pages.py` fills the `{{DOWNLOAD}}` block from `GET /repos/{repo}/releases/latest` (GitHub never
-  returns a draft or a prerelease there) and copies `desktop/icons/128x128.png` as `icon.png`.
+  `scripts/build-pages.py` selects the highest published stable `desktop-vX.Y.Z` from paginated GitHub
+  Releases and copies `desktop/icons/128x128.png` as `icon.png`. A keyboard-friendly three-moment
+  replay sample uses captured frames of the committed Industrial District replay dated 2026-06-09.
+  The Windows requirements and Mac/Linux self-hosting entry remain visible beside the sample.
   The page exposes banner, main and content-info landmarks, prioritizes the logo and keeps the download
   button text at WCAG AA contrast in default and hover/focus states.
 - **Stable release rule**: tag `desktop-vX.Y.Z` and exactly one asset `StormCodex_X.Y.Z_x64-setup.exe` with an
   `https://github.com/` URL. Then the page shows a **Download for Windows (x64)** button linking that asset (the
   installer is never copied to Pages), with version, date, size and release-notes link. Otherwise it says no
-  stable installer is published and shows no button. An API error other than 404 fails the run: the deployed page
-  stays as it was.
+  stable installer is published and shows no button. An invalid selected release or API error
+  fails the live build before deployment. It checks the selected manifest's version, exact
+  installer URL, and signature against the release artifacts before publishing a copy at
+  `desktop/latest.json`. The installer bytes still come from GitHub Releases.
 - **Updates, no manual edit**: `pages.yml` runs on site changes pushed to `main`, after every successful
   `release-desktop` run (`workflow_run`: the release is created with `GITHUB_TOKEN`, which emits no `release`
   event), on manual release changes (`release` events) and manually (Actions → `pages` → Run workflow). It always
@@ -423,13 +427,14 @@ fresh migrated cluster → import.
   code); it does **not** apply to a `WebviewUrl::External` page, so the app page on
   `http://127.0.0.1:<port>` is governed by the server's own headers, and protected here by the
   navigation guard and the command-only capability.
-- **Updater (`updater.rs`, `tauri-plugin-updater`).** State machine `none → downloading →
+- **Updater (`updater.rs`, `tauri-plugin-updater`).** State machine `none → downloading → verifying →
   ready(version)` behind the `UpdateSource` trait (fakes in tests). The first check runs once the
   main window is up, then every 6 h on an `updater` thread: `check()`; an announced update is
   `download()`ed (signature verified; **not** `download_and_install`) and its bytes kept in
   memory (the installer's size, tens of MB, held until install or exit: accepted; streaming it
   to a file is deferred); then `ready`, and the shell attempts to enable the tray item **Restart to update**.
-  A check or download failure returns to `none` with one log line and can be retried manually or at the next automatic tick.
+  A check failure returns to `none`. A failed download or signature verification is kept as
+  `failed` so the app can show a retry action. Both can be retried manually or on the next tick.
   Manual `check_for_update_now` uses the same cycle as the scheduled check. Only one cycle may
   check or download at a time. While a manifest check is in progress, another manual request is
   rejected with a fixed busy message; during download it returns `downloading`, and while an update
@@ -439,7 +444,9 @@ fresh migrated cluster → import.
   the shell logs whether tray enablement succeeded, failed, or the item was unavailable. An unavailable
   or failed tray item does not change `ready` or prevent restarting from the in-app banner.
   `update_status` is a passive snapshot (still `none` during the manifest check) and
-  answers `{state: "none"|"downloading"|"ready", version, notes}` (camelCase JSON, the web banner's
+  answers `{state, version, notes, progress?}`. Progress carries downloaded bytes and an
+  optional total. The Tauri download completion callback transitions to signature verification.
+  The answer is camelCase JSON (the web banner's
   contract in `08-frontend.md`; `notes` is the manifest's `notes` as `Update::body`, trimmed, `null` when
   missing or blank). `install_update` (banner or tray item, same path) is refused
   with a clear message unless `ready`, and a second install while one runs is refused; otherwise:
@@ -451,8 +458,10 @@ fresh migrated cluster → import.
   reports that shutdown could not be confirmed and asks the user to restart before retrying.
   **Installer failure after a confirmed stop:** the dialog says the data is unchanged and asks
   the user to start the current version again. In both cases the shell exits with code 1.
-  `tauri.conf.json`: `bundle.createUpdaterArtifacts: true`; `plugins.updater.endpoints:
-  ["https://github.com/matella/storm-codex/releases/latest/download/latest.json"]`,
+  `tauri.conf.json` enables updater artifacts. The first endpoint is
+  `https://matella.github.io/storm-codex/desktop/latest.json`. The legacy
+  `https://github.com/matella/storm-codex/releases/latest/download/latest.json` is the
+  fallback. Keep marking desktop releases as Latest while supporting older installed clients.
   `windows.installMode: "passive"`, `pubkey` = the operator's minisign public key (key id
   `D4E8640964B9ACDE`, set 2026-11-18; generated with `cargo tauri signer generate`; the private key
   and its password are the repository secrets `TAURI_SIGNING_PRIVATE_KEY` /
