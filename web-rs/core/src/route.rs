@@ -496,6 +496,22 @@ mod tests {
     }
 
     #[test]
+    fn startup_redirects_preserve_only_language_entries_and_respect_fragments() {
+        assert_eq!(
+            startup_redirect("/setup", "", ""),
+            Some("/setup".to_owned())
+        );
+        for query in ["lang=fr", "?lang=fr"] {
+            assert_eq!(
+                startup_redirect("/setup", query, "").as_deref(),
+                Some("/setup?lang=fr")
+            );
+        }
+        assert_eq!(startup_redirect("/welcome", "s=1&lang=fr", ""), None);
+        assert_eq!(startup_redirect("/setup", "", "#main"), None);
+    }
+
+    #[test]
     fn shared_replay_moments_accept_only_finite_positive_or_zero_seconds() {
         assert_eq!(replay_moment("?review=7&moment=42.5"), Some(42.5));
         assert_eq!(replay_moment("?moment=0"), Some(0.0));

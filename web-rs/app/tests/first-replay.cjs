@@ -37,6 +37,7 @@ assert.ok(origin, 'Usage: node first-replay.cjs ORIGIN');
     let scanTotal = 5;
     await page.route('**/api/standalone/status', route => route.fulfill({ json: {
       phase, done: phase === 'ready' ? scanTotal : Number(indexed), total: scanTotal, dataDir: 'C:\\Storm Codex',
+      rejected: phase === 'ready' && !indexed && scanTotal ? [{ file: 'incomplete.StormReplay', reason: 'parse_failed' }] : [],
     } }));
     const newest = url => url.pathname === '/api/matches' && url.search === '?limit=1';
     await page.route(newest, route => route.fulfill({ json: indexed ? replays.filter(r => r.id === id) : [] }));
@@ -100,7 +101,7 @@ assert.ok(origin, 'Usage: node first-replay.cjs ORIGIN');
     await page.goto(origin + '/v2/setup?step=ready');
     await review.waitFor();
     await page.getByRole('button', { name: 'Open Storm Codex' }).click();
-    await page.waitForURL(origin + '/v2/');
+    await page.waitForURL(url => ['/v2', '/v2/'].includes(url.pathname) && !url.search);
     indexed = false;
     scanTotal = 1;
     await page.goto(origin + '/v2/setup?step=ready');
