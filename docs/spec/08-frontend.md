@@ -127,7 +127,8 @@ A review shortcut opens the first available result in Replay 2D while imports co
 libraries expose the folder editor and link to the public download page's replay sample.
 Replay review jumps to the previous or next fight, objective, or camp. A timestamp can be
 copied, or selected manually if the browser blocks clipboard access. Match detail offers a
-return link to the archive's last filter URL in the same browser tab.
+return link to the archive's last filter URL in the same browser tab. The active archive
+page records that URL so a route change cannot clear the remembered filters.
 
 ## Routes (source of truth: `web-rs/app/src/main.rs` and `web-rs/core/src/route.rs`)
 

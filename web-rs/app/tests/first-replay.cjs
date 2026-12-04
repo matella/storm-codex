@@ -33,8 +33,9 @@ assert.ok(origin, 'Usage: node first-replay.cjs ORIGIN');
     assert.ok(id, 'Import a public replay with at least two fights');
 
     let indexed = false;
+    let phase = 'importing';
     await page.route('**/api/standalone/status', route => route.fulfill({ json: {
-      phase: 'importing', done: indexed ? 1 : 0, total: 5, dataDir: 'C:\\Storm Codex',
+      phase, done: indexed ? 1 : 0, total: phase === 'ready' ? 0 : 5, dataDir: 'C:\\Storm Codex',
     } }));
     const newest = url => url.pathname === '/api/matches' && url.search === '?limit=1';
     await page.route(newest, route => route.fulfill({ json: indexed ? replays.filter(r => r.id === id) : [] }));
@@ -71,8 +72,19 @@ assert.ok(origin, 'Usage: node first-replay.cjs ORIGIN');
     assert.equal(await archive.getAttribute('href'), '/v2/matches?mode=50101');
     await archive.click();
     await page.waitForURL(origin + '/v2/matches?mode=50101');
+    indexed = false;
+    phase = 'ready';
+    await page.goto(origin + '/v2/setup?step=ready');
+    await page.getByRole('link', { name: 'Choose a replay folder' }).click();
+    await page.waitForURL('**/v2/setup?step=folders');
+    await page.getByRole('button', { name: 'Add folder', exact: true }).waitFor();
+    await page.goto(origin + '/v2/setup?step=ready');
+    await page.getByRole('button', { name: 'Open Storm Codex' }).click();
+    await page.waitForURL('**/v2/welcome');
+    await page.getByRole('button', { name: 'Add folder', exact: true }).waitFor();
+    assert.equal(await review.count(), 0);
     assert.deepEqual(errors, []);
-    console.log('First replay during import, actual fight navigation, timestamp clipboard, and archive return passed.');
+    console.log('First replay during import, fight navigation, timestamp clipboard, filtered archive, and empty-folder recovery passed.');
   } finally {
     await browser.close();
   }

@@ -63,7 +63,7 @@ async function checkDesktop(page) {
 
   await text('Storm Codex v0.1.4').waitFor();
   await check.click();
-  const checking = button('Checking…');
+  const checking = button('Checking for updates…');
   await checking.waitFor();
   assert.equal(await checking.isDisabled(), true);
   await settle(command, 'resolve', { state: 'none' });
@@ -97,7 +97,7 @@ async function checkDesktop(page) {
   assert.equal(await restart.count(), 0);
   await button('Update available').click();
   await restart.click();
-  const restarting = button('Restarting…');
+  const restarting = button('Restarting to update…');
   await restarting.waitFor();
   assert.equal(await restarting.isDisabled(), true);
   await settle('install_update', 'reject', 'synthetic install error');

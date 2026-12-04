@@ -55,6 +55,11 @@ pub fn Matches() -> impl IntoView {
 
     let search = move || loc.search.get();
     Effect::new(move |_| {
+        // A final router update can reach this effect before the old page is unmounted.
+        if storm_web_core::route::app_path(&loc.pathname.get()).trim_end_matches('/') != "/matches"
+        {
+            return;
+        }
         let query = search();
         if query.is_empty() || query.starts_with('?') {
             net::session_set(ARCHIVE_SEARCH_KEY, &query);
