@@ -29,6 +29,15 @@ async function json(page, url) {
     desktop.on('pageerror', error => errors.push(error.message));
     desktop.setDefaultTimeout(15000);
 
+    const french = await browser.newPage();
+    await french.goto(origin + '/v2/?lang=fr');
+    await french.waitForURL(origin + '/v2/setup?lang=fr');
+    await french.reload();
+    await french.getByRole('heading', { name: 'Premier lancement' }).waitFor();
+    await french.goto(origin + '/v2/?s=1&lang=fr');
+    await french.locator('.nexus-session').waitFor();
+    assert.equal(new URL(french.url()).searchParams.get('s'), '1');
+    await french.close();
     await desktop.goto(origin + '/');
     await desktop.waitForURL('**/setup');
     await desktop.getByRole('button', { name: 'English', exact: true }).waitFor();

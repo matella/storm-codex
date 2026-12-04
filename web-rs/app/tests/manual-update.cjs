@@ -87,6 +87,8 @@ async function checkDesktop(page) {
   await text('Verifying the update…').waitFor();
   assert.equal(await progress.getAttribute('value'), null);
   await phase({ state: 'failed', version: '0.1.5' });
+  await text('The update could not be downloaded. Try again when you are online.').waitFor();
+  assert.equal(await failure.count(), 0, 'an automatic check supersedes the old error');
   await button('Retry update download').click();
   await checking.waitFor();
   assert.equal(await failure.count(), 0);
@@ -102,6 +104,10 @@ async function checkDesktop(page) {
   assert.equal(await restarting.isDisabled(), true);
   await settle('install_update', 'reject', 'synthetic install error');
   await text('Update failed: synthetic install error').waitFor();
+  const statusPolls = () => page.evaluate(() => window.updateFixture.calls.filter(([name]) => name === 'update_status').length);
+  const polls = await statusPolls();
+  await page.waitForFunction(previous => window.updateFixture.calls.filter(([name]) => name === 'update_status').length > previous, polls);
+  assert.equal(await text('Update failed: synthetic install error').isVisible(), true);
   assert.equal(await restart.isEnabled(), true);
   await restart.click();
   await restarting.waitFor();

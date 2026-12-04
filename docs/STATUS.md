@@ -77,6 +77,12 @@ source viewport when resizing. The download page independently selects the stabl
 release and validates its updater manifest. The updater exposes download, verification, retry,
 and deferral.
 
+PR review covered slow archive reads during imports, already indexed libraries after a fresh
+scan, language-only entry links, and late identity settings during replay playback. The Cast
+handoff now uses the visible playhead. Player searches ignore obsolete replies, the draft
+overlay honours reduced motion, and the updater clears errors superseded by a new phase.
+Pages checks the NSIS-specific entry and the structure of both minisign signature packets.
+
 ## Dependency refresh and Windows Postgres recovery (2026-12-03)
 
 Apply the updates in #118–#122 together so the root, desktop and web lockfiles

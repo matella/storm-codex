@@ -116,19 +116,29 @@ The [Nexus design](../specs/2026-12-03-nexus-interface-rollout.md) links to the 
 `/setup` offers language and readiness on a server installation. It also offers in-game accounts,
 replay folders, and game data on Windows, using the existing controls. `/welcome` continues to show
 import progress. Settings and the navigation can reopen Setup. Existing setup state is recognised.
+First-run and import redirects preserve a language-only query. A session link or fragment opens
+its requested destination directly.
 
 `/match/:id?moment=<seconds>` opens Replay 2D at the requested time. The Session hero panel offers
-the detected fight with the largest takedown difference. The Cast handoff links back to that
-time and uses the current independent controls for OBS scenes. The D mark also appears on the
+the detected fight with the largest takedown difference. Review in Cast carries the viewer's
+current playhead, including after scrubbing or jumping to an event. The Cast workspace links
+back to that time and keeps independent controls for OBS scenes. The D mark also appears on the
 match PNG and the offline scouting HTML.
 
 The setup Ready step and Welcome query the real replay archive as import counters advance.
-A review shortcut opens the first available result in Replay 2D while imports continue. Empty
+A slow archive read can finish across import polls. The first review link stays on the same
+match as more files arrive. A failed lookup offers a retry. A review shortcut opens the
+first available result in Replay 2D while imports continue. Empty
 libraries expose the folder editor and link to the public download page's replay sample.
+Once a scan is ready, its archive lookup also decides whether Finish opens the session or
+the empty-library recovery. Scan totals count files processed in this run.
 Replay review jumps to the previous or next fight, objective, or camp. A timestamp can be
 copied, or selected manually if the browser blocks clipboard access. Match detail offers a
 return link to the archive's last filter URL in the same browser tab. The active archive
 page records that URL so a route change cannot clear the remembered filters.
+Loading account settings preserves the match playhead. In shared player pickers, changing
+the name clears previous results and allows a new search immediately. Only hits for the
+current input can be selected, with mouse or keyboard.
 
 ## Routes (source of truth: `web-rs/app/src/main.rs` and `web-rs/core/src/route.rs`)
 
@@ -601,7 +611,8 @@ baseline tracks the scoped catalog labels that replace the previous generic load
 
 OBS builder activity stays in the operator interface. The branded waiting mark is an
 explicit choice for on-air use through the separate `/v2/overlay/custom?scene=waiting` browser
-source. Existing live sources keep their current output and refresh semantics.
+source. With reduced motion enabled, the draft team's turn indicator and the active pick
+or ban stay static. Existing live sources keep their current output and refresh semantics.
 
 ## Loading (bundles)
 

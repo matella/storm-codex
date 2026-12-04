@@ -402,15 +402,15 @@ fn TalentStrip2D(
     })
 }
 
+/// Match-owned playhead and one-shot seek from a deep link or a chat clock.
+#[derive(Clone, Copy)]
+pub(crate) struct ReplayClock {
+    pub position: RwSignal<f64>,
+    pub seek: RwSignal<Option<f64>>,
+}
+
 #[component]
-pub fn Replay2D(
-    #[prop(into)] id: String,
-    /// A time in seconds another part of the page asks the viewer to show (the match chat does it
-    /// when a message's clock is pressed). Taken once and cleared; `None` leaves playback alone,
-    /// which is what every other caller gets.
-    #[prop(optional)]
-    seek: Option<RwSignal<Option<f64>>>,
-) -> impl IntoView {
+pub(crate) fn Replay2D(#[prop(into)] id: String, clock: ReplayClock) -> impl IntoView {
     let model = {
         let url = format!("/api/matches/{id}/replay2d");
         fetch_reference::<Model>(move || url.clone())
@@ -428,7 +428,7 @@ pub fn Replay2D(
         None => view! { <crate::loading::LoadingBlock label=storm_web_core::i18n::t("loading.replay") shape=crate::loading::Shape::Replay /> }.into_any(),
         Some(Err(_)) => view! { <div class="empty">"replay unavailable"</div> }.into_any(),
         Some(Ok(data)) => {
-            view! { <Viewer id=id.clone() data=Arc::new(data) match_data=match_data settings=settings talents=talents dim=dim seek=seek /> }.into_any()
+            view! { <Viewer id=id.clone() data=Arc::new(data) match_data=match_data settings=settings talents=talents dim=dim clock=clock /> }.into_any()
         }
     }
     }
@@ -444,8 +444,7 @@ fn Viewer(
     settings: MatchRes,
     talents: RwSignal<HashMap<String, storm_web_core::herodetail::DimTalent>>,
     dim: RwSignal<storm_web_core::heroes::Dim>,
-    /// Forwarded from `Replay2D`: `None` when nothing on the page asks for a seek.
-    seek: Option<RwSignal<Option<f64>>>,
+    clock: ReplayClock,
 ) -> impl IntoView {
     let duration = data.meta.duration_sec;
     let map = data.meta.map_name.clone();
@@ -594,22 +593,21 @@ fn Viewer(
         )
     };
 
-    let t = RwSignal::new(0.0_f64);
+    let t = clock.position;
     let show_minions = RwSignal::new(false);
     let canvas_ref = NodeRef::<html::Canvas>::new();
     let redraw = RwSignal::new(0u32); // bumped when a portrait or the background finishes loading
     let playing = RwSignal::new(false);
     // A seek asked for elsewhere on the page: pause and show that moment. The request is cleared
     // once honoured, so the same timestamp can be pressed again and a later mount does not re-seek.
-    if let Some(seek) = seek {
-        Effect::new(move |_| {
-            if let Some(at) = seek.get() {
-                playing.set(false);
-                t.set(at.clamp(0.0, duration.max(0.0)));
-                seek.set(None);
-            }
-        });
-    }
+    let seek = clock.seek;
+    Effect::new(move |_| {
+        if let Some(at) = seek.get() {
+            playing.set(false);
+            t.set(at.clamp(0.0, duration.max(0.0)));
+            seek.set(None);
+        }
+    });
     let speed = RwSignal::new(1.0_f64);
     let clip_start = RwSignal::new(None::<f64>);
     let clip_end = RwSignal::new(None::<f64>);
@@ -686,6 +684,7 @@ fn Viewer(
             t.set(time);
         }
     };
+    let cast_href = app_href(&format!("/cast?review={id}&moment="));
     let moment_base = format!("{}{}", net::origin(), app_href(&format!("/match/{id}")));
     let moment_base = StoredValue::new(moment_base);
     let copy_state = RwSignal::new(None::<Result<(), String>>);
@@ -1058,6 +1057,7 @@ fn Viewer(
                 <button type="button" class="pill" disabled=move || recording.get() || marker(true).is_none()
                     on:click=move |_| jump(true)>{i18n::t("replay.next_event")}</button>
                 <button type="button" class="pill" on:click=copy_moment>{i18n::t("replay.copy_moment")}</button>
+                <a class="pill" href=move || format!("{cast_href}{}", t.get())>{i18n::t("nexus.cast_review")}</a>
                 <span role="status" class="muted">{move || copy_state.with(|copy| copy.as_ref().map(|copied| {
                     i18n::t(if copied.is_ok() { "replay.copied_moment" } else { "replay.copy_failed" })
                 }))}</span>

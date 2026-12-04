@@ -86,6 +86,7 @@
   --gold: #fac775;
 }
 @media (prefers-reduced-motion: reduce) {
-  .draft-overlay .tl-head .dot,
-  .draft-overlay .active::before { animation: none; }
+  .draft-overlay .tl-head .teams .dot,
+  .draft-overlay .pk.active::before,
+  .draft-overlay .bn.active::before { animation: none; }
 }

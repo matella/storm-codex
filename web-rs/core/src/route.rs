@@ -232,6 +232,19 @@ pub fn is_app_route(base: &str, pathname: &str) -> bool {
     !under("/api") && !under("/images") && page_of(path).is_none()
 }
 
+/// Startup may redirect a plain entry or a language-only link. Preserve locale overrides across reloads.
+pub fn startup_redirect(to: &str, search: &str, hash: &str) -> Option<String> {
+    if !hash.is_empty() {
+        return None;
+    }
+    let query = search.trim_start_matches('?');
+    if query.is_empty() {
+        return Some(to.to_owned());
+    }
+    let destination = [to, "?", query].concat();
+    (crate::i18n::href_without_lang(&destination).as_deref() == Some(to)).then_some(destination)
+}
+
 /// A replay clock position in a shared URL. The viewer clamps it to the available replay data.
 pub fn replay_moment(search: &str) -> Option<f64> {
     query_value(search, "moment")?

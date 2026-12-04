@@ -123,12 +123,41 @@ function gate() {
     await placeholder.waitFor({ state: 'hidden' });
     await page.getByRole('slider', { name: 'replay time' }).waitFor();
 
+    const olderSearch = gate();
+    await page.route(url => url.pathname === '/api/players/search', async route => {
+      const name = new URL(route.request().url()).searchParams.get('q');
+      if (name === 'Alice') await olderSearch.promise;
+      return route.fulfill({ json: { hits: [{ name, matched_name: name, toon: name, games: 2 }] } });
+    });
+    await page.goto(origin + '/compare');
+    const picker = page.getByRole('textbox', { name: 'Player A' });
+    await picker.fill('Alice');
+    await Promise.all([page.waitForRequest(r => r.url().includes('q=Alice')), picker.press('Enter')]);
+    await picker.fill('Bert');
+    await picker.press('Enter');
+    const bert = page.getByRole('button', { name: /Bert/ });
+    await bert.waitFor();
+    const aliceArrived = page.waitForResponse(r => r.url().includes('q=Alice'));
+    olderSearch.release();
+    await aliceArrived;
+    await page.waitForLoadState('networkidle');
+    assert.equal(await page.getByRole('button', { name: /Alice/ }).count(), 0);
+    await bert.press('Enter');
+    await page.waitForURL(url => url.searchParams.get('a') === 'Bert');
+
     await page.goto(origin + '/overlay/custom?scene=waiting');
     await page.locator('.activity-waiting .activity-mark').waitFor();
     assert.equal(await page.locator('.activity-waiting .activity-mark i').first()
       .evaluate(el => getComputedStyle(el, '::before').animationName), 'none');
     await page.goto(origin + '/widget');
     assert.equal(await page.locator('.activity-waiting').count(), 0);
+    await page.goto(origin + '/draft/overlay');
+    const team = page.locator('.draft-overlay .tl-head .teams .dot').first();
+    const slot = page.locator('.draft-overlay .pk.active, .draft-overlay .bn.active').first();
+    await team.waitFor();
+    await slot.waitFor();
+    assert.equal(await team.evaluate(el => getComputedStyle(el).animationName), 'none');
+    assert.equal(await slot.evaluate(el => getComputedStyle(el, '::before').animationName), 'none');
     assert.deepEqual(errors, []);
     console.log('Archive first load, pagination, live refresh, retry and empty state passed.');
     console.log('French match skeleton, reduced motion and opt-in OBS waiting source passed.');

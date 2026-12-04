@@ -87,6 +87,7 @@
 }
 .nexus-rail .nexus-nav-label:not(:first-child) { margin-top: 13px; }
 .nexus-content { min-width: 0; }
+.nexus-player-hit { width: 100%; text-align: start; color: inherit; font: inherit; background: transparent; border: 0; cursor: pointer; }
 .nexus-content .ds-shell { max-width: 1360px; padding: 5px clamp(16px, 3vw, 42px) 54px; }
 .nexus-content .ds-page { padding-inline: 0; min-width: 0; }
 .nexus-content .ds-cover { border-radius: 9px; padding: clamp(15px, 3vw, 28px); background: var(--panel); }

@@ -16,7 +16,7 @@ use storm_web_core::{
 use crate::{
     layout::LiveBus,
     standalone::{rescan, use_standalone, use_status_poll, FolderEditor, CSS},
-    ui::{fetch, use_operator, FolderIdentities, Link},
+    ui::{use_operator, FolderIdentities, Link},
 };
 
 const PAGE_CSS: &str = r#"
@@ -153,57 +153,92 @@ pub(crate) fn Identity() -> impl IntoView {
     }
 }
 
-/// Database results drive the link, so rejected files never make an empty library look ready.
-#[component]
-pub(super) fn FirstReplay(#[prop(optional)] on_review: Option<Callback<()>>) -> impl IntoView {
+#[derive(Clone)]
+pub(crate) enum ReplayLookup {
+    Found(i64, Option<String>),
+    Empty,
+    Failed,
+}
+
+pub(super) fn use_first_replay() -> Action<(), ReplayLookup> {
     let status = use_standalone().status;
     let imported = Memo::new(move |_| status.with(|s| s.as_ref().map(|s| s.done)));
     let bus = expect_context::<LiveBus>();
-    let latest = fetch::<Vec<MatchSummary>>(move || {
-        imported.track();
-        bus.matches.track();
-        "/api/matches?limit=1".to_owned()
+    let lookup = Action::new_local(|_: &()| async {
+        match net::get_json::<Vec<MatchSummary>>("/api/matches?limit=1").await {
+            Ok(items) => items
+                .into_iter()
+                .find(|item| item.id > 0)
+                .map_or(ReplayLookup::Empty, |item| {
+                    ReplayLookup::Found(item.id, item.map)
+                }),
+            Err(_) => ReplayLookup::Failed,
+        }
     });
-    let replay = RwSignal::new(None::<(i64, Option<String>)>);
-    let loaded = RwSignal::new(false);
+    let result = lookup.value();
+    let pending = lookup.pending();
+    let last_request = StoredValue::new(None);
+    // Finish the current read before checking for newer imports. Once a match is visible,
+    // keep the link steady even when other files finish indexing.
+    Effect::new(move |_| {
+        let Some(done) = imported.get() else { return };
+        let generation = (done, bus.matches.get());
+        if !pending.get()
+            && !result.with(|r| matches!(r, Some(ReplayLookup::Found(..))))
+            && last_request.get_value() != Some(generation)
+        {
+            last_request.set_value(Some(generation));
+            lookup.dispatch_local(());
+        }
+    });
+    lookup
+}
+
+/// Setup and Welcome share the same archive answer for their link, destination and folder recovery.
+#[component]
+pub(super) fn FirstReplay(
+    lookup: Action<(), ReplayLookup>,
+    #[prop(optional)] on_review: Option<Callback<()>>,
+) -> impl IntoView {
+    let status = use_standalone().status;
+    let result = lookup.value();
+    let pending = lookup.pending();
     let empty = move || {
-        loaded.get()
-            && replay.with(Option::is_none)
+        result.with(|r| matches!(r, Some(ReplayLookup::Empty)))
             && status.with(|s| {
                 s.as_ref()
                     .is_some_and(|s| matches!(s.phase, Phase::Ready | Phase::NoFolders))
             })
     };
-    Effect::new(move |_| {
-        if let Some(Ok(items)) = latest.get() {
-            loaded.set(true);
-            replay.set(
-                items
-                    .into_iter()
-                    .find(|item| item.id > 0)
-                    .map(|item| (item.id, item.map)),
-            );
-        }
-    });
+    let failed = move || result.with(|r| matches!(r, Some(ReplayLookup::Failed)));
     view! {
         <div class="ds-panel nexus-first-replay">
             <div>
                 <strong>{i18n::t("first_replay.title")}</strong>
-                <p>{move || replay.with(|r| r.as_ref().and_then(|(_, map)| map.clone()))
-                    .unwrap_or_else(|| i18n::t(if empty() { "first_replay.empty" } else { "first_replay.sample_hint" }))}</p>
+                <p>{move || match result.get() {
+                    Some(ReplayLookup::Found(_, Some(map))) => map,
+                    Some(ReplayLookup::Failed) => i18n::t("first_replay.unavailable"),
+                    _ if empty() => i18n::t("first_replay.empty"),
+                    _ => i18n::t("first_replay.sample_hint"),
+                }}</p>
             </div>
-            {move || replay.get().map(|(id, _)| view! {
+            {move || if let Some(ReplayLookup::Found(id, _)) = result.get() { view! {
                 <Link to=format!("/match/{id}?moment=0") class="ds-btn primary"
                     on:click=move |_| { if let Some(review) = on_review { review.run(()); } }>
                     {i18n::t("first_replay.review")}
                 </Link>
-            }.into_any()).unwrap_or_else(|| view! {
+            }.into_any() } else { view! {
                 <Link to="/matches" class="ds-btn">
                     {i18n::t("nav.matches")}
                 </Link>
-            }.into_any())}
+            }.into_any() }}
             <Show when=empty>
                 <Link to="/setup?step=folders" class="ds-btn">{i18n::t("first_replay.choose_folder")}</Link>
+            </Show>
+            <Show when=failed>
+                <button type="button" class="ds-btn" disabled=move || pending.get() on:click=move |_| { lookup.dispatch_local(()); }>
+                    {i18n::t("first_replay.retry")}
+                </button>
             </Show>
             <a class="ds-btn" target="_blank" rel="noreferrer" href="https://matella.github.io/storm-codex/#replay-preview">
                 {i18n::t("first_replay.sample")}
@@ -216,11 +251,15 @@ pub(super) fn FirstReplay(#[prop(optional)] on_review: Option<Callback<()>>) -> 
 pub fn Welcome() -> impl IntoView {
     let ctx = use_standalone();
     use_status_poll(ctx);
+    let lookup = use_first_replay();
+    let result = lookup.value();
     // the folder editor stays mounted while the status refreshes every second (keeps the typed path)
     let needs_folder = Memo::new(move |_| {
         ctx.status.with(|s| {
             s.as_ref().is_some_and(|s| {
-                s.phase == Phase::NoFolders || (s.phase == Phase::Ready && s.total == 0)
+                s.phase == Phase::NoFolders
+                    || (s.phase == Phase::Ready
+                        && result.with(|r| matches!(r, Some(ReplayLookup::Empty))))
             })
         })
     });
@@ -241,7 +280,7 @@ pub fn Welcome() -> impl IntoView {
                     <div class="sa-none">"The import screen is only available in the Storm Codex desktop app."</div>
                 </Show>
                 <Show when=move || present.get()>
-                    <FirstReplay />
+                    <FirstReplay lookup=lookup />
                     <Body />
                     <Identity />
                 </Show>

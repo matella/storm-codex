@@ -11,7 +11,7 @@ use std::sync::{
 use leptos::{prelude::*, task::spawn_local, wasm_bindgen::JsCast};
 use storm_web_core::{
     net,
-    route::app_href,
+    route::{app_href, app_path, startup_redirect},
     standalone::{
         autostart_args, autostart_error, backup_outcome, check_now_message, error_message,
         extras_with, extras_without, human_bytes, parse_autostart, parse_update_status, poll_ms,
@@ -49,18 +49,25 @@ pub fn provide_standalone() -> Standalone {
     };
     provide_context(ctx);
     let nav = leptos_router::hooks::use_navigate();
+    let location = leptos_router::hooks::use_location();
     spawn_local(async move {
         let status = net::fetch_standalone_status().await.ok().flatten();
         if let Some(s) = &status {
             if net::session_get(WELCOME_DECIDED_KEY).is_none() {
                 // one decision per session: redirected now, or ready -> never redirected again
                 net::session_set(WELCOME_DECIDED_KEY, "1");
-                let here = net::pathname();
+                let here = location.pathname.get_untracked();
                 if redirects_to_welcome(s.phase)
-                    && matches!(storm_web_core::route::app_path(&here), "/")
+                    && app_path(&here) == "/"
                     && !crate::layout::first_run_pending()
                 {
-                    nav("/welcome", Default::default());
+                    if let Some(destination) = startup_redirect(
+                        "/welcome",
+                        &location.search.get_untracked(),
+                        &location.hash.get_untracked(),
+                    ) {
+                        nav(&destination, Default::default());
+                    }
                 }
             }
         }
@@ -536,6 +543,12 @@ pub fn UpdateBanner() -> impl IntoView {
                 if let Ok(v) = invoke("update_status").await {
                     if poll_epoch.get_untracked() == epoch {
                         let next = parse_update_status(&v);
+                        if update.with_untracked(|current| {
+                            current.state != next.state || current.version != next.version
+                        }) {
+                            failure.set(None);
+                            check_message.set(None);
+                        }
                         if update.with_untracked(|current| current != &next) {
                             update.set(next);
                         }

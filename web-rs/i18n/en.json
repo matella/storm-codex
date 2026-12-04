@@ -1,5 +1,8 @@
 {
   "first_replay.empty": "No replays are available yet. Choose a folder or open a sample.",
+  "first_replay.unavailable": "The replay archive could not be loaded.",
+  "first_replay.retry": "Retry replay lookup",
+  "search.players_failed": "The player search failed. Try again.",
   "first_replay.choose_folder": "Choose a replay folder",
   "replay.moment_url": "Replay timestamp link",
   "update.check": "Check for updates",

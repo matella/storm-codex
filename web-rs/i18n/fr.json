@@ -1,5 +1,8 @@
 {
   "first_replay.empty": "Aucun replay disponible pour le moment. Choisis un dossier ou ouvre un exemple.",
+  "first_replay.unavailable": "Impossible de charger les archives de replays.",
+  "first_replay.retry": "Réessayer de charger les replays",
+  "search.players_failed": "La recherche de joueurs a échoué. Réessaie.",
   "first_replay.choose_folder": "Choisir un dossier de replays",
   "replay.moment_url": "Lien vers le moment du replay",
   "update.check": "Rechercher des mises à jour",

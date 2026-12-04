@@ -133,7 +133,9 @@ setting: Pages source **GitHub Actions** (no `gh-pages` branch).
   installer is never copied to Pages), with version, date, size and release-notes link. Otherwise it says no
   stable installer is published and shows no button. An invalid selected release or API error
   fails the live build before deployment. It checks the selected manifest's version, exact
-  installer URL, and signature against the release artifacts before publishing a copy at
+  installer URL, and signature against the release artifacts, including any NSIS-specific
+  target that Windows would prefer. The tag must use canonical version numbers and the
+  signature must contain both complete minisign packets before Pages publishes a copy at
   `desktop/latest.json`. The installer bytes still come from GitHub Releases.
 - **Updates, no manual edit**: `pages.yml` runs on site changes pushed to `main`, after every successful
   `release-desktop` run (`workflow_run`: the release is created with `GITHUB_TOKEN`, which emits no `release`
@@ -427,6 +429,8 @@ fresh migrated cluster → import.
   code); it does **not** apply to a `WebviewUrl::External` page, so the app page on
   `http://127.0.0.1:<port>` is governed by the server's own headers, and protected here by the
   navigation guard and the command-only capability.
+- The update banner clears an earlier attempt's error when the shell changes phase or version.
+  A failed install remains visible while the same version is still ready.
 - **Updater (`updater.rs`, `tauri-plugin-updater`).** State machine `none → downloading → verifying →
   ready(version)` behind the `UpdateSource` trait (fakes in tests). The first check runs once the
   main window is up, then every 6 h on an `updater` thread: `check()`; an announced update is

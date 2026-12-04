@@ -97,6 +97,7 @@ class BuildPagesTest(unittest.TestCase):
             release(tag_name="v5.1.0"),
             release(tag_name="desktop-v0.1.99", prerelease=True),
             release(tag_name="desktop-v0.1.9"),
+            release(tag_name="desktop-v0.09.99"),
         ], '<https://api.github.com/example?page=2>; rel="next"')
         second = response([release(tag_name="desktop-v0.1.12"), release(tag_name="desktop-v0.1.22", draft=True)])
         with mock.patch.object(bp.urllib.request, "urlopen", side_effect=[first, second]) as api:
@@ -105,7 +106,10 @@ class BuildPagesTest(unittest.TestCase):
             self.assertTrue(api.call_args.args[0].full_url.endswith("page=2"))
 
     def test_manifest_matches_published_signature_and_installer(self):
-        signature = base64.b64encode(b"untrusted comment: fixture signature").decode()
+        signature = base64.b64encode(b"\n".join([
+            b"untrusted comment: fixture", base64.b64encode(b"ED" + bytes(72)),
+            b"trusted comment: fixture", base64.b64encode(bytes(64)),
+        ])).decode()
         manifest = {"version": "0.1.2", "platforms": {"windows-x86_64": {"signature": signature, "url": URL}}}
         stable, _ = bp.select_stable(release())
         with mock.patch.object(bp, "read_asset", side_effect=[signature.encode(), json.dumps(manifest).encode()]):
@@ -114,6 +118,17 @@ class BuildPagesTest(unittest.TestCase):
             bp.validate_manifest({**manifest, "version": "0.1.1"}, stable, signature)
         with self.assertRaises(bp.BuildError):
             bp.validate_manifest(manifest, stable, "wrong")
+        platform = manifest["platforms"]["windows-x86_64"]
+        for field, wrong in (("url", URL + ".old"), ("signature", "stale")):
+            with self.subTest(field=field), self.assertRaises(bp.BuildError):
+                bp.validate_manifest({**manifest, "platforms": {
+                    "windows-x86_64": platform, "windows-x86_64-nsis": {**platform, field: wrong},
+                }}, stable, signature)
+        incomplete = base64.b64encode(b"untrusted comment: header only").decode()
+        with self.assertRaises(bp.BuildError):
+            bp.validate_manifest({**manifest, "platforms": {"windows-x86_64": {
+                **platform, "signature": incomplete,
+            }}}, stable, incomplete)
         with tempfile.TemporaryDirectory() as d:
             bp.build(REPO, Path(d), release(), manifest)
             self.assertEqual(json.loads((Path(d) / "desktop" / "latest.json").read_text()), manifest)

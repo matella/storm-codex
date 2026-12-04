@@ -710,13 +710,15 @@ pub fn MatchDetail() -> impl IntoView {
     let adv = RwSignal::new(false);
     let search = use_location().search;
     let replay = RwSignal::new(replay_moment(&search.get_untracked()).is_some());
-    let seek = RwSignal::new(replay_moment(&search.get_untracked()));
-    let selected_moment = RwSignal::new(seek.get_untracked());
+    let clock = crate::replay::ReplayClock {
+        position: RwSignal::new(0.0),
+        seek: RwSignal::new(replay_moment(&search.get_untracked())),
+    };
     Effect::new(move |_| {
         params.track();
         let moment = replay_moment(&search.get());
-        selected_moment.set(moment);
-        seek.set(moment);
+        clock.position.set(0.0);
+        clock.seek.set(moment);
         replay.set(moment.is_some());
     });
     let operator = use_operator();
@@ -747,10 +749,10 @@ pub fn MatchDetail() -> impl IntoView {
                 my_team: me.and_then(|p| get(p, "team").as_f64()).map(|t| t as i64),
                 players,
             });
-            header_and_tabs(ctx, adv, replay, (seek, selected_moment), talents, attrs).into_any()
+            header_and_tabs(ctx, adv, replay, clock, talents, attrs).into_any()
         }
         Some(_) => view! {
-            <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">"Match not found. "<Link to="/matches">"Back to matches"</Link></div></div>
+            <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">"Match not found. "<Link to=super::matches::archive_return_path()>{storm_web_core::i18n::t("archive.return")}</Link></div></div>
         }.into_any(),
     }
     }
@@ -760,7 +762,7 @@ fn header_and_tabs(
     ctx: Arc<Ctx>,
     adv: RwSignal<bool>,
     replay: RwSignal<bool>,
-    moment: (RwSignal<Option<f64>>, RwSignal<Option<f64>>),
+    clock: crate::replay::ReplayClock,
     talents: RwSignal<HashMap<String, DimTalent>>,
     attrs: LocalResource<Result<HashMap<String, String>, String>>,
 ) -> impl IntoView {
@@ -806,11 +808,8 @@ fn header_and_tabs(
     let card_ctx = ctx.clone();
     // A moment of the game the page asks the viewer to show. Set by a chat message's clock, which
     // also brings the Replay 2D tab forward.
-    let match_id = ctx.id;
-    let (seek, selected_moment) = moment;
     let goto = Callback::new(move |at: f64| {
-        selected_moment.set(Some(at));
-        seek.set(Some(at));
+        clock.seek.set(Some(at));
         replay.set(true);
     });
     view! {
@@ -835,17 +834,12 @@ fn header_and_tabs(
                 </Link>
                 <button type="button" class=move || pill(!replay.get()) on:click=move |_| replay.set(false)>"Score"</button>
                 <button type="button" class=move || pill(replay.get()) on:click=move |_| replay.set(true)>"Replay 2D"</button>
-                {move || selected_moment.get().filter(|_| replay.get()).map(|time| view! {
-                    <Link class="ds-pill" to=format!("/cast?review={match_id}&moment={time}")>
-                        {storm_web_core::i18n::t("nexus.cast_review")}
-                    </Link>
-                })}
                 <SaveCard ctx=card_ctx />
                 <a class="ds-pill" href=raw_href target="_blank" rel="noreferrer">"raw dump ›"</a>
             </div>
 
             {move || if replay.get() {
-                view! { <div style="margin-top: 16px"><crate::replay::Replay2D id=ctx.id.to_string() seek=seek /></div> }.into_any()
+                view! { <div style="margin-top: 16px"><crate::replay::Replay2D id=ctx.id.to_string() clock=clock /></div> }.into_any()
             } else {
                 score_tab(tab_ctx.clone(), adv, talents, attrs, goto).into_any()
             }}

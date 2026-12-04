@@ -7,7 +7,10 @@ use storm_web_core::{
     i18n::{self, ChipNotice, Locale, SwitchOutcome},
     live::{effects, reopen_effects, Effects},
     net,
-    route::{app_base, app_href, app_path, is_app_route, page_title, rail_active, NavEntry, NAV},
+    route::{
+        app_base, app_href, app_path, is_app_route, page_title, rail_active, startup_redirect,
+        NavEntry, NAV,
+    },
     whatsnew::{entries_since, APP_VERSION},
 };
 
@@ -263,12 +266,9 @@ pub fn Layout() -> impl IntoView {
         {
             return;
         }
-        let search = loc.search.get();
-        if search.is_empty()
-            || i18n::href_without_lang(&format!("/{search}")).as_deref() == Some("/")
-        {
+        if let Some(destination) = startup_redirect("/setup", &loc.search.get(), &loc.hash.get()) {
             setup_navigate(
-                "/setup",
+                &destination,
                 leptos_router::NavigateOptions {
                     replace: true,
                     ..Default::default()

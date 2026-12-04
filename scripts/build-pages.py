@@ -30,7 +30,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SITE_DIR = ROOT / "site"
 ICON = ROOT / "desktop" / "icons" / "128x128.png"
 BATTLEGROUND = ROOT / "assets" / "minimaps" / "dragon-shire.jpg"
-TAG_RE = re.compile(r"^desktop-v(\d+\.\d+\.\d+)$")
+VERSION_PART = r"(?:0|[1-9][0-9]*)"
+TAG_RE = re.compile(rf"desktop-v({VERSION_PART}\.{VERSION_PART}\.{VERSION_PART})")
 API_TIMEOUT_S = 30
 
 
@@ -94,15 +95,26 @@ def read_asset(url: str, cap: int) -> bytes:
 
 
 def validate_manifest(manifest: dict, stable: Stable, signature: str) -> None:
-    platform = manifest.get("platforms", {}).get("windows-x86_64", {})
-    if manifest.get("version") != stable.version or platform.get("url") != stable.url:
-        raise BuildError("updater manifest does not match the installer version and URL")
+    if manifest.get("version") != stable.version:
+        raise BuildError("updater manifest does not match the installer version")
+    platforms = manifest.get("platforms")
+    if not isinstance(platforms, dict) or "windows-x86_64" not in platforms:
+        raise BuildError("updater manifest is missing the Windows installer")
+    # Tauri's NSIS client prefers the installer-specific entry when both are present.
+    for target in ("windows-x86_64", "windows-x86_64-nsis"):
+        if target in platforms:
+            platform = platforms[target]
+            if not isinstance(platform, dict) or platform.get("url") != stable.url or platform.get("signature") != signature:
+                raise BuildError(f"updater target {target} does not match the published installer and signature")
     try:
-        signed_text = base64.b64decode(signature, validate=True)
+        header, payload, comment, seal = base64.b64decode(signature, validate=True).splitlines()
+        packet = base64.b64decode(payload, validate=True)
+        global_signature = base64.b64decode(seal, validate=True)
     except ValueError as error:
         raise BuildError("installer signature is malformed") from error
-    if not signed_text.startswith(b"untrusted comment:") or platform.get("signature") != signature:
-        raise BuildError("updater manifest does not match the published installer signature")
+    if (not header.startswith(b"untrusted comment: ") or not comment.startswith(b"trusted comment: ")
+            or len(packet) != 74 or packet[:2] not in (b"ED", b"Ed") or len(global_signature) != 64):
+        raise BuildError("installer signature is malformed")
 
 
 def fetch_manifest(repo: str, release: dict, stable: Stable) -> dict:
@@ -128,7 +140,7 @@ def select_stable(release: dict | None) -> tuple[Stable | None, str]:
         return None, "no published release"
     if release.get("draft") or release.get("prerelease"):
         return None, "latest release is a draft or prerelease"
-    m = TAG_RE.match(str(release.get("tag_name", "")))
+    m = TAG_RE.fullmatch(str(release.get("tag_name", "")))
     if not m:
         return None, f"latest release tag {release.get('tag_name')!r} is not desktop-vX.Y.Z"
     version = m.group(1)

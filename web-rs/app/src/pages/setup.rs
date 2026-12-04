@@ -9,6 +9,7 @@ use storm_web_core::{
     whatsnew::APP_VERSION,
 };
 
+use super::welcome::{use_first_replay, FirstReplay, ReplayLookup};
 use crate::{
     layout::{first_run_pending, ONBOARDING_KEY, WHATSNEW_KEY},
     loading::ActivityMark,
@@ -55,9 +56,11 @@ impl Step {
 pub fn Setup() -> impl IntoView {
     let standalone = use_standalone();
     use_status_poll(standalone);
-    let desktop = move || standalone.status.with(Option::is_some);
+    let lookup = use_first_replay();
+    let first_match = lookup.value();
+    let desktop = Memo::new(move |_| standalone.status.with(Option::is_some));
     let steps = move || {
-        if desktop() {
+        if desktop.get() {
             &[
                 Step::Language,
                 Step::Accounts,
@@ -102,7 +105,10 @@ pub fn Setup() -> impl IntoView {
         complete();
         let destination = if standalone.status.with(|status| {
             status.as_ref().is_some_and(|s| {
-                redirects_to_welcome(s.phase) || (s.phase == Phase::Ready && s.total == 0)
+                redirects_to_welcome(s.phase)
+                    || (s.phase == Phase::Ready
+                        && !first_match
+                            .with_untracked(|r| matches!(r, Some(ReplayLookup::Found(..)))))
             })
         }) {
             "/welcome"
@@ -146,9 +152,9 @@ pub fn Setup() -> impl IntoView {
                         </section> }.into_any(),
                         Step::Ready => view! { <section class="nexus-setup-panel">
                             <h2>{i18n::t("setup.ready")}</h2>
-                            <p>{if desktop() { i18n::t("setup.ready_desktop") } else { i18n::t("setup.ready_web") }}</p>
-                            {desktop().then(|| view! { <crate::pages::welcome::FirstReplay on_review=Callback::new(move |_| complete()) /> })}
-                            {(!desktop()).then(|| view! {
+                            <p>{if desktop.get() { i18n::t("setup.ready_desktop") } else { i18n::t("setup.ready_web") }}</p>
+                            {desktop.get().then(|| view! { <FirstReplay lookup=lookup on_review=Callback::new(move |_| complete()) /> })}
+                            {(!desktop.get()).then(|| view! {
                                 <Link to="/admin" class="ds-btn">{i18n::t("setup.open_settings")}</Link>
                             })}
                         </section> }.into_any(),
