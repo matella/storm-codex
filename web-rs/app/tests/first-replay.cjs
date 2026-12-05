@@ -131,6 +131,10 @@ assert.ok(origin, 'Usage: node first-replay.cjs ORIGIN');
     assert.ok(polls > 1);
     assert.equal(reads, 1, 'one in-flight archive lookup should survive import progress updates');
     await page.unroute(newest);
+    await page.unroute('**/api/standalone/status');
+    await page.route('**/api/standalone/status', route => route.fulfill({ json: {
+      phase: 'ready', done: 1, total: 1, dataDir: 'C:\\Storm Codex',
+    } }));
     let unavailable = true;
     await page.route(newest, route => unavailable ? route.fulfill({ status: 503 }) :
       route.fulfill({ json: replays.filter(r => r.id === id) }));

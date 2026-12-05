@@ -316,7 +316,9 @@ path with spaces and accents, stale pid, hard-kill recovery, foreign Postgres PI
 signalled, password required and reused, wrong password fails fast, data-only dump, staged
 import (same, older and newer version, schema objects refused, what the import role cannot do,
 large object refused):
-`$env:PG_BIN_DIR = "$PWD\target\postgres\bin"; cargo test -p storm-codex-supervisor --test postgres_it -- --include-ignored`.
+`$env:PG_BIN_DIR = "$PWD\target\postgres\bin"; cargo test -p storm-codex-supervisor --test postgres_it -- --include-ignored --test-threads=1`.
+Windows CI runs the supervisor tests serially so each fresh cluster can use the runner's disk
+for `initdb` within the same 60-second deadline as the desktop application.
 CI runs them in the `desktop` job (see CI above).
 The import tests play the server's `migrate` with psql over `crates/storm-codex-server/migrations`
 (same ledger table, deterministic checksums).

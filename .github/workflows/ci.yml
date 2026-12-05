@@ -119,7 +119,8 @@ jobs:
         env:
           PG_BIN_DIR: ${{ runner.temp }}\postgres\bin
       - name: tests (supervisor, real Postgres included)
-        run: cargo test -p storm-codex-supervisor -- --include-ignored
+        # Concurrent initdb processes can exceed the real startup deadline on the hosted Windows disk.
+        run: cargo test -p storm-codex-supervisor -- --include-ignored --test-threads=1
         env:
           PG_BIN_DIR: ${{ runner.temp }}\postgres\bin
   audit:

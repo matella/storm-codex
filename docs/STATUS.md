@@ -82,6 +82,8 @@ scan, language-only entry links, and late identity settings during replay playba
 handoff now uses the visible playhead. Player searches ignore obsolete replies, the draft
 overlay honours reduced motion, and the updater clears errors superseded by a new phase.
 Pages checks the NSIS-specific entry and the structure of both minisign signature packets.
+Windows CI runs the real-Postgres supervisor tests serially after two concurrent initialisations
+exceeded the production deadline on a hosted runner.
 
 ## Dependency refresh and Windows Postgres recovery (2026-12-03)
 
