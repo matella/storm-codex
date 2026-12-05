@@ -1,1 +1,14 @@
-["en","fr"]
+[
+  {"code": "en", "tier": "reference", "plurals": ["one", "other"]},
+  {"code": "fr", "tier": "maintained", "plurals": ["one", "other"]},
+  {"code": "de", "tier": "best-effort", "plurals": ["one", "other"]},
+  {"code": "es", "tier": "best-effort", "plurals": ["one", "other"]},
+  {"code": "es-MX", "tier": "best-effort", "plurals": ["one", "other"]},
+  {"code": "it", "tier": "best-effort", "plurals": ["one", "other"]},
+  {"code": "pl", "tier": "best-effort", "plurals": ["one", "few", "many"]},
+  {"code": "pt-BR", "tier": "best-effort", "plurals": ["one", "other"]},
+  {"code": "ru", "tier": "best-effort", "plurals": ["one", "few", "many"]},
+  {"code": "ko", "tier": "best-effort", "plurals": ["other"]},
+  {"code": "zh-Hans", "tier": "best-effort", "plurals": ["other"]},
+  {"code": "zh-Hant", "tier": "best-effort", "plurals": ["other"]}
+]

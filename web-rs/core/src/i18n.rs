@@ -15,6 +15,16 @@ use std::sync::OnceLock;
 pub enum Locale {
     En,
     Fr,
+    De,
+    Es,
+    EsMx,
+    It,
+    Pl,
+    PtBr,
+    Ru,
+    Ko,
+    ZhHans,
+    ZhHant,
     /// Pseudo-English for manual layout checks (`scripts/gen-pseudo-locale.py`). The variant does not exist in a
     /// release build, so release code cannot name it, resolve `?lang=qps` to it or offer it in the chip.
     #[cfg(debug_assertions)]
@@ -22,7 +32,20 @@ pub enum Locale {
 }
 
 /// The locales a release build ships.
-pub const RELEASE_LOCALES: &[Locale] = &[Locale::En, Locale::Fr];
+pub const RELEASE_LOCALES: &[Locale] = &[
+    Locale::En,
+    Locale::Fr,
+    Locale::De,
+    Locale::Es,
+    Locale::EsMx,
+    Locale::It,
+    Locale::Pl,
+    Locale::PtBr,
+    Locale::Ru,
+    Locale::Ko,
+    Locale::ZhHans,
+    Locale::ZhHant,
+];
 
 impl Locale {
     /// Short code, also the catalog file stem (`"en"`, `"fr"`).
@@ -30,6 +53,16 @@ impl Locale {
         match self {
             Locale::En => "en",
             Locale::Fr => "fr",
+            Locale::De => "de",
+            Locale::Es => "es",
+            Locale::EsMx => "es-MX",
+            Locale::It => "it",
+            Locale::Pl => "pl",
+            Locale::PtBr => "pt-BR",
+            Locale::Ru => "ru",
+            Locale::Ko => "ko",
+            Locale::ZhHans => "zh-Hans",
+            Locale::ZhHant => "zh-Hant",
             #[cfg(debug_assertions)]
             Locale::Qps => "qps",
         }
@@ -40,6 +73,16 @@ impl Locale {
         match self {
             Locale::En => "en-GB",
             Locale::Fr => "fr-FR",
+            Locale::De => "de-DE",
+            Locale::Es => "es-ES",
+            Locale::EsMx => "es-MX",
+            Locale::It => "it-IT",
+            Locale::Pl => "pl-PL",
+            Locale::PtBr => "pt-BR",
+            Locale::Ru => "ru-RU",
+            Locale::Ko => "ko-KR",
+            Locale::ZhHans => "zh-CN",
+            Locale::ZhHant => "zh-TW",
             // Pseudo-English: a real tag keeps number and date formatting sane.
             #[cfg(debug_assertions)]
             Locale::Qps => "en-GB",
@@ -163,7 +206,7 @@ impl Key {
 
 /// Marks a catalog key held in a `const` table (the catalog is resolved at runtime, so a const cannot hold a
 /// translation). The i18n lint recognises `t_key("..")` like `t("..")`: the literal is not reported as prose
-/// and is checked against both catalogs.
+/// and has its key checked against the English catalog (`en.json`).
 pub const fn t_key(key: &'static str) -> Key {
     Key(key)
 }
@@ -204,9 +247,13 @@ pub fn locale_name(locale: Locale) -> String {
 /// Like [`t`], then replaces each `{name}` with the matching argument's value. Unmatched placeholders
 /// stay as written; values are copied verbatim and never rescanned for further placeholders.
 pub fn t_args(key: &str, args: &[(&str, &str)]) -> String {
-    let template = t(key);
+    substitute(&t(key), args)
+}
+
+/// Replaces each `{name}` in `template` with the matching argument; see [`t_args`].
+fn substitute(template: &str, args: &[(&str, &str)]) -> String {
     let mut out = String::with_capacity(template.len());
-    let mut rest = template.as_str();
+    let mut rest = template;
     while let Some(open) = rest.find('{') {
         out.push_str(&rest[..open]);
         let after = &rest[open + 1..];
@@ -231,19 +278,73 @@ pub fn t_args(key: &str, args: &[(&str, &str)]) -> String {
     out
 }
 
-/// CLDR plural category for `n`: `"one"` or `"other"`. French treats 0 as singular, English does not.
+/// CLDR plural category of `n` in `locale`: `"one"`, `"few"`, `"many"` or `"other"` (`zero` and `two` are
+/// not used by any shipped locale). Rules apply to `n.unsigned_abs()`. French and Brazilian Portuguese put 0
+/// in `one`, English does not; Polish and Russian have `few` and `many` and no `other`; Korean and Chinese
+/// have only `other`. Each locale's category set is declared in `i18n/manifest.json`, and a test pins them.
 pub fn plural(n: i64, locale: Locale) -> &'static str {
-    let one = match locale {
-        Locale::En => n == 1,
-        Locale::Fr => n == 0 || n == 1,
+    let n = n.unsigned_abs();
+    let few = (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100));
+    match locale {
+        Locale::En | Locale::De | Locale::Es | Locale::EsMx | Locale::It => {
+            if n == 1 {
+                "one"
+            } else {
+                "other"
+            }
+        }
         #[cfg(debug_assertions)]
-        Locale::Qps => n == 1,
-    };
-    if one {
-        "one"
-    } else {
-        "other"
+        Locale::Qps => {
+            if n == 1 {
+                "one"
+            } else {
+                "other"
+            }
+        }
+        Locale::Fr | Locale::PtBr => {
+            if n <= 1 {
+                "one"
+            } else {
+                "other"
+            }
+        }
+        Locale::Pl => {
+            if n == 1 {
+                "one"
+            } else if few {
+                "few"
+            } else {
+                "many"
+            }
+        }
+        Locale::Ru => {
+            if n % 10 == 1 && n % 100 != 11 {
+                "one"
+            } else if few {
+                "few"
+            } else {
+                "many"
+            }
+        }
+        Locale::Ko | Locale::ZhHans | Locale::ZhHant => "other",
     }
+}
+
+/// Plural lookup for a count: `"{base}.{category}"` in the active catalog, then the English text of
+/// `"{base}.{category in English}"`, with `args` substituted as in [`t_args`]. The fallback uses English's
+/// own category, never the active locale's: English has no `few` or `many`, so a Polish count whose
+/// catalog lacks `matches.few` shows English's `matches.other`, not the bare key.
+pub fn t_plural(base: &str, n: i64, args: &[(&str, &str)]) -> String {
+    let key = format!("{base}.{}", plural(n, active()));
+    let template = ACTIVE
+        .with(|a| {
+            a.borrow()
+                .catalog
+                .as_ref()
+                .and_then(|c| c.get(&key).map(str::to_string))
+        })
+        .unwrap_or_else(|| english(&format!("{base}.{}", plural(n, Locale::En))).to_string());
+    substitute(&template, args)
 }
 
 /// Name shared by the `localStorage` key holding the chosen locale code and the `?lang=` query parameter.
@@ -372,7 +473,21 @@ pub fn href_without_lang(href: &str) -> Option<String> {
 /// `manifest.json` describes a release and stays bound to `RELEASE_LOCALES`, not to this.
 #[cfg(debug_assertions)]
 pub fn shipped() -> &'static [Locale] {
-    const DEBUG_LOCALES: &[Locale] = &[Locale::En, Locale::Fr, Locale::Qps];
+    const DEBUG_LOCALES: &[Locale] = &[
+        Locale::En,
+        Locale::Fr,
+        Locale::De,
+        Locale::Es,
+        Locale::EsMx,
+        Locale::It,
+        Locale::Pl,
+        Locale::PtBr,
+        Locale::Ru,
+        Locale::Ko,
+        Locale::ZhHans,
+        Locale::ZhHant,
+        Locale::Qps,
+    ];
     DEBUG_LOCALES
 }
 
@@ -656,6 +771,92 @@ mod tests {
     }
 
     #[test]
+    fn plural_matches_cldr_for_integers() {
+        const NS: [i64; 13] = [0, 1, 2, 5, 11, 12, 21, 22, 25, 101, 102, 111, 112];
+        let pl = "many one few many many many many few many many few many many";
+        let ru = "many one few many many many one few many one few many many";
+        let fr = "one one other other other other other other other other other other other";
+        let en = "other one other other other other other other other other other other other";
+        let ko = "other other other other other other other other other other other other other";
+        let table = [
+            (Locale::En, en),
+            (Locale::Fr, fr),
+            (Locale::De, en),
+            (Locale::Es, en),
+            (Locale::EsMx, en),
+            (Locale::It, en),
+            (Locale::Pl, pl),
+            (Locale::PtBr, fr),
+            (Locale::Ru, ru),
+            (Locale::Ko, ko),
+            (Locale::ZhHans, ko),
+            (Locale::ZhHant, ko),
+        ];
+        for (l, want) in table {
+            let got: Vec<&str> = NS.iter().map(|n| plural(*n, l)).collect();
+            assert_eq!(got.join(" "), want, "{}", l.code());
+        }
+    }
+
+    #[test]
+    fn plural_ignores_the_sign() {
+        assert_eq!(plural(-1, Locale::En), "one");
+        assert_eq!(plural(-22, Locale::Pl), "few");
+        assert_eq!(plural(i64::MIN, Locale::Ru), "many");
+    }
+
+    #[test]
+    fn plural_categories_match_the_manifest() {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            code: String,
+            plurals: Vec<String>,
+        }
+        let m: Vec<Row> = serde_json::from_str(include_str!("../../i18n/manifest.json")).unwrap();
+        for r in &m {
+            let l = *RELEASE_LOCALES
+                .iter()
+                .find(|l| l.code() == r.code)
+                .expect("manifest code is a release locale");
+            let got: std::collections::BTreeSet<&str> = (0..=200).map(|n| plural(n, l)).collect();
+            let want: std::collections::BTreeSet<&str> =
+                r.plurals.iter().map(String::as_str).collect();
+            assert_eq!(got, want, "{}", r.code);
+        }
+    }
+
+    fn pl_catalog(json: &str) {
+        set_active(Locale::Pl, Some(Catalog::from_json(json).unwrap()));
+    }
+
+    #[test]
+    fn t_plural_falls_back_to_english_category() {
+        pl_catalog(r#"{"matches.one": "{count} mecz na {map}"}"#);
+        let got = t_plural("matches", 5, &[("count", "5"), ("map", "X")]);
+        reset();
+        assert_eq!(got, "5 matches on X");
+    }
+
+    #[test]
+    fn t_plural_uses_the_active_category() {
+        pl_catalog(r#"{"matches.few": "{count} mecze na {map}"}"#);
+        let got = t_plural("matches", 22, &[("count", "22"), ("map", "X")]);
+        reset();
+        assert_eq!(got, "22 mecze na X");
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn debug_shipped_is_the_release_locales_then_qps() {
+        let want: Vec<Locale> = RELEASE_LOCALES
+            .iter()
+            .copied()
+            .chain([Locale::Qps])
+            .collect();
+        assert_eq!(shipped(), want.as_slice());
+    }
+
+    #[test]
     fn english_plural_puts_zero_in_other() {
         for (n, want) in [(0, "other"), (1, "one"), (2, "other")] {
             assert_eq!(plural(n, Locale::En), want);
@@ -678,16 +879,56 @@ mod tests {
     }
 
     #[test]
-    fn shipped_french_catalog_parses_with_the_runtime_parser() {
+    fn every_release_locale_has_an_endonym_key() {
+        // The language picker labels each option with `t("lang.<code>")`; a missing key would show the bare key.
+        let expected = [
+            ("en", "English"),
+            ("fr", "Français"),
+            ("de", "Deutsch"),
+            ("es", "Español (España)"),
+            ("es-MX", "Español (México)"),
+            ("it", "Italiano"),
+            ("pl", "Polski"),
+            ("pt-BR", "Português (Brasil)"),
+            ("ru", "Русский"),
+            ("ko", "한국어"),
+            ("zh-Hans", "简体中文"),
+            ("zh-Hant", "繁體中文"),
+        ];
+        assert_eq!(RELEASE_LOCALES.len(), expected.len());
+        for (l, (code, endonym)) in RELEASE_LOCALES.iter().zip(expected) {
+            assert_eq!(l.code(), code);
+            let key = format!("lang.{}", l.code());
+            assert_ne!(english(&key), key, "{key} is missing from en.json");
+            assert_eq!(english(&key), endonym);
+        }
+    }
+
+    #[test]
+    fn every_shipped_catalog_parses_with_the_runtime_parser() {
         // The runtime rejects a catalog whole if any value is not a string, so a translator's `null` for an
-        // untranslated entry, or a number, would fall every French user back to English with the warning.
-        // The i18n lint checks keys and placeholders, not value types; this uses the parser the app runs.
-        let fr = Catalog::from_json(include_str!("../../i18n/fr.json"));
-        assert!(
-            fr.is_ok(),
-            "fr.json would be rejected at runtime: {:?}",
-            fr.err()
-        );
+        // untranslated entry, or a number, would fall every user of that language back to English with the
+        // warning. The i18n lint checks keys and placeholders, not value types; this uses the parser the app
+        // runs, on every catalog the manifest lists.
+        #[derive(serde::Deserialize)]
+        struct Row {
+            code: String,
+        }
+        let m: Vec<Row> = serde_json::from_str(include_str!("../../i18n/manifest.json")).unwrap();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../i18n");
+        assert!(m.len() > 2, "the manifest lists more than en and fr");
+        for r in &m {
+            let path = dir.join(format!("{}.json", r.code));
+            let body = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("{} cannot be read: {e}", path.display()));
+            let cat = Catalog::from_json(&body);
+            assert!(
+                cat.is_ok(),
+                "{}.json would be rejected at runtime: {:?}",
+                r.code,
+                cat.err()
+            );
+        }
     }
 
     #[test]
@@ -886,18 +1127,75 @@ mod tests {
     }
 
     #[test]
+    fn every_locale_has_its_code_and_tag() {
+        let table = [
+            (Locale::En, "en", "en-GB"),
+            (Locale::Fr, "fr", "fr-FR"),
+            (Locale::De, "de", "de-DE"),
+            (Locale::Es, "es", "es-ES"),
+            (Locale::EsMx, "es-MX", "es-MX"),
+            (Locale::It, "it", "it-IT"),
+            (Locale::Pl, "pl", "pl-PL"),
+            (Locale::PtBr, "pt-BR", "pt-BR"),
+            (Locale::Ru, "ru", "ru-RU"),
+            (Locale::Ko, "ko", "ko-KR"),
+            (Locale::ZhHans, "zh-Hans", "zh-CN"),
+            (Locale::ZhHant, "zh-Hant", "zh-TW"),
+        ];
+        for (l, code, tag) in table {
+            assert_eq!(l.code(), code);
+            assert_eq!(l.bcp47(), tag);
+        }
+    }
+
+    #[test]
+    fn release_locales_are_the_twelve_in_picker_order() {
+        let codes: Vec<&str> = RELEASE_LOCALES.iter().map(|l| l.code()).collect();
+        assert_eq!(
+            codes,
+            [
+                "en", "fr", "de", "es", "es-MX", "it", "pl", "pt-BR", "ru", "ko", "zh-Hans",
+                "zh-Hant"
+            ]
+        );
+    }
+
+    #[test]
     fn manifest_matches_the_release_locales() {
-        // RELEASE_LOCALES, not shipped(): Task 7 adds a debug-only locale to shipped(), and the
-        // manifest describes what a release ships.
-        let m: Vec<String> =
-            serde_json::from_str(include_str!("../../i18n/manifest.json")).unwrap();
-        let mut want: Vec<String> = RELEASE_LOCALES
-            .iter()
-            .map(|l| l.code().to_string())
-            .collect();
-        want.sort();
-        let mut got = m.clone();
-        got.sort();
+        // RELEASE_LOCALES, not shipped(): the manifest describes what a release ships, and shipped()
+        // adds a debug-only locale.
+        #[derive(serde::Deserialize)]
+        // `plurals` is checked by `plural_categories_match_the_manifest`; serde ignores it here.
+        struct Row {
+            code: String,
+            tier: String,
+        }
+        let m: Vec<Row> = serde_json::from_str(include_str!("../../i18n/manifest.json")).unwrap();
+        let got: Vec<&str> = m.iter().map(|r| r.code.as_str()).collect();
+        let want: Vec<&str> = RELEASE_LOCALES.iter().map(|l| l.code()).collect();
         assert_eq!(got, want);
+        for r in &m {
+            let tier = match r.code.as_str() {
+                "en" => "reference",
+                "fr" => "maintained",
+                _ => "best-effort",
+            };
+            assert_eq!(r.tier, tier, "{}", r.code);
+        }
+    }
+
+    #[test]
+    fn resolve_locale_matches_hyphenated_codes_exactly() {
+        let sh = RELEASE_LOCALES;
+        assert_eq!(resolve_locale("?lang=es-MX", None, sh), Locale::EsMx);
+        assert_eq!(resolve_locale("?lang=zh-Hant", None, sh), Locale::ZhHant);
+        for s in ["?lang=es-mx", "?lang=zh-hans", "?lang=zh", "?lang=pt"] {
+            assert_eq!(resolve_locale(s, Some("de"), sh), Locale::De, "{s}");
+        }
+    }
+
+    #[test]
+    fn catalog_url_uses_the_code_as_file_stem() {
+        assert_eq!(catalog_url(Locale::ZhHans), "/v2/app/i18n/zh-Hans.json");
     }
 }
