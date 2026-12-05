@@ -1,6 +1,7 @@
 //! Patch Notes: the dated list of the official HotS patch notes (HotsPatchNotes proxy), filtered by type on the
 //! client. Port of `web/src/pages/Patches.tsx` and `DateBlock` of `components/ds/patch.tsx`.
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use storm_web_core::{
     aggregates::{patch_counts, patch_types, PatchList},
@@ -57,6 +58,7 @@ pub fn Patches() -> impl IntoView {
     };
     view! {
         <div class="ds-page">
+            <crate::ui::AtlasNav />
             <header class="ds-cover" style="margin-top: 18px">
                 <div class="ds-kicker">"Patch notes"</div>
                 <h1 class="ds-title" style="cursor: default">"Patch notes"</h1>
@@ -79,7 +81,7 @@ pub fn Patches() -> impl IntoView {
                     let k = kind.get();
                     let rows: Vec<_> = items().into_iter().filter(|p| k.is_empty() || p.patch_type == k).collect();
                     view! {
-                        {loading.then(|| view! { <div class="ds-empty">"loading…"</div> })}
+                        {loading.then(|| view! { <LoadingBlock label=storm_web_core::i18n::t("loading.patches") shape=Shape::List /> })}
                         {(!loading && rows.is_empty()).then(|| match first_download().filter(|_| items().is_empty()) {
                             Some(text) => view! { <div class="ds-empty">{text} " " <Link to="/admin">"Open This PC settings"</Link></div> }.into_any(),
                             None => view! { <div class="ds-empty">"No patch notes (referential unavailable?)."</div> }.into_any(),

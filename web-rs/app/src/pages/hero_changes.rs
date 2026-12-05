@@ -1,6 +1,7 @@
 //! Hero changes: the patch notes "by hero": one hero is one row, unfolding it lists their whole history; "Timeline"
 //! is the chronological view (every hero mixed). Filters: hero, type, patch. Port of `web/src/pages/HeroChanges.tsx`.
 
+use crate::loading::{LoadingBlock, Shape};
 use std::collections::HashSet;
 
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys};
@@ -31,13 +32,15 @@ fn HeroHistory(hero: String) -> impl IntoView {
     let data = fetch_reference::<Vec<HeroPatchSection>>(move || {
         format!("/api/hero/{}/patches", uri_component(&hero))
     });
-    move || match data.get() {
-        None => view! { <div class="ds-empty-row">"loading…"</div> }.into_any(),
+    move || {
+        match data.get() {
+        None => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.patches") shape=Shape::List /> }.into_any(),
         Some(Ok(l)) if !l.is_empty() => view! {
             <PatchEntries list=l />
         }
         .into_any(),
         Some(_) => view! { <div class="ds-empty-row">"no changes"</div> }.into_any(),
+    }
     }
 }
 
@@ -116,6 +119,7 @@ pub fn HeroChanges() -> impl IntoView {
 
     view! {
         <div class="ds-page">
+            <crate::ui::AtlasNav />
             <header class="ds-cover" style="margin-top: 18px">
                 <div class="ds-kicker">"Patch notes · by hero"</div>
                 <h1 class="ds-title" style="cursor: default">"Hero changes"</h1>
@@ -146,7 +150,7 @@ pub fn HeroChanges() -> impl IntoView {
                     let rows = heroes.get().flatten();
                     let shown: Vec<HeroChangeSummary> = rows.as_deref().map(|r| filter_heroes(r, &hero.get()).into_iter().cloned().collect()).unwrap_or_default();
                     view! {
-                        {rows.is_none().then(|| view! { <div class="ds-empty">"loading…"</div> })}
+                        {rows.is_none().then(|| view! { <LoadingBlock label=storm_web_core::i18n::t("loading.patches") shape=Shape::List /> })}
                         {(rows.is_some() && shown.is_empty()).then(|| view! { <div class="ds-empty">"No hero for this filter."</div> })}
                         <div class="ds-hclist">
                             <For each=move || shown.clone() key=|h| h.hero_name.clone() children=move |h| {
@@ -188,7 +192,7 @@ pub fn HeroChanges() -> impl IntoView {
                     let list = rows.clone().unwrap_or_default();
                     let more = rows.is_some() && list.len() >= limit.get();
                     view! {
-                        {rows.is_none().then(|| view! { <div class="ds-empty">"loading…"</div> })}
+                        {rows.is_none().then(|| view! { <LoadingBlock label=storm_web_core::i18n::t("loading.patches") shape=Shape::List /> })}
                         {(rows.is_some() && list.is_empty()).then(|| view! { <div class="ds-empty">"No hero change for this filter."</div> })}
                         <PatchEntries list=list with_hero=true />
                         {more.then(|| view! {

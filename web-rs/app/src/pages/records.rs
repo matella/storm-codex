@@ -1,6 +1,7 @@
 //! Records: the best single games per stat, from every game in the corpus (spec
 //! `docs/specs/2026-11-17-local-insights-design.md`, F1).
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use storm_web_core::{
     aggregates::{MapStat, MODES},
@@ -50,7 +51,7 @@ pub fn RecordsPage() -> impl IntoView {
                 </div>
             </header>
             {move || match data.get() {
-                None => view! { <div class="ds-empty">"loading…"</div> }.into_any(),
+                None => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.statistics") shape=Shape::List /> }.into_any(),
                 Some(Err(e)) => view! { <div class="ds-empty">{format!("Could not load the records ({e}).")}</div> }.into_any(),
                 Some(Ok(r)) if r.stats.iter().all(|s| s.rows.is_empty()) => view! { <div class="ds-empty">"No game for this filter."</div> }.into_any(),
                 Some(Ok(r)) => r.stats.into_iter().filter(|s| !s.rows.is_empty()).enumerate().map(|(i, st)| {

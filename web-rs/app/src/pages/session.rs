@@ -2,6 +2,7 @@
 //! player's own baseline (`GET /api/sessions/{id}`, spec `docs/specs/2026-11-19-session-review.md`), its games,
 //! then the recent form (logic in `core::dashboard` and `core::review`).
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::hooks::use_location;
 use serde_json::{json, Value};
@@ -9,6 +10,9 @@ use storm_web_core::{
     dashboard::{
         by_hero, by_mode, games_label, kda, mode_fam, mode_name, my_games, pct_of, verdict,
     },
+    i18n,
+    insights::{featured_fight, MatchInsights},
+    matchdetail::fmt_clock,
     net,
     review::{
         better, fmt_delta, fmt_span, mean_deltas, rate, selected, streak_label, Review, ReviewGame,
@@ -72,7 +76,7 @@ pub fn Session() -> impl IntoView {
                 let account = account.get();
                 match (chosen.get(), latest_id.get()) {
                     (Some(id), _) | (None, Some(Ok(Some(id)))) => view! { <SessionView id=id account=account /> }.into_any(),
-                    (None, None) => view! { <div class="ds-empty" style="margin-top: 24px">"loading…"</div> }.into_any(),
+                    (None, None) => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.session") shape=Shape::Cards /> }.into_any(),
                     (None, Some(Ok(None))) if account.is_some() => view! { <div class="ds-empty">"No sessions for this account."</div> }.into_any(),
                     (None, Some(Ok(None))) => view! { <NoSession /> }.into_any(),
                     (None, Some(Err(_))) => view! { <SessionLoadError /> }.into_any(),
@@ -219,7 +223,7 @@ fn SessionView(id: i64, account: Option<String>) -> impl IntoView {
     });
     move || {
         let Some(res) = review.get() else {
-            return view! { <div class="ds-empty" style="margin-top: 24px">"loading…"</div> }
+            return view! { <LoadingBlock label=storm_web_core::i18n::t("loading.session") shape=Shape::Cards /> }
                 .into_any();
         };
         let latest = account_api("/".into(), account.as_deref());
@@ -368,11 +372,11 @@ fn SessionBody(r: Review, account: Option<String>) -> impl IntoView {
     let last_at = last.played_at.clone();
     let is_today = r.next.is_none() && net::local_day(&last_at) == net::today_local();
     let title = if is_today {
-        "Tonight"
+        i18n::t("nexus.session_tonight")
     } else if r.next.is_none() {
-        "Last session"
+        i18n::t("nexus.session_latest")
     } else {
-        "Session"
+        i18n::t("nav.session")
     };
     let last_award = last.award.clone();
     let cover_style = format!(
@@ -405,30 +409,34 @@ fn SessionBody(r: Review, account: Option<String>) -> impl IntoView {
         net::hhmm(&first_at),
         net::hhmm(&last_at)
     );
-    let title = manual_title.unwrap_or_else(|| title.into());
+    let title = manual_title.unwrap_or(title);
     view! {
-        <header class="ds-cover" style=cover_style>
+        <header class="ds-cover nexus-session" style=cover_style>
             <SessionNav prev=r.prev next=r.next label=label account=account />
             <div class="ds-cover-grid">
                 <div>
                     <h1 class="ds-title" style="cursor: default">{title}</h1>
-                    <div class="ds-bigrec">{wins}<span>"–"</span>{n - wins}</div>
+                    <div class="ds-bigrec"><b class="nexus-win">{wins}</b><span>"–"</span><b class="nexus-loss">{n - wins}</b></div>
                     <Pips games=pips />
                     <div class="ds-subtitle" style="cursor: default; margin-top: 6px">{sub_cover}</div>
+                    <Link to="/matches" class="ds-btn small nexus-open-archive">{i18n::t("nexus.open_archive")}</Link>
                 </div>
+                <div class="nexus-session-detail">
                 <Link class="ds-lastgame" to=format!("/match/{}", last.match_id)>
                     {last.hero.clone().map(|h| view! { <Portrait hero=h size=132 tone=if last.win { Tone::Pick } else { Tone::Loss } /> })}
                     <div>
-                        <span class="ds-label">"Last game"</span>
+                        <span class="ds-label">{i18n::t("nexus.latest_replay")}</span>
                         <strong>{last.hero.clone().unwrap_or_else(|| "?".into())}</strong>
                         <em>{last_where}</em>
                         <span style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
                             <span class=format!("ds-tag {}", if last.win { "win" } else { "loss" })>{if last.win { "WIN" } else { "LOSS" }}</span>
                             <AwardTag raw=last_award />
-                            <span class="ds-btn primary small">"Open match ›"</span>
+                            <span class="ds-btn primary small">{i18n::t("nexus.open_match")}</span>
                         </span>
                     </div>
                 </Link>
+                    <SessionMoment id=last.match_id />
+                </div>
             </div>
             <div class="ds-statline">
                 <div class="ds-stat"><span class="ds-label">"Win rate"</span><strong>{pct_of(wins as u32, n as u32)}<span>"%"</span></strong><small>{format!("{wins}/{n}")}</small></div>
@@ -615,5 +623,25 @@ fn YourForm() -> impl IntoView {
                 </div>
             </section>
         })
+    }
+}
+
+/// Keep the latest match link usable while local fight analysis loads or when it is unavailable.
+#[component]
+fn SessionMoment(id: i64) -> impl IntoView {
+    let data = fetch_reference::<MatchInsights>(move || format!("/api/matches/{id}/insights"));
+    view! {
+        {move || data.get().and_then(Result::ok).and_then(|insights| {
+            let fight = featured_fight(&insights)?;
+            Some(view! {
+                <div class="nexus-key-moment">
+                    <span class="ds-kicker">{i18n::t("nexus.key_moment")}</span>
+                    <strong>{fmt_clock(fight.start)}</strong>
+                    <Link class="ds-btn small" to=format!("/match/{id}?moment={}", fight.start)>
+                        {i18n::t("nexus.open_replay")}
+                    </Link>
+                </div>
+            })
+        })}
     }
 }

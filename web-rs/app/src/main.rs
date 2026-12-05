@@ -5,6 +5,7 @@ mod card;
 mod clip;
 mod export;
 mod layout;
+mod loading;
 mod matchui;
 mod overlay_builder;
 mod pages;
@@ -28,7 +29,7 @@ use pages::{
     hero_changes::HeroChanges, heroes::Heroes, leagues::Leagues, live::Live, maps::Maps,
     match_detail::MatchDetail, matches::Matches, patch::Patch, patches::Patches, player::Player,
     players::Players, records::RecordsPage, scouting::Scouting, scouting_report::ScoutingReport,
-    session::Session, synergies::Synergies, trends::Trends, welcome::Welcome,
+    session::Session, setup::Setup, synergies::Synergies, trends::Trends, welcome::Welcome,
 };
 
 /// Redirect of an old page (`legacyRoutes.ts`), kept for bookmarks.
@@ -67,6 +68,7 @@ fn App() -> impl IntoView {
                     <Route path=path!("overlay-builder") view=overlay_builder::OverlayBuilder />
                     <Route path=path!("admin") view=Admin />
                     <Route path=path!("welcome") view=Welcome />
+                    <Route path=path!("setup") view=Setup />
                     <Route path=path!("draft") view=|| view! { <Legacy to=LEGACY_REDIRECTS[0].1 /> } />
                     <Route path=path!("draft/replay") view=|| view! { <Legacy to=LEGACY_REDIRECTS[1].1 /> } />
                 </ParentRoute>
@@ -113,6 +115,9 @@ fn main() {
             // Screen readers, translation offers and spellcheck read `<html lang>`. Set once: a language change reloads.
             if let Some(el) = leptos::prelude::document().document_element() {
                 let _ = el.set_attribute("lang", in_force.bcp47());
+            }
+            if let Some(startup) = leptos::prelude::document().get_element_by_id("nc-startup") {
+                startup.remove();
             }
             mount_to(root, App).forget();
         });

@@ -6,12 +6,14 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::i18n::{active, t, t_args};
 use crate::scouting::{
     compact_evidence, day, fmt_len, humanize, kn, map_anchor, maps_with_plans, pct, pid_names,
     Count, Evidence, Facts, HeroCall, HeroRow, MapFacts, MapPlan, Point, Rate, ScoutingReport,
 };
 
 const CSS: &str = include_str!("report_style.css");
+const MARK_CSS: &str = include_str!("../../../desktop/ui/activity.css");
 
 /// Images of the export, all as `data:` URIs.
 #[derive(Clone, Debug, Default)]
@@ -267,7 +269,10 @@ struct Ctx<'a> {
 
 fn evidence_line(ev: &[Evidence], unsupported: bool, ctx: Ctx) -> String {
     if unsupported {
-        return r#"<div class="ev ev-bad">⚠ unverified — no supporting fact</div>"#.to_string();
+        return format!(
+            r#"<div class="ev ev-bad">{}</div>"#,
+            esc(&t("report_export.unsupported"))
+        );
     }
     let known: Vec<&Evidence> = ev.iter().filter(|e| e.known).take(2).collect();
     if known.is_empty() {
@@ -310,10 +315,23 @@ fn meter(conf: Option<&str>) -> String {
     if lv == 0 {
         return String::new();
     }
-    let c = esc(conf.unwrap_or_default());
+    let key = match lv {
+        3 => "report_export.confidence_high",
+        2 => "report_export.confidence_medium",
+        _ => "report_export.confidence_low",
+    };
+    let level = t(key);
+    let title = esc(&t_args(
+        "report_export.confidence_title",
+        &[("level", &level)],
+    ));
+    let caption = esc(&t_args(
+        "report_export.confidence_level",
+        &[("level", &level)],
+    ));
     let on = |n: i32| if lv >= n { "on" } else { "" };
     format!(
-        r#"<span class="meter" title="confidence: {c}"><i class="{}"></i><i class="{}"></i><i class="{}"></i><em>{c} confidence</em></span>"#,
+        r#"<span class="meter" title="{title}"><i class="{}"></i><i class="{}"></i><i class="{}"></i><em>{caption}</em></span>"#,
         on(1),
         on(2),
         on(3)
@@ -328,12 +346,12 @@ fn call_card(
     map: Option<&str>,
 ) -> String {
     let tag = if tone == Tone::Ban {
-        let t = match h.phase.as_deref() {
-            Some("mid") => "MID BAN",
-            Some("first") => "1ST PHASE",
-            _ => "BAN",
+        let key = match h.phase.as_deref() {
+            Some("mid") => "report_export.mid_ban_tag",
+            Some("first") => "report_export.first_ban_tag",
+            _ => "report_export.ban_tag",
         };
-        format!(r#"<span class="tag tag-ban">{t}</span>"#)
+        format!(r#"<span class="tag tag-ban">{}</span>"#, esc(&t(key)))
     } else if tone == Tone::Them && h.player.as_deref().is_some_and(|p| !p.is_empty()) {
         let p = h.player.as_deref().unwrap_or_default();
         format!(
@@ -434,6 +452,13 @@ fn pick_chips(list: &[HeroRow], a: &ExportAssets, names: &Names) -> String {
 // ── sections ────────────────────────────────────────────────────────────────
 
 fn cover(r: &ScoutingReport, f: Option<&Facts>, a: &ExportAssets, generated_at: &str) -> String {
+    let dossier = esc(&t("report_export.dossier"));
+    let record = esc(&t("report_export.record"));
+    let games_label = esc(&t("report_export.games"));
+    let first_pick_label = esc(&t("report_export.first_pick"));
+    let avg = esc(&t("report_export.avg"));
+    let builds_label = esc(&t("report_export.builds_label"));
+
     let o = f.map(|f| &f.overview);
     let bg_map = f.and_then(|f| f.maps.first()).map(|m| m.map.as_str());
     let bg = match bg_map {
@@ -467,10 +492,15 @@ fn cover(r: &ScoutingReport, f: Option<&Facts>, a: &ExportAssets, generated_at: 
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "?".to_string());
     let sample = if low {
-        format!(
-            r#"<div class="sample">⚠ Small sample — {n_games} game{}. Treat trends as hints, not certainties.</div>"#,
-            if n_games == 1 { "" } else { "s" }
-        )
+        let warning = t_args(
+            if n_games == 1 {
+                "report_export.small_one"
+            } else {
+                "report_export.small_many"
+            },
+            &[("count", &n_games.to_string())],
+        );
+        format!(r#"<div class="sample">{}</div>"#, esc(&warning))
     } else {
         String::new()
     };
@@ -506,22 +536,28 @@ fn cover(r: &ScoutingReport, f: Option<&Facts>, a: &ExportAssets, generated_at: 
         r#"<header class="cover {bg}">
     <div class="cover-grain"></div>
     <div class="cover-in">
-      <div class="kicker">Scouting dossier · report #{id}</div>
+      <div class="kicker">{dossier} · {report_number}</div>
       <h1>{target}</h1>
       <div class="subtitle">{title}</div>
       <div class="statline">
-        <div class="stat big"><label>Record</label><strong>{wl}</strong>{pips}</div>
-        <div class="stat"><label>Games</label><strong>{n_games}</strong><small>{range}</small></div>
-        <div class="stat"><label>Had first pick</label><strong>{fp}{fp_pct_sign}</strong><small>{fp_rate}</small></div>
-        <div class="stat"><label>Avg length</label><strong>{avg}</strong><small>builds {builds}</small></div>
+        <div class="stat big"><label>{record}</label><strong>{wl}</strong>{pips}</div>
+        <div class="stat"><label>{games_label}</label><strong>{n_games}</strong><small>{range}</small></div>
+        <div class="stat"><label>{first_pick_label}</label><strong>{fp}{fp_pct_sign}</strong><small>{fp_rate}</small></div>
+        <div class="stat"><label>{avg}</label><strong>{average_length}</strong><small>{builds_label} {builds}</small></div>
         {sample}
       </div>
       {roster_html}
     </div>
-    <div class="cover-meta">Generated {generated} · facts v{fv}{model}</div>
+    <div class="cover-meta">{generated}{model}</div>
   </header>"#,
-        id = r.id,
-        target = esc(r.target_name.as_deref().unwrap_or("Unnamed team")),
+        report_number = esc(&t_args(
+            "report_export.report_number",
+            &[("id", &r.id.to_string())]
+        )),
+        target = esc(&r
+            .target_name
+            .clone()
+            .unwrap_or_else(|| t("report_export.unnamed"))),
         title = esc(&r.title),
         pips = pips(&games),
         fp = fp_pct.map_or("—".to_string(), |p| p.to_string()),
@@ -531,19 +567,33 @@ fn cover(r: &ScoutingReport, f: Option<&Facts>, a: &ExportAssets, generated_at: 
             ""
         },
         fp_rate = rate(first_pick),
-        avg = o.map_or("—".to_string(), |o| fmt_len(Some(o.avg_length_s))),
+        average_length = o.map_or("—".to_string(), |o| fmt_len(Some(o.avg_length_s))),
         builds = esc(&builds),
-        generated = esc(generated_at),
-        fv = r.facts_version,
+        generated = esc(&t_args(
+            "report_export.generated",
+            &[
+                ("date", generated_at),
+                ("version", &r.facts_version.to_string())
+            ]
+        )),
         model = r
             .analysis_model
             .as_deref()
             .filter(|m| !m.is_empty())
-            .map_or(String::new(), |m| format!(" · plan by {}", esc(m))),
+            .map_or(String::new(), |m| format!(
+                " · {}",
+                esc(&t_args("report_export.draft_plan_by", &[("model", m)]))
+            )),
     )
 }
 
 fn identity(r: &ScoutingReport, f: &Facts, a: &ExportAssets, names: &Names) -> String {
+    let draft_identity = esc(&t("report_export.draft_identity"));
+    let first_ban = esc(&t("report_export.first_ban"));
+    let mid_ban = esc(&t("report_export.mid_ban"));
+    let opener = esc(&t("report_export.opener"));
+    let banned_against = esc(&t("report_export.banned_against"));
+
     let d = &f.draft;
     let summary = r
         .analysis
@@ -552,18 +602,21 @@ fn identity(r: &ScoutingReport, f: &Facts, a: &ExportAssets, names: &Names) -> S
         .filter(|s| !s.is_empty());
     let quote = match summary {
         Some(s) => format!("<blockquote>{}</blockquote>", esc(&humanize(s, names))),
-        None => r#"<blockquote class="muted">No draft plan imported yet — the numbers below come straight from the replays.</blockquote>"#.to_string(),
+        None => format!(
+            r#"<blockquote class="muted">{}</blockquote>"#,
+            esc(&t("report_export.no_plan"))
+        ),
     };
     format!(
         r#"<section class="sec reveal" id="identity">
-    <div class="sec-hd"><span class="num">01</span><h2>Draft identity</h2></div>
+    <div class="sec-hd"><span class="num">01</span><h2>{draft_identity}</h2></div>
     <div class="identity">
       {quote}
       <div class="tells">
-        <div class="tell"><label>They ban first</label><div class="chips">{c1}</div></div>
-        <div class="tell"><label>They ban mid-draft</label><div class="chips">{c2}</div></div>
-        <div class="tell"><label>Their first pick</label><div class="chips">{c3}</div></div>
-        <div class="tell"><label>Banned against them</label><div class="chips">{c4}</div></div>
+        <div class="tell"><label>{first_ban}</label><div class="chips">{c1}</div></div>
+        <div class="tell"><label>{mid_ban}</label><div class="chips">{c2}</div></div>
+        <div class="tell"><label>{opener}</label><div class="chips">{c3}</div></div>
+        <div class="tell"><label>{banned_against}</label><div class="chips">{c4}</div></div>
       </div>
     </div>
   </section>"#,
@@ -575,6 +628,9 @@ fn identity(r: &ScoutingReport, f: &Facts, a: &ExportAssets, names: &Names) -> S
 }
 
 fn map_choice(r: &ScoutingReport, a: &ExportAssets, names: &Names) -> String {
+    let map_choice = esc(&t("report_export.map_choice"));
+    let map_choice_note = esc(&t("report_export.map_choice_note"));
+
     let Some(c) = r.analysis.as_ref().map(|x| &x.map_choice) else {
         return String::new();
     };
@@ -597,7 +653,11 @@ fn map_choice(r: &ScoutingReport, a: &ExportAssets, names: &Names) -> String {
                 String::new()
             },
             anchor = map_anchor(&m.map),
-            badge = if go { "PICK" } else { "AVOID" },
+            badge = esc(&t(if go {
+                "report_export.pick_tag"
+            } else {
+                "report_export.avoid_tag"
+            })),
             map = esc(&m.map),
             why = esc(&humanize(&m.why, names)),
             ev = evidence_line(
@@ -618,7 +678,7 @@ fn map_choice(r: &ScoutingReport, a: &ExportAssets, names: &Names) -> String {
         .collect();
     format!(
         r#"<section class="sec reveal" id="map-choice">
-    <div class="sec-hd"><span class="num">02</span><h2>Map choice</h2><small>when we get to pick the map</small></div>
+    <div class="sec-hd"><span class="num">02</span><h2>{map_choice}</h2><small>{map_choice_note}</small></div>
     <div class="mtiles">{tiles}</div>
   </section>"#
     )
@@ -633,6 +693,12 @@ fn map_board(
     names: &Names,
     i: usize,
 ) -> String {
+    let played = esc(&t("report_export.played"));
+    let banned = esc(&t("report_export.banned"));
+    let banned_against = esc(&t("report_export.banned_against"));
+    let consider_label = esc(&t("report_export.consider"));
+    let map_label = esc(&t("report_export.map"));
+
     let games: Vec<&crate::scouting::GameRow> = f.games.iter().filter(|g| g.map == map).collect();
     let img = if a.map.get(map).is_some_and(|u| !u.is_empty()) {
         cls("m-", map)
@@ -646,11 +712,15 @@ fn map_board(
             m.record.n - m.record.k,
             pips(&games)
         ),
-        None => r#"<span class="rec none">not in these replays</span>"#.to_string(),
+        None => format!(
+            r#"<span class="rec none">{}</span>"#,
+            esc(&t("report_export.absent_map"))
+        ),
     };
     let wil = m.and_then(|m| m.wilson).map_or(String::new(), |w| {
         format!(
-            r#"<span class="ci">95% CI {}–{}%</span>"#,
+            r#"<span class="ci">{} {}–{}%</span>"#,
+            esc(&t("report_export.interval")),
             js_round(w[0]),
             js_round(w[1])
         )
@@ -658,9 +728,9 @@ fn map_board(
     let last_time = m.map_or(String::new(), |m| {
         format!(
             r#"<div class="lasttime">
-      <div><label>They played</label><div class="chips">{}</div></div>
-      <div><label>They banned</label><div class="chips">{}</div></div>
-      <div><label>Banned against them</label><div class="chips">{}</div></div>
+      <div><label>{played}</label><div class="chips">{}</div></div>
+      <div><label>{banned}</label><div class="chips">{}</div></div>
+      <div><label>{banned_against}</label><div class="chips">{}</div></div>
     </div>"#,
             pick_chips(&m.picks, a, names),
             chips(&m.bans, a, Tone::Ban),
@@ -670,14 +740,22 @@ fn map_board(
     let board = match plan {
         Some(p) => {
             let cards = |l: &[HeroCall], t: Tone| -> Vec<String> {
-                l.iter().map(|h| call_card(h, t, a, names, Some(map))).collect()
+                l.iter()
+                    .map(|h| call_card(h, t, a, names, Some(map)))
+                    .collect()
             };
             let consider = if p.considerations.is_empty() {
                 String::new()
             } else {
                 format!(
-                    r#"<div class="consider-wrap"><div class="lane-hd">Consider</div>{}</div>"#,
-                    points(&p.considerations, Ctx { names, map: Some(map) })
+                    r#"<div class="consider-wrap"><div class="lane-hd">{consider_label}</div>{}</div>"#,
+                    points(
+                        &p.considerations,
+                        Ctx {
+                            names,
+                            map: Some(map)
+                        }
+                    )
                 )
             };
             format!(
@@ -687,17 +765,31 @@ fn map_board(
         {}
       </div>
       {consider}"#,
-                lane("We ban", "l-ban", &cards(&p.bans, Tone::Ban), "no ban suggested"),
-                lane("We pick", "l-pick", &cards(&p.picks, Tone::Pick), "no pick suggested"),
                 lane(
-                    "They will likely pick",
+                    &t("report_export.we_ban"),
+                    "l-ban",
+                    &cards(&p.bans, Tone::Ban),
+                    &t("report_export.no_ban")
+                ),
+                lane(
+                    &t("report_export.we_pick"),
+                    "l-pick",
+                    &cards(&p.picks, Tone::Pick),
+                    &t("report_export.no_pick")
+                ),
+                lane(
+                    &t("report_export.likely_pick"),
                     "l-them",
                     &cards(&p.their_picks, Tone::Them),
                     "—"
                 ),
             )
         }
-        None => r##"<div class="noplan">No plan for this map — see <a href="#general">Any map</a>.</div>"##.to_string(),
+        None => format!(
+            r##"<div class="noplan">{} <a href="#general">{}</a></div>"##,
+            esc(&t("report_export.no_map_plan")),
+            esc(&t("report_export.general_plan"))
+        ),
     };
     let overview = match plan {
         Some(p) if !p.overview.is_empty() => format!(
@@ -718,7 +810,7 @@ fn map_board(
         r#"<article class="mboard reveal" id="{anchor}">
     <div class="mboard-hd {img}">
       <div class="mboard-title">
-        <span class="idx">MAP {idx:02}</span>
+        <span class="idx">{map_label} {idx:02}</span>
         <h3>{name}</h3>
         <div class="mboard-rec">{record}{wil}</div>
       </div>
@@ -740,6 +832,10 @@ fn js_round(x: f64) -> i64 {
 }
 
 fn general(r: &ScoutingReport, a: &ExportAssets, names: &Names) -> String {
+    let any_map = esc(&t("report_export.any_map"));
+    let any_map_note = esc(&t("report_export.any_map_note"));
+    let consider_label = esc(&t("report_export.consider"));
+
     let Some(g) = r.analysis.as_ref().map(|x| &x.general) else {
         return String::new();
     };
@@ -753,25 +849,40 @@ fn general(r: &ScoutingReport, a: &ExportAssets, names: &Names) -> String {
         String::new()
     } else {
         format!(
-            r#"<div class="consider-wrap"><div class="lane-hd">Consider</div>{}</div>"#,
+            r#"<div class="consider-wrap"><div class="lane-hd">{consider_label}</div>{}</div>"#,
             points(&g.considerations, Ctx { names, map: None })
         )
     };
     format!(
         r#"<section class="sec reveal" id="general">
-    <div class="sec-hd"><span class="num">04</span><h2>Any map</h2><small>applies everywhere, including maps missing from the replays</small></div>
+    <div class="sec-hd"><span class="num">04</span><h2>{any_map}</h2><small>{any_map_note}</small></div>
     <div class="board board-2">
       {}
       {}
     </div>
     {consider}
   </section>"#,
-        lane("We ban", "l-ban", &cards(&g.bans, Tone::Ban), "—"),
-        lane("We pick", "l-pick", &cards(&g.picks, Tone::Pick), "—"),
+        lane(
+            &t("report_export.we_ban"),
+            "l-ban",
+            &cards(&g.bans, Tone::Ban),
+            "—"
+        ),
+        lane(
+            &t("report_export.we_pick"),
+            "l-pick",
+            &cards(&g.picks, Tone::Pick),
+            "—"
+        ),
     )
 }
 
 fn players(f: &Facts, a: &ExportAssets) -> String {
+    let players = esc(&t("report_export.players"));
+    let wins = esc(&t("report_export.wins"));
+    let damage = esc(&t("report_export.damage"));
+    let dead = esc(&t("report_export.dead"));
+
     if f.players.is_empty() {
         return String::new();
     }
@@ -798,17 +909,17 @@ fn players(f: &Facts, a: &ExportAssets) -> String {
             format!(
                 r#"<div class="pcard">
         <div class="pcard-hd">{}
-          <div><strong>{}</strong><span>{}{}</span><em>{} wins</em></div>
+          <div><strong>{}</strong><span>{}{}</span><em>{} {wins}</em></div>
         </div>
         <div class="pool">{pool}</div>
-        <div class="pstats">K/D/A <b>{:.1}/{:.1}/{:.1}</b> · dmg <b>{:.0}</b>/min · dead <b>{:.1}%</b></div>
+        <div class="pstats">K/D/A <b>{:.1}/{:.1}/{:.1}</b> · {damage} <b>{:.0}</b>/min · {dead} <b>{:.1}%</b></div>
       </div>"#,
                 p.heroes
                     .first()
                     .map_or(String::new(), |h| portrait(&h.hero, a, 72, Tone::Plain)),
                 esc(&p.name),
                 esc(&p.roles.iter().map(|c| c.key.as_str()).collect::<Vec<_>>().join(" / ")),
-                if p.core { "" } else { " · substitute" },
+                if p.core { String::new() } else { esc(&t("report_export.substitute")) },
                 rate(Some(p.record)),
                 p.stats.kills,
                 p.stats.deaths,
@@ -820,13 +931,18 @@ fn players(f: &Facts, a: &ExportAssets) -> String {
         .collect();
     format!(
         r#"<section class="sec reveal" id="players">
-    <div class="sec-hd"><span class="num">05</span><h2>Their players</h2></div>
+    <div class="sec-hd"><span class="num">05</span><h2>{players}</h2></div>
     <div class="pcards">{cards}</div>
   </section>"#
     )
 }
 
 fn faced(f: &Facts, a: &ExportAssets) -> String {
+    let faced = esc(&t("report_export.faced"));
+    let faced_note = esc(&t("report_export.faced_note"));
+    let green = esc(&t("report_export.green"));
+    let never_beat = esc(&t("report_export.never_beat"));
+
     let mut list: Vec<&HeroRow> = f.draft.faced.iter().collect();
     // stable: lowest win rate against first, then most picked
     list.sort_by(|x, y| {
@@ -856,13 +972,18 @@ fn faced(f: &Facts, a: &ExportAssets) -> String {
         .collect();
     format!(
         r#"<section class="sec reveal" id="faced">
-    <div class="sec-hd"><span class="num">06</span><h2>What they faced</h2><small>heroes picked against them · their record in those games · <b class="lg-hot">green</b> = they never beat it</small></div>
+    <div class="sec-hd"><span class="num">06</span><h2>{faced}</h2><small>{faced_note} · <b class="lg-hot">{green}</b> = {never_beat}</small></div>
     <div class="faced">{items}</div>
   </section>"#
     )
 }
 
 fn games_log(f: &Facts, a: &ExportAssets, names: &Names) -> String {
+    let game_log = esc(&t("report_export.game_log"));
+    let them = esc(&t("report_export.them"));
+    let opponent = esc(&t("report_export.opponent"));
+    let bans_label = esc(&t("report_export.bans"));
+
     if f.games.is_empty() {
         return String::new();
     }
@@ -893,18 +1014,19 @@ fn games_log(f: &Facts, a: &ExportAssets, names: &Names) -> String {
         .iter()
         .map(|g| {
             let first = match g.first_pick {
-                Some(true) => "they had first pick",
-                Some(false) => "opponent had first pick",
-                None => "",
+                Some(true) => t("report_export.theirs_first"),
+                Some(false) => t("report_export.opponent_first"),
+                None => String::new(),
             };
             format!(
                 r#"<div class="gl {cls}">
       <div class="gl-meta"><strong>{res}</strong><span>{map}</span><em>{date} · {len} · {first}</em></div>
-      <div class="gl-side"><label>Them</label>{mine}<div class="gl-bans"><label>bans</label>{b1}</div></div>
-      <div class="gl-side"><label>Opponent</label>{theirs}<div class="gl-bans"><label>bans</label>{b2}</div></div>
+      <div class="gl-side"><label>{them}</label>{mine}<div class="gl-bans"><label>{bans_label}</label>{b1}</div></div>
+      <div class="gl-side"><label>{opponent}</label>{theirs}<div class="gl-bans"><label>{bans_label}</label>{b2}</div></div>
     </div>"#,
+                first = esc(&first),
                 cls = if g.won { "gl-w" } else { "gl-l" },
-                res = if g.won { "WIN" } else { "LOSS" },
+                res = esc(&t(if g.won { "report_export.game_win" } else { "report_export.game_loss" })),
                 map = esc(&g.map),
                 date = day(g.date.as_deref()),
                 len = fmt_len(Some(g.length_s)),
@@ -917,7 +1039,7 @@ fn games_log(f: &Facts, a: &ExportAssets, names: &Names) -> String {
         .collect();
     format!(
         r#"<section class="sec reveal" id="games">
-    <div class="sec-hd"><span class="num">07</span><h2>Game log</h2></div>
+    <div class="sec-hd"><span class="num">07</span><h2>{game_log}</h2></div>
     <div class="glog">{items}</div>
   </section>"#
     )
@@ -927,6 +1049,10 @@ fn games_log(f: &Facts, a: &ExportAssets, names: &Names) -> String {
 
 /// The whole self-contained HTML file.
 pub fn render_report_html(r: &ScoutingReport, a: &ExportAssets, generated_at: &str) -> String {
+    let by_map = esc(&t("report_export.by_map"));
+    let by_map_note = esc(&t("report_export.by_map_note"));
+    let scouting = esc(&t("report_export.scouting"));
+
     let f = r.snapshot.as_ref().map(|s| &s.facts);
     let names = pid_names(f);
     let plans: &[MapPlan] = r.analysis.as_ref().map_or(&[], |x| x.maps.as_slice());
@@ -946,7 +1072,7 @@ pub fn render_report_html(r: &ScoutingReport, a: &ExportAssets, generated_at: &s
                 r#"{}
        {}
        <section class="sec" id="maps">
-         <div class="sec-hd reveal"><span class="num">03</span><h2>Map by map</h2><small>bans · picks · what they will play</small></div>
+         <div class="sec-hd reveal"><span class="num">03</span><h2>{by_map}</h2><small>{by_map_note}</small></div>
          {boards}
        </section>
        {}
@@ -961,48 +1087,68 @@ pub fn render_report_html(r: &ScoutingReport, a: &ExportAssets, generated_at: &s
                 games_log(f, a, &names),
             )
         }
-        _ => r#"<section class="sec"><p class="muted">This report has no analysed game yet.</p></section>"#.to_string(),
+        _ => format!(
+            r#"<section class="sec"><p class="muted">{}</p></section>"#,
+            esc(&t("report_export.empty"))
+        ),
     };
     let n = f.map_or(0, |f| f.overview.games);
     let plan_note = if r.analysis.is_some() {
-        format!(
-            " · draft plan {}{}",
-            match r.analysis_model.as_deref().filter(|m| !m.is_empty()) {
-                Some(m) => format!("by {}", esc(m)),
-                None => "imported".to_string(),
-            },
-            match r.analysis_imported_at.as_deref().filter(|m| !m.is_empty()) {
-                Some(d) => format!(" on {}", day(Some(d))),
-                None => String::new(),
-            }
-        )
+        let plan = r
+            .analysis_model
+            .as_deref()
+            .filter(|m| !m.is_empty())
+            .map_or_else(
+                || t("report_export.draft_imported"),
+                |model| t_args("report_export.draft_author", &[("model", model)]),
+            );
+        let date = r
+            .analysis_imported_at
+            .as_deref()
+            .filter(|d| !d.is_empty())
+            .map_or_else(String::new, |date| {
+                t_args("report_export.draft_on", &[("date", &day(Some(date)))])
+            });
+        format!(" · {}", esc(&format!("{plan}{date}")))
     } else {
         String::new()
     };
     format!(
         r#"<!doctype html>
-<html lang="en"><head>
+<html lang="{lang}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{target} — {title}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800;900&family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+
 <style>
+{mark_css}
 {css}</style>
 <style>{assets}</style>
 </head><body>
-<nav class="top"><span class="brand">STORM CODEX <i>·</i> SCOUTING</span><div class="top-maps">{nav}</div></nav>
+<nav class="top"><span class="brand"><span class="activity-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>STORM CODEX <i>·</i> {scouting}</span><div class="top-maps">{nav}</div></nav>
 {cover}
 <main>{body}</main>
-<footer>Numbers computed by Storm Codex from {n} replay{s} · report #{id} · facts v{fv}{plan_note}.<br>Recommendations marked ⚠ cite no supporting fact. Dashed facts rest on fewer than 3 games.</footer>
+<footer>{footer}{plan_note}.<br>{evidence_note}</footer>
 </body></html>"#,
         target = esc(r.target_name.as_deref().unwrap_or("Scouting")),
         title = esc(&r.title),
+        lang = active().bcp47(),
         css = CSS,
+        mark_css = MARK_CSS,
         assets = asset_css(a),
         cover = cover(r, f, a, generated_at),
-        s = if n == 1 { "" } else { "s" },
-        id = r.id,
-        fv = r.facts_version,
+        footer = esc(&t_args(
+            if n == 1 {
+                "report_export.source_one"
+            } else {
+                "report_export.source_many"
+            },
+            &[
+                ("count", &n.to_string()),
+                ("id", &r.id.to_string()),
+                ("version", &r.facts_version.to_string())
+            ]
+        )),
+        evidence_note = esc(&t("report_export.evidence_note")),
     )
 }
 
@@ -1101,6 +1247,24 @@ mod tests {
         assert!(html.contains("Generated 11 Nov 2026, 10:00 · facts v3 · plan by gpt"));
         assert!(html.contains("draft plan by gpt on 2026-11-02"));
         assert!(html.contains("2 replays"));
+    }
+
+    #[test]
+    fn french_report_keeps_its_locale_and_escaped_data_offline() {
+        let html = std::thread::spawn(|| {
+            use crate::i18n::{set_active, Catalog, Locale};
+            let fr = Catalog::from_json(include_str!("../../i18n/fr.json")).unwrap();
+            set_active(Locale::Fr, Some(fr));
+            render_report_html(&report(), &ExportAssets::default(), "3 déc. 2026")
+        })
+        .join()
+        .unwrap();
+        assert!(html.contains("<html lang=\"fr-FR\">"));
+        assert!(html.contains("Dossier de repérage"));
+        assert!(html.contains("Carte par carte"));
+        assert!(html.contains("Bears &lt;script&gt;"));
+        assert!(html.contains("class=\"activity-mark\""));
+        assert!(!html.contains("fonts.googleapis.com"));
     }
 
     #[test]

@@ -79,7 +79,7 @@ async function run(browser, base) {
         }
         if (path.startsWith('/api/')) return await route.fulfill({ json: path === '/api/settings' ? { operator_names: [] } : {} });
         const asset = path.startsWith('/v2/app/') ? path.slice(8) : 'index.html';
-        assert.match(asset, /^(?:fonts\/)?[\w.-]+\.(?:html|css|js|wasm|woff2)$/);
+        assert.match(asset, /^(?:fonts\/)?[\w.-]+\.(?:html|css|js|wasm|woff2|png)$/);
         return await route.fulfill({ path: join(dist, asset) });
       } catch (e) {
         fixtureErrors.push(e.message);

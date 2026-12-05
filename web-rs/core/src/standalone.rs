@@ -327,22 +327,42 @@ pub enum UpdateState {
     #[default]
     None,
     Downloading,
+    Verifying,
+    Failed,
     Ready,
 }
 
-/// Answer of the `update_status` Tauri command: `{state: "none"|"downloading"|"ready", version: string|null,
-/// notes?: string|null}` (`notes`, plain-text release notes, is absent from older shells).
+/// Answer of the `update_status` Tauri command. Release notes and progress are optional
+/// for older shells.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateStatus {
     pub state: UpdateState,
     pub version: Option<String>,
     pub notes: Option<String>,
+    pub progress: Option<DownloadProgress>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadProgress {
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+}
+
+impl DownloadProgress {
+    pub fn percent(self) -> Option<u64> {
+        self.total_bytes.filter(|total| *total != 0).map(|total| {
+            ((u128::from(self.downloaded_bytes) * 100 / u128::from(total)).min(100)) as u64
+        })
+    }
 }
 
 /// Reads an `update_status` answer defensively: anything unexpected (other shape, unknown state) means "no update".
 pub fn parse_update_status(v: &Value) -> UpdateStatus {
     let state = match v.get("state").and_then(Value::as_str) {
         Some("downloading") => UpdateState::Downloading,
+        Some("verifying") => UpdateState::Verifying,
+        Some("failed") => UpdateState::Failed,
         Some("ready") => UpdateState::Ready,
         _ => UpdateState::None,
     };
@@ -357,6 +377,9 @@ pub fn parse_update_status(v: &Value) -> UpdateStatus {
         state,
         version: text("version"),
         notes: text("notes"),
+        progress: v
+            .get("progress")
+            .and_then(|p| DownloadProgress::deserialize(p).ok()),
     }
 }
 
@@ -371,7 +394,10 @@ pub fn version_label(version: &str) -> Option<String> {
 pub fn check_now_message(status: &UpdateStatus) -> Option<String> {
     match status.state {
         UpdateState::None => Some("You're up to date.".to_string()),
-        UpdateState::Downloading | UpdateState::Ready => None,
+        UpdateState::Downloading
+        | UpdateState::Verifying
+        | UpdateState::Failed
+        | UpdateState::Ready => None,
     }
 }
 
@@ -877,6 +903,27 @@ mod tests {
     }
 
     #[test]
+    fn tracks_update_progress_and_verification_without_requirements_on_old_shells() {
+        let status = parse_update_status(&serde_json::json!({
+            "state": "verifying", "progress": {"downloadedBytes": 10, "totalBytes": 8}
+        }));
+        assert_eq!(status.state, UpdateState::Verifying);
+        assert_eq!(
+            status.progress.and_then(DownloadProgress::percent),
+            Some(100)
+        );
+        let unknown = parse_update_status(&serde_json::json!({
+            "state": "downloading", "progress": {"downloadedBytes": 10, "totalBytes": null}
+        }));
+        assert_eq!(unknown.state, UpdateState::Downloading);
+        assert_eq!(unknown.progress.and_then(DownloadProgress::percent), None);
+        assert_eq!(
+            parse_update_status(&serde_json::json!({"state": "failed"})).state,
+            UpdateState::Failed
+        );
+    }
+
+    #[test]
     fn update_status_is_parsed_defensively() {
         let p = |s: &str| parse_update_status(&serde_json::from_str(s).unwrap());
         assert_eq!(
@@ -884,7 +931,8 @@ mod tests {
             UpdateStatus {
                 state: UpdateState::Ready,
                 version: Some("1.2.0".into()),
-                notes: None
+                notes: None,
+                progress: None,
             }
         );
         assert_eq!(
@@ -939,6 +987,7 @@ mod tests {
                 state: UpdateState::Downloading,
                 version: Some("1.2.0".into()),
                 notes: None,
+                progress: None,
             }),
             None
         );
@@ -947,6 +996,7 @@ mod tests {
                 state: UpdateState::Ready,
                 version: Some("1.2.0".into()),
                 notes: None,
+                progress: None,
             }),
             None
         );

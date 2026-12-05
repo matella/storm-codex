@@ -1,6 +1,7 @@
 //! Scouting report: the "dossier" page of one report. Port of `web/src/pages/ScoutingReport.tsx` and of the `ds`
 //! components it uses. The HTML export is `crate::export` (pure generator in `core/reportexport.rs`).
 
+use crate::loading::{LoadingBlock, Shape};
 use std::{collections::HashMap, sync::Arc};
 
 use leptos::{ev, html, prelude::*, task::spawn_local};
@@ -787,11 +788,11 @@ fn Games(
         spawn_local(async move {
             for (i, f) in list.iter().enumerate() {
                 let set = move |s: String| {
-                    queue.update(|q| {
+                    let _ = queue.try_update(|q| {
                         if let Some(row) = q.get_mut(i) {
                             row.1 = s;
                         }
-                    })
+                    });
                 };
                 set("uploading…".to_string());
                 let state = match net::read_file_bytes(f).await {
@@ -914,7 +915,18 @@ fn Games(
                     } />
             </div>
             {move || { let q = queue.get(); (!q.is_empty()).then(|| view! {
-                <div class="ds-queue">{q.into_iter().map(|(n, s)| { let c = cls(&s); view! { <div><span>{n}</span><span class=c>{s}</span></div> } }).collect_view()}</div>
+                <div class="ds-queue">{q.into_iter().map(|(n, s)| {
+                    let c = cls(&s);
+                    view! { <div><span>{n}</span>
+                        {if s == "uploading…" {
+                            view! {
+                                <span class=c role="status"><crate::loading::ActivityText label=storm_web_core::i18n::t("loading.upload") /></span>
+                            }.into_any()
+                        } else {
+                            view! { <span class=c>{s}</span> }.into_any()
+                        }}
+                    </div> }
+                }).collect_view()}</div>
             }) }}
             {move || {
                 let rep = r.get();
@@ -1143,7 +1155,7 @@ fn ImportModal(r: Signal<Report>, on_close: Callback<()>, on_done: Callback<()>)
                             }
                         } />
                         <button type="button" class="ds-btn primary" style="margin-left: auto" aria-disabled=move || busy.get().to_string()
-                            on:click=move |_| if !busy.get_untracked() { submit() }>{move || if busy.get() { "Importing…" } else { "Import" }}</button>
+                            on:click=move |_| if !busy.get_untracked() { submit() }>{move || busy.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.analysis") /> })}{move || (!busy.get()).then_some("Import")}</button>
                     </div>
                     {move || result.get().map(|(ok, lines)| lines.into_iter().enumerate().map(|(i, (l, secondary))| {
                         let color = if ok && i == 0 { "color: var(--win)" } else if ok || secondary { "color: var(--muted-2)" } else { "color: var(--loss-soft)" };
@@ -1202,7 +1214,12 @@ pub fn ScoutingReport() -> impl IntoView {
             refresh.try_run(());
         });
     });
+    let copying_pack = RwSignal::new(false);
     let copy_pack = move || {
+        if copying_pack.get_untracked() {
+            return;
+        }
+        copying_pack.set(true);
         let rid = r.get_untracked().id;
         spawn_local(async move {
             let text = net::write_raw(
@@ -1218,6 +1235,7 @@ pub fn ScoutingReport() -> impl IntoView {
                 Ok((_, t)) => net::copy_text(&t).await.map(|()| t.encode_utf16().count()),
                 Err(e) => Err(e),
             };
+            let _ = copying_pack.try_set(false);
             flash.try_run(match done {
                 Ok(n) => format!("✓ pack copied ({} k characters) — paste it into ChatGPT, Claude or your local model", (n as f64 / 1000.0 + 0.5).floor() as i64),
                 Err(_) => "✗ could not copy — use Download .md instead".to_string(),
@@ -1313,7 +1331,7 @@ pub fn ScoutingReport() -> impl IntoView {
 
     view! {
         {move || match (report.get(), data.get()) {
-            (None, None) => view! { <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">"loading…"</div></div> }.into_any(),
+            (None, None) => view! { <div class="ds-page"><LoadingBlock label=storm_web_core::i18n::t("loading.report") shape=Shape::Cards /></div> }.into_any(),
             (None, Some(_)) => view! { <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">"Report not found. "<Link to="/scouting">"Back to reports"</Link></div></div> }.into_any(),
             (Some(_), _) => view! {
                 <div class="ds-page">
@@ -1326,11 +1344,17 @@ pub fn ScoutingReport() -> impl IntoView {
                                     rep.analysis_imported_at.as_deref().map(|d| format!(" · plan imported {}{}", day(Some(d)), rep.analysis_model.as_deref().map(|m| format!(" ({m})")).unwrap_or_default())).unwrap_or_default()) }}
                             </span>
                             <span class="ds-actions">
-                                <button type="button" class="ds-btn" title="Copy the LLM pack (Markdown) to the clipboard" on:click=move |_| copy_pack()>"Copy pack"</button>
+                                <button type="button" class="ds-btn" title="Copy the LLM pack (Markdown) to the clipboard" aria-disabled=move || copying_pack.get().to_string() on:click=move |_| copy_pack()>
+                                    {move || copying_pack.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.copy_pack") /> })}
+                                    {move || (!copying_pack.get()).then_some("Copy pack")}
+                                </button>
                                 <a class="ds-btn" href=move || format!("/api/scouting/{}/pack.md", r.get().id) download>".md"</a>
                                 <a class="ds-btn" href=move || format!("/api/scouting/{}/pack.xlsx", r.get().id) download>".xlsx"</a>
                                 <button type="button" class="ds-btn" on:click=move |_| import_open.set(true)>"Import analysis"</button>
-                                <button type="button" class="ds-btn primary" aria-disabled="false" title="Save a self-contained, shareable HTML report for your teammates" on:click=move |_| export_html()>"Export HTML"</button>
+                                <button type="button" class="ds-btn primary" aria-disabled=move || exporting.get().to_string() title="Save a self-contained, shareable HTML report for your teammates" on:click=move |_| export_html()>
+                                    {move || exporting.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.html") /> })}
+                                    {move || (!exporting.get()).then_some("Export HTML")}
+                                </button>
                                 <button type="button" class="ds-btn danger" title="Delete this report" on:click=move |_| remove()>"Delete"</button>
                             </span>
                         </div>

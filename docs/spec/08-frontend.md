@@ -106,6 +106,40 @@ surgical. Windows WebView2 and real-OBS acceptance are out of scope for this web
 
 
 
+## Nexus workspace
+
+The application uses a shared desktop rail and a narrow-screen menu. Session, Live, replay
+analysis, research, broadcast, and Settings share the slate surfaces and lavender focus states.
+Blue and red identify teams, green and red identify results, and gold identifies a replay moment.
+The [Nexus design](../specs/2026-12-03-nexus-interface-rollout.md) links to the approved mockups.
+
+`/setup` offers language and readiness on a server installation. It also offers in-game accounts,
+replay folders, and game data on Windows, using the existing controls. `/welcome` continues to show
+import progress. Settings and the navigation can reopen Setup. Existing setup state is recognised.
+First-run and import redirects preserve a language-only query. A session link or fragment opens
+its requested destination directly.
+
+`/match/:id?moment=<seconds>` opens Replay 2D at the requested time. The Session hero panel offers
+the detected fight with the largest takedown difference. Review in Cast carries the viewer's
+current playhead, including after scrubbing or jumping to an event. The Cast workspace links
+back to that time and keeps independent controls for OBS scenes. The D mark also appears on the
+match PNG and the offline scouting HTML.
+
+The setup Ready step and Welcome query the real replay archive as import counters advance.
+A slow archive read can finish across import polls. The first review link stays on the same
+match as more files arrive. A failed lookup offers a retry. A review shortcut opens the
+first available result in Replay 2D while imports continue. Empty
+libraries expose the folder editor and link to the public download page's replay sample.
+Once a scan is ready, its archive lookup also decides whether Finish opens the session or
+the empty-library recovery. Scan totals count files processed in this run.
+Replay review jumps to the previous or next fight, objective, or camp. A timestamp can be
+copied, or selected manually if the browser blocks clipboard access. Match detail offers a
+return link to the archive's last filter URL in the same browser tab. The active archive
+page records that URL so a route change cannot clear the remembered filters.
+Loading account settings preserves the match playhead. In shared player pickers, changing
+the name clears previous results and allows a new search immediately. Only hits for the
+current input can be selected, with mouse or keyboard.
+
 ## Routes (source of truth: `web-rs/app/src/main.rs` and `web-rs/core/src/route.rs`)
 
 > The behaviour descriptions in this section and in the other tables were written against the React app and are reproduced by the
@@ -169,7 +203,9 @@ widget instance, a `ResizeObserver` measures the unscaled layout box on mount an
 content changes size. The renderer scales uniformly from the rectangle's top left by the smaller
 of the width and height ratios, refitting when either the measurement or the placement changes.
 Empty widgets stay blank, and any extra space from an aspect-ratio mismatch stays on the right
-or bottom. The editor scales the whole iframe; fixed single-widget OBS routes are unchanged.
+or bottom. The editor measures the canvas with a ResizeObserver and applies its width ratio to the
+fixed 1920×1080 iframe. Preview readiness and sizing are independent. Tests assert visible
+content and dimensions after reloading a saved layout and after resize.
 The widget-fill release measured 259,326 bytes gzip for `sources` (254,925 before; cap 300,000).
 
 The app loads `route::app_href("/overlay/custom") + "?preview=1"` in a same-origin iframe. The child
@@ -383,9 +419,12 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
 - **Onboarding.** The first-launch modal (admin token, uploader) is the box setup: it is not opened automatically in standalone
   mode (the `?` button still opens it).
 - **Update banner** (`UpdateBanner`, under the top bar). Contract with the desktop shell: when `window.__TAURI__.core.invoke` exists
-  (read defensively with `Reflect`, never panics), the app calls the Tauri command `update_status` at startup and every 60 s; it
-  answers `{state: "none" | "downloading" | "ready", version: string | null, notes: string | null}` (`parse_update_status`: any
-  other shape or state = `none`; `notes` is optional, absent from older shells, and a blank or non-string value counts as none).
+  (read defensively with `Reflect`, never panics), the app calls the Tauri command `update_status` at startup and every two seconds.
+  States are `none`, `downloading`, `verifying`, `failed`, and `ready`. Optional progress
+  contains `downloadedBytes` and a nullable `totalBytes`. An unknown size displays an
+  indeterminate progress bar. Check and download failures can be retried. **Later** defers
+  the offered version for the tab session and an **Update available** button reopens it.
+  Release notes and progress are optional for older shells.
   While an update is not ready, `app_version` supplies the running version and **Check for updates**
   calls `check_for_update_now`. The button is disabled while the call is pending. A `none` response
   shows "You're up to date.", an invocation rejection shows an inline error and allows retry, and
@@ -558,6 +597,22 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   figure is unchanged**: `scripts/check-web-rs-size.sh` sums only the top-level files of `dist/app` and the fonts sit in
   the `fonts/` subdirectory copied by Trunk's `copy-dir`, so they are outside the size gate (only the CSS rules count, a few
   hundred bytes). That loop must stay top-level-only.
+
+## Loading feedback
+
+The approved [Nexus loading design](../specs/2026-12-03-nexus-loading-design.md) uses the D
+mark with an accessible status and a skeleton matching the pending content. The shell stays
+mounted, usable results stay visible during same-view refreshes, and appended pages reserve
+row space. Imports report real progress. Scouting uploads show D beside the active replay in the queue.
+Actions show activity where they started. A CSS
+delay suppresses visual activity on fast reads. Reduced motion preserves the static shapes
+and labels. Search, no results, errors and idle live feeds remain distinct. The prose
+baseline tracks the scoped catalog labels that replace the previous generic loading messages.
+
+OBS builder activity stays in the operator interface. The branded waiting mark is an
+explicit choice for on-air use through the separate `/v2/overlay/custom?scene=waiting` browser
+source. With reduced motion enabled, the draft team's turn indicator and the active pick
+or ban stay static. Existing live sources keep their current output and refresh semantics.
 
 ## Loading (bundles)
 

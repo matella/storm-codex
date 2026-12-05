@@ -2,6 +2,7 @@
 //! (links between accounts, written with the admin token) comes with the interactive pages.
 //! Port of `web/src/pages/Player.tsx` and `PlayerChat.tsx`.
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use leptos_router::{
     hooks::{use_location, use_navigate, use_params_map},
@@ -88,7 +89,7 @@ fn PlayerInsightsTab(toon: Signal<String>) -> impl IntoView {
     };
     move || {
         let d = match data.get() {
-            None => return view! { <div class="ds-empty">"loading…"</div> }.into_any(),
+            None => return view! { <LoadingBlock label=storm_web_core::i18n::t("loading.player") shape=Shape::Cards /> }.into_any(),
             Some(Err(_)) => {
                 return view! { <div class="ds-empty">"No insights for this player."</div> }
                     .into_any()
@@ -175,7 +176,7 @@ pub fn Player() -> impl IntoView {
     view! {
         <div class="ds-page">
             {move || match data.get() {
-                None => view! { <div class="ds-empty" style="margin-top: 24px">"loading…"</div> }.into_any(),
+                None => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.player") shape=Shape::Cards /> }.into_any(),
                 Some(Err(_)) => view! {
                     <div class="ds-empty" style="margin-top: 24px">"Player not found. "<Link to="/matches">"Back to matches"</Link></div>
                 }.into_any(),

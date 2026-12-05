@@ -2,6 +2,7 @@
 //! linking to the match page anchored on that message. `?q=` lives in the URL so the back button
 //! and a shared link both work. Pure logic and wire types in `core/chatsearch.rs`.
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use leptos_router::{
     hooks::{use_location, use_navigate},
@@ -172,9 +173,10 @@ pub fn Chat() -> impl IntoView {
         None => {}
     });
     view! {
-        <div class="ds-page">
+        <div class="ds-page nexus-search-page">
+            <header class="ds-cover">
             <div class="ds-crumb">"Chat"</div>
-            <div class="ds-kicker">"Search"</div>
+            <div class="ds-kicker">{storm_web_core::i18n::t("nexus.search")}</div>
             <h1 class="ds-title" style="cursor: default; font-size: clamp(40px, 6vw, 72px)">"Chat"</h1>
             <div class="ds-subtitle" style="cursor: default">
                 "Every word said in your games. A hit opens the match on that message."
@@ -182,6 +184,7 @@ pub fn Chat() -> impl IntoView {
             <input class="ds-input" style="width: 100%; margin-top: 18px; font-size: 16px" type="search" autofocus
                 placeholder="Search the chat of every game…" aria-label="Search the chat of every game"
                 prop:value=move || text.get() on:input=move |e| on_input(event_target_value(&e)) />
+            </header>
             {move || {
                 if !enabled() {
                     return view! { <div class="ds-empty" style="margin-top: 18px">{format!("Type at least {MIN_CHARS} characters.")}</div> }.into_any();
@@ -196,7 +199,7 @@ pub fn Chat() -> impl IntoView {
                     return view! { <div class="ds-empty" style="margin-top: 18px">{why}</div> }.into_any();
                 }
                 let Some((hits, total)) = found.get() else {
-                    return view! { <div class="ds-empty" style="margin-top: 18px">"Searching…"</div> }.into_any();
+                    return view! { <LoadingBlock label=storm_web_core::i18n::t("loading.chat") shape=Shape::List /> }.into_any();
                 };
                 if hits.is_empty() {
                     return view! { <div class="ds-empty" style="margin-top: 18px">"Nobody ever said that in your games."</div> }.into_any();

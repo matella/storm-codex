@@ -22,6 +22,7 @@ pub mod records;
 pub mod scouting;
 pub mod scouting_report;
 pub mod session;
+pub mod setup;
 pub mod synergies;
 pub mod trends;
 pub mod welcome;

@@ -3,10 +3,11 @@
 //! The Replay 2D tab is `replay.rs`.
 //! Port of `web/src/pages/MatchDetail.tsx`.
 
+use crate::loading::{LoadingBlock, Shape};
 use std::{collections::HashMap, sync::Arc};
 
 use leptos::{prelude::*, task::spawn_local, web_sys};
-use leptos_router::hooks::use_params_map;
+use leptos_router::hooks::{use_location, use_params_map};
 use serde_json::Value;
 use storm_web_core::{
     aggregates::{has_map_art, minimap_image},
@@ -21,7 +22,7 @@ use storm_web_core::{
         MSG_PING,
     },
     net,
-    route::uri_component,
+    route::{replay_moment, uri_component},
     session::fmt_dur,
 };
 
@@ -683,7 +684,8 @@ fn SaveCard(ctx: Arc<Ctx>) -> impl IntoView {
             title="Show in-game player names on the image (never the #tag)" on:click=toggle>"Show player names"</button>
         <button type="button" class="ds-pill" disabled=move || busy.get() on:click=save
             title=move || if busy.get() { "Rendering the image…" } else { "Save a PNG summary of this match (1200 × 675)" }>
-            {move || if busy.get() { "Saving…" } else { "Save as image" }}
+            {move || busy.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.png") /> })}
+            {move || (!busy.get()).then_some("Save as image")}
         </button>
         {move || msg.get().map(|(t, bad)| view! { <span class="muted" style=if bad { "color: var(--loss-soft); font-size: 11px; align-self: center" } else { "font-size: 11px; align-self: center" }>{t}</span> })}
     }
@@ -706,7 +708,19 @@ fn side_cls(t: &Value) -> &'static str {
 pub fn MatchDetail() -> impl IntoView {
     let params = use_params_map();
     let adv = RwSignal::new(false);
-    let replay = RwSignal::new(false);
+    let search = use_location().search;
+    let replay = RwSignal::new(replay_moment(&search.get_untracked()).is_some());
+    let clock = crate::replay::ReplayClock {
+        position: RwSignal::new(0.0),
+        seek: RwSignal::new(replay_moment(&search.get_untracked())),
+    };
+    Effect::new(move |_| {
+        params.track();
+        let moment = replay_moment(&search.get());
+        clock.position.set(0.0);
+        clock.seek.set(moment);
+        replay.set(moment.is_some());
+    });
     let operator = use_operator();
     let toons = use_owner_toons();
     let talents = use_talents();
@@ -720,7 +734,7 @@ pub fn MatchDetail() -> impl IntoView {
     });
     move || {
         match data.get() {
-        None => view! { <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">"loading…"</div></div> }.into_any(),
+        None => view! { <div class="ds-page"><LoadingBlock label=storm_web_core::i18n::t("loading.match") shape=Shape::Replay /></div> }.into_any(),
         Some(Ok(d)) if d.is_object() => {
             let names: Vec<String> = operator.get().iter().map(|n| n.to_lowercase()).collect();
             let players: Vec<Value> = get(&d, "players").as_object().map(|o| o.values().cloned().collect()).unwrap_or_default();
@@ -735,10 +749,10 @@ pub fn MatchDetail() -> impl IntoView {
                 my_team: me.and_then(|p| get(p, "team").as_f64()).map(|t| t as i64),
                 players,
             });
-            header_and_tabs(ctx, adv, replay, talents, attrs).into_any()
+            header_and_tabs(ctx, adv, replay, clock, talents, attrs).into_any()
         }
         Some(_) => view! {
-            <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">"Match not found. "<Link to="/matches">"Back to matches"</Link></div></div>
+            <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">"Match not found. "<Link to=super::matches::archive_return_path()>{storm_web_core::i18n::t("archive.return")}</Link></div></div>
         }.into_any(),
     }
     }
@@ -748,6 +762,7 @@ fn header_and_tabs(
     ctx: Arc<Ctx>,
     adv: RwSignal<bool>,
     replay: RwSignal<bool>,
+    clock: crate::replay::ReplayClock,
     talents: RwSignal<HashMap<String, DimTalent>>,
     attrs: LocalResource<Result<HashMap<String, String>, String>>,
 ) -> impl IntoView {
@@ -793,9 +808,8 @@ fn header_and_tabs(
     let card_ctx = ctx.clone();
     // A moment of the game the page asks the viewer to show. Set by a chat message's clock, which
     // also brings the Replay 2D tab forward.
-    let seek = RwSignal::new(None::<f64>);
     let goto = Callback::new(move |at: f64| {
-        seek.set(Some(at));
+        clock.seek.set(Some(at));
         replay.set(true);
     });
     view! {
@@ -815,6 +829,9 @@ fn header_and_tabs(
             </header>
 
             <div class="ds-tabs">
+                <Link to=super::matches::archive_return_path() class="ds-pill">
+                    {storm_web_core::i18n::t("archive.return")}
+                </Link>
                 <button type="button" class=move || pill(!replay.get()) on:click=move |_| replay.set(false)>"Score"</button>
                 <button type="button" class=move || pill(replay.get()) on:click=move |_| replay.set(true)>"Replay 2D"</button>
                 <SaveCard ctx=card_ctx />
@@ -822,7 +839,7 @@ fn header_and_tabs(
             </div>
 
             {move || if replay.get() {
-                view! { <div style="margin-top: 16px"><crate::replay::Replay2D id=ctx.id.to_string() seek=seek /></div> }.into_any()
+                view! { <div style="margin-top: 16px"><crate::replay::Replay2D id=ctx.id.to_string() clock=clock /></div> }.into_any()
             } else {
                 score_tab(tab_ctx.clone(), adv, talents, attrs, goto).into_any()
             }}

@@ -2,6 +2,7 @@
 //! the draft from a replay). Port of `DraftWorkspace.tsx` and `DraftReplayPanel.tsx`. `series.active` locks the name,
 //! player names, score and Bo (the series owns them: edited in the rail).
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::{ev, prelude::*, task::spawn_local, web_sys};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -332,7 +333,7 @@ fn Console(
 
     move || {
         if !ready.get() {
-            return view! { <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">"loading…"</div></div> }.into_any();
+            return view! { <div class="ds-page"><LoadingBlock label=storm_web_core::i18n::t("loading.draft") shape=Shape::Cards /></div> }.into_any();
         }
         view! {
             <div class="draftc ds-page">

@@ -22,12 +22,16 @@ use leptos::{
 };
 use serde_json::Value;
 use storm_web_core::{
+    i18n,
+    insights::MatchInsights,
     net,
     replay2d::{
-        advance, baked_anchor, cast_flash, clip_frames, deaths_near, feed_aria_label, feed_label,
-        feed_rows, fmt_clock, highlight_idx, minions_near, objective_aria_label, objective_label,
-        sample_at, solve_similarity, Anchor, FeedRow, HeroTrack, PlayerMeta, Replay2D as Model,
+        adjacent_review_stop, advance, baked_anchor, cast_flash, clip_frames, deaths_near,
+        feed_aria_label, feed_label, feed_rows, fmt_clock, highlight_idx, minions_near,
+        objective_aria_label, objective_label, review_stops, sample_at, solve_similarity, Anchor,
+        FeedRow, HeroTrack, PlayerMeta, Replay2D as Model,
     },
+    route::app_href,
     session::map_slug,
 };
 
@@ -398,15 +402,15 @@ fn TalentStrip2D(
     })
 }
 
+/// Match-owned playhead and one-shot seek from a deep link or a chat clock.
+#[derive(Clone, Copy)]
+pub(crate) struct ReplayClock {
+    pub position: RwSignal<f64>,
+    pub seek: RwSignal<Option<f64>>,
+}
+
 #[component]
-pub fn Replay2D(
-    #[prop(into)] id: String,
-    /// A time in seconds another part of the page asks the viewer to show (the match chat does it
-    /// when a message's clock is pressed). Taken once and cleared; `None` leaves playback alone,
-    /// which is what every other caller gets.
-    #[prop(optional)]
-    seek: Option<RwSignal<Option<f64>>>,
-) -> impl IntoView {
+pub(crate) fn Replay2D(#[prop(into)] id: String, clock: ReplayClock) -> impl IntoView {
     let model = {
         let url = format!("/api/matches/{id}/replay2d");
         fetch_reference::<Model>(move || url.clone())
@@ -421,10 +425,10 @@ pub fn Replay2D(
 
     move || {
         match model.get() {
-        None => view! { <div class="empty">"loading…"</div> }.into_any(),
+        None => view! { <crate::loading::LoadingBlock label=storm_web_core::i18n::t("loading.replay") shape=crate::loading::Shape::Replay /> }.into_any(),
         Some(Err(_)) => view! { <div class="empty">"replay unavailable"</div> }.into_any(),
         Some(Ok(data)) => {
-            view! { <Viewer id=id.clone() data=Arc::new(data) match_data=match_data settings=settings talents=talents dim=dim seek=seek /> }.into_any()
+            view! { <Viewer id=id.clone() data=Arc::new(data) match_data=match_data settings=settings talents=talents dim=dim clock=clock /> }.into_any()
         }
     }
     }
@@ -440,8 +444,7 @@ fn Viewer(
     settings: MatchRes,
     talents: RwSignal<HashMap<String, storm_web_core::herodetail::DimTalent>>,
     dim: RwSignal<storm_web_core::heroes::Dim>,
-    /// Forwarded from `Replay2D`: `None` when nothing on the page asks for a seek.
-    seek: Option<RwSignal<Option<f64>>>,
+    clock: ReplayClock,
 ) -> impl IntoView {
     let duration = data.meta.duration_sec;
     let map = data.meta.map_name.clone();
@@ -590,22 +593,21 @@ fn Viewer(
         )
     };
 
-    let t = RwSignal::new(0.0_f64);
+    let t = clock.position;
     let show_minions = RwSignal::new(false);
     let canvas_ref = NodeRef::<html::Canvas>::new();
     let redraw = RwSignal::new(0u32); // bumped when a portrait or the background finishes loading
     let playing = RwSignal::new(false);
     // A seek asked for elsewhere on the page: pause and show that moment. The request is cleared
     // once honoured, so the same timestamp can be pressed again and a later mount does not re-seek.
-    if let Some(seek) = seek {
-        Effect::new(move |_| {
-            if let Some(at) = seek.get() {
-                playing.set(false);
-                t.set(at.max(0.0));
-                seek.set(None);
-            }
-        });
-    }
+    let seek = clock.seek;
+    Effect::new(move |_| {
+        if let Some(at) = seek.get() {
+            playing.set(false);
+            t.set(at.clamp(0.0, duration.max(0.0)));
+            seek.set(None);
+        }
+    });
     let speed = RwSignal::new(1.0_f64);
     let clip_start = RwSignal::new(None::<f64>);
     let clip_end = RwSignal::new(None::<f64>);
@@ -667,6 +669,36 @@ fn Viewer(
         }
     }
 
+    let match_id = id.clone();
+    let insights =
+        fetch_reference::<MatchInsights>(move || format!("/api/matches/{match_id}/insights"));
+    let review_data = data.clone();
+    let stops = Memo::new(move |_| {
+        let insights = insights.get().and_then(Result::ok);
+        review_stops(&review_data, insights.as_ref())
+    });
+    let marker = move |next| stops.with(|times| adjacent_review_stop(times, t.get(), next));
+    let jump = move |next| {
+        if let Some(time) = marker(next) {
+            playing.set(false);
+            t.set(time);
+        }
+    };
+    let cast_href = app_href(&format!("/cast?review={id}&moment="));
+    let moment_base = format!("{}{}", net::origin(), app_href(&format!("/match/{id}")));
+    let moment_base = StoredValue::new(moment_base);
+    let copy_state = RwSignal::new(None::<Result<(), String>>);
+    let copy_moment = move |_| {
+        let moment = format!(
+            "{}?moment={:.2}",
+            moment_base.get_value(),
+            t.get_untracked()
+        );
+        spawn_local(async move {
+            let copy = net::copy_text(&moment).await.map_err(|_| moment);
+            let _ = copy_state.try_set(Some(copy));
+        });
+    };
     let rows = Arc::new(feed_rows(&data));
     let hl = {
         let rows = rows.clone();
@@ -1020,6 +1052,20 @@ fn Viewer(
                 </label>
             </div>
             <div style="display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap">
+                <button type="button" class="pill" disabled=move || recording.get() || marker(false).is_none()
+                    on:click=move |_| jump(false)>{i18n::t("replay.previous_event")}</button>
+                <button type="button" class="pill" disabled=move || recording.get() || marker(true).is_none()
+                    on:click=move |_| jump(true)>{i18n::t("replay.next_event")}</button>
+                <button type="button" class="pill" on:click=copy_moment>{i18n::t("replay.copy_moment")}</button>
+                <a class="pill" href=move || format!("{cast_href}{}", t.get())>{i18n::t("nexus.cast_review")}</a>
+                <span role="status" class="muted">{move || copy_state.with(|copy| copy.as_ref().map(|copied| {
+                    i18n::t(if copied.is_ok() { "replay.copied_moment" } else { "replay.copy_failed" })
+                }))}</span>
+                {move || copy_state.get().and_then(Result::err).map(|url| view! {
+                    <input readonly class="ds-input" aria-label=i18n::t("replay.moment_url") value=url />
+                })}
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap">
                 <span class="cap" style="font-size: 10px">"Clip export"</span>
                 <button type="button" class="pill" aria-label="Set clip in point to current time" disabled=move || recording.get() on:click=move |_| clip_start.set(Some(t.get_untracked()))>"Set in"</button>
                 <button type="button" class="pill" aria-label="Set clip out point to current time" disabled=move || recording.get() on:click=move |_| clip_end.set(Some(t.get_untracked()))>"Set out"</button>
@@ -1034,7 +1080,7 @@ fn Viewer(
                     title=if clip::supported() { None } else { Some("Clip export isn't supported in this browser (missing MediaRecorder / captureStream)") }>"Export clip"</button>
                 {move || recording.get().then(|| view! {
                     <span role="status" aria-label="Recording clip" style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: #e5484d">
-                        <span aria-hidden="true">"●"</span>" Recording…"
+                        <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.clip") />
                     </span>
                 })}
             </div>

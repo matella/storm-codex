@@ -5,7 +5,8 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use storm_web_core::{
     api_error::error_text,
-    net,
+    i18n, net,
+    session::MatchSummary,
     standalone::{
         human_bytes, names_text, parse_names, phase_message, progress_percent, reprocess_message,
         Phase, Status,
@@ -13,6 +14,7 @@ use storm_web_core::{
 };
 
 use crate::{
+    layout::LiveBus,
     standalone::{rescan, use_standalone, use_status_poll, FolderEditor, CSS},
     ui::{use_operator, FolderIdentities, Link},
 };
@@ -62,7 +64,14 @@ fn Body() -> impl IntoView {
     view! {
         <div class="ds-panel">
             <p class=move || if phase.get() == Some(Phase::Error) { "wmsg bad" } else { "wmsg" }>
-                {move || read(status, phase_message)}
+                <span class="ds-activity" role="status">
+                    {move || matches!(phase.get(), Some(Phase::Seeding | Phase::Importing))
+                        .then(|| view! { <crate::loading::ActivityMark /> })}
+                    {move || status.with(|s| s.as_ref().is_some_and(|s|
+                        s.phase == Phase::Ready && s.done > 0 && s.failed.is_empty()))
+                        .then(|| view! { <crate::loading::ActivityMark complete=true /> })}
+                    {move || read(status, phase_message)}
+                </span>
             </p>
             {move || status.get().as_ref().and_then(reprocess_message).map(|m| view! { <p class="wmsg">{m}</p> })}
             <div style:display=move || if matches!(phase.get(), Some(Phase::NoFolders | Phase::Error)) { "none" } else { "block" }>
@@ -101,7 +110,7 @@ fn Body() -> impl IntoView {
 
 /// Manual names are independent of the read-only folder detections, even while a draft is dirty.
 #[component]
-fn Identity() -> impl IntoView {
+pub(crate) fn Identity() -> impl IntoView {
     let operator = use_operator();
     let typed = RwSignal::new(None::<String>);
     let msg = RwSignal::new(None::<String>);
@@ -144,14 +153,115 @@ fn Identity() -> impl IntoView {
     }
 }
 
+#[derive(Clone)]
+pub(crate) enum ReplayLookup {
+    Found(i64, Option<String>),
+    Empty,
+    Failed,
+}
+
+pub(super) fn use_first_replay() -> Action<(), ReplayLookup> {
+    let status = use_standalone().status;
+    let imported = Memo::new(move |_| status.with(|s| s.as_ref().map(|s| s.done)));
+    let bus = expect_context::<LiveBus>();
+    let lookup = Action::new_local(|_: &()| async {
+        match net::get_json::<Vec<MatchSummary>>("/api/matches?limit=1").await {
+            Ok(items) => items
+                .into_iter()
+                .find(|item| item.id > 0)
+                .map_or(ReplayLookup::Empty, |item| {
+                    ReplayLookup::Found(item.id, item.map)
+                }),
+            Err(_) => ReplayLookup::Failed,
+        }
+    });
+    let result = lookup.value();
+    let pending = lookup.pending();
+    let last_request = StoredValue::new(None);
+    // Finish the current read before checking for newer imports. Once a match is visible,
+    // keep the link steady even when other files finish indexing.
+    Effect::new(move |_| {
+        let Some(done) = imported.get() else { return };
+        let generation = (done, bus.matches.get());
+        if !pending.get()
+            && !result.with(|r| matches!(r, Some(ReplayLookup::Found(..))))
+            && last_request.get_value() != Some(generation)
+        {
+            last_request.set_value(Some(generation));
+            lookup.dispatch_local(());
+        }
+    });
+    lookup
+}
+
+/// Setup and Welcome share the same archive answer for their link, destination and folder recovery.
+#[component]
+pub(super) fn FirstReplay(
+    lookup: Action<(), ReplayLookup>,
+    #[prop(optional)] on_review: Option<Callback<()>>,
+) -> impl IntoView {
+    let status = use_standalone().status;
+    let result = lookup.value();
+    let pending = lookup.pending();
+    let empty = move || {
+        result.with(|r| matches!(r, Some(ReplayLookup::Empty)))
+            && status.with(|s| {
+                s.as_ref()
+                    .is_some_and(|s| matches!(s.phase, Phase::Ready | Phase::NoFolders))
+            })
+    };
+    let failed = move || result.with(|r| matches!(r, Some(ReplayLookup::Failed)));
+    view! {
+        <div class="ds-panel nexus-first-replay">
+            <div>
+                <strong>{i18n::t("first_replay.title")}</strong>
+                <p>{move || match result.get() {
+                    Some(ReplayLookup::Found(_, Some(map))) => map,
+                    Some(ReplayLookup::Failed) => i18n::t("first_replay.unavailable"),
+                    _ if empty() => i18n::t("first_replay.empty"),
+                    _ => i18n::t("first_replay.sample_hint"),
+                }}</p>
+            </div>
+            {move || if let Some(ReplayLookup::Found(id, _)) = result.get() { view! {
+                <Link to=format!("/match/{id}?moment=0") class="ds-btn primary"
+                    on:click=move |_| { if let Some(review) = on_review { review.run(()); } }>
+                    {i18n::t("first_replay.review")}
+                </Link>
+            }.into_any() } else { view! {
+                <Link to="/matches" class="ds-btn">
+                    {i18n::t("nav.matches")}
+                </Link>
+            }.into_any() }}
+            <Show when=empty>
+                <Link to="/setup?step=folders" class="ds-btn">{i18n::t("first_replay.choose_folder")}</Link>
+            </Show>
+            <Show when=failed>
+                <button type="button" class="ds-btn" disabled=move || pending.get() on:click=move |_| { lookup.dispatch_local(()); }>
+                    {i18n::t("first_replay.retry")}
+                </button>
+            </Show>
+            <a class="ds-btn" target="_blank" rel="noreferrer" href="https://matella.github.io/storm-codex/#replay-preview">
+                {i18n::t("first_replay.sample")}
+            </a>
+        </div>
+    }
+}
+
 #[component]
 pub fn Welcome() -> impl IntoView {
     let ctx = use_standalone();
     use_status_poll(ctx);
+    let lookup = use_first_replay();
+    let result = lookup.value();
     // the folder editor stays mounted while the status refreshes every second (keeps the typed path)
-    let no_folders = Memo::new(move |_| {
-        ctx.status
-            .with(|s| s.as_ref().is_some_and(|s| s.phase == Phase::NoFolders))
+    let needs_folder = Memo::new(move |_| {
+        ctx.status.with(|s| {
+            s.as_ref().is_some_and(|s| {
+                s.phase == Phase::NoFolders
+                    || (s.phase == Phase::Ready
+                        && result.with(|r| matches!(r, Some(ReplayLookup::Empty))))
+            })
+        })
     });
     let present = Memo::new(move |_| ctx.status.with(Option::is_some));
     view! {
@@ -164,16 +274,17 @@ pub fn Welcome() -> impl IntoView {
             </header>
             <section class="ds-sec" style="margin-top: 34px">
                 <Show when=move || !ctx.known.get()>
-                    <div class="sa-none">"Loading…"</div>
+                    <div class="sa-none" role="status"><crate::loading::ActivityText label=storm_web_core::i18n::t("loading.starting") /></div>
                 </Show>
                 <Show when=move || ctx.known.get() && !present.get()>
                     <div class="sa-none">"The import screen is only available in the Storm Codex desktop app."</div>
                 </Show>
                 <Show when=move || present.get()>
+                    <FirstReplay lookup=lookup />
                     <Body />
                     <Identity />
                 </Show>
-                <Show when=move || no_folders.get()>
+                <Show when=move || needs_folder.get()>
                     <div class="ds-panel" style="margin-top: 14px">
                         <div class="ds-label">"Add a replay folder"</div>
                         <p class="sa-none" style="margin: 0 0 10px">"Usually Documents\\Heroes of the Storm\\Accounts\\…\\Replays\\Multiplayer. Any folder above it works too."</p>

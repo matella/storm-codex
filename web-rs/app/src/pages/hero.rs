@@ -173,6 +173,9 @@ pub fn Hero() -> impl IntoView {
                 </div>
             </header>
 
+            {move || data.get().is_none().then(|| view! {
+                <crate::loading::LoadingBlock label=storm_web_core::i18n::t("loading.heroes") shape=crate::loading::Shape::Cards />
+            })}
             {move || (data.get().is_some() && !has_games()).then(|| view! {
                 <div class="ds-empty" style="margin-top: 20px">{format!("No game on {} for this filter.", name.get())}</div>
             })}

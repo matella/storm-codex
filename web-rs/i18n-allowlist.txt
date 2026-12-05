@@ -93,7 +93,6 @@ web-rs/sources/src/feeds.rs  # sources feeds
 web-rs/sources/src/frame.rs  # sources frame
 web-rs/sources/src/goal.rs  # sources goal
 web-rs/sources/src/nemesis.rs  # sources nemesis
-web-rs/sources/src/options.rs  # sources options
 web-rs/sources/src/patch_banner.rs  # sources patch_banner
 web-rs/sources/src/recap.rs  # sources recap
 web-rs/sources/src/recordflash.rs  # sources recordflash

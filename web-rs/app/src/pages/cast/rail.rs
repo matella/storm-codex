@@ -118,7 +118,7 @@ fn PlayerPicker(team: RwSignal<Team>, i: usize, label: String) -> impl IntoView 
             </div>
             {move || match found.get() {
                 Found::Nothing => ().into_any(),
-                Found::Loading => view! { <div class="cr-note">"searching…"</div> }.into_any(),
+                Found::Loading => view! { <div class="cr-note" role="status"><crate::loading::ActivityText label=storm_web_core::i18n::t("loading.players") /></div> }.into_any(),
                 Found::Failed => view! { <div class="cr-note">{format!("search failed — the player stays {}", if toon().is_some() { "linked" } else { "unlinked" })}</div> }.into_any(),
                 Found::Hits(q, hits) if hits.is_empty() => view! { <div class="cr-note">{format!("No player found for \"{q}\" — stays unlinked (typed name kept).")}</div> }.into_any(),
                 Found::Hits(_, hits) => view! {
@@ -436,7 +436,7 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                                         on:change=move |e| { let v = event_target_checked(&e); patch(key, &|x| { x.swap = v; reready(x); }); } />" Swap sides"
                                 </label>
                             })}
-                            {(it.state == St::Importing).then(|| view! { <span class="cr-note">"importing…"</span> })}
+                            {(it.state == St::Importing).then(|| view! { <span class="cr-note"><crate::loading::ActivityText label=storm_web_core::i18n::t("loading.upload") /></span> })}
                             {(it.state == St::Done).then(|| view! { <span class="cr-note" role="status">{format!("imported{}", it.note.as_ref().map(|n| format!(" · {n}")).unwrap_or_default())}</span> })}
                             {(it.state == St::Failed).then(|| view! { <span class="cr-note cr-warn" role="alert">{format!("failed · {}", it.error.clone().unwrap_or_default())}</span> })}
                         </li>
