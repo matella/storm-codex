@@ -1,5 +1,30 @@
 # STATUS — read first, update last
 
+## Internationalisation — plan 4 PR 4: stats, archive, player and session extraction (2026-12-06, branch `i18n-4-stats`)
+
+Plan `docs/plans/2026-12-06-i18n-4-extraction.md` (PR 4 of 6), built on `origin/main` (`15b6193`, PR #135).
+
+Shipped:
+- **Stats, archive, player & session extraction** (`web-rs/app/src/pages/{heroes,hero,maps,players,synergies,records,compare,trends,chat,leagues,player_identity,player,matches,session}.rs`, `web-rs/app/src/ui.rs`, `web-rs/core/src/{aggregates,dashboard,players,herodetail,heroes,insights}.rs`):
+  - Extracted 368 UI keys (including 12 CLDR plural bases such as `common.games_count.*`, `common.small_sample_hint.*`, `patch.{heroes,maps}_count.*`, `chat.{hits,messages_count,truncated_count}.*`, `leagues.{teams,leagues}_count.*`, `maps.count.*`, `hero.changes_sub.*`, `players.found.*`) into `web-rs/i18n/en.json` and `web-rs/i18n/fr.json` (`en.json` now 1,095 keys).
+  - Converted `aggregates::MODES`, `dashboard::SEARCH_STATS`, and `players::MONTHS` to `i18n::Key`, added `heroes::role_label` so role filters keep canonical English wire keys while displaying localized role labels, updated `dashboard::mode_fam` to match both English and localized mode labels, and widened `compare::Picker` to `#[prop(into)] String`.
+  - Regenerated `web-rs/i18n-obs/sources/{en,fr}.json` (synced with `core::dashboard` / `core::aggregates` keys).
+  - Removed all 20 files from `web-rs/i18n-allowlist.txt` (work queue down from 47 → **27** entries).
+  - Updated `scripts/prose-baseline-check.py` (with regression test in `scripts/test_prose_baseline_check.py`) so `#`-prefixed tab-separated entries (such as hex colors `#378add`) are parsed as entries rather than comments, and recorded 91 audited non-UI / CLDR-plural-replaced literals in `web-rs/tests/prose-reclassified.txt`.
+- **WASM size optimization** (`web-rs/core/src/i18n.rs`, `web-rs/app/index.html`):
+  - Marked `i18n::{t, tk, t_args, tk_args, t_plural, substitute}` `#[inline(never)]` and enabled `--converge` in `app`'s `data-wasm-opt-params`, reducing `app` Brotli by 1,492 B (from 1,249,916 B to 1,248,424 B).
+- **Docs**: `docs/spec/08-frontend.md` and `docs/STATUS.md`.
+
+Measured bundle sizes: `overlay` **231,661 B gzip** (cap 300,000); `sources` **279,105 B gzip** (cap 300,000); `app` **1,248,424 B br** (cap 1,250,000 — 1,576 B headroom remaining; operator decision requested before PR 5 on raising the cap vs deeper WASM refactor).
+
+**Checks passed**:
+- Python & i18n: `prose-scan.py --mode lint` (`i18n lint: ok`, best-effort catalogs `727/1095 (66%)` pending Sweep 5), `prose-baseline-check.py` (`lost: []`), `emit-obs-catalogs` clean, `test_prose_scan.py` (67 OK), `test_prose_baseline_check.py` (10 OK), `test_gen_pseudo_locale.py` (10 OK), `test_build_pages.py` (7 OK), `test_release_notes.py` (16 OK).
+- Frontend (`web-rs/`): `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo clippy --target wasm32-unknown-unknown --workspace -- -D warnings`, `cargo test` (306 passed, 0 failed), `trunk build --release` (`overlay`, `sources`, `app`) + all 3 `scripts/check-web-rs-size.sh` gates.
+
+**Not run locally**: root server tests/clippy, `cargo audit`, Windows `desktop` job (server and desktop untouched; verified in PR CI).
+
+**Next step**: Open and squash-merge PR 4 once CI is green, open and merge Sweep 5 (`i18n-sweep-5`) for the 368 new keys across the 10 best-effort catalogs (translations already staged), then proceed with Plan 4 PR 5 (`i18n-4-match-live-patches`) after operator decision on the `app` Brotli cap.
+
 ## Internationalisation — best-effort sweep 4: shell, standalone, welcome, admin and core keys (2026-12-06, branch `i18n-sweep-4`)
 
 Translated the 232 keys added by PR #134 (including CLDR plural forms for `welcome.progress.*`, `admin.members.*`, and `admin.matches.*`) into all ten `best-effort` catalogs (`de`, `es`, `es-MX`, `it`, `pl`, `pt-BR`, `ru`, `ko`, `zh-Hans`, `zh-Hant`). All ten remain machine-translated and **unreviewed**.

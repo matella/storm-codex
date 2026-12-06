@@ -15,7 +15,7 @@ use storm_web_core::{
         paging::{ArchivePages, PageIssue},
         set_params, MatchFilter, SEARCH_STATS,
     },
-    net,
+    i18n, net,
     session::{award_label, fmt_dur, MatchSummary},
 };
 
@@ -23,20 +23,13 @@ use crate::{
     matchui::{ModeTag, SearchSelect},
     pages::compare::Picker,
     ui::{
-        archive_generation, fetch, fetch_reference, map_art, use_account_options, use_dim,
-        use_maps, Link, Portrait, Tone,
+        archive_generation, fetch, fetch_reference, map_art, pill_class as pill,
+        use_account_options, use_dim, use_maps, Link, Portrait, Tone,
     },
 };
 
-fn pill(on: bool) -> &'static str {
-    if on {
-        "ds-pill on"
-    } else {
-        "ds-pill"
-    }
-}
-
 const LIMIT: &str = "100";
+// i18n-ignore
 const ARCHIVE_SEARCH_KEY: &str = "archive_search";
 
 pub(super) fn archive_return_path() -> String {
@@ -81,6 +74,7 @@ pub fn Matches() -> impl IntoView {
                 &if q.is_empty() {
                     path
                 } else {
+                    // i18n-ignore
                     format!("{path}?{q}")
                 },
                 NavigateOptions {
@@ -127,6 +121,7 @@ pub fn Matches() -> impl IntoView {
         let (a, b) = bounds(&f);
         format!(
             "/api/matches?{}",
+            // i18n-ignore
             f.api_query(a.as_deref(), b.as_deref(), &[("limit", LIMIT)])
         )
     });
@@ -138,6 +133,7 @@ pub fn Matches() -> impl IntoView {
             .try_update(|p| (p.generation == epoch).then(|| p.start()).flatten())
             .flatten();
         if let Some(request) = request {
+            // i18n-ignore
             let url = format!("{url}&offset={}", request.offset);
             spawn_local(async move {
                 let result = net::get_json_counted::<Vec<MatchSummary>>(&url)
@@ -145,7 +141,7 @@ pub fn Matches() -> impl IntoView {
                     .and_then(|(rows, total)| {
                         total
                             .map(|total| (rows, total))
-                            .ok_or_else(|| "Missing match count".to_string())
+                            .ok_or_else(|| i18n::t("matches.missing_count"))
                     });
                 // Compare the live generation, not just the last completed page or scheduled reset.
                 if generation.try_with_untracked(|(current, _)| *current == epoch) == Some(true) {
@@ -265,17 +261,18 @@ pub fn Matches() -> impl IntoView {
     let export_q = move |limit: &'static str| {
         let f = filter.get();
         let (a, b) = bounds(&f);
+        // i18n-ignore
         f.api_query(a.as_deref(), b.as_deref(), &[("limit", limit)])
     };
     view! {
         <div class="ds-page nexus-archive">
             <header class="ds-cover" style="margin-top: 18px">
-                <div class="ds-kicker">"Archive"</div>
-                <h1 class="ds-title" style="cursor: default">"Matches"</h1>
+                <div class="ds-kicker">{i18n::t("matches.kicker")}</div>
+                <h1 class="ds-title" style="cursor: default">{i18n::t("nav.matches")}</h1>
                 <div class="ds-subtitle" style="cursor: default">
                     {move || {
                         if loading() {
-                            return storm_web_core::i18n::t("loading.archive").into_any();
+                            return i18n::t("loading.archive").into_any();
                         }
                         let l = list();
                         let known: Vec<bool> = l.iter().filter_map(|m| archive_player(m).and_then(|p| p.win)).collect();
@@ -283,14 +280,21 @@ pub fn Matches() -> impl IntoView {
                         let n = total().or_else(|| refreshing().then(|| {
                             retained.with(|old| old.as_ref().map(|(_, _, total)| *total))
                         }).flatten()).map_or(l.len(), |t| t as usize);
+                        let games_lbl = i18n::t_plural("common.games_count", n as i64, &[]);
+                        let shown_lbl = if l.len() < n {
+                            let shown = l.len().to_string();
+                            i18n::t_args("matches.showing_suffix", &[("count", shown.as_str())])
+                        } else {
+                            String::new()
+                        };
                         view! {
-                            {format!("{n} game{}{}", if n == 1 { "" } else { "s" }, if l.len() < n { format!(" (showing {})", l.len()) } else { String::new() })}
+                            {games_lbl}{shown_lbl}
                             {(!known.is_empty()).then(|| view! {
-                                " · "<b style="color: var(--win)">{w}</b>"–"<b style="color: var(--loss-soft)">{known.len() - w}</b>" for you"
+                                " · "<b style="color: var(--win)">{w}</b>"–"<b style="color: var(--loss-soft)">{known.len() - w}</b>{i18n::t("matches.for_you_suffix")}
                             })}
                         }.into_any()
                     }}
-                    {move || active().then_some(" · filtered")}
+                    {move || active().then(|| i18n::t("matches.filtered_suffix"))}
                 </div>
                 <div class="ds-filters">
                     <div class="ds-pills">
@@ -300,32 +304,51 @@ pub fn Matches() -> impl IntoView {
                                 <button type="button" class=move || pill(filter.with(|f| f.mode == m))
                                     node_ref=if m.is_none() { all_modes } else { NodeRef::new() }
                                     aria-pressed=move || filter.with(|f| f.mode == m).to_string()
-                                    on:click=move |_| set("mode", m.map(|x| x.to_string()).unwrap_or_default())>{label}</button>
+                                    // i18n-ignore
+                                    on:click=move |_| set("mode", m.map(|x| x.to_string()).unwrap_or_default())>{i18n::tk(label)}</button>
                             }
                         }).collect_view()}
                         <span class="ds-sep"></span>
-                        {[("", "W+L"), ("win", "Wins"), ("loss", "Losses")].into_iter().map(|(r, label)| {
+                        {[
+                            ("", i18n::t("matches.result_all")),
+                            (
+                                // i18n-ignore
+                                "win",
+                                i18n::t("matches.result_wins"),
+                            ),
+                            (
+                                // i18n-ignore
+                                "loss",
+                                i18n::t("matches.result_losses"),
+                            ),
+                        ].into_iter().map(|(r, label)| {
                             let set = move |k: &'static str, v: String| set_param_url.with_value(|f| f(k, v));
                             view! { <button type="button" class=move || pill(filter.with(|f| f.result == r))
                                 aria-pressed=move || filter.with(|f| f.result == r).to_string()
+                                // i18n-ignore
                                 on:click=move |_| set("result", r.to_string())>{label}</button> }
                         }).collect_view()}
                         {
                             let set = move |k: &'static str, v: String| set_param_url.with_value(|f| f(k, v));
                             view! { <button type="button" class=move || pill(filter.with(|f| f.mvp))
                                 aria-pressed=move || filter.with(|f| f.mvp).to_string()
-                                on:click=move |_| set("mvp", if filter.with_untracked(|f| f.mvp) { String::new() } else { "true".into() })>"👑 MVP"</button> }
+                                // i18n-ignore
+                                on:click=move |_| set("mvp", if filter.with_untracked(|f| f.mvp) { String::new() } else { "true".into() })>{i18n::t("award.mvp_badge")}</button> }
                         }
                     </div>
                     <div class="ds-pills">
                         {
                             let set = move |k: &'static str, v: String| set_param_url.with_value(|f| f(k, v));
-                            view! { <SearchSelect id="dl-map" clear_label="Clear map filter" style="width: 170px" placeholder="search map…" options=map_options
+                            // i18n-ignore
+                            view! { <SearchSelect id="dl-map" clear_label=i18n::t("matches.clear_map") style="width: 170px" placeholder=i18n::t("matches.search_map") options=map_options
+                                // i18n-ignore
                                 value=Signal::derive(move || filter.with(|f| f.map.clone())) on_change=move |v| set("map", v) /> }
                         }
                         {
                             let set = move |k: &'static str, v: String| set_param_url.with_value(|f| f(k, v));
-                            view! { <SearchSelect id="dl-hero" clear_label="Clear my hero filter" style="width: 170px" placeholder="my hero…" options=hero_options
+                            // i18n-ignore
+                            view! { <SearchSelect id="dl-hero" clear_label=i18n::t("matches.clear_my_hero") style="width: 170px" placeholder=i18n::t("matches.my_hero_placeholder") options=hero_options
+                                // i18n-ignore
                                 value=Signal::derive(move || filter.with(|f| f.my_hero.clone())) on_change=move |v| set("my_hero", v) /> }
                         }
                         {
@@ -333,8 +356,9 @@ pub fn Matches() -> impl IntoView {
                             move || {
                                 let list = accounts.get();
                                 (list.len() > 1).then(|| view! {
+                                    // i18n-ignore
                                     <select class="ds-input" on:change=move |e| set("account", event_target_value(&e))>
-                                        <option value="" selected=move || filter.with(|f| f.account.is_empty())>"All my accounts"</option>
+                                        <option value="" selected=move || filter.with(|f| f.account.is_empty())>{i18n::t("filter.all_accounts")}</option>
                                         {list.into_iter().map(|(a1, a)| {
                                             let a2 = a1.clone();
                                             view! { <option value=a1 selected=move || filter.with(|f| f.account == a2)>{a}</option> }
@@ -345,63 +369,88 @@ pub fn Matches() -> impl IntoView {
                         }
                         {
                             let set = move |k: &'static str, v: String| set_param_url.with_value(|f| f(k, v));
-                            view! { <label>"from "<input type="date" class="ds-input" prop:value=move || filter.with(|f| f.from.clone()) on:input=move |e| set("from", event_target_value(&e)) /></label> }
+                            // i18n-ignore
+                            view! { <label>{i18n::t("filter.from")}<input type="date" class="ds-input" prop:value=move || filter.with(|f| f.from.clone()) on:input=move |e| set("from", event_target_value(&e)) /></label> }
                         }
                         {
                             let set = move |k: &'static str, v: String| set_param_url.with_value(|f| f(k, v));
-                            view! { <label>"to "<input type="date" class="ds-input" prop:value=move || filter.with(|f| f.to.clone()) on:input=move |e| set("to", event_target_value(&e)) /></label> }
+                            // i18n-ignore
+                            view! { <label>{i18n::t("filter.to")}<input type="date" class="ds-input" prop:value=move || filter.with(|f| f.to.clone()) on:input=move |e| set("to", event_target_value(&e)) /></label> }
                         }
                         <Show when=active>
-                            <button type="button" class="ds-pill" on:click=move |_| reset()>"✕ reset"</button>
+                            <button type="button" class="ds-pill" on:click=move |_| reset()>{i18n::t("filter.reset")}</button>
                         </Show>
                         <span style="margin-left: auto; display: flex; gap: 6px">
-                            <a href=move || format!("/api/matches.csv?{}", export_q("5000")) class="ds-btn" download>"CSV ↓"</a>
-                            <a href=move || format!("/api/matches?{}", export_q("5000")) class="ds-btn" target="_blank" rel="noreferrer">"JSON ↓"</a>
+                            <a href=move || format!("/api/matches.csv?{}", export_q("5000")) class="ds-btn" download>{i18n::t("matches.csv_export")}</a>
+                            <a href=move || format!("/api/matches?{}", export_q("5000")) class="ds-btn" target="_blank" rel="noreferrer">{i18n::t("matches.json_export")}</a>
                         </span>
                     </div>
                     <details class="ds-more" open=move || !chips().is_empty()>
-                        <summary class="ds-pill">"More filters"</summary>
+                        <summary class="ds-pill">{i18n::t("matches.more_filters")}</summary>
                         <div class="ds-pills">
                             {
                                 let set = move |k: &'static str, v: String| set_param_url.with_value(|f| f(k, v));
-                                view! { <SearchSelect id="dl-anyhero" clear_label="Clear any player’s hero filter" style="width: 190px" placeholder="any player's hero…" options=hero_options
+                                // i18n-ignore
+                                view! { <SearchSelect id="dl-anyhero" clear_label=i18n::t("matches.clear_any_hero") style="width: 190px" placeholder=i18n::t("matches.any_hero_placeholder") options=hero_options
+                                    // i18n-ignore
                                     value=Signal::derive(move || filter.with(|f| f.hero.clone())) on_change=move |v| set("hero", v) /> }
                             }
-                            <select class="ds-input" aria-label="stat" on:change=move |e| {
+                            <select class="ds-input" aria-label=i18n::t("matches.stat_aria") on:change=move |e| {
                                 let next = event_target_value(&e);
                                 let Some(&(next, _)) = SEARCH_STATS.iter().find(|(k, _)| *k == next) else { return };
                                 let prev = stat.get_untracked();
                                 stat.set(next);
+                                // i18n-ignore
                                 let (lo, hi) = filter.with_untracked(|f| (f.bound(&format!("min_{prev}")), f.bound(&format!("max_{prev}"))));
                                 if !lo.is_empty() || !hi.is_empty() {
                                     set_params_url.with_value(|f| f(vec![
-                                        (format!("min_{prev}"), String::new()), (format!("max_{prev}"), String::new()),
-                                        (format!("min_{next}"), lo), (format!("max_{next}"), hi),
+                                        // i18n-ignore
+                                        (format!("min_{prev}"), String::new()),
+                                        // i18n-ignore
+                                        (format!("max_{prev}"), String::new()),
+                                        // i18n-ignore
+                                        (format!("min_{next}"), lo),
+                                        // i18n-ignore
+                                        (format!("max_{next}"), hi),
                                     ]));
                                 }
                             }>
-                                {SEARCH_STATS.iter().map(|&(k, label)| view! { <option value=k selected=move || stat.get() == k>{label}</option> }).collect_view()}
+                                {SEARCH_STATS.iter().map(|&(k, label)| view! { <option value=k selected=move || stat.get() == k>{i18n::tk(label)}</option> }).collect_view()}
                             </select>
-                            {["min", "max"].into_iter().map(|side| view! {
-                                <label>{if side == "min" { "≥ " } else { "≤ " }}
+                            {[
+                                // i18n-ignore
+                                ("min", "≥ "),
+                                // i18n-ignore
+                                ("max", "≤ "),
+                            ].into_iter().map(|(side, sym)| view! {
+                                <label>{sym}
                                     <input type="number" min="0" class="ds-input" style="width: 90px"
+                                        // i18n-ignore
                                         prop:value=move || filter.with(|f| f.bound(&format!("{side}_{}", stat.get())))
+                                        // i18n-ignore
                                         on:change=move |e| set_param_url.with_value(|f| f(&format!("{side}_{}", stat.get_untracked()), event_target_value(&e))) />
                                 </label>
                             }).collect_view()}
                             <span class="ds-sep"></span>
-                            {[("min_len", "length ≥ "), ("max_len", "≤ ")].into_iter().map(|(k, label)| view! {
-                                <label>{label}
+                            {[
+                                // i18n-ignore
+                                ("min_len", true),
+                                // i18n-ignore
+                                ("max_len", false),
+                            ].into_iter().map(|(k, is_min)| view! {
+                                <label>{if is_min { i18n::t("matches.length_min_prefix") } else { "≤ ".to_string() }}
                                     <input type="number" min="0" class="ds-input" style="width: 70px"
-                                        prop:value=move || filter.with(|f| if k == "min_len" { f.min_len.clone() } else { f.max_len.clone() })
+                                        prop:value=move || filter.with(|f| if is_min { f.min_len.clone() } else { f.max_len.clone() })
                                         on:change=move |e| set_param_url.with_value(|f| f(k, event_target_value(&e))) />
                                 </label>
                             }).collect_view()}
-                            " min"
+                            {i18n::t("matches.min_suffix")}
                         </div>
                         <div class="ds-more-players">
-                            <Picker label="Played with" on_pick=Callback::new(move |t: String| set_param_url.with_value(|f| f("with", t))) />
-                            <Picker label="Played against" on_pick=Callback::new(move |t: String| set_param_url.with_value(|f| f("against", t))) />
+                            // i18n-ignore
+                            <Picker label=i18n::t("matches.played_with") on_pick=Callback::new(move |t: String| set_param_url.with_value(|f| f("with", t))) />
+                            // i18n-ignore
+                            <Picker label=i18n::t("matches.played_against") on_pick=Callback::new(move |t: String| set_param_url.with_value(|f| f("against", t))) />
                         </div>
                     </details>
                     {move || {
@@ -410,7 +459,7 @@ pub fn Matches() -> impl IntoView {
                             <div class="ds-chips">
                                 {c.into_iter().map(|(k, label)| view! {
                                     <span class="ds-chip text">{label.clone()}" "
-                                        <button type="button" aria-label=format!("Remove {label}")
+                                        <button type="button" aria-label=i18n::t_args("matches.remove_chip", &[("label", label.as_str())])
                                             on:click=move |_| set_param_url.with_value(|f| f(&k, String::new()))>"✕"</button>
                                     </span>
                                 }).collect_view()}
@@ -422,10 +471,10 @@ pub fn Matches() -> impl IntoView {
 
             <section class="ds-sec" style="margin-top: 26px">
                 {move || (refreshing() && issue().is_none()).then(|| view! {
-                    <div class="ds-loading" role="status"><crate::loading::ActivityText label=storm_web_core::i18n::t("loading.refresh") /></div>
+                    <div class="ds-loading" role="status"><crate::loading::ActivityText label=i18n::t("loading.refresh") /></div>
                 })}
-                {move || loading().then(|| view! { <LoadingBlock label=storm_web_core::i18n::t("loading.archive") shape=Shape::List /> })}
-                {move || (total() == Some(0) && issue().is_none()).then(|| view! { <div class="ds-empty">"No match for this filter."</div> })}
+                {move || loading().then(|| view! { <LoadingBlock label=i18n::t("loading.archive") shape=Shape::List /> })}
+                {move || (total() == Some(0) && issue().is_none()).then(|| view! { <div class="ds-empty">{i18n::t("matches.empty")}</div> })}
                 <div class="ds-mlist">
                     <For each=list key=|m| m.id children=move |m| {
                         let own = archive_player(&m);
@@ -435,7 +484,14 @@ pub fn Matches() -> impl IntoView {
                             own.and_then(|p| p.award.clone()),
                         );
                         let aw = award_label(award.as_deref());
-                        let cls = match win { Some(true) => "ds-mrow w", Some(false) => "ds-mrow l", None => "ds-mrow " };
+                        let cls = match win {
+                            // i18n-ignore
+                            Some(true) => "ds-mrow w",
+                            // i18n-ignore
+                            Some(false) => "ds-mrow l",
+                            // i18n-ignore
+                            None => "ds-mrow ",
+                        };
                         let map = m.map.clone().unwrap_or_default();
                         let style = if has_map_art(&map) { map_art(&map) } else { String::new() };
                         let id = m.id;
@@ -449,11 +505,18 @@ pub fn Matches() -> impl IntoView {
                                 {match hero { Some(h) => view! { <Portrait hero=h size=40 tone=tone /> }.into_any(), None => view! { <span></span> }.into_any() }}
                                 <span class="what">
                                     <span class="map">{move || if map.is_empty() { "—".to_string() } else { map_labels.with(|ml| ml.label(&map)) }}</span>
-                                    <span class="hero">{move || hero_lbl.as_deref().map(|h| dim.with(|d| d.label(h))).unwrap_or_else(|| format!("{} team wins", match winner { Some(0) => "Blue", Some(1) => "Red", _ => "?" }))}</span>
+                                    <span class="hero">{move || hero_lbl.as_deref().map(|h| dim.with(|d| d.label(h))).unwrap_or_else(|| {
+                                        let side = match winner {
+                                            Some(0) => i18n::t("side.blue"),
+                                            Some(1) => i18n::t("side.red"),
+                                            _ => "?".to_string(),
+                                        };
+                                        i18n::t_args("matches.team_wins", &[("side", side.as_str())])
+                                    })}</span>
                                 </span>
                                 <span style="display: flex; gap: 6px">
-                                    {win.map(|w| view! { <span class=format!("ds-tag {}", if w { "win" } else { "loss" })>{if w { "WIN" } else { "LOSS" }}</span> })}
-                                    {aw.filter(|a| a.mvp).map(|_| view! { <span class="ds-tag mvp">"👑 MVP"</span> })}
+                                    {win.map(|w| view! { <span class=format!("ds-tag {}", if w { "win" } else { "loss" })>{if w { i18n::t("result.win") } else { i18n::t("result.loss") }}</span> })}
+                                    {aw.filter(|a| a.mvp).map(|_| view! { <span class="ds-tag mvp">{i18n::t("award.mvp_badge")}</span> })}
                                 </span>
                                 <span class="len">{format!("{} ›", fmt_dur(m.length))}</span>
                             </Link>
@@ -461,18 +524,19 @@ pub fn Matches() -> impl IntoView {
                     } />
                 </div>
                 {move || (more_busy() && total().is_some()).then(|| view! {
-                    <LoadingBlock label=storm_web_core::i18n::t("loading.more") shape=Shape::List rows=2 indicator=false />
+                    <LoadingBlock label=i18n::t("loading.more") shape=Shape::List rows=2 indicator=false />
                 })}
                 {move || issue().map(|issue| {
                     let (message, action, restart) = match issue {
                         PageIssue::Failed(e) => (match e.as_str() {
+                            // i18n-ignore
                             "perspective_required" | "bad_filter" => error_text(&e, &[]),
                             code => {
                                 let e = error_text(code, &[]);
-                                format!("Could not load the matches ({e}).")
+                                i18n::t_args("matches.load_error", &[("error", e.as_str())])
                             }
-                        }, "Retry", false),
-                        PageIssue::NoProgress { .. } => ("This page did not add any matches.".to_string(), "Reload results", true),
+                        }, i18n::t("common.retry"), false),
+                        PageIssue::NoProgress { .. } => (i18n::t("matches.no_progress"), i18n::t("matches.reload_results"), true),
                     };
                     view! {
                         <div class="ds-empty" role="status">{message} " "
@@ -483,8 +547,8 @@ pub fn Matches() -> impl IntoView {
                 <Show when=move || has_more() && !matches!(issue(), Some(PageIssue::Failed(_)))>
                     <div style="display: flex; justify-content: center; margin-top: 14px">
                         <button type="button" class="ds-btn" disabled=more_busy on:click=move |_| load_more()>
-                            {move || more_busy().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.more") /> })}
-                            {move || (!more_busy()).then_some("Load more")}
+                            {move || more_busy().then(|| view! { <crate::loading::ActivityText label=i18n::t("loading.more") /> })}
+                            {move || (!more_busy()).then(|| i18n::t("matches.load_more"))}
                         </button>
                     </div>
                 </Show>

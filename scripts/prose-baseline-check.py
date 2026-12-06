@@ -49,7 +49,7 @@ def read_accepted(text: str) -> tuple[dict[str, str], list[str]]:
     accepted: dict[str, str] = {}
     problems: list[str] = []
     for n, line in enumerate(text.split("\n"), 1):
-        if not line.strip() or line.startswith("#"):
+        if not line.strip() or (line.startswith("#") and "\t" not in line):
             continue
         string, tab, reason = line.partition("\t")
         if not tab or not reason.strip():

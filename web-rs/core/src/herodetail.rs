@@ -91,6 +91,7 @@ pub fn build_picks(talents: &BTreeMap<String, String>) -> Vec<String> {
     let mut picks: Vec<(&String, &String)> = talents
         .iter()
         .filter(|(k, _)| {
+            // i18n-ignore
             k.strip_prefix("Tier")
                 .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))
         })

@@ -239,16 +239,19 @@ pub const fn t_key(key: &'static str) -> Key {
 
 /// Translates a [`Key`] from a const table: [`t`] on its text. A separate function rather than a generic `t`,
 /// so `t("literal")` call sites and the lint's key detection stay as they are.
+#[inline(never)]
 pub fn tk(key: Key) -> String {
     t(key.0)
 }
 
 /// [`t_args`] for a [`Key`] from a const table.
+#[inline(never)]
 pub fn tk_args(key: Key, args: &[(&str, &str)]) -> String {
     t_args(key.0, args)
 }
 
 /// Translates `key`: active catalog, then English, then the key itself.
+#[inline(never)]
 pub fn t(key: &str) -> String {
     ACTIVE.with(|a| {
         let a = a.borrow();
@@ -272,11 +275,13 @@ pub fn locale_name(locale: Locale) -> String {
 
 /// Like [`t`], then replaces each `{name}` with the matching argument's value. Unmatched placeholders
 /// stay as written; values are copied verbatim and never rescanned for further placeholders.
+#[inline(never)]
 pub fn t_args(key: &str, args: &[(&str, &str)]) -> String {
     substitute(&t(key), args)
 }
 
 /// Replaces each `{name}` in `template` with the matching argument; see [`t_args`].
+#[inline(never)]
 fn substitute(template: &str, args: &[(&str, &str)]) -> String {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
@@ -360,6 +365,7 @@ pub fn plural(n: i64, locale: Locale) -> &'static str {
 /// `"{base}.{category in English}"`, with `args` substituted as in [`t_args`]. The fallback uses English's
 /// own category, never the active locale's: English has no `few` or `many`, so a Polish count whose
 /// catalog lacks `matches.few` shows English's `matches.other`, not the bare key.
+#[inline(never)]
 pub fn t_plural(base: &str, n: i64, args: &[(&str, &str)]) -> String {
     let key = format!("{base}.{}", plural(n, active()));
     let template = ACTIVE

@@ -594,7 +594,7 @@ pub fn AggFilterBar(
             {MODES
                 .iter()
                 .map(|&(label, m)| view! {
-                    <button type="button" class=move || pill_class(value.with(|v| v.mode == m)) aria-pressed=move || value.with(|v| v.mode == m).to_string() on:click=move |_| value.update(|v| v.mode = m)>{label}</button>
+                    <button type="button" class=move || pill_class(value.with(|v| v.mode == m)) aria-pressed=move || value.with(|v| v.mode == m).to_string() on:click=move |_| value.update(|v| v.mode = m)>{i18n::tk(label)}</button>
                 })
                 .collect_view()}
             <span class="ds-sep"></span>

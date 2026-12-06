@@ -7,7 +7,8 @@ use leptos_router::{
     NavigateOptions,
 };
 use storm_web_core::{
-    net,
+    heroes::role_label,
+    i18n, net,
     players::{highlight_segments, name_initials, pct, PlayerHit, PlayerSearch},
     route::{app_path, query_value, uri_component},
 };
@@ -50,7 +51,7 @@ fn HitRow(h: PlayerHit, q: String) -> impl IntoView {
     } else {
         h.roles
             .iter()
-            .map(|(r, _)| r.as_str())
+            .map(|(r, _)| role_label(r))
             .collect::<Vec<_>>()
             .join(" · ")
     };
@@ -58,6 +59,7 @@ fn HitRow(h: PlayerHit, q: String) -> impl IntoView {
         .last_seen
         .as_deref()
         .map_or("—".to_string(), |l| net::fmt_time(Some(l)));
+    let games = h.games.to_string();
     view! {
         <Link to=format!("/player/{}", uri_component(&h.toon)) class="ds-rm" style="margin-top: 10px; text-decoration: none; color: inherit">
             <span class="ds-pt" style="--s: 44px; --ring: var(--accent)"><span class="ds-ini">{name_initials(&shown)}</span></span>
@@ -65,15 +67,15 @@ fn HitRow(h: PlayerHit, q: String) -> impl IntoView {
                 <strong>
                     {if h.matched_old { shown.clone().into_any() } else { view! { <Marked text=shown.clone() q=q.clone() /> }.into_any() }}
                     {h.matched_old.then(|| view! {
-                        <span class="ds-pill" style="margin-left: 8px">"was “"<Marked text=h.matched_name.clone() q=q.clone() />"”"</span>
+                        <span class="ds-pill" style="margin-left: 8px">{i18n::t("players.was_prefix")}<Marked text=h.matched_name.clone() q=q.clone() />"”"</span>
                     })}
                 </strong>
                 <span>{roles}</span>
-                <em>{format!("{} games · last seen {last}", h.games)}</em>
+                <em>{i18n::t_args("players.games_last_seen", &[("count", &games), ("last", &last)])}</em>
             </div>
             <div style="text-align: right">
                 <strong style=wr_style>{format!("{wr}%")}</strong>
-                <em>"win rate"</em>
+                <em>{i18n::t("common.win_rate_lower")}</em>
             </div>
         </Link>
     }
@@ -112,6 +114,7 @@ pub fn Players() -> impl IntoView {
             let to = if t.is_empty() {
                 path
             } else {
+                // i18n-ignore
                 format!("{path}?q={}", storm_web_core::aggregates::form_encode(&t))
             };
             nav.with_value(|nav| {
@@ -162,30 +165,32 @@ pub fn Players() -> impl IntoView {
     view! {
         <div class="ds-page nexus-search-page">
             <header class="ds-cover">
-            <div class="ds-crumb">"Players"</div>
-            <div class="ds-kicker">{storm_web_core::i18n::t("nexus.search")}</div>
-            <h1 class="ds-title" style="cursor: default; font-size: clamp(40px, 6vw, 72px)">"Players"</h1>
-            <div class="ds-subtitle" style="cursor: default">"Current names, old names, or part of a name — only players seen in your replays."</div>
-            <input class="ds-input" style="width: 100%; margin-top: 18px; font-size: 16px" node_ref=input autofocus placeholder="Search a player…"
-                prop:value=move || text.get() on:input=move |e| on_input(event_target_value(&e)) aria-label="Search a player" />
+            <div class="ds-crumb">{i18n::t("nav.players")}</div>
+            <div class="ds-kicker">{i18n::t("nexus.search")}</div>
+            <h1 class="ds-title" style="cursor: default; font-size: clamp(40px, 6vw, 72px)">{i18n::t("nav.players")}</h1>
+            <div class="ds-subtitle" style="cursor: default">{i18n::t("players.subtitle")}</div>
+            <input class="ds-input" style="width: 100%; margin-top: 18px; font-size: 16px" node_ref=input autofocus placeholder=i18n::t("players.search_placeholder")
+                prop:value=move || text.get() on:input=move |e| on_input(event_target_value(&e)) aria-label=i18n::t("players.search_aria") />
             </header>
             {move || {
                 if !enabled() {
-                    return view! { <div class="ds-empty" style="margin-top: 18px">{format!("Type at least {MIN_CHARS} characters.")}</div> }.into_any();
+                    let count = MIN_CHARS.to_string();
+                    return view! { <div class="ds-empty" style="margin-top: 18px">{i18n::t_args("common.min_chars", &[("count", &count)])}</div> }.into_any();
                 }
                 if failed.get() {
-                    return view! { <div class="ds-empty" style="margin-top: 18px">"Search failed. Try again."</div> }.into_any();
+                    return view! { <div class="ds-empty" style="margin-top: 18px">{i18n::t("players.search_failed")}</div> }.into_any();
                 }
                 let Some(list) = hits.get() else {
-                    return view! { <crate::loading::LoadingBlock label=storm_web_core::i18n::t("loading.players") shape=crate::loading::Shape::List /> }.into_any();
+                    return view! { <crate::loading::LoadingBlock label=i18n::t("loading.players") shape=crate::loading::Shape::List /> }.into_any();
                 };
                 let t = term.get();
+                let count = list.len().to_string();
                 view! {
                     <span class="ds-label" style="margin-top: 16px">
-                        {format!("{} player{} found", list.len(), if list.len() == 1 { "" } else { "s" })}
+                        {i18n::t_plural("players.found", i64::try_from(list.len()).unwrap_or(i64::MAX), &[("count", &count)])}
                     </span>
                     {list.iter().cloned().map(|h| view! { <HitRow h=h q=t.clone() /> }).collect_view()}
-                    {(list.is_empty()).then(|| view! { <div class="ds-empty" style="margin-top: 10px">{format!("No player matches “{t}”.")}</div> })}
+                    {(list.is_empty()).then(|| view! { <div class="ds-empty" style="margin-top: 10px">{i18n::t_args("players.no_match", &[("term", &t)])}</div> })}
                 }.into_any()
             }}
         </div>

@@ -2,6 +2,8 @@
 
 use serde::Deserialize;
 
+use crate::i18n;
+
 /// Hero reference data (`GET /api/dim/heroes`, replicated from HotsPatchNotes).
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct DimHero {
@@ -37,7 +39,39 @@ pub fn hero_key(s: &str) -> String {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect();
+    // i18n-ignore
     k.strip_prefix("the").map(str::to_string).unwrap_or(k)
+}
+
+/// Localized display label for a canonical hero role (`Tank`, `Bruiser`, `Healer`, `Support`,
+/// `Melee Assassin`, `Ranged Assassin`, etc.), preserving unknown roles as-is.
+pub fn role_label(role: &str) -> String {
+    let one = |r: &str| match r.trim() {
+        // i18n-ignore
+        "Tank" => i18n::t("role.tank"),
+        // i18n-ignore
+        "Bruiser" => i18n::t("role.bruiser"),
+        // i18n-ignore
+        "Healer" => i18n::t("role.healer"),
+        // i18n-ignore
+        "Support" => i18n::t("role.support"),
+        // i18n-ignore
+        "Melee Assassin" => i18n::t("role.melee_assassin"),
+        // i18n-ignore
+        "Ranged Assassin" => i18n::t("role.ranged_assassin"),
+        // i18n-ignore
+        "Assassin" => i18n::t("role.assassin"),
+        // i18n-ignore
+        "Specialist" => i18n::t("role.specialist"),
+        // i18n-ignore
+        "Warrior" => i18n::t("role.warrior"),
+        other => other.to_string(),
+    };
+    if role.contains(',') {
+        role.split(',').map(one).collect::<Vec<_>>().join(", ")
+    } else {
+        one(role)
+    }
 }
 
 /// Reference data indexed both by exact name and by `hero_key`.
@@ -68,10 +102,15 @@ impl Dim {
             .and_then(|h| self.get(h))
             .and_then(|d| d.universe.as_deref())
         {
+            // i18n-ignore
             Some("Warcraft") => "#ef9f27",
+            // i18n-ignore
             Some("StarCraft") => "#378add",
+            // i18n-ignore
             Some("Diablo") => "#e24b4a",
+            // i18n-ignore
             Some("Overwatch") => "#d85a30",
+            // i18n-ignore
             _ => "#afa9ec",
         }
     }
@@ -82,10 +121,15 @@ impl Dim {
             .and_then(|h| self.get(h))
             .and_then(|d| d.universe.as_deref())
         {
+            // i18n-ignore
             Some("Warcraft") => "var(--u-warcraft)",
+            // i18n-ignore
             Some("StarCraft") => "var(--u-starcraft)",
+            // i18n-ignore
             Some("Diablo") => "var(--u-diablo)",
+            // i18n-ignore
             Some("Overwatch") => "var(--u-overwatch)",
+            // i18n-ignore
             _ => "var(--u-nexus)",
         }
     }

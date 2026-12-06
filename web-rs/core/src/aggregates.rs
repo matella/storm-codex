@@ -2,7 +2,11 @@
 //! pure rules of those pages. Port of the logic in `api.ts` (`aggParams`, `aggToSearch`, `searchToAgg`) and of
 //! `Heroes.tsx`, `Maps.tsx`, `Leagues.tsx`, `Patches.tsx`.
 
-use crate::{heroes::Dim, route::query_value};
+use crate::{
+    heroes::Dim,
+    i18n::{self, t_key, Key},
+    route::query_value,
+};
 use serde::Deserialize;
 
 /// Filter of the aggregates (`AggFilter`): mode, own games only, account, local dates `YYYY-MM-DD`.
@@ -47,18 +51,23 @@ pub fn form_encode(s: &str) -> String {
 pub fn agg_query(f: &AggFilter, from_iso: Option<&str>, to_iso: Option<&str>) -> String {
     let mut parts: Vec<String> = Vec::new();
     if let Some(m) = f.mode {
+        // i18n-ignore
         parts.push(format!("mode={m}"));
     }
     if f.mine {
+        // i18n-ignore
         parts.push("mine=true".into());
     }
     if let Some(a) = f.account.as_deref().filter(|a| !a.is_empty()) {
+        // i18n-ignore
         parts.push(format!("account={}", form_encode(a)));
     }
     if let Some(d) = from_iso {
+        // i18n-ignore
         parts.push(format!("from={}", form_encode(d)));
     }
     if let Some(d) = to_iso {
+        // i18n-ignore
         parts.push(format!("to={}", form_encode(d)));
     }
     parts.join("&")
@@ -68,18 +77,23 @@ pub fn agg_query(f: &AggFilter, from_iso: Option<&str>, to_iso: Option<&str>) ->
 pub fn agg_to_search(f: &AggFilter) -> String {
     let mut parts: Vec<String> = Vec::new();
     if let Some(m) = f.mode {
+        // i18n-ignore
         parts.push(format!("mode={m}"));
     }
     if f.mine {
+        // i18n-ignore
         parts.push("mine=1".into());
     }
     if let Some(a) = f.account.as_deref().filter(|a| !a.is_empty()) {
+        // i18n-ignore
         parts.push(format!("account={}", form_encode(a)));
     }
     if let Some(d) = f.from.as_deref().filter(|d| !d.is_empty()) {
+        // i18n-ignore
         parts.push(format!("from={}", form_encode(d)));
     }
     if let Some(d) = f.to.as_deref().filter(|d| !d.is_empty()) {
+        // i18n-ignore
         parts.push(format!("to={}", form_encode(d)));
     }
     parts.join("&")
@@ -89,29 +103,35 @@ pub fn agg_to_search(f: &AggFilter) -> String {
 pub fn search_to_agg(search: &str) -> AggFilter {
     let non_empty = |k: &str| query_value(search, k).filter(|v| !v.is_empty());
     AggFilter {
+        // i18n-ignore
         mode: non_empty("mode").and_then(|m| m.parse::<f64>().ok().map(|n| n as i64)),
         mine: query_value(search, "mine").as_deref() == Some("1"),
+        // i18n-ignore
         account: non_empty("account"),
+        // i18n-ignore
         from: non_empty("from"),
+        // i18n-ignore
         to: non_empty("to"),
     }
 }
 
-/// Mode pills of the filter bar: label, mode code (`None` = all).
-pub const MODES: [(&str, Option<i64>); 6] = [
-    ("All", None),
-    ("Storm League", Some(50091)),
-    ("ARAM", Some(50101)),
-    ("Custom", Some(-1)),
-    ("Hero League", Some(50061)),
-    ("QM", Some(50001)),
+/// Mode pills of the filter bar: label key, mode code (`None` = all).
+pub const MODES: [(Key, Option<i64>); 6] = [
+    (t_key("mode.all"), None),
+    (t_key("mode.storm_league"), Some(50091)),
+    (t_key("mode.aram"), Some(50101)),
+    (t_key("mode.custom"), Some(-1)),
+    (t_key("mode.hero_league"), Some(50061)),
+    (t_key("mode.qm_short"), Some(50001)),
 ];
 
 /// Colour class of a win rate: hot from 55 %, cold under 45 %.
 pub fn tone(p: i64) -> &'static str {
     if p >= 55 {
+        // i18n-ignore
         "hot"
     } else if p < 45 {
+        // i18n-ignore
         "cold"
     } else {
         ""
@@ -121,8 +141,11 @@ pub fn tone(p: i64) -> &'static str {
 /// Class of the thin bar under a rate.
 pub fn bar_class(tone: &str) -> &'static str {
     match tone {
+        // i18n-ignore
         "hot" => "ds-bar win",
+        // i18n-ignore
         "cold" => "ds-bar loss",
+        // i18n-ignore
         _ => "ds-bar ",
     }
 }
@@ -218,20 +241,35 @@ pub fn map_rate(m: &MapStat) -> (bool, i64) {
 
 /// Maps with an in-game minimap (ARAM maps have none): slugs of `assets/minimaps`.
 const HAS_MINIMAP: [&str; 15] = [
+    // i18n-ignore
     "alterac-pass",
+    // i18n-ignore
     "battlefield-of-eternity",
+    // i18n-ignore
     "blackhearts-bay",
+    // i18n-ignore
     "braxis-holdout",
+    // i18n-ignore
     "cursed-hollow",
+    // i18n-ignore
     "dragon-shire",
+    // i18n-ignore
     "garden-of-terror",
+    // i18n-ignore
     "hanamura-temple",
+    // i18n-ignore
     "haunted-mines",
+    // i18n-ignore
     "infernal-shrines",
+    // i18n-ignore
     "sky-temple",
+    // i18n-ignore
     "tomb-of-the-spider-queen",
+    // i18n-ignore
     "towers-of-doom",
+    // i18n-ignore
     "volskaya-foundry",
+    // i18n-ignore
     "warhead-junction",
 ];
 
@@ -254,12 +292,11 @@ pub struct Team {
     pub league: Option<String>,
 }
 
-pub const UNASSIGNED: &str = "Unassigned";
-
-/// Teams grouped by league (trimmed name, `Unassigned` when empty), leagues alphabetical and `Unassigned` last.
-/// Team order inside a league is the server's. The alphabetical order is case-insensitive (an approximation of
-/// `localeCompare`).
+/// Teams grouped by league (trimmed name, localised `Unassigned` when empty), leagues alphabetical and
+/// `Unassigned` last. Team order inside a league is the server's. The alphabetical order is case-insensitive
+/// (an approximation of `localeCompare`).
 pub fn group_leagues(teams: &[Team]) -> Vec<(String, Vec<&Team>)> {
+    let unassigned = i18n::t("leagues.unassigned");
     let mut groups: Vec<(String, Vec<&Team>)> = Vec::new();
     for t in teams {
         let key = t
@@ -267,14 +304,13 @@ pub fn group_leagues(teams: &[Team]) -> Vec<(String, Vec<&Team>)> {
             .as_deref()
             .map(str::trim)
             .filter(|l| !l.is_empty())
-            .unwrap_or(UNASSIGNED)
-            .to_string();
+            .map_or_else(|| unassigned.clone(), str::to_string);
         match groups.iter_mut().find(|(k, _)| *k == key) {
             Some((_, v)) => v.push(t),
             None => groups.push((key, vec![t])),
         }
     }
-    groups.sort_by(|a, b| match (a.0 == UNASSIGNED, b.0 == UNASSIGNED) {
+    groups.sort_by(|a, b| match (a.0 == unassigned, b.0 == unassigned) {
         (true, _) => std::cmp::Ordering::Greater,
         (_, true) => std::cmp::Ordering::Less,
         _ => {
@@ -332,13 +368,15 @@ pub fn patch_types(items: &[PatchItem]) -> Vec<String> {
 pub fn patch_counts(p: &PatchItem) -> String {
     let mut s = String::new();
     if p.hero_count > 0 {
-        s += &format!("{} heroes", p.hero_count);
+        let count = p.hero_count.to_string();
+        s += &i18n::t_plural("patch.heroes_count", p.hero_count, &[("count", &count)]);
     }
     if p.hero_count > 0 && p.map_count > 0 {
         s += " · ";
     }
     if p.map_count > 0 {
-        s += &format!("{} maps", p.map_count);
+        let count = p.map_count.to_string();
+        s += &i18n::t_plural("patch.maps_count", p.map_count, &[("count", &count)]);
     }
     s + " ›"
 }
@@ -522,7 +560,7 @@ mod tests {
         assert_eq!(patch_types(&items), ["PTR", "Live"]);
         assert_eq!(patch_counts(&items[0]), " ›");
         assert_eq!(patch_counts(&items[1]), "4 heroes ›");
-        assert_eq!(patch_counts(&items[2]), "1 heroes · 2 maps ›");
+        assert_eq!(patch_counts(&items[2]), "1 hero · 2 maps ›");
     }
 
     #[test]

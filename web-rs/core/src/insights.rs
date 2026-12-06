@@ -4,6 +4,8 @@
 
 use serde::Deserialize;
 
+use crate::i18n;
+
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Death {
     pub time: f64,
@@ -277,21 +279,28 @@ pub fn parse_clock(s: &str) -> Option<f64> {
 }
 
 /// Plain words for a camp reason code of the API.
-pub fn camp_reason_label(code: &str) -> &'static str {
+pub fn camp_reason_label(code: &str) -> String {
     match code {
-        "traded_for_objective" => "Traded for an objective",
-        "before_objective" => "Before an objective",
-        "after_won_fight" => "After a won fight",
-        _ => "Quiet moment",
+        // i18n-ignore
+        "traded_for_objective" => i18n::t("insights.camp_traded"),
+        // i18n-ignore
+        "before_objective" => i18n::t("insights.camp_before_obj"),
+        // i18n-ignore
+        "after_won_fight" => i18n::t("insights.camp_after_fight"),
+        _ => i18n::t("insights.camp_quiet"),
     }
 }
 
 /// Camp reasons in display order, with the count per team.
-pub fn camp_table(camps: &[Camp]) -> Vec<(&'static str, [u32; 2])> {
+pub fn camp_table(camps: &[Camp]) -> Vec<(String, [u32; 2])> {
     [
+        // i18n-ignore
         "traded_for_objective",
+        // i18n-ignore
         "before_objective",
+        // i18n-ignore
         "after_won_fight",
+        // i18n-ignore
         "quiet",
     ]
     .iter()
@@ -308,6 +317,7 @@ pub fn camp_table(camps: &[Camp]) -> Vec<(&'static str, [u32; 2])> {
 /// Big numbers as `12.3k`, small ones as is.
 pub fn short_num(v: f64) -> String {
     if v.abs() >= 1000.0 {
+        // i18n-ignore
         format!("{:.1}k", v / 1000.0)
     } else {
         format!("{}", v.round() as i64)
@@ -334,15 +344,19 @@ pub fn records_query(
 ) -> String {
     let mut q = Vec::new();
     if let Some(m) = mode {
+        // i18n-ignore
         q.push(format!("mode={m}"));
     }
     if let Some(m) = map.filter(|m| !m.is_empty()) {
+        // i18n-ignore
         q.push(format!("map={}", crate::route::uri_component(m)));
     }
     if let Some(h) = hero.filter(|h| !h.is_empty()) {
+        // i18n-ignore
         q.push(format!("hero={}", crate::route::uri_component(h)));
     }
     if mine {
+        // i18n-ignore
         q.push("mine=true".into());
     }
     q.join("&")
@@ -373,8 +387,8 @@ mod tests {
             reason: reason.into(),
         };
         let t = camp_table(&[c(0, "quiet"), c(1, "quiet"), c(1, "before_objective")]);
-        assert_eq!(t[1], ("Before an objective", [0, 1]));
-        assert_eq!(t[3], ("Quiet moment", [1, 1]));
+        assert_eq!(t[1], ("Before an objective".to_string(), [0, 1]));
+        assert_eq!(t[3], ("Quiet moment".to_string(), [1, 1]));
     }
 
     #[test]

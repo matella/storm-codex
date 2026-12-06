@@ -4,19 +4,12 @@
 use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use storm_web_core::{
+    i18n,
     players::{name_initials, pct, sort_synergies, wr_tone, Synergies as SynergyData, SynergySort},
     route::uri_component,
 };
 
-use crate::ui::{fetch_reference, use_dim, Link, Portrait, SecHead, Tone};
-
-fn pill(on: bool) -> &'static str {
-    if on {
-        "ds-pill on"
-    } else {
-        "ds-pill"
-    }
-}
+use crate::ui::{fetch_reference, pill_class as pill, use_dim, Link, Portrait, SecHead, Tone};
 
 #[component]
 pub fn Synergies() -> impl IntoView {
@@ -26,17 +19,17 @@ pub fn Synergies() -> impl IntoView {
     view! {
         <div class="ds-page">
             <header class="ds-cover" style="margin-top: 18px">
-                <div class="ds-kicker">"Synergies"</div>
-                <h1 class="ds-title" style="cursor: default">"With & against"</h1>
-                <div class="ds-subtitle" style="cursor: default">"From your perspective, across all your accounts — allies you played 3+ games with, enemy heroes you faced 3+ times."</div>
+                <div class="ds-kicker">{i18n::t("nav.synergies")}</div>
+                <h1 class="ds-title" style="cursor: default">{i18n::t("synergies.title")}</h1>
+                <div class="ds-subtitle" style="cursor: default">{i18n::t("synergies.subtitle")}</div>
                 <div class="ds-filterbar">
-                    <span class="ds-label" style="margin: 0">"Sort"</span>
-                    <span class=move || pill(sort.get() == SynergySort::WinRate) on:click=move |_| sort.set(SynergySort::WinRate)>"Win rate"</span>
-                    <span class=move || pill(sort.get() == SynergySort::Games) on:click=move |_| sort.set(SynergySort::Games)>"Games"</span>
+                    <span class="ds-label" style="margin: 0">{i18n::t("common.sort")}</span>
+                    <span class=move || pill(sort.get() == SynergySort::WinRate) on:click=move |_| sort.set(SynergySort::WinRate)>{i18n::t("common.win_rate")}</span>
+                    <span class=move || pill(sort.get() == SynergySort::Games) on:click=move |_| sort.set(SynergySort::Games)>{i18n::t("common.games")}</span>
                 </div>
             </header>
             {move || match data.get() {
-                None => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.statistics") shape=Shape::List /> }.into_any(),
+                None => view! { <LoadingBlock label=i18n::t("loading.statistics") shape=Shape::List /> }.into_any(),
                 Some(Err(_)) => ().into_any(),
                 Some(Ok(d)) => {
                     let max_t = d.teammates.iter().map(|t| t.games).max().unwrap_or(1).max(1);
@@ -44,10 +37,11 @@ pub fn Synergies() -> impl IntoView {
                     let by = sort.get();
                     let teammates = sort_synergies(&d.teammates, by, |t| (t.games, t.wins));
                     let enemies = sort_synergies(&d.enemies, by, |e| (e.games, e.wins));
+                    let recurring = d.teammates.len().to_string();
                     view! {
                         <div class="ds-grid2" style="margin-top: 10px">
                             <section class="ds-sec" style="margin-top: 30px">
-                                <SecHead num=1 title="Teammates" sub=format!("{} recurring", d.teammates.len()) />
+                                <SecHead num=1 title=i18n::t("synergies.teammates") sub=i18n::t_args("synergies.recurring", &[("count", &recurring)]) />
                                 <div class="ds-panel">
                                     <div class="ds-rows">
                                         {teammates.into_iter().map(|t| {
@@ -62,12 +56,12 @@ pub fn Synergies() -> impl IntoView {
                                                 </div>
                                             }
                                         }).collect_view()}
-                                        {d.teammates.is_empty().then(|| view! { <div class="ds-empty-row">"no recurring teammates"</div> })}
+                                        {d.teammates.is_empty().then(|| view! { <div class="ds-empty-row">{i18n::t("synergies.no_teammates")}</div> })}
                                     </div>
                                 </div>
                             </section>
                             <section class="ds-sec" style="margin-top: 30px">
-                                <SecHead num=2 title="Against heroes" sub="your win rate when they are in front" />
+                                <SecHead num=2 title=i18n::t("synergies.against_heroes") sub=i18n::t("synergies.against_sub") />
                                 <div class="ds-panel">
                                     <div class="ds-rows">
                                         {enemies.into_iter().map(|e| {
@@ -82,7 +76,7 @@ pub fn Synergies() -> impl IntoView {
                                                 </Link>
                                             }
                                         }).collect_view()}
-                                        {d.enemies.is_empty().then(|| view! { <div class="ds-empty-row">"not enough data"</div> })}
+                                        {d.enemies.is_empty().then(|| view! { <div class="ds-empty-row">{i18n::t("synergies.not_enough_data")}</div> })}
                                     </div>
                                 </div>
                             </section>

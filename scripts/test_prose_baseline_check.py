@@ -56,8 +56,11 @@ class ClassifyTest(unittest.TestCase):
 
 class ReadAcceptedTest(unittest.TestCase):
     def test_parses_tab_separated_entries_and_skips_comments(self):
-        acc, problems = chk.read_accepted("# c\n\ntop\tcss edge\n{k}:{v}px\ttemplate\n")
-        self.assertEqual((acc, problems), ({"top": "css edge", "{k}:{v}px": "template"}, []))
+        acc, problems = chk.read_accepted("# c\n\ntop\tcss edge\n#378add\thex color\n{k}:{v}px\ttemplate\n")
+        self.assertEqual(
+            (acc, problems),
+            ({"top": "css edge", "#378add": "hex color", "{k}:{v}px": "template"}, []),
+        )
 
     def test_an_entry_without_a_reason_is_a_problem(self):
         _, problems = chk.read_accepted("top\nbottom\t  \n")
