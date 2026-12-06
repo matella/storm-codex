@@ -456,13 +456,30 @@ pub async fn synergies(State(s): State<AppState>) -> Resp {
     Ok(Json(v))
 }
 
-/// GET /api/dim/heroes — hero reference data (name → universe/role/icon) for the universe rings.
-pub async fn dim_heroes(State(s): State<AppState>) -> Resp {
+#[derive(Deserialize, Default)]
+pub struct DimQuery {
+    lang: Option<String>,
+}
+
+fn dim_locale(q: &DimQuery) -> &'static str {
+    q.lang
+        .as_deref()
+        .and_then(crate::refdata::locale::dataset_code)
+        .unwrap_or(crate::refdata::locale::ENUS)
+}
+
+/// GET /api/dim/heroes — hero reference data (name → universe/role/icon/displayName) for the universe rings.
+pub async fn dim_heroes(State(s): State<AppState>, Query(q): Query<DimQuery>) -> Resp {
+    let locale = dim_locale(&q);
     let v: J = sqlx::query_scalar(
-        "SELECT COALESCE(jsonb_object_agg(name, jsonb_build_object(
-            'universe', universe, 'role', role, 'icon', data->'icon')), '{}'::jsonb)
-         FROM dim_heroes WHERE locale = 'enus'",
+        "SELECT COALESCE(jsonb_object_agg(e.name, jsonb_build_object(
+            'universe', e.universe, 'role', e.role, 'icon', e.data->'icon',
+            'displayName', COALESCE(l.name, e.name))), '{}'::jsonb)
+         FROM dim_heroes e
+         LEFT JOIN dim_heroes l ON l.id = e.id AND l.locale = $1
+         WHERE e.locale = 'enus'",
     )
+    .bind(locale)
     .fetch_one(&s.db)
     .await
     .map_err(db_err)?;
@@ -477,14 +494,37 @@ pub async fn dim_hero_attributes() -> Json<J> {
     Json(storm_stats::constants::hero_attribute().clone())
 }
 
-/// GET /api/dim/talents — talent reference data (`talentTreeId` → name/tier/hero/icon) to
-/// show the builds in the match sheet. Key = the value stored by the parser.
-pub async fn dim_talents(State(s): State<AppState>) -> Resp {
+/// GET /api/dim/talents — talent reference data (`talentTreeId` → name/tier/hero/icon/displayName) to
+/// show the builds in the match sheet. Key = the value stored by the parser; `name` stays English.
+pub async fn dim_talents(State(s): State<AppState>, Query(q): Query<DimQuery>) -> Resp {
+    let locale = dim_locale(&q);
     let v: J = sqlx::query_scalar(
-        "SELECT COALESCE(jsonb_object_agg(tree_id, jsonb_build_object(
-            'name', name, 'tier', tier, 'hero', hero_id, 'icon', data->'icon')), '{}'::jsonb)
-         FROM dim_talents WHERE locale = 'enus' AND tree_id IS NOT NULL",
+        "SELECT COALESCE(jsonb_object_agg(e.tree_id, jsonb_build_object(
+            'name', e.name, 'tier', e.tier, 'hero', e.hero_id, 'icon', e.data->'icon',
+            'displayName', COALESCE(l.name, e.name))), '{}'::jsonb)
+         FROM dim_talents e
+         LEFT JOIN dim_talents l
+           ON l.locale = $1 AND l.hero_id = e.hero_id AND l.tier = e.tier AND l.tree_id = e.tree_id
+         WHERE e.locale = 'enus' AND e.tree_id IS NOT NULL",
     )
+    .bind(locale)
+    .fetch_one(&s.db)
+    .await
+    .map_err(db_err)?;
+    Ok(Json(v))
+}
+
+/// GET /api/dim/maps — battleground reference data (English name → slug/displayName).
+pub async fn dim_maps(State(s): State<AppState>, Query(q): Query<DimQuery>) -> Resp {
+    let locale = dim_locale(&q);
+    let v: J = sqlx::query_scalar(
+        "SELECT COALESCE(jsonb_object_agg(e.id, jsonb_build_object(
+            'slug', e.slug, 'displayName', COALESCE(l.name, e.name))), '{}'::jsonb)
+         FROM dim_maps e
+         LEFT JOIN dim_maps l ON l.id = e.id AND l.locale = $1
+         WHERE e.locale = 'enus'",
+    )
+    .bind(locale)
     .fetch_one(&s.db)
     .await
     .map_err(db_err)?;

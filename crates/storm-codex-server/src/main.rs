@@ -453,6 +453,7 @@ fn base_router(state: &AppState) -> Router<AppState> {
         .route("/api/maps", get(read::list_maps))
         .route("/api/dim/heroes", get(read::dim_heroes))
         .route("/api/dim/talents", get(read::dim_talents))
+        .route("/api/dim/maps", get(read::dim_maps))
         .route("/api/dim/hero-attributes", get(read::dim_hero_attributes))
         .route("/api/matches.csv", get(read::matches_csv))
         .route("/api/trends", get(manage::trends))

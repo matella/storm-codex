@@ -1296,13 +1296,21 @@ async fn endpoints_keep_their_shape_and_old_ids_resolve() {
     };
 
     let heroes = get("/api/dim/heroes").await;
-    assert_eq!(keys(&heroes["Abathur"]), ["icon", "role", "universe"]);
+    assert_eq!(
+        keys(&heroes["Abathur"]),
+        ["displayName", "icon", "role", "universe"]
+    );
     assert_eq!(heroes["Abathur"]["icon"], "/images/heroes/abathur.png");
+    assert_eq!(heroes["Abathur"]["displayName"], "Abathur");
     let talents = get("/api/dim/talents").await;
     assert_eq!(
         keys(&talents["AbathurMasteryPressurizedGlands"]),
-        ["hero", "icon", "name", "tier"]
+        ["displayName", "hero", "icon", "name", "tier"]
     );
+    let maps = get("/api/dim/maps").await;
+    assert_eq!(keys(&maps["Silver City"]), ["displayName", "slug"]);
+    assert_eq!(maps["Silver City"]["slug"], "silver-city");
+    assert_eq!(maps["Silver City"]["displayName"], "Silver City");
 
     let list = get("/api/patches").await;
     let item = shape(&list)["items"][0].clone();
@@ -1394,6 +1402,126 @@ async fn endpoints_keep_their_shape_and_old_ids_resolve() {
     );
     let hero_patches = get("/api/hero/Thrall/patches").await;
     assert!(!hero_patches.as_array().unwrap().is_empty());
+    drop_db(db, &name).await;
+}
+
+/// Fetches a JSON endpoint on `state` and asserts HTTP 200.
+async fn get_json_ok(state: &crate::AppState, uri: &str) -> J {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use http_body_util::BodyExt;
+    use tower::util::ServiceExt;
+    let resp = crate::api_tests::app(state)
+        .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK, "GET {uri}");
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice::<J>(&bytes).unwrap()
+}
+
+#[tokio::test]
+async fn dim_heroes_display_name_follows_lang() {
+    let Some(mut state) = crate::api_tests::test_state(None).await else {
+        return;
+    };
+    let Some((db, name)) = isolated_db().await else {
+        return;
+    };
+    state.db = db.clone();
+    load::store(&db, &build(&fixture_with(&["frfr"])).unwrap())
+        .await
+        .unwrap();
+
+    let fr = get_json_ok(&state, "/api/dim/heroes?lang=fr").await;
+    assert_eq!(fr["The Lost Vikings"]["displayName"], "Les Vikings perdus");
+    // Gul'dan's French name is blanked in the fixture: falls back to English, never empty.
+    assert_eq!(fr["Gul'dan"]["displayName"], "Gul'dan");
+
+    for uri in [
+        "/api/dim/heroes",
+        "/api/dim/heroes?lang=en",
+        "/api/dim/heroes?lang=xx",
+        "/api/dim/heroes?lang=FR",
+    ] {
+        let body = get_json_ok(&state, uri).await;
+        for (k, v) in body.as_object().unwrap() {
+            assert_eq!(v["displayName"], k.as_str(), "{uri} key {k}");
+        }
+    }
+    drop_db(db, &name).await;
+}
+
+#[tokio::test]
+async fn dim_talents_display_name_falls_back() {
+    let Some(mut state) = crate::api_tests::test_state(None).await else {
+        return;
+    };
+    let Some((db, name)) = isolated_db().await else {
+        return;
+    };
+    state.db = db.clone();
+    load::store(&db, &build(&fixture_with(&["frfr"])).unwrap())
+        .await
+        .unwrap();
+
+    let fr = get_json_ok(&state, "/api/dim/talents?lang=fr").await;
+    assert_eq!(
+        fr["AbathurMasteryPressurizedGlands"]["name"],
+        "Pressurized Glands"
+    );
+    assert_eq!(
+        fr["AbathurMasteryPressurizedGlands"]["displayName"],
+        "Glandes pressurisées"
+    );
+    // Deleted from the French fixture: falls back to its English `name`.
+    assert_eq!(fr["ThrallAlphaWolf"]["name"], "Alpha Wolf");
+    assert_eq!(fr["ThrallAlphaWolf"]["displayName"], "Alpha Wolf");
+
+    let en = get_json_ok(&state, "/api/dim/talents?lang=xx").await;
+    assert_eq!(
+        en["AbathurMasteryPressurizedGlands"]["displayName"],
+        "Pressurized Glands"
+    );
+    drop_db(db, &name).await;
+}
+
+#[tokio::test]
+async fn dim_maps_lists_every_battleground() {
+    let Some(mut state) = crate::api_tests::test_state(None).await else {
+        return;
+    };
+    let Some((db, name)) = isolated_db().await else {
+        return;
+    };
+    state.db = db.clone();
+    load::store(&db, &build(&fixture_with(&["frfr"])).unwrap())
+        .await
+        .unwrap();
+
+    let fr = get_json_ok(&state, "/api/dim/maps?lang=fr").await;
+    assert_eq!(fr.as_object().unwrap().len(), 3);
+    assert_eq!(fr["Alterac Pass"]["slug"], map_slug("Alterac Pass"));
+    assert_eq!(fr["Alterac Pass"]["displayName"], "La passe d’Alterac");
+    assert_eq!(fr["Garden of Terror"]["slug"], map_slug("Garden of Terror"));
+    assert_eq!(
+        fr["Garden of Terror"]["displayName"],
+        "Les jardins de terreur"
+    );
+    assert_eq!(fr["Silver City"]["slug"], map_slug("Silver City"));
+    assert_eq!(fr["Silver City"]["displayName"], "La cité d’argent");
+
+    for uri in [
+        "/api/dim/maps",
+        "/api/dim/maps?lang=en",
+        "/api/dim/maps?lang=xx",
+    ] {
+        let body = get_json_ok(&state, uri).await;
+        assert_eq!(body.as_object().unwrap().len(), 3, "{uri}");
+        for (k, v) in body.as_object().unwrap() {
+            assert_eq!(v["displayName"], k.as_str(), "{uri} key {k}");
+        }
+    }
     drop_db(db, &name).await;
 }
 

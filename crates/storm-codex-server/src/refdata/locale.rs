@@ -22,10 +22,6 @@ pub const LOCALES: [(&str, &str); 12] = [
 pub const ENUS: &str = "enus";
 
 /// Dataset code of a UI locale code: exact, case-sensitive match (`EN` and `es-mx` give `None`).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the label reads (i18n plan 3, Task 4)")
-)]
 pub fn dataset_code(ui: &str) -> Option<&'static str> {
     LOCALES.iter().find(|(u, _)| *u == ui).map(|(_, d)| *d)
 }
