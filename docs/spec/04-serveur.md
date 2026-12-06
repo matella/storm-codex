@@ -290,10 +290,11 @@ migration 0018.
 Spec `docs/specs/2026-11-15-reference-dataset-adapter-design.md`. HotsPatchNotes publishes a
 **versioned dataset** (schema v1) as GitHub releases (`data-<sha256 of dataset.tar.gz>`); its old
 HTTP API is gone. `refdata::build` (pure, no I/O) turns the dataset's `manifest.json`, `game.json`,
-`locales/enus.json`, `patches.json` and `assets.json` into the rows of `dim_heroes`, `dim_talents`,
-`dim_patches` (+ `aliases`) and `patch_hero_sections`, plus the images to copy. `refdata::load::store`
-writes them in **one transaction** (full refresh; a dataset row that disappears is removed) and
-records `app_settings.refdata_dataset_version`.
+`locales/enus.json`, `patches.json` and `assets.json` (plus any wanted `locales/<code>.json`) into the rows of
+`dim_heroes`, `dim_talents`, `dim_maps`, `dim_patches` (+ `aliases`) and `patch_hero_sections`, plus the
+images to copy. `refdata::load::store` writes them in **one transaction** (full refresh; a dataset row that
+disappears is removed) and records `app_settings.refdata_dataset_version`, `refdata_locales` and
+`refdata_missing`.
 
 - **Join keys.** Hero: the parser name (`dim_heroes.id` = `name`), via the dataset `attributeId`
   → `storm_stats::constants::hero_attribute()`; fallback the English name, then the dataset key.
@@ -302,7 +303,7 @@ records `app_settings.refdata_dataset_version`.
 - **Locales.** `locales/enus.json` is mandatory: it gives the keys and every English value above.
   The manifest's `locales` (default `["enus"]` when absent) and `missingTranslations` (default
   empty) are read into `Manifest`. Any other locale is optional and read only when the caller
-  wants it: `Dataset::from_files(manifest, wanted, get)` / `load::prepare(src, last, wanted)` take
+  wants it: `Dataset::from_files(manifest, wanted, get)` / `load::prepare(src, last, stored, wanted)` take
   dataset codes, and each wanted code other than `enus` whose `locales/<code>.json` the manifest
   lists is downloaded (release asset `<code>.json`) and hash-checked like the other files. A
   wanted code the manifest does not list is skipped with a warning, never an error. The UI code →
@@ -316,10 +317,13 @@ records `app_settings.refdata_dataset_version`.
   another locale. `build` also emits one map row per battleground with an English name (`id` =
   English name, `slug` as for the map art, `data` = `{key, mapId}`; 35 in the pinned release),
   `Rows.locales` (`enus` + the locales read, sorted) and `Rows.missing` (the manifest counts of
-  those locales). Today the box refresh and the standalone worker want no other locale, and
-  `store` does not write the label or map rows yet. Legacy bundles (`stage_bundle`, `refdata
-  trim`) stay `enus`-only: a bundle carrying another locale file still loads, but `trim` never
-  keeps one.
+  those locales). `store` writes the `enus` rows, label rows and `dim_maps` in the same transaction
+  (deduplicating repeated map names with `ON CONFLICT (id, locale) DO NOTHING`) and upserts
+  `refdata_locales` and `refdata_missing` in `app_settings`. Every non-label reader of `dim_heroes`
+  and `dim_talents` filters `locale = 'enus'`. The box refresh asks for all twelve UI locales
+  (`box_wanted`); standalone still asks for `enus` only until its per-locale sync lands. Legacy
+  bundles (`stage_bundle`, `refdata trim`) stay `enus`-only: a bundle carrying another locale file
+  still loads, but `trim` never keeps one.
 - **Front values kept.** Universe: `Starcraft` → `StarCraft`, `Classic` → `Nexus`. Patch type
   labels of the old API: `live` → `Patch Notes`, `balance` → `Balance Update`, `hotfix` →
   `Hotfix Patch`, `ptr` → `PTR`. Hero icon `/images/heroes/<slug>.png`, slug = English name,
@@ -391,11 +395,13 @@ records `app_settings.refdata_dataset_version`.
 no refresh). Background task at startup then every 24 h, **best-effort**; while `dim_heroes` is
 empty, retry every **10 min**. Each round (`refdata::load::refresh`):
 1. download `manifest.json`; refuse a `schemaVersion` other than 1 (logged, previous data kept);
-2. stop when `datasetVersion` equals `app_settings.refdata_dataset_version` (the round downloaded
-   only the manifest);
-3. else download `game.json`, `enus.json`, `patches.json`, `assets.json` (plus each wanted locale
-   file the manifest lists; none yet, see Locales), check each against the manifest SHA-256 (any
-   mismatch refuses the round before a write), build and store;
+2. stop when `load::unchanged` holds: `datasetVersion` equals `app_settings.refdata_dataset_version`
+   **and** `app_settings.refdata_locales` equals the locales this round would ingest (`enus` plus every
+   wanted locale the manifest lists) — an upgraded install with no stored locale list ingests again at
+   the same `datasetVersion` (otherwise the round downloads only the manifest);
+3. else download `game.json`, `enus.json`, `patches.json`, `assets.json` plus each of the twelve UI
+   locales (`box_wanted`) the manifest lists, check each against the manifest SHA-256 (any mismatch
+   refuses the round before a write), build and store;
 4. when some image is missing from `IMAGES_DIR`, download `dataset.tar.gz`, check it against
    `dataset.tar.gz.sha256`, and copy the missing images (each checked against `assets.json`).
 

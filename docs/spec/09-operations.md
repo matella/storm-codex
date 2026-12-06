@@ -62,9 +62,10 @@ app" below. `pages.yml` deploys the download page: see "Download page (GitHub Pa
   **new** migration. Modifying a migration added in the same PR is still allowed.
 - `rust`: strict clippy (`-D warnings`) + `cargo test --workspace` against a **Postgres 17
   service** (DB-gated integration tests actually run; the `refdata` tests create and drop their own
-  throwaway databases on it). Before the tests it downloads the five data files of the HotsPatchNotes
-  dataset release pinned in `desktop/referential-pin.txt` into `REFDATA_DATASET_DIR`, so the
-  full-release `refdata` tests (counts, corpus talent-hero diff) run too. The supervisor's real-Postgres tests need
+  throwaway databases on it). Before the tests it downloads six data files (`manifest.json`, `game.json`,
+  `enus.json`, `frfr.json`, `patches.json`, `assets.json`) of the HotsPatchNotes dataset release pinned
+  in `desktop/referential-pin.txt` into `REFDATA_DATASET_DIR`, so the full-release `refdata` tests
+  (counts, French hero/map labels, corpus talent-hero diff) run too. The supervisor's real-Postgres tests need
   Postgres **binaries** (`PG_BIN_DIR`), not a server: here they skip or stay ignored; the `desktop`
   job runs them.
 - `desktop` (windows-latest): the desktop shell (`desktop/`, own `Cargo.lock`) —

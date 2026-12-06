@@ -241,11 +241,12 @@ async fn run() -> Result<(), String> {
                 }
                 // Reference data still empty (release unreachable at startup): new attempt in
                 // 10 min rather than 24 h.
-                let vide =
-                    sqlx::query_scalar::<_, bool>("SELECT NOT EXISTS (SELECT 1 FROM dim_heroes)")
-                        .fetch_one(&st.db)
-                        .await
-                        .unwrap_or(true);
+                let vide = sqlx::query_scalar::<_, bool>(
+                    "SELECT NOT EXISTS (SELECT 1 FROM dim_heroes WHERE locale = 'enus')",
+                )
+                .fetch_one(&st.db)
+                .await
+                .unwrap_or(true);
                 let pause = if vide { 600 } else { 24 * 3600 };
                 tokio::time::sleep(std::time::Duration::from_secs(pause)).await;
             }

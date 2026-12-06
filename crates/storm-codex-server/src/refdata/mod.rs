@@ -68,7 +68,7 @@ pub struct Manifest {
         not(test),
         expect(
             dead_code,
-            reason = "read by the refresh skip rule (i18n plan 3, Task 3)"
+            reason = "parsed as published; the rounds test `files` (`Manifest::lists_locale`)"
         )
     )]
     pub locales: Vec<String>,
@@ -128,6 +128,24 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 impl Manifest {
+    /// Whether the release ships the dataset locale `code` (its file is listed). The one test for
+    /// "the release has this locale": [`Dataset::from_files`] and [`Manifest::round_locales`] share it.
+    pub fn lists_locale(&self, code: &str) -> bool {
+        self.files.contains_key(&locale::locale_path(code))
+    }
+
+    /// The dataset locales a round asking for `wanted` ingests: `enus` plus every wanted locale the
+    /// release lists, sorted (what [`build`] then reports as [`Rows::locales`]).
+    pub fn round_locales(&self, wanted: &[&str]) -> Vec<String> {
+        let mut out: Vec<String> = std::iter::once(locale::ENUS)
+            .chain(wanted.iter().copied().filter(|c| self.lists_locale(c)))
+            .map(str::to_string)
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
     /// Checks `bytes` against the SHA-256 the manifest lists for `path`.
     pub fn verify(&self, path: &str, bytes: &[u8]) -> Result<(), RefdataError> {
         let expected = self
@@ -183,7 +201,7 @@ impl Dataset {
                 continue;
             }
             let path = locale::locale_path(code);
-            if !manifest.files.contains_key(&path) {
+            if !manifest.lists_locale(code) {
                 tracing::warn!(
                     "reference data: dataset {} has no {path}, locale {code} skipped",
                     manifest.dataset_version
@@ -310,13 +328,6 @@ pub struct ImageCopy {
 
 /// Everything one dataset turns into.
 #[derive(Debug, Clone)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the label, map and locale rows are written by the store in i18n plan 3, Task 3"
-    )
-)]
 pub struct Rows {
     pub dataset_version: String,
     pub heroes: Vec<HeroRow>,

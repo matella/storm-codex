@@ -7,7 +7,8 @@
 //!   with two gaps to exercise the fallback: Gul'dan's `name.text` is empty and the talent
 //!   `ThrallAlphaWolf|ThrallAlphaWolf|W|Level16` is deleted.
 //! - `REFDATA_DATASET_DIR` = a folder holding that whole release's `manifest.json`, `game.json`,
-//!   `enus.json`, `patches.json`, `assets.json` (CI downloads them): full counts and the corpus diff.
+//!   `enus.json`, `patches.json`, `assets.json` and `frfr.json` (CI downloads them): full counts,
+//!   French label counts and the corpus diff.
 //! - `DATABASE_URL`: ingest, alias and endpoint-shape tests, each on its own throwaway database
 //!   (a full refresh of `dim_*` must not race the other tests' reference data).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -82,17 +83,22 @@ fn fixture() -> Dataset {
 /// The fixture with the `wanted` locales other than `enus` (the fixture lists `enus` and `frfr`).
 fn fixture_with(wanted: &[&str]) -> Dataset {
     let src = DirSource::new(fixture_dir());
-    load::prepare(&src, None, wanted).unwrap().unwrap()
+    load::prepare(&src, None, &[], wanted).unwrap().unwrap()
 }
 
 /// Reads a whole release laid out as published (`enus.json` at the top level).
 fn full_release() -> Option<Dataset> {
+    full_release_with(&[])
+}
+
+/// [`full_release`] with the `wanted` locales other than `enus` (CI downloads `frfr.json` too).
+fn full_release_with(wanted: &[&str]) -> Option<Dataset> {
     let dir = PathBuf::from(std::env::var_os("REFDATA_DATASET_DIR")?);
     let get =
         |name: &str| std::fs::read(dir.join(name)).map_err(|e| RefdataError::Io(e.to_string()));
     let manifest = parse_manifest(&get("manifest.json").unwrap()).unwrap();
     Some(
-        Dataset::from_files(manifest, &[], |path| {
+        Dataset::from_files(manifest, wanted, |path| {
             get(path.strip_prefix("locales/").unwrap_or(path))
         })
         .unwrap(),
@@ -291,7 +297,7 @@ fn fixture_images_map_portraits_and_map_art_to_the_slugs_the_front_requests() {
 fn a_tampered_file_is_refused() {
     let mut src = DirSource::new(fixture_dir());
     src.tamper = Some("patches.json");
-    let err = load::prepare(&src, None, &[]).err().unwrap();
+    let err = load::prepare(&src, None, &[], &[]).err().unwrap();
     assert!(
         matches!(err, RefdataError::Hash { ref path, .. } if path == "patches.json"),
         "{err}"
@@ -316,11 +322,16 @@ fn an_unchanged_dataset_version_downloads_only_the_manifest() {
     let version = parse_manifest(&std::fs::read(fixture_dir().join("manifest.json")).unwrap())
         .unwrap()
         .dataset_version;
-    assert!(load::prepare(&src, Some(&version), &[]).unwrap().is_none());
+    let stored = ["enus".to_string()];
+    assert!(load::prepare(&src, Some(&version), &stored, &[])
+        .unwrap()
+        .is_none());
     assert_eq!(src.asked(), ["manifest.json"]);
 
     let src = DirSource::new(fixture_dir());
-    assert!(load::prepare(&src, Some("older"), &[]).unwrap().is_some());
+    assert!(load::prepare(&src, Some("older"), &stored, &[])
+        .unwrap()
+        .is_some());
     assert_eq!(
         src.asked(),
         [
@@ -331,6 +342,53 @@ fn an_unchanged_dataset_version_downloads_only_the_manifest() {
             "assets.json"
         ]
     );
+}
+
+/// Box skip rule: same `datasetVersion` **and** the same locales as the round would ingest
+/// (`enus` + the wanted locales the release lists).
+#[test]
+fn unchanged_requires_same_locales() {
+    let m = parse_manifest(&std::fs::read(fixture_dir().join("manifest.json")).unwrap()).unwrap();
+    let v = m.dataset_version.clone();
+    let s = |l: &[&str]| l.iter().map(|c| c.to_string()).collect::<Vec<_>>();
+    // the release lists frfr, the last round stored only enus: ingest again
+    assert!(!load::unchanged(&m, Some(&v), &s(&["enus"]), &["frfr"]));
+    assert!(load::unchanged(
+        &m,
+        Some(&v),
+        &s(&["enus", "frfr"]),
+        &["frfr"]
+    ));
+    // a wanted locale the release does not list changes nothing
+    assert!(load::unchanged(&m, Some(&v), &s(&["enus"]), &["dede"]));
+    // order and an explicit enus do not matter
+    assert!(load::unchanged(
+        &m,
+        Some(&v),
+        &s(&["frfr", "enus"]),
+        &["enus", "frfr", "dede"]
+    ));
+    // a locale no longer wanted: ingest again (its labels go)
+    assert!(!load::unchanged(&m, Some(&v), &s(&["enus", "frfr"]), &[]));
+    // an install upgraded at the same version has no stored list yet: ingest again
+    assert!(!load::unchanged(&m, Some(&v), &[], &[]));
+    // a new version or the first round always ingests
+    assert!(!load::unchanged(
+        &m,
+        Some("older"),
+        &s(&["enus", "frfr"]),
+        &["frfr"]
+    ));
+    assert!(!load::unchanged(&m, None, &s(&["enus"]), &[]));
+    // the box wants every UI locale; the fixture lists enus and frfr
+    let box_wanted = load::box_wanted();
+    assert_eq!(box_wanted.len(), 12);
+    assert!(load::unchanged(
+        &m,
+        Some(&v),
+        &s(&["enus", "frfr"]),
+        &box_wanted
+    ));
 }
 
 #[test]
@@ -467,17 +525,17 @@ fn build_without_wanted_locales_matches_today() {
 
     // only the wanted locale files are downloaded
     let src = DirSource::new(fixture_dir());
-    load::prepare(&src, None, &[]).unwrap().unwrap();
+    load::prepare(&src, None, &[], &[]).unwrap().unwrap();
     assert!(!src.asked().contains(&"frfr.json".to_string()));
     let src = DirSource::new(fixture_dir());
-    load::prepare(&src, None, &["frfr"]).unwrap().unwrap();
+    load::prepare(&src, None, &[], &["frfr"]).unwrap().unwrap();
     assert!(src.asked().contains(&"frfr.json".to_string()));
 }
 
 #[test]
 fn unlisted_wanted_locale_is_skipped() {
     let src = DirSource::new(fixture_dir());
-    let ds = load::prepare(&src, None, &["dede", "enus"])
+    let ds = load::prepare(&src, None, &[], &["dede", "enus"])
         .unwrap()
         .unwrap();
     assert!(ds.others.is_empty());
@@ -491,7 +549,7 @@ fn unlisted_wanted_locale_is_skipped() {
 fn a_tampered_locale_file_is_refused() {
     let mut src = DirSource::new(fixture_dir());
     src.tamper = Some("frfr.json");
-    let err = load::prepare(&src, None, &["frfr"]).err().unwrap();
+    let err = load::prepare(&src, None, &[], &["frfr"]).err().unwrap();
     assert!(
         matches!(err, RefdataError::Hash { ref path, .. } if path == "locales/frfr.json"),
         "{err}"
@@ -652,6 +710,23 @@ fn full_release_counts() {
         })
         .unwrap();
     assert_eq!(alias.internal_id, "live:29562");
+
+    // French labels: at least 90 of the 91 heroes have a French name; the enus rows do not change
+    let fr = build(&full_release_with(&["frfr"]).unwrap()).unwrap();
+    assert_eq!(fr.locales, ["enus", "frfr"]);
+    assert_eq!(fr.heroes, rows.heroes);
+    assert_eq!(fr.talents, rows.talents);
+    let ids: BTreeSet<&str> = rows.heroes.iter().map(|h| h.id.as_str()).collect();
+    let labelled: BTreeSet<&str> = fr
+        .hero_labels
+        .iter()
+        .filter(|l| l.locale == "frfr")
+        .map(|l| l.id.as_str())
+        .collect();
+    assert!(labelled.is_subset(&ids));
+    assert!(labelled.len() >= 90, "{} French hero names", labelled.len());
+    assert!(!fr.talent_labels.is_empty());
+    assert_eq!(fr.map_labels.len(), fr.maps.len());
     eprintln!(
         "full release: {} heroes, {} talents, {} patches, {} hero sections, {} images",
         rows.heroes.len(),
@@ -810,6 +885,9 @@ pub(crate) fn bundle_with_version(file: &Path, version: &str) {
     tar.into_inner().unwrap().finish().unwrap();
 }
 
+/// The `enus` hero rows (the label rows of other locales are counted apart).
+const ENUS_HEROES: &str = "dim_heroes WHERE locale = 'enus'";
+
 async fn count(db: &sqlx::PgPool, table: &str) -> i64 {
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
         .fetch_one(db)
@@ -911,7 +989,7 @@ async fn a_refused_round_keeps_the_previous_data() {
     )
     .await
     .is_empty());
-    assert_eq!(count(&db, "dim_heroes").await, 0);
+    assert_eq!(count(&db, ENUS_HEROES).await, 0);
 
     // a good release is ingested, images come from the verified tarball
     let src = Arc::new(DirSource::new(dir.clone()));
@@ -923,7 +1001,7 @@ async fn a_refused_round_keeps_the_previous_data() {
         200 * 1024 * 1024,
     )
     .await;
-    assert_eq!(count(&db, "dim_heroes").await, 9);
+    assert_eq!(count(&db, ENUS_HEROES).await, 9);
     assert!(images.join("heroes/abathur.png").is_file());
     assert!(images.join("battlegrounds/silver-city.png").is_file());
     assert!(src.asked().contains(&"dataset.tar.gz".to_string()));
@@ -949,8 +1027,198 @@ async fn a_refused_round_keeps_the_previous_data() {
     let v2 = Arc::new(DirSource::new(dir));
     load::refresh(&db, &images, v2.clone(), 8 * 1024 * 1024, 200 * 1024 * 1024).await;
     assert_eq!(v2.asked(), ["manifest.json"]);
-    assert_eq!(count(&db, "dim_heroes").await, 9);
+    assert_eq!(count(&db, ENUS_HEROES).await, 9);
     assert_eq!(count(&db, "dim_patches").await, 5);
+    drop_db(db, &name).await;
+}
+
+/// An `app_settings` value (`null` when the key is absent).
+async fn setting(db: &sqlx::PgPool, key: &str) -> J {
+    sqlx::query_scalar::<_, J>("SELECT value FROM app_settings WHERE key = $1")
+        .bind(key)
+        .fetch_optional(db)
+        .await
+        .unwrap()
+        .unwrap_or(J::Null)
+}
+
+/// What a second locale must not change: every reader of `dim_heroes`/`dim_talents` sees the
+/// `enus` rows only.
+async fn reader_snapshot(state: &crate::AppState, toon: &str, query: &str) -> Vec<J> {
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use tower::util::ServiceExt;
+    let mut out = Vec::new();
+    for uri in [
+        "/api/dim/heroes",
+        "/api/dim/talents",
+        "/api/hero-changes/heroes",
+    ] {
+        let resp = crate::api_tests::app(state)
+            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        out.push(serde_json::from_slice::<J>(&bytes).unwrap());
+    }
+    let hits = crate::players::search::search(&state.db, query, 20)
+        .await
+        .unwrap();
+    let hit = hits.iter().find(|h| h.toon == toon).unwrap();
+    out.push(json!(hit.roles));
+    let mut tx = state.db.begin().await.unwrap();
+    let lut: BTreeMap<String, String> = crate::project::reference_lut(&mut tx)
+        .await
+        .unwrap()
+        .into_iter()
+        .collect();
+    tx.rollback().await.unwrap();
+    out.push(json!(lut));
+    let players = json!({ toon: { "talents": {
+        "Tier1Choice": "AbathurMasteryPressurizedGlands",
+        "Tier4Choice": "ThrallAlphaWolf"
+    }}});
+    let mut conn = state.db.acquire().await.unwrap();
+    let lookup: BTreeMap<String, String> =
+        crate::project::talent_lookup(&mut conn, players.as_object().unwrap())
+            .await
+            .into_iter()
+            .collect();
+    out.push(json!(lookup));
+    out
+}
+
+/// Review focus 1: ingesting a second locale changes no count and no key any reader sees.
+#[tokio::test]
+async fn two_locale_ingest_keeps_every_count() {
+    use crate::players::testutil::{insert_match, row, uid};
+    let Some(state) = crate::api_tests::test_state(None).await else {
+        return;
+    };
+    let Some((db, name)) = isolated_db().await else {
+        return;
+    };
+    let mut state = state;
+    state.db = db.clone();
+    load::store(&db, &build(&fixture()).unwrap()).await.unwrap();
+    let u = uid();
+    let toon = format!("t-loc{u}");
+    let nick = format!("Zed{u}");
+    for hero in ["Abathur", "Thrall", "Thrall"] {
+        insert_match(&db, None, &[row(&toon, &nick, 0, hero)]).await;
+    }
+    let query = nick.to_lowercase();
+    let before = reader_snapshot(&state, &toon, &query).await;
+    assert_eq!(before[3], json!([["Assassin", 2], ["Specialist", 1]]));
+    assert_eq!(setting(&db, "refdata_locales").await, json!(["enus"]));
+    assert_eq!(count(&db, "dim_maps WHERE locale = 'enus'").await, 3);
+
+    load::store(&db, &build(&fixture_with(&["frfr"])).unwrap())
+        .await
+        .unwrap();
+    let after = reader_snapshot(&state, &toon, &query).await;
+    assert_eq!(after, before);
+    assert_eq!(count(&db, ENUS_HEROES).await, 9);
+    assert_eq!(count(&db, "dim_heroes WHERE locale = 'frfr'").await, 8);
+    assert!(count(&db, "dim_talents WHERE locale = 'frfr'").await > 0);
+    assert_eq!(count(&db, "dim_maps WHERE locale = 'enus'").await, 3);
+    assert_eq!(count(&db, "dim_maps WHERE locale = 'frfr'").await, 3);
+    let vikings: String = sqlx::query_scalar(
+        "SELECT name FROM dim_heroes WHERE id = 'The Lost Vikings' AND locale = 'frfr'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(vikings, "Les Vikings perdus");
+    let silver: (String, Option<String>) = sqlx::query_as(
+        "SELECT name, slug FROM dim_maps WHERE id = 'Silver City' AND locale = 'enus'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(silver, ("Silver City".into(), Some("silver-city".into())));
+    assert_eq!(
+        setting(&db, "refdata_locales").await,
+        json!(["enus", "frfr"])
+    );
+    assert_eq!(
+        setting(&db, "refdata_missing").await,
+        json!({"enus": 0, "frfr": 0})
+    );
+
+    // a repeated English map name (or label) does not fail the transaction
+    let mut rows = build(&fixture_with(&["frfr"])).unwrap();
+    rows.maps.push(rows.maps[0].clone());
+    rows.map_labels.push(rows.map_labels[0].clone());
+    load::store(&db, &rows).await.unwrap();
+    assert_eq!(count(&db, "dim_maps").await, 6);
+
+    // back to enus only: the labels go
+    load::store(&db, &build(&fixture()).unwrap()).await.unwrap();
+    assert_eq!(count(&db, "dim_heroes WHERE locale <> 'enus'").await, 0);
+    assert_eq!(count(&db, "dim_talents WHERE locale <> 'enus'").await, 0);
+    assert_eq!(count(&db, "dim_maps").await, 3);
+    assert_eq!(reader_snapshot(&state, &toon, &query).await, before);
+    drop_db(db, &name).await;
+}
+
+/// Review focus 2: a box already on the current `datasetVersion` picks up a newly wanted locale
+/// without waiting for a new release.
+#[tokio::test]
+async fn refresh_at_same_version_picks_up_new_locale() {
+    let Some((db, name)) = isolated_db().await else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let images = tmp.path().join("images");
+    let dir = fixture_dir_copy(tmp.path());
+    let round = |wanted: &'static [&'static str]| {
+        let src = Arc::new(DirSource::new(dir.clone()));
+        let (db, images) = (db.clone(), images.clone());
+        async move {
+            load::refresh_with(
+                &db,
+                &images,
+                src.clone(),
+                wanted,
+                8 * 1024 * 1024,
+                200 * 1024 * 1024,
+            )
+            .await;
+            src.asked()
+        }
+    };
+
+    round(&[]).await;
+    assert_eq!(count(&db, ENUS_HEROES).await, 9);
+    assert_eq!(count(&db, "dim_heroes WHERE locale = 'frfr'").await, 0);
+    assert_eq!(setting(&db, "refdata_locales").await, json!(["enus"]));
+
+    // same datasetVersion, a new locale wanted: the data files are read again
+    let asked = round(&["frfr"]).await;
+    assert!(asked.contains(&"game.json".to_string()), "{asked:?}");
+    assert!(asked.contains(&"frfr.json".to_string()), "{asked:?}");
+    assert_eq!(count(&db, "dim_heroes WHERE locale = 'frfr'").await, 8);
+    assert_eq!(count(&db, ENUS_HEROES).await, 9);
+    assert_eq!(
+        setting(&db, "refdata_locales").await,
+        json!(["enus", "frfr"])
+    );
+
+    // nothing new: only the manifest
+    assert_eq!(round(&["frfr"]).await, ["manifest.json"]);
+    // the box default (every UI locale) needs nothing more from a release listing enus and frfr
+    let src = Arc::new(DirSource::new(dir.clone()));
+    load::refresh(
+        &db,
+        &images,
+        src.clone(),
+        8 * 1024 * 1024,
+        200 * 1024 * 1024,
+    )
+    .await;
+    assert_eq!(src.asked(), ["manifest.json"]);
     drop_db(db, &name).await;
 }
 

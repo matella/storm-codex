@@ -78,7 +78,7 @@ SELECT r.toon_handle, r.matched, r.games,
        (SELECT max(m.played_at) FROM match_players mp JOIN matches m ON m.id = mp.match_id
          WHERE mp.toon_handle = r.toon_handle) AS last_seen,
        (SELECT COALESCE(jsonb_agg(jsonb_build_array(x.role, x.g) ORDER BY x.g DESC), '[]'::jsonb) FROM (
-            SELECT d.role, count(*) AS g FROM match_players mp JOIN dim_heroes d ON d.name = mp.hero
+            SELECT d.role, count(*) AS g FROM match_players mp JOIN dim_heroes d ON d.name = mp.hero AND d.locale = 'enus'
             WHERE mp.toon_handle = r.toon_handle AND d.role IS NOT NULL
             GROUP BY d.role ORDER BY count(*) DESC, d.role LIMIT 2) x) AS roles
 FROM ranked r ORDER BY r.tier, r.games DESC, r.toon_handle";

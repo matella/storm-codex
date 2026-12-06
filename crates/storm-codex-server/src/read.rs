@@ -461,7 +461,7 @@ pub async fn dim_heroes(State(s): State<AppState>) -> Resp {
     let v: J = sqlx::query_scalar(
         "SELECT COALESCE(jsonb_object_agg(name, jsonb_build_object(
             'universe', universe, 'role', role, 'icon', data->'icon')), '{}'::jsonb)
-         FROM dim_heroes",
+         FROM dim_heroes WHERE locale = 'enus'",
     )
     .fetch_one(&s.db)
     .await
@@ -483,7 +483,7 @@ pub async fn dim_talents(State(s): State<AppState>) -> Resp {
     let v: J = sqlx::query_scalar(
         "SELECT COALESCE(jsonb_object_agg(tree_id, jsonb_build_object(
             'name', name, 'tier', tier, 'hero', hero_id, 'icon', data->'icon')), '{}'::jsonb)
-         FROM dim_talents WHERE tree_id IS NOT NULL",
+         FROM dim_talents WHERE locale = 'enus' AND tree_id IS NOT NULL",
     )
     .fetch_one(&s.db)
     .await

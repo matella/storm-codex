@@ -3,13 +3,6 @@
 //! locale files with Blizzard's codes (`locales/frfr.json`, `locales/zhtw.json`).
 
 /// (UI code, dataset code), in the UI picker order (`RELEASE_LOCALES` in `web-rs/core`), `en` first.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the refresh and the label reads (i18n plan 3, Tasks 3-4)"
-    )
-)]
 pub const LOCALES: [(&str, &str); 12] = [
     ("en", "enus"),
     ("fr", "frfr"),
