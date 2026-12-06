@@ -663,7 +663,9 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   copy (`core/src/sanitize.rs`, `app/src/card.rs`, `core/src/i18n.rs`, `core/src/api_error.rs`), tagged `@permanent` before the comment: they are never extracted and never reported stale. The **work queue** is every
   other file that still holds unwrapped UI strings; extracting an area deletes its lines, so the list only shrinks (check 4 enforces the deletion) and a
   change must never add a work-queue line to pass; growth is visible only as a diff of the file. The first extraction
-  (the navigation labels, `core/src/route.rs`) took the queue from 86 entries to **85**.
+  (the navigation labels, `core/src/route.rs`) took the queue from 86 entries to **85**; Plan 4 PR 2 extracted all OBS
+  `sources`, `overlay`, and shared core modules (18 files removed, leaving **63** entries; both OBS bundles are 100%
+  localized via their per-bundle subsets under `web-rs/i18n-obs/`).
 - **Fonts per script** (`web-rs/app/fonts.css`, `web-rs/app/fonts/`). Each script is more `@font-face` rules under the
   **existing** `font-family` names (`Figtree`, `Big Shoulders Display`, `JetBrains Mono`) with its own `unicode-range`, next to
   the latin and latin-ext rules. The browser downloads a face only when the page contains a character in its range, so an

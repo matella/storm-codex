@@ -77,6 +77,7 @@ pub fn recent_matches(limit: u32) -> RwSignal<Vec<MatchSummary>> {
     fetch();
     net::start_live_events(move |ev| {
         if ev == "match.parsed" {
+            // i18n-ignore
             fetch()
         }
     });
@@ -109,6 +110,7 @@ pub fn latest_review(automatic: bool) -> RwSignal<Option<storm_web_core::review:
     fetch();
     net::start_live_events(move |ev| {
         if ev == "match.parsed" || (!automatic && matches!(ev, "poll" | "open")) {
+            // i18n-ignore
             fetch()
         }
     });
@@ -118,9 +120,9 @@ pub fn latest_review(automatic: bool) -> RwSignal<Option<storm_web_core::review:
 pub async fn fetch_review(automatic: bool) -> Option<Option<storm_web_core::review::Review>> {
     use storm_web_core::review::SessionList;
     let query = if automatic {
-        "automatic_only=true"
+        "automatic_only=true" // i18n-ignore
     } else {
-        "prefer_open=true"
+        "prefer_open=true" // i18n-ignore
     };
     let list = net::get_json::<SessionList>(&format!("/api/sessions?limit=1&{query}"))
         .await
@@ -165,7 +167,7 @@ pub fn Avatar(hero: Option<String>, #[prop(default = 24.0)] size: f64) -> impl I
     let h = hero.clone();
     move || {
         let ring = dim.with(|d| d.ring_var(h.as_deref()));
-        let border = format!("{}px solid {ring}", (size / 16.0).max(1.5));
+        let border = format!("{}px solid {ring}", (size / 16.0).max(1.5)); // i18n-ignore
         let icon = h
             .as_deref()
             .and_then(|h| dim.with(|d| d.icon(h).map(str::to_string)));

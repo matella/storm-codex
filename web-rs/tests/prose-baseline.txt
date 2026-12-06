@@ -2182,6 +2182,8 @@ zerg_wave
 {b} – {r}
 {chat_n:02} Chat ({chat_total})
 {conf} confidence
+{count}-game loss streak
+{count}-game win streak
 {current}{} · {}g
 {day}T00:00:00
 {deaths} deaths — caution will pay off next time.
@@ -2206,7 +2208,6 @@ zerg_wave
 {members} members
 {m} min
 {m} — 
-{m}-game {} streak
 {n:02} Draft
 {n:02} Level advantage
 {n:02} Team XP

@@ -165,10 +165,10 @@ impl Feeds {
             if live.get() {
                 let stop = net::scoped_live_events(move |event| {
                     let bits = match event {
-                        "match.parsed" => RECENT | NEWEST | REVIEW | RECAP,
-                        "patch.new" => PATCH,
-                        "lobby.detected" | "lobby.updated" => LOBBY,
-                        "open" => EVENTS,
+                        "match.parsed" => RECENT | NEWEST | REVIEW | RECAP, // i18n-ignore
+                        "patch.new" => PATCH,                               // i18n-ignore
+                        "lobby.detected" | "lobby.updated" => LOBBY,        // i18n-ignore
+                        "open" => EVENTS,                                   // i18n-ignore
                         _ => 0,
                     };
                     request(demand.get_untracked() & bits);

@@ -2,7 +2,7 @@
 
 use super::WidgetType;
 
-pub const MESSAGE: &str = "storm-overlay-simulate";
+pub const MESSAGE: &str = "storm-overlay-simulate"; // i18n-ignore
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -25,9 +25,9 @@ impl Kind {
 
     pub fn wire(self) -> &'static str {
         match self {
-            Self::PatchBanner => "patch-banner",
-            Self::Nemesis => "nemesis",
-            Self::RecordFlash => "record-flash",
+            Self::PatchBanner => "patch-banner", // i18n-ignore
+            Self::Nemesis => "nemesis",          // i18n-ignore
+            Self::RecordFlash => "record-flash", // i18n-ignore
         }
     }
 }

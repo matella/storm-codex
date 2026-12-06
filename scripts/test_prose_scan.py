@@ -574,6 +574,14 @@ class LintTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(any("'beta'" in msg for msg in messages), messages)
 
+    def test_empty_string_in_earlier_arg_tuple_does_not_leak_later_placeholder_name(self):
+        # Empty string literals inside an earlier tuple must not corrupt bracket depth for later keys.
+        src = 'fn f() { let _ = tk_args(k, &[("hero", h), ("map", m.unwrap_or("")), ("count", &c)]); }'
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "a.rs"
+            p.write_text(src, encoding="utf-8")
+            self.assertEqual(prose_scan.literals(p), [])
+
 
 if __name__ == "__main__":
     unittest.main()

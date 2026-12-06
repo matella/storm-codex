@@ -275,10 +275,10 @@ def _is_placeholder_name(toks, idx: int) -> bool:
     j = idx - 2
     in_slice = False
     while j >= 0:
-        t = toks[j][1]
-        if t in ")]}":
+        kind, t = toks[j][0], toks[j][1]
+        if kind == "punct" and t in ")]}":
             depth += 1
-        elif t in "([{":
+        elif kind == "punct" and t in "([{":
             if depth > 0:
                 depth -= 1
             elif t == "[" and not in_slice:

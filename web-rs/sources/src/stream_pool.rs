@@ -6,6 +6,7 @@ use crate::frame::{latest_review, provide_dim, Avatar, OverlayFrame};
 use leptos::prelude::*;
 use storm_web_core::{
     heroes::Dim,
+    i18n::{t, t_args},
     review::{Review, Row},
     route::Anchor,
 };
@@ -51,7 +52,7 @@ fn pool_card(rows: Vec<Row>) -> impl IntoView {
             <div style="display:flex;align-items:center;gap:9px;padding:5px 0">
                 <Avatar hero=Some(h.name) size=26.0 />
                 <span style="flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{move || dim.with(|d| d.label(&hero_key))}</span>
-                <span class="mono" style="font-size:11.5px;color:var(--text-2)">{format!("{}g", h.games)}</span>
+                <span class="mono" style="font-size:11.5px;color:var(--text-2)">{t_args("obs.games_short", &[("count", &h.games.to_string())])}</span>
                 <span class="mono" style="font-size:12.5px">
                     <span style="color:var(--win)">{h.wins}</span>"–"<span style="color:var(--loss)">{losses}</span>
                 </span>
@@ -60,7 +61,7 @@ fn pool_card(rows: Vec<Row>) -> impl IntoView {
     }).collect_view();
     view! {
         <div style="width:270px;background:rgba(14,16,22,.92);border:1px solid var(--hairline-strong);border-radius:14px;padding:14px 16px;box-shadow:0 8px 30px rgba(0,0,0,.5)">
-            <div class="kick" style="font-size:11px">"Played this stream"</div>
+            <div class="kick" style="font-size:11px">{t("obs.played_this_stream")}</div>
             <div style="margin-top:6px">{rows}</div>
         </div>
     }

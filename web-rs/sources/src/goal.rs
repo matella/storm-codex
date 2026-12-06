@@ -8,6 +8,7 @@ use leptos::{prelude::*, task::spawn_local};
 use std::time::Duration;
 use storm_web_core::{
     goal::{is_active, Progress},
+    i18n::t,
     route::Anchor,
 };
 
@@ -53,7 +54,7 @@ pub fn goal_content(progress: ReadSignal<Progress>) -> impl IntoView {
             let done_now = p.done >= p.target.unwrap_or(i64::MAX);
             view! {
                 <div style="display:flex;flex-direction:column;gap:6px;width:260px;background:rgba(14,16,22,.92);border:1px solid var(--hairline-strong);border-radius:14px;padding:12px 16px;box-shadow:0 10px 30px rgba(0,0,0,.5)">
-                    <span class="kick" style=format!("font-size:10px;color:{}", if done_now { "var(--win)" } else { "var(--accent)" })>"DAILY GOAL"</span>
+                    <span class="kick" style=format!("font-size:10px;color:{}", if done_now { "var(--win)" } else { "var(--accent)" })>{t("obs.daily_goal")}</span>
                     <span class="mono" style="font-size:18px;font-weight:700">{line}</span>
                     {pct.map(|pct| view! {
                         <div style="height:5px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden">

@@ -3,6 +3,7 @@
 //! `/goal` OBS source (`sources/src/goal.rs`). No I/O; the actual progress is computed server-side
 //! (`storm-codex-server::goal`) and read here as plain JSON from `GET /api/goal/progress`.
 
+use crate::i18n::t;
 use serde::Deserialize;
 
 /// The two goal kinds the operator can pick. Mirrors `storm-codex-server::goal::GoalKind`'s wire
@@ -19,23 +20,23 @@ impl GoalKind {
 
     pub fn as_str(self) -> &'static str {
         match self {
-            GoalKind::WinsToday => "wins_today",
-            GoalKind::GamesToday => "games_today",
+            GoalKind::WinsToday => "wins_today",   // i18n-ignore
+            GoalKind::GamesToday => "games_today", // i18n-ignore
         }
     }
 
     /// Admin UI label for the kind selector.
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            GoalKind::WinsToday => "wins today",
-            GoalKind::GamesToday => "games played today",
+            GoalKind::WinsToday => t("goal.wins_today"),
+            GoalKind::GamesToday => t("goal.games_today"),
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
         match s {
-            "wins_today" => Some(GoalKind::WinsToday),
-            "games_today" => Some(GoalKind::GamesToday),
+            "wins_today" => Some(GoalKind::WinsToday),   // i18n-ignore
+            "games_today" => Some(GoalKind::GamesToday), // i18n-ignore
             _ => None,
         }
     }

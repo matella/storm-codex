@@ -5,7 +5,15 @@
 
 use leptos::{prelude::*, task::spawn_local};
 use std::time::Duration;
-use storm_web_core::{heroes::Dim, logic::*, maps::MapLabels, model::*, net, scenes::*};
+use storm_web_core::{
+    heroes::Dim,
+    i18n::{t, t_args, tk},
+    logic::*,
+    maps::MapLabels,
+    model::*,
+    net,
+    scenes::*,
+};
 
 use crate::draft::DraftScene;
 
@@ -40,8 +48,8 @@ fn App() -> impl IntoView {
             .get_untracked()
             .is_some_and(|s| s.scene == Scene::Draft);
         match ev {
-            "draft.updated" if draft_up => fetch_draft(),
-            "draft.updated" => {}
+            "draft.updated" if draft_up => fetch_draft(), // i18n-ignore
+            "draft.updated" => {}                         // i18n-ignore
             _ => {
                 fetch_cast();
                 if draft_up {
@@ -196,8 +204,8 @@ fn InGame(s: Signal<CastSeries>) -> impl IntoView {
             <span class="s">{move || score().1}</span><span class="n">{red}</span>
         </div>
         <div class="badge">
-            <div class="bo">{move || format!("BO{}", s.with(|s| s.bo))}
-                <small>{move || format!("GAME {}", s.with(badge_game_number))}</small></div>
+            <div class="bo">{move || t_args("cast.bo_short", &[("bo", &s.with(|s| s.bo.to_string()))])}
+                <small>{move || t_args("cast.game_num", &[("num", &s.with(badge_game_number).to_string())])}</small></div>
             <div class="fl">{move || s.with(|s| s.format.to_uppercase())}</div>
         </div>
     }
@@ -234,9 +242,9 @@ fn MapStrip(s: Signal<CastSeries>) -> impl IntoView {
     };
     let layout = move || strip_layout(s.with(|s| s.pool.len()));
     let rows_class = move || match layout().1 {
-        1 => "sr-strip",
-        2 => "sr-strip two-rows",
-        _ => "sr-strip three-rows",
+        1 => "sr-strip",            // i18n-ignore
+        2 => "sr-strip two-rows",   // i18n-ignore
+        _ => "sr-strip three-rows", // i18n-ignore
     };
     let cards = move || {
         let n = names();
@@ -255,10 +263,10 @@ fn MapStrip(s: Signal<CastSeries>) -> impl IntoView {
     };
     view! {
         <div class="sr-head">
-            <div class="sr-ttl">{move || s.with(|s| format!("BEST OF {} · GAME {}", s.bo, badge_game_number(s)))}</div>
+            <div class="sr-ttl">{move || s.with(|s| t_args("cast.best_of_game", &[("bo", &s.bo.to_string()), ("num", &badge_game_number(s).to_string())]))}</div>
             <div class="sr-teams">
                 <span class="b">{move || names().0}</span>
-                <span class="s">{move || { let (b, r) = s.with(series_score); format!("{b} – {r}") }}</span>
+                <span class="s">{move || { let (b, r) = s.with(series_score); format!("{b} – {r}") }}</span> // i18n-ignore
                 <span class="r">{move || names().1}</span>
             </div>
         </div>
@@ -267,11 +275,11 @@ fn MapStrip(s: Signal<CastSeries>) -> impl IntoView {
                 let map_labels = expect_context::<RwSignal<MapLabels>>();
                 let img = map_image(&name);
                 let art = if storm_web_core::sanitize::url_safe(&img, true) && !img.contains('\'') {
-                    format!("background-image:url('{img}')")
+                    format!("background-image:url('{img}')") // i18n-ignore
                 } else {
                     String::new()
                 };
-                let class = format!("mc {}{}", v.tone.class(), if v.struck { " struck" } else { "" });
+                let class = format!("mc {}{}", v.tone.class(), if v.struck { " struck" } else { "" }); // i18n-ignore
                 view! {
                     <article class=class>
                         <div class="art" style=art></div>
@@ -285,9 +293,9 @@ fn MapStrip(s: Signal<CastSeries>) -> impl IntoView {
 
 /// Team block of the post-game header.
 fn pg_side(s: &CastSeries, side: Side, won: bool, score: u32) -> impl IntoView {
-    let t = if side == Side::Blue { &s.blue } else { &s.red };
-    let name = display_name(&t.name, side);
-    let logo = match &t.logo {
+    let team = if side == Side::Blue { &s.blue } else { &s.red };
+    let name = display_name(&team.name, side);
+    let logo = match &team.logo {
         Some(l) => view! { <img src=l.clone() alt="" /> }.into_any(),
         None => team_initials(&name).into_any(),
     };
@@ -296,18 +304,18 @@ fn pg_side(s: &CastSeries, side: Side, won: bool, score: u32) -> impl IntoView {
             <div class="pg-logo">{logo}</div>
             <div class="pg-id">
                 <div class="pg-nm">{name}</div>
-                <span class=format!("pg-tag {}", if won { "w" } else { "l" })>{if won { "WIN" } else { "LOSS" }}</span>
+                <span class=format!("pg-tag {}", if won { "w" } else { "l" })>{if won { t("cast.win") } else { t("cast.loss") }}</span>
             </div>
             <b class="pg-sc">{score}</b>
         </div>
     }
 }
 
-fn pg_stat(label: &'static str, a: String, c: String) -> impl IntoView {
+fn pg_stat(label: String, a: String, c: String) -> impl IntoView {
     view! { <div class="pg-st"><b class="a">{a}</b><span>{label}</span><b class="c">{c}</b></div> }
 }
 
-fn pg_pair(label: &'static str, v: Option<(u32, u32)>) -> Option<impl IntoView> {
+fn pg_pair(label: String, v: Option<(u32, u32)>) -> Option<impl IntoView> {
     v.map(|(a, c)| pg_stat(label, a.to_string(), c.to_string()))
 }
 
@@ -350,9 +358,9 @@ fn PostGame(s: Signal<CastSeries>, tab: usize) -> impl IntoView {
                 let (line, area) = xp_paths(&sm.xp_lead, sm.duration_secs);
                 view! {
                     <div class="pg-panel pg-gr">
-                        <h4>"EXPERIENCE ADVANTAGE OVER TIME"</h4>
+                        <h4>{t("cast.xp_adv_heading")}</h4>
                         <div class="pg-svg">
-                            <svg viewBox="0 0 400 110" preserveAspectRatio="none" role="img" aria-label="Experience advantage over time">
+                            <svg viewBox="0 0 400 110" preserveAspectRatio="none" role="img" aria-label=t("cast.xp_adv_aria")>
                                 <defs>
                                     <clipPath id="pg-up"><rect x="0" y="0" width="400" height="55" /></clipPath>
                                     <clipPath id="pg-dn"><rect x="0" y="55" width="400" height="55" /></clipPath>
@@ -363,7 +371,7 @@ fn PostGame(s: Signal<CastSeries>, tab: usize) -> impl IntoView {
                                 <path d=line class="pg-line" />
                             </svg>
                         </div>
-                        <div class="pg-cap">{format!("above the line = {} ahead · 0:00 → {}", display_name(&s.blue.name, Side::Blue), fmt_clock(sm.duration_secs))}</div>
+                        <div class="pg-cap">{t_args("cast.xp_adv_caption", &[("team", &display_name(&s.blue.name, Side::Blue)), ("dur", &fmt_clock(sm.duration_secs))])}</div>
                     </div>
                 }
             });
@@ -373,27 +381,27 @@ fn PostGame(s: Signal<CastSeries>, tab: usize) -> impl IntoView {
                         {pg_side(s, Side::Blue, sm.winner == Side::Blue, sm.takedowns.0)}
                         <div class="pg-ctr">
                             <div class="t">{fmt_clock(sm.duration_secs)}</div>
-                            <div class="m">{format!("GAME {} · {}", g.number, map_labels.with(|ml| ml.label(&g.map)).to_uppercase())}</div>
+                            <div class="m">{t_args("cast.game_map_header", &[("num", &g.number.to_string()), ("map", &map_labels.with(|ml| ml.label(&g.map)).to_uppercase())])}</div>
                         </div>
                         {pg_side(s, Side::Red, sm.winner == Side::Red, sm.takedowns.1)}
                     </div>
-                    <div class="pg-bar1">{format!("BEST OF {} · SERIES {sb} – {sr} · TAKEDOWNS", s.bo)}</div>
+                    <div class="pg-bar1">{t_args("cast.series_takedowns_bar", &[("bo", &s.bo.to_string()), ("blue", &sb.to_string()), ("red", &sr.to_string())])}</div>
                     <div class="pg-left">
-                        {has_players.then(|| pg_stat("K / D / A", kda(Side::Blue), kda(Side::Red)))}
-                        {pg_pair("TEAM LEVEL", sm.team_level)}
-                        {pg_pair("FORTS · KEEPS", sm.structures)}
-                        {pg_pair("MERC CAMPS", sm.merc_camps)}
-                        {pg_pair("MAP OBJECTIVES", sm.objectives)}
-                        {has_players.then(|| pg_stat("SIEGE DAMAGE", fmt_stat(sum(Side::Blue, |p| p.siege_damage)), fmt_stat(sum(Side::Red, |p| p.siege_damage))))}
-                        {has_players.then(|| pg_stat("HERO DAMAGE", fmt_stat(sum(Side::Blue, |p| p.hero_damage)), fmt_stat(sum(Side::Red, |p| p.hero_damage))))}
+                        {has_players.then(|| pg_stat(t("cast.stat.kda"), kda(Side::Blue), kda(Side::Red)))}
+                        {pg_pair(t("cast.stat.team_level"), sm.team_level)}
+                        {pg_pair(t("cast.stat.forts_keeps"), sm.structures)}
+                        {pg_pair(t("cast.stat.merc_camps"), sm.merc_camps)}
+                        {pg_pair(t("cast.stat.map_objectives"), sm.objectives)}
+                        {has_players.then(|| pg_stat(t("cast.stat.siege_damage"), fmt_stat(sum(Side::Blue, |p| p.siege_damage)), fmt_stat(sum(Side::Red, |p| p.siege_damage))))}
+                        {has_players.then(|| pg_stat(t("cast.stat.hero_damage"), fmt_stat(sum(Side::Blue, |p| p.hero_damage)), fmt_stat(sum(Side::Red, |p| p.hero_damage))))}
                         {has_bans.then(|| view! {
-                            <div class="pg-bans"><div>{bans(&sm.bans.0)}</div><span>"BANS"</span><div class="c">{bans(&sm.bans.1)}</div></div>
+                            <div class="pg-bans"><div>{bans(&sm.bans.0)}</div><span>{t("cast.stat.bans")}</span><div class="c">{bans(&sm.bans.1)}</div></div>
                         })}
                     </div>
                     <div class="pg-right">
                         <div class="pg-panel">
                             <div class="pg-tabs">
-                                {TAB_LABELS.iter().enumerate().map(|(k, l)| view! { <span class=(k == tab).then_some("on")>{*l}</span> }).collect_view()}
+                                {TAB_LABELS.iter().enumerate().map(|(k, l)| view! { <span class=(k == tab).then_some("on")>{tk(*l)}</span> }).collect_view()}
                             </div>
                             {bars}
                         </div>
@@ -444,13 +452,36 @@ fn Lineups(s: Signal<CastSeries>) -> impl IntoView {
             let (sb, sr) = series_score(s);
             let done = s.games.iter().filter(|g| g.winner.is_some()).count();
             let title = match mode {
-                Mode::A => format!("BEST OF {} · {} · LINEUPS", s.bo, s.format.to_uppercase()),
-                Mode::B => format!(
-                    "AFTER GAME {done} · SERIES {sb} – {sr}{}",
-                    if s.format == "fearless" { " · FEARLESS HEROES LOCKED" } else { "" }
+                Mode::A => t_args(
+                    "cast.lineups_title",
+                    &[
+                        ("bo", &s.bo.to_string()),
+                        ("format", &s.format.to_uppercase()),
+                    ],
                 ),
+                Mode::B => {
+                    let suffix = if s.format == "fearless" {
+                        // i18n-ignore
+                        t("cast.fearless_locked_suffix")
+                    } else {
+                        String::new()
+                    };
+                    t_args(
+                        "cast.after_game_title",
+                        &[
+                            ("done", &done.to_string()),
+                            ("blue", &sb.to_string()),
+                            ("red", &sr.to_string()),
+                            ("suffix", &suffix),
+                        ],
+                    )
+                }
             };
-            let (cls, mc) = if mode == Mode::A { ("lu lu-a", "A") } else { ("lu lu-b", "B") };
+            let (cls, mc) = if mode == Mode::A {
+                ("lu lu-a", "A")
+            } else {
+                ("lu lu-b", "B")
+            }; // i18n-ignore
             let cards = [Side::Blue, Side::Red].map(|side| match mode {
                 Mode::A => mode_a(s, side, heroes.get().flatten()).into_any(),
                 Mode::B => mode_b(s, side).into_any(),
@@ -458,7 +489,7 @@ fn Lineups(s: Signal<CastSeries>) -> impl IntoView {
             view! {
                 <div class=cls data-mode=mc>
                     <div class="lu-title">{title}</div>
-                    <div class="lu-vs">{if mode == Mode::A { "VS".to_string() } else { format!("{sb} – {sr}") }}</div>
+                    <div class="lu-vs">{if mode == Mode::A { t("cast.vs") } else { format!("{sb} – {sr}") }}</div> // i18n-ignore
                     {cards}
                 </div>
             }
@@ -468,11 +499,11 @@ fn Lineups(s: Signal<CastSeries>) -> impl IntoView {
 
 fn mode_a(s: &CastSeries, side: Side, lineup: Option<CastLineup>) -> impl IntoView {
     let dim = expect_context::<RwSignal<Dim>>();
-    let t = if side == Side::Blue { &s.blue } else { &s.red };
+    let team = if side == Side::Blue { &s.blue } else { &s.red };
     let recent = lineup
         .map(|l| if side == Side::Blue { l.blue } else { l.red })
         .unwrap_or_default();
-    let players = t.players.iter().enumerate().map(|(i, p)| {
+    let players = team.players.iter().enumerate().map(|(i, p)| {
         // unlinked player (or < 5 recent games: empty list server side) -> no hero row
         let hs: Vec<HeroCount> = if p.toon.is_some() { recent.get(i).cloned().unwrap_or_default() } else { vec![] };
         view! {
@@ -483,13 +514,13 @@ fn mode_a(s: &CastSeries, side: Side, lineup: Option<CastLineup>) -> impl IntoVi
                 {(!hs.is_empty()).then(|| view! {
                     <div class="lu-hp">{hs.iter().map(|h| view! { <HeroPortrait hero=h.hero.clone() title=format!("{} · {}", dim.with(|d| d.label(&h.hero)), h.games) /> }).collect_view()}</div>
                 })}
-                {(t.captain == Some(i)).then(|| view! { <span class="lu-cap">"CAPTAIN"</span> })}
+                {(team.captain == Some(i)).then(|| view! { <span class="lu-cap">{t("cast.captain")}</span> })}
             </div>
         }
     });
     view! {
         <section class=format!("lu-card {}", if side == Side::Blue { "b" } else { "r" })>
-            {lu_top(t, side, t.record.trim().to_uppercase())}
+            {lu_top(team, side, team.record.trim().to_uppercase())}
             {players.collect_view()}
         </section>
     }
@@ -497,31 +528,45 @@ fn mode_a(s: &CastSeries, side: Side, lineup: Option<CastLineup>) -> impl IntoVi
 
 fn mode_b(s: &CastSeries, side: Side) -> impl IntoView {
     let dim = expect_context::<RwSignal<Dim>>();
-    let t = if side == Side::Blue { &s.blue } else { &s.red };
+    let team = if side == Side::Blue { &s.blue } else { &s.red };
     let played = series_player_heroes(s, side);
     let last_with = played.iter().flatten().map(|h| h.game).max().unwrap_or(0);
     let results = s
         .games
         .iter()
         .filter_map(|g| {
-            g.winner
-                .map(|w| format!("G{} {}", g.number, if w == side { "WON" } else { "LOST" }))
+            g.winner.map(|w| {
+                let res = if w == side {
+                    t("cast.game_won")
+                } else {
+                    t("cast.game_lost")
+                };
+                t_args(
+                    "cast.game_short_result",
+                    &[("num", &g.number.to_string()), ("result", &res)],
+                )
+            })
         })
         .collect::<Vec<_>>()
         .join(" · ");
-    let players = t.players.iter().enumerate().map(|(i, p)| {
+    let players = team.players.iter().enumerate().map(|(i, p)| {
         let hs = played.get(i).cloned().unwrap_or_default();
         let sub = if hs.is_empty() {
-            "awaiting game data".to_string()
+            t("cast.awaiting_game_data")
         } else {
             dim.with(|d| {
                 hs.iter()
-                    .map(|h| format!("G{} {}", h.game, d.label(&h.hero)))
+                    .map(|h| {
+                        t_args(
+                            "cast.game_short_hero",
+                            &[("num", &h.game.to_string()), ("hero", &d.label(&h.hero))],
+                        )
+                    })
                     .collect::<Vec<_>>()
                     .join(" · ")
             })
         };
-        let fearless = s.format == "fearless";
+        let fearless = s.format == "fearless"; // i18n-ignore
         view! {
             <div class="lu-pl">
                 <div class="lu-pn">{player_name(&p.name, i)}<span class="lu-st">{sub}</span></div>
@@ -529,17 +574,18 @@ fn mode_b(s: &CastSeries, side: Side) -> impl IntoView {
                     <div class="lu-hp">{hs.iter().map(|h| {
                         // Fearless: a hero from an earlier game is locked (dimmed); the last game's stays highlighted
                         let locked = fearless && h.game < last_with;
+                        let suffix = if locked { t("cast.locked_suffix") } else { String::new() };
                         view! { <HeroPortrait hero=h.hero.clone() class=if locked { "lk" } else { "cur" }
-                            title=format!("G{} {}{}", h.game, dim.with(|d| d.label(&h.hero)), if locked { " (locked)" } else { "" }) /> }
+                            title=t_args("cast.game_short_hero_title", &[("num", &h.game.to_string()), ("hero", &dim.with(|d| d.label(&h.hero))), ("suffix", &suffix)]) /> }
                     }).collect_view()}</div>
                 })}
-                {(t.captain == Some(i)).then(|| view! { <span class="lu-cap">"CAPTAIN"</span> })}
+                {(team.captain == Some(i)).then(|| view! { <span class="lu-cap">{t("cast.captain")}</span> })}
             </div>
         }
     });
     view! {
         <section class=format!("lu-card {}", if side == Side::Blue { "b" } else { "r" })>
-            {lu_top(t, side, results)}
+            {lu_top(team, side, results)}
             {players.collect_view()}
         </section>
     }

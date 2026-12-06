@@ -7,6 +7,7 @@ use crate::frame::OverlayFrame;
 use leptos::{prelude::*, task::spawn_local};
 use storm_web_core::{
     aggregates::{patch_banner_visible, PatchItem, PatchList},
+    i18n::t,
     net,
     route::Anchor,
 };
@@ -15,7 +16,7 @@ pub fn mount_patch_banner() {
     mount_to_body(standalone);
 }
 
-const LAST_SEEN_KEY: &str = "patch_banner_last_seen";
+const LAST_SEEN_KEY: &str = "patch_banner_last_seen"; // i18n-ignore
 
 fn standalone() -> impl IntoView {
     let visible = watch_patch_banner();
@@ -38,6 +39,7 @@ fn watch_patch_banner() -> Memo<Option<PatchItem>> {
     fetch();
     net::start_live_events(move |ev| {
         if ev == "patch.new" {
+            // i18n-ignore
             fetch()
         }
     });
@@ -80,7 +82,7 @@ fn banner(name: String) -> impl IntoView {
         <div style="display:inline-flex;align-items:center;gap:10px;background:rgba(14,16,22,.92);border:1px solid var(--u-nexus);border-radius:12px;padding:10px 18px;box-shadow:0 8px 30px rgba(0,0,0,.5)">
             <span style="font-size:18px">"🆕"</span>
             <div>
-                <div style="font-size:13px;font-weight:700;color:var(--u-nexus)">"New patch"</div>
+                <div style="font-size:13px;font-weight:700;color:var(--u-nexus)">{t("obs.new_patch")}</div>
                 <div style="font-size:12.5px;color:var(--text-2)">{name}</div>
             </div>
         </div>

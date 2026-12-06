@@ -15,6 +15,7 @@
 use crate::frame::OverlayFrame;
 use leptos::{prelude::*, task::spawn_local};
 use storm_web_core::{
+    i18n::t,
     nemesis::{enemy_toons, is_grudge, lobby_signature, Lobby},
     net,
     route::{uri_component, Anchor},
@@ -126,6 +127,7 @@ fn watch_lobby() -> ReadSignal<Vec<Grudge>> {
     check();
     net::start_live_events(move |ev| {
         if matches!(ev, "lobby.detected" | "lobby.updated" | "open" | "poll") {
+            // i18n-ignore
             check();
         }
     });
@@ -138,10 +140,10 @@ pub fn nemesis_content(grudges: impl Fn() -> Vec<Grudge> + Send + 'static) -> im
         <div style="display:flex;flex-direction:column;gap:8px">
             {move || grudges().into_iter().map(|g| view! {
                 <div style="display:inline-flex;align-items:center;gap:9px;background:rgba(40,10,10,.92);border:1px solid var(--loss);border-radius:999px;padding:6px 14px;box-shadow:0 6px 20px rgba(0,0,0,.5);font-size:14px">
-                    <span style="font-weight:700;color:var(--loss);letter-spacing:.03em">"⚠ NEMESIS"</span>
+                    <span style="font-weight:700;color:var(--loss);letter-spacing:.03em">{t("obs.nemesis_badge")}</span>
                     <span style="font-weight:600">{g.name.clone()}</span>
                     <span class="mono" style="font-size:12.5px;color:var(--text-2)">
-                        <span style="color:var(--win)">{g.wins}"W"</span>"–"<span style="color:var(--loss)">{g.losses}"L"</span>
+                        <span style="color:var(--win)">{g.wins}{t("result.win_letter")}</span>"–"<span style="color:var(--loss)">{g.losses}{t("result.loss_letter")}</span>
                     </span>
                 </div>
             }).collect_view()}

@@ -1,6 +1,7 @@
 //! Lineups, post-game and draft scenes: pure helpers ported from `castState.ts`, `PostGameSlide.tsx`,
 //! `LineupsScene.tsx`, `DraftScene.tsx` and `draftOverlay.ts`.
 
+use crate::i18n::{t_args, t_key, Key};
 use crate::model::{
     CastSeries, DraftOrder, DraftState, DraftStep, GameSummary, LineupMode, PlayerSummary, Side,
 };
@@ -25,7 +26,8 @@ pub fn effective_lineup_mode(s: &CastSeries) -> Mode {
 
 pub fn player_name(name: &str, i: usize) -> String {
     if name.trim().is_empty() {
-        format!("Player {}", i + 1)
+        let num = (i + 1).to_string();
+        t_args("cast.player_slot", &[("num", &num)])
     } else {
         name.to_string()
     }
@@ -104,8 +106,8 @@ pub fn lineup_query(s: &CastSeries) -> Option<String> {
     if b.iter().chain(r.iter()).all(String::is_empty) {
         return None;
     }
-    let enc = |v: Vec<String>| v.iter().map(|t| encode(t)).collect::<Vec<_>>().join("%2C");
-    Some(format!("blue={}&red={}", enc(b), enc(r)))
+    let enc = |v: Vec<String>| v.iter().map(|t| encode(t)).collect::<Vec<_>>().join("%2C"); // i18n-ignore
+    Some(format!("blue={}&red={}", enc(b), enc(r))) // i18n-ignore
 }
 
 /// `encodeURIComponent` for the characters toons contain.
@@ -137,8 +139,13 @@ pub fn team_initials(name: &str) -> String {
 
 // ── post-game ──────────────────────────────────────────────────────────────────
 
-pub const TAB_KEYS: [&str; 4] = ["hero_damage", "healing", "siege_damage", "takedowns"];
-pub const TAB_LABELS: [&str; 4] = ["HERO DAMAGE", "HEALING", "SIEGE", "TAKEDOWNS"];
+pub const TAB_KEYS: [&str; 4] = ["hero_damage", "healing", "siege_damage", "takedowns"]; // i18n-ignore
+pub const TAB_LABELS: [Key; 4] = [
+    t_key("cast.tab.hero_damage"),
+    t_key("cast.tab.healing"),
+    t_key("cast.tab.siege"),
+    t_key("cast.tab.takedowns"),
+];
 
 /// Value of the breakdown tab `tab` (0-3) for a player.
 pub fn tab_value(p: &PlayerSummary, tab: usize) -> f64 {
@@ -153,7 +160,7 @@ pub fn tab_value(p: &PlayerSummary, tab: usize) -> f64 {
 /// Per-player values (bars): one decimal from 1000 up (161.6k).
 pub fn fmt_bar(n: f64) -> String {
     if n >= 1000.0 {
-        format!("{:.1}k", n / 1000.0)
+        format!("{:.1}k", n / 1000.0) // i18n-ignore
     } else {
         format!("{}", js_round(n))
     }
@@ -162,7 +169,7 @@ pub fn fmt_bar(n: f64) -> String {
 /// Team totals: 214k / 82.4k / 950.
 pub fn fmt_stat(n: f64) -> String {
     if n >= 100_000.0 {
-        format!("{}k", js_round(n / 1000.0))
+        format!("{}k", js_round(n / 1000.0)) // i18n-ignore
     } else {
         fmt_bar(n)
     }
@@ -221,9 +228,9 @@ pub fn xp_paths(lead: &[(f64, f64)], length: f64) -> (String, String) {
         .iter()
         .map(|(t, v)| format!("{:.1},{:.1}", t / max_t * 400.0, 55.0 - v / max_v * 50.0))
         .collect();
-    let line = format!("M0,55 L{}", pts.join(" L"));
+    let line = format!("M0,55 L{}", pts.join(" L")); // i18n-ignore
     let last_t = lead.last().map(|(t, _)| *t).unwrap_or(0.0);
-    let area = format!("{line} L{:.1},55 Z", last_t / max_t * 400.0);
+    let area = format!("{line} L{:.1},55 Z", last_t / max_t * 400.0); // i18n-ignore
     (line, area)
 }
 
@@ -272,16 +279,16 @@ pub fn timer_fraction(d: &DraftState, now_ms: f64, local_secs: f64, fallback_sec
     }
 }
 
-pub const SKINS: [&str; 4] = ["nexus", "glass", "tactical", "mono"];
+pub const SKINS: [&str; 4] = ["nexus", "glass", "tactical", "mono"]; // i18n-ignore
 
 /// Skin asked for by `?skin=` (fallback `nexus`).
 pub fn skin(search: &str) -> &'static str {
     let v = search
         .trim_start_matches('?')
         .split('&')
-        .find_map(|kv| kv.strip_prefix("skin="))
-        .unwrap_or("nexus");
-    SKINS.iter().find(|s| **s == v).copied().unwrap_or("nexus")
+        .find_map(|kv| kv.strip_prefix("skin=")) // i18n-ignore
+        .unwrap_or("nexus"); // i18n-ignore
+    SKINS.iter().find(|s| **s == v).copied().unwrap_or("nexus") // i18n-ignore
 }
 
 /// One pick slot of the timeline: `Some((side, ordinal within the side))`.

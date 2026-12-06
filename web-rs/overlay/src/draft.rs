@@ -3,7 +3,14 @@
 
 use leptos::{prelude::*, task::spawn_local};
 use std::time::Duration;
-use storm_web_core::{heroes::Dim, maps::MapLabels, model::*, net, scenes::*};
+use storm_web_core::{
+    heroes::Dim,
+    i18n::{t, t_args},
+    maps::MapLabels,
+    model::*,
+    net,
+    scenes::*,
+};
 
 /// Hero portrait that fills its container (splash), initials when there is no image.
 #[component]
@@ -106,7 +113,7 @@ fn Timeline(draft: RwSignal<Option<DraftState>>) -> impl IntoView {
                         .as_deref()
                         .map(|h| dim.with(|x| x.label(h)))
                         .unwrap_or_else(|| if active { "…".into() } else { "—".into() });
-                    let cls = format!("pk {} {}", if hero.is_some() { "" } else { "empty" }, if active { "active" } else { "" });
+                    let cls = format!("pk {} {}", if hero.is_some() { "" } else { "empty" }, if active { "active" } else { "" }); // i18n-ignore
                     view! {
                         <div class=cls>
                             {hero.map(|h| view! { <Splash hero=h /> })}
@@ -125,10 +132,10 @@ fn Timeline(draft: RwSignal<Option<DraftState>>) -> impl IntoView {
                 .flat_map(|(i, side, sep)| {
                     let hero = d.assignments.get(i).cloned().flatten();
                     let cls = format!(
-                        "bn {} {} {}",
-                        if side == Side::Blue { "blue" } else { "red" },
-                        if hero.is_some() { "" } else { "empty" },
-                        if i == d.cursor { "active" } else { "" }
+                        "bn {} {} {}", // i18n-ignore
+                        if side == Side::Blue { "blue" } else { "red" }, // i18n-ignore
+                        if hero.is_some() { "" } else { "empty" }, // i18n-ignore
+                        if i == d.cursor { "active" } else { "" } // i18n-ignore
                     );
                     [
                         sep.then(|| view! { <span class="sep"></span> }.into_any()),
@@ -141,18 +148,18 @@ fn Timeline(draft: RwSignal<Option<DraftState>>) -> impl IntoView {
     };
     view! {
         <div class="tl-head">
-            <div class="map">{move || d.with(|d| format!("{}{}", map_labels.with(|ml| ml.label(&d.map)), if d.bo > 1 { format!(" — Bo{}", d.bo) } else { String::new() }))}</div>
+            <div class="map">{move || d.with(|d| format!("{}{}", map_labels.with(|ml| ml.label(&d.map)), if d.bo > 1 { t_args("draft.bo_suffix", &[("bo", &d.bo.to_string())]) } else { String::new() }))}</div>
             <div class="teams">
                 <span class="b">{move || (active_side() == Some(Side::Blue)).then(|| view! { <span class="dot"></span> })}{move || d.with(|d| d.blue.name.clone())}</span>
                 <span class="s">{move || d.with(|d| format!("{} — {}", d.score.0, d.score.1))}</span>
                 <span class="r">{move || d.with(|d| d.red.name.clone())}{move || (active_side() == Some(Side::Red)).then(|| view! { <span class="dot"></span> })}</span>
             </div>
-            {move || d.with(is_replay_ready).then(|| view! { <div class="ready">"Draft ready — waiting"</div> })}
+            {move || d.with(is_replay_ready).then(|| view! { <div class="ready">{t("draft.ready_waiting")}</div> })}
             <div class="tl-timer"><span style=timer></span></div>
         </div>
-        {move || d.with(|d| d.format == "fearless" && !d.series_bans.is_empty()).then(|| view! {
+        {move || d.with(|d| d.format == "fearless" && !d.series_bans.is_empty()).then(|| view! { // i18n-ignore
             <div class="tl-series">
-                <div class="lab">{move || format!("Series bans · {}", d.with(|d| d.series_bans.len()))}</div>
+                <div class="lab">{move || t_args("draft.series_bans", &[("count", &d.with(|d| d.series_bans.len().to_string()))])}</div>
                 <div class="pool">{move || d.with(|d| d.series_bans.iter().map(|h| view! { <span class="si"><Splash hero=h.clone() /></span> }).collect_view())}</div>
             </div>
         })}
@@ -184,6 +191,7 @@ fn DraftPage() -> impl IntoView {
     // `draft.updated` carries the change; a (re)connection and the 10 s poll catch up on missed events
     net::start_live_events(move |ev| {
         if matches!(ev, "draft.updated" | "open" | "poll") {
+            // i18n-ignore
             fetch()
         }
     });

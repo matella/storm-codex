@@ -6,6 +6,7 @@ use crate::frame::{latest_review, provide_dim, Avatar, OverlayFrame};
 use leptos::prelude::*;
 use storm_web_core::{
     heroes::Dim,
+    i18n::t,
     review::{streak_label, Review, ReviewGame, Row},
     route::Anchor,
     session::award_label,
@@ -42,11 +43,11 @@ fn recap_card(r: Review) -> impl IntoView {
         .best
         .and_then(|id| r.games.iter().find(|g| g.match_id == id).cloned());
     let tone = if r.streaks.current > 0 {
-        "var(--win)"
+        "var(--win)" // i18n-ignore
     } else if r.streaks.current < 0 {
-        "var(--loss)"
+        "var(--loss)" // i18n-ignore
     } else {
-        "var(--text-2)"
+        "var(--text-2)" // i18n-ignore
     };
     let best_hero_row = best_hero.map(|h| {
         let losses = h.games - h.wins;
@@ -62,7 +63,7 @@ fn recap_card(r: Review) -> impl IntoView {
         }
     });
     let standout_row = standout.map(|g| {
-        let gtone = if g.win { "var(--win)" } else { "var(--loss)" };
+        let gtone = if g.win { "var(--win)" } else { "var(--loss)" }; // i18n-ignore
         let k = g.kills.unwrap_or(0.0).round() as i64;
         let a = g.assists.unwrap_or(0.0).round() as i64;
         let d = g.deaths.unwrap_or(0.0).round() as i64;
@@ -70,13 +71,13 @@ fn recap_card(r: Review) -> impl IntoView {
             <div style="display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--hairline)">
                 <Avatar hero=g.hero.clone() size=30.0 />
                 <div style="flex:1;min-width:0">
-                    <div style="font-size:12.5px;color:var(--text-2)">"Standout game"</div>
+                    <div style="font-size:12.5px;color:var(--text-2)">{t("obs.standout_game")}</div>
                     <div class="mono" style="font-size:12.5px">
-                        <span style=format!("color:{gtone}")>{if g.win { "W" } else { "L" }}</span>
+                        <span style=format!("color:{gtone}")>{if g.win { t("result.win_letter") } else { t("result.loss_letter") }}</span>
                         " · "{format!("{k}/{a}/{d}")}
                         {award_label(g.award.as_deref()).map(|aw| {
                             let text = if aw.mvp {
-                                "👑 MVP".to_string()
+                                t("award.mvp_badge")
                             } else {
                                 format!("{} {}", aw.icon, aw.label)
                             };
@@ -89,10 +90,10 @@ fn recap_card(r: Review) -> impl IntoView {
     });
     view! {
         <div style="width:300px;background:rgba(14,16,22,.92);border:1px solid var(--hairline-strong);border-radius:14px;padding:16px 18px;box-shadow:0 8px 30px rgba(0,0,0,.5)">
-            <div class="kick" style="font-size:11px">"Session recap"</div>
+            <div class="kick" style="font-size:11px">{t("obs.session_recap")}</div>
             <div style="display:flex;align-items:baseline;gap:10px;margin-top:6px">
                 <span class="mono" style="font-size:26px;font-weight:700">
-                    <span style="color:var(--win)">{r.record.wins}"W"</span>" – "<span style="color:var(--loss)">{r.record.losses}"L"</span>
+                    <span style="color:var(--win)">{r.record.wins}{t("result.win_letter")}</span>" – "<span style="color:var(--loss)">{r.record.losses}{t("result.loss_letter")}</span>
                 </span>
                 <span class="mono" style=format!("font-size:13px;color:{tone}")>{streak_label(r.streaks.current)}</span>
             </div>

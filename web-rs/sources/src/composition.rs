@@ -13,6 +13,7 @@ use leptos::{
 };
 use storm_web_core::{
     aggregates::patch_banner_visible,
+    i18n::t,
     net,
     overlay_layout::{
         simulation::{self, Kind, Simulations},
@@ -25,16 +26,17 @@ use storm_web_sources::{fit::scale_to_fit, options::WidgetOptions};
 
 const WIDTH: i32 = GRID_COLS * GRID_CELL_PX;
 const HEIGHT: i32 = GRID_ROWS * GRID_CELL_PX;
-const PREVIEW: &str = "storm-overlay-preview";
-const READY: &str = "storm-overlay-preview-ready";
+const PREVIEW: &str = "storm-overlay-preview"; // i18n-ignore
+const READY: &str = "storm-overlay-preview-ready"; // i18n-ignore
 
 pub fn render() -> impl IntoView {
     let search = net::search();
     if query_value(&search, "scene").as_deref() == Some("waiting") {
+        // i18n-ignore
         return view! {
             <div class="activity-waiting">
                 <span class="activity-mark working" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-                <strong>"Storm Codex"</strong>
+                <strong>{t("nav.storm_codex")}</strong>
             </div>
         }.into_any();
     }
@@ -44,7 +46,7 @@ pub fn render() -> impl IntoView {
     let label = RwSignal::new(None::<String>);
     let layout_id = if query_value(&search, "preview").as_deref() == Some("1") {
         if !listen_for_preview(widgets, feeds.simulate) {
-            message.set(Some("Preview is only available inside the builder"));
+            message.set(Some(t("obs.preview_builder_only")));
         }
         None
     } else {
@@ -52,7 +54,7 @@ pub fn render() -> impl IntoView {
             .filter(|id| is_uuid(id))
             .map(|id| id.to_ascii_lowercase());
         if let Some(id) = id.clone() {
-            message.set(Some("Loading layout…"));
+            message.set(Some(t("obs.loading_layout")));
             spawn_local(async move {
                 let result = net::get_json_or_not_found::<OverlayLayout>(&format!(
                     "/api/overlay-layouts/{id}"
@@ -71,15 +73,15 @@ pub fn render() -> impl IntoView {
                         message.try_set(None);
                     }
                     Ok(None) => {
-                        message.try_set(Some("Layout not found"));
+                        message.try_set(Some(t("obs.layout_not_found")));
                     }
                     _ => {
-                        message.try_set(Some("Unable to load layout"));
+                        message.try_set(Some(t("obs.layout_load_error")));
                     }
                 }
             });
         } else {
-            message.set(Some("Layout not found"));
+            message.set(Some(t("obs.layout_not_found")));
         }
         id
     };
@@ -159,8 +161,8 @@ fn listen_for_preview(
     });
     on_cleanup(move || listener.remove());
     let ready = Object::new();
-    let _ = Reflect::set(&ready, &"type".into(), &READY.into());
-    let _ = Reflect::set(&ready, &"version".into(), &1.into());
+    let _ = Reflect::set(&ready, &"type".into(), &READY.into()); // i18n-ignore
+    let _ = Reflect::set(&ready, &"version".into(), &1.into()); // i18n-ignore
     let _ = parent.post_message(&ready, &origin);
     true
 }
@@ -177,11 +179,12 @@ fn object(value: &JsValue, max_keys: u32) -> Option<&Object> {
 fn parse_simulate(data: &JsValue) -> Option<(Kind, bool)> {
     object(data, 3)?;
     if property(data, "type")? != simulation::MESSAGE {
+        // i18n-ignore
         return None;
     }
     simulation::parse(
-        &property(data, "kind")?.as_string()?,
-        property(data, "active")?.as_bool()?,
+        &property(data, "kind")?.as_string()?, // i18n-ignore
+        property(data, "active")?.as_bool()?,  // i18n-ignore
     )
 }
 
@@ -190,9 +193,10 @@ fn parse_snapshot(data: JsValue) -> Option<Vec<WidgetInstance>> {
     // The wire decoder below is responsible for required field names and their exact types.
     object(&data, 3)?;
     if property(&data, "type")? != PREVIEW || property(&data, "version")?.as_f64()? != 1.0 {
+        // i18n-ignore
         return None;
     }
-    let array = property(&data, "widgets")?.dyn_into::<Array>().ok()?;
+    let array = property(&data, "widgets")?.dyn_into::<Array>().ok()?; // i18n-ignore
     if array.length() as usize > MAX_WIDGETS {
         return None;
     }
@@ -229,7 +233,7 @@ fn placement(
     feeds: Feeds,
     layout_id: Option<String>,
 ) -> impl IntoView {
-    let patch_key = layout_id.map(|layout| format!("custom_overlay_patch:{layout}:{id}"));
+    let patch_key = layout_id.map(|layout| format!("custom_overlay_patch:{layout}:{id}")); // i18n-ignore
     let row = Memo::new(move |_| {
         widgets.with(|items| {
             items
@@ -284,7 +288,7 @@ fn placement(
                         let visible = visible_patch(feeds, patch_key.clone());
                         patch_banner::patch_banner_content(move || {
                             if simulated.get() {
-                                Some("Sample Patch 2.58".into())
+                                Some(t("obs.sample_patch"))
                             } else {
                                 visible.get().map(|p| p.patch_name)
                             }
@@ -292,7 +296,7 @@ fn placement(
                     }
                     WidgetSettings::RecordFlash {} => recordflash::record_flash_content(move || {
                         // The real flash can still expire while the sample is visible.
-                        if simulated.get() { Some(("Kills".into(), 14.0)) } else { feeds.flash.get() }
+                        if simulated.get() { Some((t("stat.kills"), 14.0)) } else { feeds.flash.get() }
                     }).into_any(),
                     WidgetSettings::Nemesis {} => nemesis::nemesis_content(move || {
                         if simulated.get() {
@@ -339,7 +343,7 @@ fn fitted_content(
         let scale = bounds()
             .and_then(|bounds| scale_to_fit(bounds, size))
             .unwrap_or(0.0);
-        format!("scale({scale})")
+        format!("scale({scale})") // i18n-ignore
     };
     view! {
         <div node_ref=node
@@ -353,15 +357,15 @@ fn fitted_content(
 
 fn kind(settings: &WidgetSettings) -> &'static str {
     match settings {
-        WidgetSettings::Queue {} => "queue",
-        WidgetSettings::Ticker {} => "ticker",
-        WidgetSettings::Widget(_) => "widget",
-        WidgetSettings::Recap {} => "recap",
-        WidgetSettings::StreamPool {} => "stream-pool",
-        WidgetSettings::PatchBanner {} => "patch-banner",
-        WidgetSettings::RecordFlash {} => "record-flash",
-        WidgetSettings::Nemesis {} => "nemesis",
-        WidgetSettings::Goal {} => "goal",
+        WidgetSettings::Queue {} => "queue",              // i18n-ignore
+        WidgetSettings::Ticker {} => "ticker",            // i18n-ignore
+        WidgetSettings::Widget(_) => "widget",            // i18n-ignore
+        WidgetSettings::Recap {} => "recap",              // i18n-ignore
+        WidgetSettings::StreamPool {} => "stream-pool",   // i18n-ignore
+        WidgetSettings::PatchBanner {} => "patch-banner", // i18n-ignore
+        WidgetSettings::RecordFlash {} => "record-flash", // i18n-ignore
+        WidgetSettings::Nemesis {} => "nemesis",          // i18n-ignore
+        WidgetSettings::Goal {} => "goal",                // i18n-ignore
     }
 }
 

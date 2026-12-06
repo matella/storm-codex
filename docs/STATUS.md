@@ -1,5 +1,29 @@
 # STATUS — read first, update last
 
+## Internationalisation — plan 4 PR 2: OBS sources, overlay and shared core extraction (2026-12-06, branch `i18n-4-obs`)
+
+Plan `docs/plans/2026-12-06-i18n-4-extraction.md` (PR 2 of 6), built on `origin/main` (`ab1f373`, PR #131).
+
+Shipped:
+- **100% OBS localization** (`web-rs/sources/src/*`, `web-rs/overlay/src/*`, and shared `web-rs/core/src/{goal,logic,overlay_layout/simulation,review,scenes,session}.rs`):
+  - Extracted 104 UI keys (including plural bases `obs.takedowns.*` and `obs.queue_summary.*`) into `web-rs/i18n/en.json` and `web-rs/i18n/fr.json` (`en.json` now 495 keys).
+  - Regenerated `web-rs/i18n-obs/{sources,overlay}/*.json` (`overlay/en.json` 2,717 B, `sources/en.json` 5,429 B).
+  - Removed all 18 OBS/shared-core files from `web-rs/i18n-allowlist.txt` (work queue down to 63 entries).
+- **Scanner & baseline** (`scripts/prose-scan.py`, `scripts/test_prose_scan.py`, `web-rs/tests/prose-reclassified.txt`, `web-rs/tests/prose-baseline.txt`):
+  - Fixed `_is_placeholder_name` so empty string literals (`""`) inside an earlier `t_args`/`tk_args` tuple no longer corrupt bracket depth for subsequent placeholder keys (added regression test).
+  - Recorded 60 audited non-UI CSS/wire/SVG/parser-token literals in `web-rs/tests/prose-reclassified.txt` and split `"{m}-game {} streak"` into `"{count}-game win streak"` / `"{count}-game loss streak"` in `web-rs/tests/prose-baseline.txt` for grammatical translation.
+- **Docs**: `docs/spec/08-frontend.md` and `docs/STATUS.md`.
+
+Measured bundle sizes: `overlay` **231,682 B gzip** (cap 300,000); `sources` **278,854 B gzip** (cap 300,000); `app` **1,234,225 B br** (cap 1,250,000).
+
+**Checks passed**:
+- Python & i18n: `test_prose_scan.py` (66 OK), `test_prose_baseline_check.py` (10 OK), `prose-baseline-check.py` (`lost: []`), `prose-scan.py --mode lint` (`i18n lint: ok`, best-effort catalogs `391/495 (78%)` pending sweep PR), `emit-obs-catalogs` clean.
+- Frontend (`web-rs/`): `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo clippy --target wasm32-unknown-unknown --workspace -- -D warnings`, `cargo test` (306 passed, 0 failed), `trunk build --release` (`overlay`, `sources`, `app`) + all 3 `scripts/check-web-rs-size.sh` gates.
+
+**Not run locally**: root server tests/clippy, `cargo audit`, Windows `desktop` job (server and desktop untouched; verified in PR CI).
+
+**Next step**: Open and squash-merge PR 2 once CI is green, run Sweep PR (`i18n-sweep-3`) for the 104 new keys across the 10 best-effort catalogs, then proceed with Plan 4 PR 3 (`i18n-4-shell-admin`).
+
 ## Internationalisation — best-effort sweep 2: Butler brief (`brief.*`) keys (2026-12-06, branch `i18n-sweep-2`)
 
 Translated the 35 `brief.*` keys added by PR #130 into all ten `best-effort` catalogs (`de`, `es`, `es-MX`, `it`, `pl`, `pt-BR`, `ru`, `ko`, `zh-Hans`, `zh-Hant`) and regenerated `web-rs/i18n-obs/`. All ten remain machine-translated and **unreviewed**.

@@ -6,7 +6,14 @@ use crate::frame::{
     brief_voice, operator_names, provide_dim, provide_maps, recent_matches, Avatar, OverlayFrame,
 };
 use leptos::prelude::*;
-use storm_web_core::{heroes::Dim, maps::MapLabels, net, route::Anchor, session::*};
+use storm_web_core::{
+    heroes::Dim,
+    i18n::{t, t_args, t_plural},
+    maps::MapLabels,
+    net,
+    route::Anchor,
+    session::*,
+};
 use storm_web_sources::options::WidgetOptions;
 
 // ── /ticker ────────────────────────────────────────────────────────────────────
@@ -73,26 +80,30 @@ pub fn ticker_content(
     view! {
         {move || match data.get() {
             None => view! { <div></div> }.into_any(),
-            Some(t) => {
+            Some(td) => {
                 let is_flash = flash.get();
-                let tone = if t.streak > 0 { "var(--win)" } else { "var(--loss)" };
+                let tone = if td.streak > 0 { "var(--win)" } else { "var(--loss)" }; // i18n-ignore
                 let class = if is_flash {
-                    format!("ticker-pill flash {}", if t.streak > 0 { "flash-win" } else { "flash-loss" })
+                    format!("ticker-pill flash {}", if td.streak > 0 { "flash-win" } else { "flash-loss" }) // i18n-ignore
                 } else {
-                    "ticker-pill".to_string()
+                    "ticker-pill".to_string() // i18n-ignore
                 };
-                let caption = is_flash.then(|| streak_milestone_caption(t.streak)).flatten();
+                let caption = is_flash.then(|| streak_milestone_caption(td.streak)).flatten();
                 view! {
                 <div class=class style="display:inline-flex;align-items:center;gap:9px;background:rgba(14,16,22,.92);border:1px solid var(--hairline-strong);border-radius:999px;padding:6px 13px 6px 7px;box-shadow:0 6px 20px rgba(0,0,0,.5);font-size:15px">
-                    <Avatar hero=t.hero size=24.0 />
+                    <Avatar hero=td.hero size=24.0 />
                     <span class="mono" style="font-weight:600">
-                        <span style="color:var(--win)">{t.wins}"W"</span>
+                        <span style="color:var(--win)">{td.wins}{t("result.win_letter")}</span>
                         <span style="color:var(--text-2)">"–"</span>
-                        <span style="color:var(--loss)">{t.losses}"L"</span>
+                        <span style="color:var(--loss)">{td.losses}{t("result.loss_letter")}</span>
                     </span>
-                    {(t.streak != 0).then(|| view! {
-                        <span class="mono" style=format!("font-size:12.5px;color:{}", if t.streak > 0 { "var(--win)" } else { "var(--loss)" })>
-                            {if t.streak > 0 { format!("W{} ▲", t.streak) } else { format!("L{} ▼", -t.streak) }}
+                    {(td.streak != 0).then(|| view! {
+                        <span class="mono" style=format!("font-size:12.5px;color:{}", if td.streak > 0 { "var(--win)" } else { "var(--loss)" })>
+                            {if td.streak > 0 {
+                                t_args("obs.ticker_streak_win", &[("count", &td.streak.to_string())])
+                            } else {
+                                t_args("obs.ticker_streak_loss", &[("count", &(-td.streak).to_string())])
+                            }}
                         </span>
                     })}
                     {caption.map(|c| view! { <span class="ticker-caption" style=format!("color:{tone}")>{c}</span> })}
@@ -196,11 +207,12 @@ pub fn widget_content(
 fn widget_card(w: WidgetData) -> impl IntoView {
     let dim = expect_context::<RwSignal<Dim>>();
     let map_labels = expect_context::<RwSignal<MapLabels>>();
-    let tone = if w.won { "var(--win)" } else { "var(--loss)" };
+    let tone = if w.won { "var(--win)" } else { "var(--loss)" }; // i18n-ignore
     let bg = match &w.map_bg {
         // map art under a heavy veil so the text stays readable
         Some(url) if storm_web_core::sanitize::url_safe(url, true) && !url.contains('\'') => {
             format!("background-image:linear-gradient(90deg, rgba(14,16,22,.96) 0%, rgba(14,16,22,.86) 55%, rgba(14,16,22,.68) 100%), url('{url}');")
+            // i18n-ignore
         }
         _ => String::new(),
     };
@@ -212,26 +224,26 @@ fn widget_card(w: WidgetData) -> impl IntoView {
             <Avatar hero=w.hero size=44.0 />
             <div style="flex:1">
                 <div style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px">
-                    <span style=format!("color:{tone}")>{if w.won { "VICTORY" } else { "DEFEAT" }}</span>
+                    <span style=format!("color:{tone}")>{if w.won { t("result.victory") } else { t("result.defeat") }}</span>
                     <span style="color:var(--text-2);font-weight:400">{move || format!("· {} · {}", hero_key.as_deref().map_or_else(|| "?".into(), |h| dim.with(|x| x.label(h))), map_labels.with(|ml| ml.label(&map_key)))}</span>
                     {w.award.map(|aw| view! {
                         <span style=format!("margin-left:auto;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;color:{};background:{};box-shadow:{};white-space:nowrap",
                             if aw.mvp { "#1a1500" } else { "var(--text)" },
                             if aw.mvp { "linear-gradient(90deg,#f5c542,#e0a818)" } else { "rgba(255,255,255,.1)" },
                             if aw.mvp { "0 0 10px rgba(245,197,66,.5)" } else { "none" })>
-                            {if aw.mvp { "👑 MVP".to_string() } else { format!("{} {}", aw.icon, aw.label) }}
+                            {if aw.mvp { t("award.mvp_badge") } else { format!("{} {}", aw.icon, aw.label) }}
                         </span>
                     })}
                 </div>
                 <div class="mono" style="font-size:12px;color:#cfd3e0;margin-top:3px">
                     {format!("{k}/{a}/{d}")}
-                    {w.kp.map(|kp| view! { <span style="color:var(--text-2)">{format!(" · KP {kp}%")}</span> })}
+                    {w.kp.map(|kp| view! { <span style="color:var(--text-2)">{t_args("obs.kp_suffix", &[("kp", &kp.to_string())])}</span> })}
                     <span style="color:var(--text-2)">" · "</span>
                     <span class=format!("bdg {}", w.mode.1)>{w.mode.0}</span>
                     <span style="color:var(--text-2)">{format!(" · {}", w.length)}</span>
                 </div>
                 <div style="font-size:11px;color:var(--u-nexus);font-style:italic;margin-top:5px">
-                    {format!("« {} » — Jarvis", w.phrase)}
+                    {t_args("obs.jarvis_quote", &[("phrase", &w.phrase)])}
                 </div>
             </div>
         </div>
@@ -257,7 +269,7 @@ struct QueueRow {
 
 #[derive(Clone, PartialEq)]
 struct QueueData {
-    label: &'static str,
+    label: String,
     day: Option<String>,
     wins: usize,
     losses: usize,
@@ -311,9 +323,9 @@ pub fn queue_content(
             let best_kda = is_session_best_kda(&games);
             QueueData {
                 label: if is_today || n == 0 {
-                    "TODAY'S SESSION"
+                    t("obs.todays_session")
                 } else {
-                    "LAST SESSION"
+                    t("obs.last_session")
                 },
                 day: (!is_today && n > 0).then(|| games[0].day.clone()),
                 wins,
@@ -381,29 +393,35 @@ pub fn queue_content(
             {move || queue_panel(data.get())}
             // Right column: camera and game are framed slots to drop the OBS sources into.
             <div style="display:grid;grid-template-rows:1fr 1fr;gap:18px;height:100%;min-height:0;box-sizing:border-box">
-                <Frame label="CAMERA" />
-                <Frame label="GAME · IN QUEUE" />
+                <Frame label=t("obs.frame_camera") />
+                <Frame label=t("obs.frame_game_queue") />
             </div>
         </div>
     }
 }
 
 fn queue_panel(q: QueueData) -> impl IntoView {
-    let t = &q.totals;
+    let t_tot = &q.totals;
     let n = q.games.max(1) as f64;
-    let kda_color = if t.kda >= 3.0 {
-        "var(--win)"
+    let kda_color = if t_tot.kda >= 3.0 {
+        "var(--win)" // i18n-ignore
     } else {
-        "#cfd3e0"
+        "#cfd3e0" // i18n-ignore
     };
     let avg = format!(
         "{}/{}/{}",
-        to_fixed1(t.kills as f64 / n),
-        to_fixed1(t.assists as f64 / n),
-        to_fixed1(t.deaths as f64 / n)
+        to_fixed1(t_tot.kills as f64 / n),
+        to_fixed1(t_tot.assists as f64 / n),
+        to_fixed1(t_tot.deaths as f64 / n)
     );
-    let takedowns = format!("{} takedowns", t.takedowns);
-    let avg_len = t.avg_len.map(|l| format!(" · avg {}", fmt_dur(Some(l))));
+    let takedowns = t_plural(
+        "obs.takedowns",
+        i64::from(t_tot.takedowns),
+        &[("count", &t_tot.takedowns.to_string())],
+    );
+    let avg_len = t_tot
+        .avg_len
+        .map(|l| t_args("obs.avg_suffix", &[("dur", &fmt_dur(Some(l)))]));
     let modes = (q.by_mode.len() >= 2).then(|| {
         q.by_mode
             .iter()
@@ -428,7 +446,7 @@ fn queue_panel(q: QueueData) -> impl IntoView {
         let won = *won;
         let map_key = map.clone();
         view! {
-            <span title=move || format!("{} · {}", if won { "W" } else { "L" }, map_labels.with(|ml| ml.label(&map_key)))
+            <span title=move || format!("{} · {}", if won { t("result.win_letter") } else { t("result.loss_letter") }, map_labels.with(|ml| ml.label(&map_key)))
                 style=format!("width:17px;height:17px;border-radius:5px;background:{};opacity:{};box-shadow:{}",
                     if won { "var(--win)" } else { "var(--loss)" },
                     if last { "1" } else { "0.82" },
@@ -447,11 +465,11 @@ fn queue_panel(q: QueueData) -> impl IntoView {
                     {r.account.clone().map(|a| view! { <span class="muted" style="font-size:11px;margin-left:8px">{format!("· {a}")}</span> })}
                 </span>
                 {r.award.clone().map(|aw| if aw.mvp {
-                    view! { <span title="MVP" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;color:#1a1500;background:linear-gradient(90deg,#f5c542,#e0a818)">"👑 MVP"</span> }.into_any()
+                    view! { <span title=t("award.mvp") style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;color:#1a1500;background:linear-gradient(90deg,#f5c542,#e0a818)">{t("award.mvp_badge")}</span> }.into_any()
                 } else {
                     view! { <span title=aw.label.clone() style="font-size:13px">{aw.icon}</span> }.into_any()
                 })}
-                <span class=format!("bdg {}", if r.won { "b-win" } else { "b-loss" })>{if r.won { "W" } else { "L" }}</span>
+                <span class=format!("bdg {}", if r.won { "b-win" } else { "b-loss" })>{if r.won { t("result.win_letter") } else { t("result.loss_letter") }}</span>
                 <span class="mono" style="color:#cfd3e0">{format!("{k}/{a}/{d}")}</span>
             </div>
         }
@@ -468,37 +486,46 @@ fn queue_panel(q: QueueData) -> impl IntoView {
             </div>
         }
     }).collect_view();
+    let summary = t_plural(
+        "obs.queue_summary",
+        q.games as i64,
+        &[
+            ("streak", &streak_label(q.streak)),
+            ("count", &q.games.to_string()),
+            ("rate", &q.wr.to_string()),
+        ],
+    );
     view! {
         <div style="background:rgba(14,16,22,.92);border:1px solid var(--hairline-strong);border-radius:16px;padding:22px 26px;box-shadow:0 8px 30px rgba(0,0,0,.5);height:100%;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden">
             <div style="display:flex;align-items:baseline;gap:10px">
                 <span style="font-size:22px;font-weight:600;letter-spacing:.04em">{q.label}</span>
                 {q.day.clone().map(|d| view! { <span class="mono" style="font-size:13px;color:var(--text-2)">{net::fmt_day(&d)}</span> })}
                 <span class="mono" style="margin-left:auto;font-size:24px">
-                    <span style="color:var(--win)">{q.wins}"W"</span>" – "<span style="color:var(--loss)">{q.losses}"L"</span>
+                    <span style="color:var(--win)">{q.wins}{t("result.win_letter")}</span>" – "<span style="color:var(--loss)">{q.losses}{t("result.loss_letter")}</span>
                 </span>
             </div>
             <div class="mono" style="font-size:13px;color:var(--text-2);margin-top:4px">
-                {format!("{} · {} games · {}% win rate", streak_label(q.streak), q.games, q.wr)}
+                {summary}
             </div>
             {modes.map(|m| view! { <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:8px">{m}</div> })}
             {(!q.chrono.is_empty()).then(|| view! { <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:16px">{dots}</div> })}
-            <div class="kick" style="margin:18px 0 6px;font-size:12px">"Recent games"</div>
+            <div class="kick" style="margin:18px 0 6px;font-size:12px">{t("obs.recent_games")}</div>
             {rows}
-            {(q.games == 0).then(|| view! { <div style="font-size:14px;color:var(--text-2)">"No games yet today."</div> })}
+            {(q.games == 0).then(|| view! { <div style="font-size:14px;color:var(--text-2)">{t("obs.no_games_today")}</div> })}
             <div style="display:flex;gap:28px;margin-top:20px">
                 <div style="flex:1">
-                    <div class="kick" style="margin:0 0 8px;font-size:12px">"Heroes today"</div>
+                    <div class="kick" style="margin:0 0 8px;font-size:12px">{t("obs.heroes_today")}</div>
                     {if q.heroes.is_empty() { view! { <span style="font-size:13px;color:var(--text-2)">"—"</span> }.into_any() } else { heroes.into_any() }}
                 </div>
                 {(q.games > 0).then(|| view! {
                     <div style="flex:1">
-                        <div class="kick" style="margin:0 0 8px;font-size:12px">"Session"</div>
+                        <div class="kick" style="margin:0 0 8px;font-size:12px">{t("obs.session")}</div>
                         <div style="display:flex;align-items:baseline;gap:8px">
-                            <span class="mono" style=format!("font-size:28px;font-weight:700;color:{kda_color}")>{to_fixed1(t.kda)}</span>
-                            <span class="muted" style="font-size:12px">"KDA ratio"</span>
+                            <span class="mono" style=format!("font-size:28px;font-weight:700;color:{kda_color}")>{to_fixed1(t_tot.kda)}</span>
+                            <span class="muted" style="font-size:12px">{t("obs.kda_ratio")}</span>
                         </div>
                         <div class="mono" style="font-size:13px;color:var(--text-2);margin-top:8px;line-height:1.8">
-                            <div>"avg "<span style="color:#cfd3e0">{avg}</span>" per game"</div>
+                            <div>{t("obs.avg_prefix")}<span style="color:#cfd3e0">{avg}</span>{t("obs.per_game_suffix")}</div>
                             <div>{takedowns}{avg_len}</div>
                         </div>
                     </div>
@@ -508,7 +535,7 @@ fn queue_panel(q: QueueData) -> impl IntoView {
             <div style="flex:1;min-height:16px"></div>
             {q.jarvis.map(|j| view! {
                 <div style="font-size:16px;color:var(--u-nexus);font-style:italic;border-top:1px solid var(--hairline);padding-top:14px">
-                    {format!("« {j} » — Jarvis")}
+                    {t_args("obs.jarvis_quote", &[("phrase", &j)])}
                 </div>
             })}
         </div>
@@ -517,7 +544,7 @@ fn queue_panel(q: QueueData) -> impl IntoView {
 
 /// Bordered placeholder zone: align the matching OBS source (camera / game capture) inside it.
 #[component]
-fn Frame(label: &'static str) -> impl IntoView {
+fn Frame(label: String) -> impl IntoView {
     view! {
         <div style="position:relative;border:1.5px dashed var(--hairline-strong);border-radius:12px;min-height:0">
             <span class="kick" style="position:absolute;top:10px;left:14px;font-size:11px;opacity:.55">{label}</span>
