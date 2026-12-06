@@ -1,5 +1,27 @@
 # STATUS — read first, update last
 
+## Internationalisation — plan 4 PR 3: app shell, standalone, welcome, admin and shared core extraction (2026-12-06, branch `i18n-4-shell-admin`)
+
+Plan `docs/plans/2026-12-06-i18n-4-extraction.md` (PR 3 of 6), built on `origin/main` (`c291a41`, PR #133).
+
+Shipped:
+- **App shell, standalone, Welcome, Admin & core extraction** (`web-rs/app/src/{layout,main,ui,matchui,patchui,reference,standalone,clip,export,safehtml}.rs`, `web-rs/app/src/pages/{welcome,admin}.rs`, `web-rs/core/src/{standalone,whatsnew,live,net}.rs`):
+  - Extracted 232 UI keys (including plural bases `welcome.progress.*`, `admin.members.*`, and `admin.matches.*`) into `web-rs/i18n/en.json` and `web-rs/i18n/fr.json` (`en.json` now 727 keys).
+  - Converted `core::whatsnew::Entry` to `i18n::Key` so changelog modals follow the active locale, replaced sentence-spliced standalone ready/backup messages with whole-sentence keys, and widened `SearchSelect`, `AggFilterBar`, `Step`, and `admin::Sec` string props to `#[prop(into)] String` for upcoming page extractions.
+  - Removed all 16 files from `web-rs/i18n-allowlist.txt` (work queue down from 63 → **47** entries).
+  - Recorded 126 audited non-UI / whole-sentence-replaced literals in `web-rs/tests/prose-reclassified.txt`.
+- **Docs**: `docs/spec/08-frontend.md` and `docs/STATUS.md`.
+
+Measured bundle sizes: `overlay` **231,680 B gzip** (cap 300,000); `sources` **278,855 B gzip** (cap 300,000); `app` **1,239,521 B br** (cap 1,250,000 — 10,479 B headroom remaining).
+
+**Checks passed**:
+- Python & i18n: `prose-scan.py --mode lint` (`i18n lint: ok`, best-effort catalogs `495/727 (68%)` pending sweep PR), `prose-baseline-check.py` (`lost: []`), `emit-obs-catalogs` clean (zero diff in `web-rs/i18n-obs/`).
+- Frontend (`web-rs/`): `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo clippy --target wasm32-unknown-unknown --workspace -- -D warnings`, `cargo test` (306 passed, 0 failed), `trunk build --release` (`overlay`, `sources`, `app`) + all 3 `scripts/check-web-rs-size.sh` gates.
+
+**Not run locally**: root server tests/clippy, `cargo audit`, Windows `desktop` job (server and desktop untouched; verified in PR CI).
+
+**Next step**: Open and squash-merge PR 3 once CI is green, run Sweep PR (`i18n-sweep-4`) for the 232 new keys across the 10 best-effort catalogs, then proceed with Plan 4 PR 4 (`i18n-4-stats`, watching the `app` Brotli cap closely).
+
 ## Internationalisation — best-effort sweep 3: OBS sources, overlay and shared core keys (2026-12-06, branch `i18n-sweep-3`)
 
 Translated the 104 keys added by PR #132 (including CLDR plural forms for `obs.takedowns.*` and `obs.queue_summary.*`) into all ten `best-effort` catalogs (`de`, `es`, `es-MX`, `it`, `pl`, `pt-BR`, `ru`, `ko`, `zh-Hans`, `zh-Hant`) and regenerated `web-rs/i18n-obs/`. All ten remain machine-translated and **unreviewed**.

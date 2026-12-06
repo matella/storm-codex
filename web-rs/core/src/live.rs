@@ -1,6 +1,8 @@
 //! What the app does with each event of the `/ws` channel (`useLiveUpdates` of api.ts): which data must be re-read,
 //! and the toast of the top bar. Pure, so it is tested natively.
 
+use crate::i18n;
+
 /// Effects of one event. Each `*_changed` flag makes the pages that show that data read it again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Effects {
@@ -25,29 +27,46 @@ pub struct Effects {
 /// Effects of an event of this `kind` (`map` of a parsed match, `name` of a new patch).
 pub fn effects(kind: &str, map: Option<&str>, name: Option<&str>) -> Effects {
     match kind {
-        "match.parsed" => Effects {
-            matches_changed: true,
-            online: true,
-            flash: Some(format!("● new replay — {} added", map.unwrap_or("match"))),
-            ..Effects::default()
-        },
-        "patch.new" => Effects {
-            patches_changed: true,
-            online: true,
-            new_patch: true,
-            flash: Some(format!("🆕 new patch — {}", name.unwrap_or("patch notes"))),
-            ..Effects::default()
-        },
+        // i18n-ignore
+        "match.parsed" => {
+            let fallback = i18n::t("live.match_fallback");
+            Effects {
+                matches_changed: true,
+                online: true,
+                flash: Some(i18n::t_args(
+                    "live.toast_new_replay",
+                    &[("map", map.unwrap_or(&fallback))],
+                )),
+                ..Effects::default()
+            }
+        }
+        // i18n-ignore
+        "patch.new" => {
+            let fallback = i18n::t("live.patch_fallback");
+            Effects {
+                patches_changed: true,
+                online: true,
+                new_patch: true,
+                flash: Some(i18n::t_args(
+                    "live.toast_new_patch",
+                    &[("name", name.unwrap_or(&fallback))],
+                )),
+                ..Effects::default()
+            }
+        }
         // React also flashed "new replay" here, by mistake: a draft change is not a replay
+        // i18n-ignore
         "draft.updated" => Effects {
             draft_changed: true,
             online: true,
             ..Effects::default()
         },
+        // i18n-ignore
         "cast.updated" => Effects {
             cast_changed: true,
             ..Effects::default()
         },
+        // i18n-ignore
         "live.updated" => Effects {
             live_changed: true,
             ..Effects::default()

@@ -17,7 +17,7 @@ pub struct ReferenceSync {
     /// Changes only when the active revision changes after the first known status (`RevisionWatch`).
     pub refresh: Memo<u64>,
     requests: RwSignal<StatusRequests>,
-    message: RwSignal<Option<Result<&'static str, String>>>,
+    message: RwSignal<Option<Result<String, String>>>,
 }
 
 pub fn use_reference() -> ReferenceSync {
@@ -76,8 +76,10 @@ pub fn provide_reference(standalone: Standalone) {
         }
         let code = active.code().to_string();
         spawn_local(async move {
+            // i18n-ignore
             let body = serde_json::json!({ "locale": code }).to_string();
             if let Ok((200, text)) = net::write(
+                // i18n-ignore
                 "PUT",
                 "/api/standalone/reference/locale",
                 Some(body),
@@ -137,10 +139,13 @@ pub fn ReferenceControls() -> impl IntoView {
         spawn_local(async move {
             let (method, path, body) = match enable {
                 Some(enabled) => (
+                    // i18n-ignore
                     "PUT",
                     REFERENCE_PATH,
+                    // i18n-ignore
                     Some(serde_json::json!({ "enabled": enabled }).to_string()),
                 ),
+                // i18n-ignore
                 None => ("POST", "/api/standalone/reference/refresh", None),
             };
             let outcome = match net::write(method, path, body, Some("")).await {
@@ -149,14 +154,14 @@ pub fn ReferenceControls() -> impl IntoView {
                         sync.status.set(Some(next));
                         None
                     }
-                    Err(_) => Some(Err("Invalid reference sync status.".into())),
+                    Err(_) => Some(Err(i18n::t("reference.invalid_status"))),
                 },
-                Ok((202, _)) if enable.is_none() => Some(Ok("Reference check queued.")),
-                Ok((409, _)) if enable.is_none() => Some(Err(
-                    "Reference downloads are disabled. Enable them before retrying.".into(),
-                )),
+                Ok((202, _)) if enable.is_none() => Some(Ok(i18n::t("reference.check_queued"))),
+                Ok((409, _)) if enable.is_none() => {
+                    Some(Err(i18n::t("error.reference_sync_disabled")))
+                }
                 Ok((code, text)) => Some(Err(error_message(code, &text))),
-                Err(_) => Some(Err("Could not reach the local server.".into())),
+                Err(_) => Some(Err(i18n::t("reference.unreachable"))),
             };
             sync.message.set(outcome);
             sync.requests.update(StatusRequests::finish_save);
@@ -164,24 +169,22 @@ pub fn ReferenceControls() -> impl IntoView {
     };
     view! {
         <Show when=available>
-            <div class="ds-label" style="margin-top: 18px">"Game reference data"</div>
+            <div class="ds-label" style="margin-top: 18px">{i18n::t("reference.title")}</div>
             <div role="status" class="ds-activity">
                 {move || sync.status.with(|s| s.as_ref().is_some_and(|s| s.phase == ReferencePhase::Syncing))
                     .then(|| view! { <crate::loading::ActivityMark /> })}
                 {move || sync.status.with(|s| s.as_ref().map(|s| match s.phase {
-                    ReferencePhase::Waiting if !s.enabled => "Automatic downloads are off.".into(),
-                    ReferencePhase::Waiting => "Waiting for a reference download.".into(),
-                    ReferencePhase::Syncing => storm_web_core::i18n::t("loading.reference"),
-                    ReferencePhase::Ready => "Reference data is ready.".into(),
-                    ReferencePhase::Error => "Reference sync failed. Check your connection and retry.".into(),
+                    ReferencePhase::Waiting if !s.enabled => i18n::t("reference.auto_off"),
+                    ReferencePhase::Waiting => i18n::t("reference.waiting"),
+                    ReferencePhase::Syncing => i18n::t("loading.reference"),
+                    ReferencePhase::Ready => i18n::t("reference.ready"),
+                    ReferencePhase::Error => i18n::t("reference.sync_failed"),
                 }))}
                 {move || sync.status.with(|s| s.as_ref().map(|s| match &s.version {
-                    Some(v) if s.artwork => format!(" Cached version: {v} (available offline)."),
-                    Some(v) if s.enabled => format!(" Cached version: {v}, but its artwork is missing on this PC."),
-                    Some(v) => format!(
-                        " Cached version: {v}, but its artwork is missing on this PC. Enable automatic downloads to restore it."
-                    ),
-                    None => " No cached version yet.".into(),
+                    Some(v) if s.artwork => i18n::t_args("reference.cached_offline", &[("version", v)]),
+                    Some(v) if s.enabled => i18n::t_args("reference.cached_missing_artwork", &[("version", v)]),
+                    Some(v) => i18n::t_args("reference.cached_missing_artwork_off", &[("version", v)]),
+                    None => i18n::t("reference.no_cached_version"),
                 }))}
             </div>
             {move || sync.status.with(|s| s.as_ref().filter(|s| !s.locales.is_empty()).map(|s| {
@@ -197,6 +200,7 @@ pub fn ReferenceControls() -> impl IntoView {
                         i64::try_from(loc.missing).unwrap_or(i64::MAX),
                         &[("count", &count)],
                     );
+                    // i18n-ignore
                     format!("{name} — {missing}")
                 }).collect();
                 view! {
@@ -213,10 +217,10 @@ pub fn ReferenceControls() -> impl IntoView {
                             e.prevent_default();
                             action(Some(!sync.status.with_untracked(|s| s.as_ref().is_some_and(|s| s.enabled))));
                         } />
-                    " Automatically download game reference data"
+                    {i18n::t("reference.auto_download")}
                 </label>
                 <button class="ds-btn" disabled=move || busy.get() || !enabled()
-                    on:click=move |_| action(None)>"Retry reference sync"</button>
+                    on:click=move |_| action(None)>{i18n::t("reference.retry")}</button>
                 <span role="status">{move || sync.message.get().map(|m| match m {
                     Ok(text) => view! { <span class="sa-ok">{text}</span> }.into_any(),
                     Err(text) => view! { <span class="sa-err">{text}</span> }.into_any(),

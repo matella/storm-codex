@@ -5,6 +5,8 @@
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::i18n::{self, t_key, Key};
+
 /// Import phase (`phase` of the status, kebab-case on the wire).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -46,6 +48,7 @@ pub fn account_options(manual: &[String], folders: &[FolderIdentity]) -> Vec<(St
     for folder in folders {
         if let (Some(toon), Some(name)) = (&folder.toon, &folder.name) {
             if seen.insert(toon) {
+                // i18n-ignore
                 options.push((format!("toon:{toon}"), format!("{name} ({toon})")));
             }
         }
@@ -207,9 +210,11 @@ impl StatusRequests {
 /// Line shown while the server re-processes the stored replays after an update (`None` when it is not).
 pub fn reprocess_message(s: &Status) -> Option<String> {
     (s.reprocess_done < s.reprocess_total).then(|| {
-        format!(
-            "Updating your stats for this version: {} of {} replays. Pages may show older numbers until then.",
-            s.reprocess_done, s.reprocess_total
+        let done = s.reprocess_done.to_string();
+        let total = s.reprocess_total.to_string();
+        i18n::t_args(
+            "standalone.reprocess",
+            &[("done", &done), ("total", &total)],
         )
     })
 }
@@ -226,34 +231,34 @@ pub fn progress_percent(done: u64, total: u64) -> u8 {
 /// One-line explanation of the phase shown on the welcome screen.
 pub fn phase_message(s: &Status) -> String {
     match s.phase {
-        Phase::Seeding => "Preparing the hero and talent data…".into(),
-        Phase::Importing => format!(
-            "Importing your replays: {} of {}. You can already browse what is imported.",
-            s.done, s.total
-        ),
-        Phase::Ready => {
-            let outcome = match (s.rejected.is_empty(), s.failed.is_empty()) {
-                (true, true) => "",
-                (false, true) => " Rejected replays were not imported.",
-                (true, false) => " Some replays failed to import.",
-                (false, false) => " Rejected replays were not imported, and some other replays failed to import.",
-            };
-            format!("Replay scan complete.{outcome} New games are added automatically.")
+        Phase::Seeding => i18n::t("standalone.phase_seeding"),
+        Phase::Importing => {
+            let done = s.done.to_string();
+            let total = s.total.to_string();
+            i18n::t_args(
+                "standalone.phase_importing",
+                &[("done", &done), ("total", &total)],
+            )
         }
-        Phase::NoFolders => {
-            "No replays found: add a folder that holds your Heroes of the Storm replays.".into()
-        }
-        Phase::DiskFull => match (s.free_bytes, s.needed_bytes) {
-            (Some(free), Some(needed)) => format!(
-                "Not enough free disk space to import your replays: {} free, {} needed. Free up some space, then rescan.",
-                human_bytes(free),
-                human_bytes(needed)
-            ),
-            _ => "Not enough free disk space to import your replays. Free up some space, then rescan.".into(),
+        Phase::Ready => match (s.rejected.is_empty(), s.failed.is_empty()) {
+            (true, true) => i18n::t("standalone.phase_ready"),
+            (false, true) => i18n::t("standalone.phase_ready_rejected"),
+            (true, false) => i18n::t("standalone.phase_ready_failed"),
+            (false, false) => i18n::t("standalone.phase_ready_rejected_and_failed"),
         },
-        Phase::Error => {
-            "The import could not start. Restart Storm Codex; if it happens again, report the problem with the log files from the data folder.".into()
-        }
+        Phase::NoFolders => i18n::t("standalone.phase_no_folders"),
+        Phase::DiskFull => match (s.free_bytes, s.needed_bytes) {
+            (Some(free), Some(needed)) => {
+                let free = human_bytes(free);
+                let needed = human_bytes(needed);
+                i18n::t_args(
+                    "standalone.phase_disk_full_amounts",
+                    &[("free", &free), ("needed", &needed)],
+                )
+            }
+            _ => i18n::t("standalone.phase_disk_full"),
+        },
+        Phase::Error => i18n::t("standalone.phase_error"),
     }
 }
 
@@ -276,9 +281,16 @@ pub fn poll_ms(phase: Phase) -> u32 {
 
 /// `1.5 GB`: binary multiples with the familiar labels (what Windows Explorer shows).
 pub fn human_bytes(n: u64) -> String {
-    const UNITS: [&str; 5] = ["KB", "MB", "GB", "TB", "PB"];
+    const UNITS: [Key; 5] = [
+        t_key("unit.kb"),
+        t_key("unit.mb"),
+        t_key("unit.gb"),
+        t_key("unit.tb"),
+        t_key("unit.pb"),
+    ];
     if n < 1024 {
-        return format!("{n} B");
+        let count = n.to_string();
+        return i18n::t_args("unit.bytes", &[("count", &count)]);
     }
     let mut v = n as f64 / 1024.0;
     let mut unit = 0;
@@ -286,7 +298,7 @@ pub fn human_bytes(n: u64) -> String {
         v /= 1024.0;
         unit += 1;
     }
-    format!("{v:.1} {}", UNITS[unit])
+    format!("{v:.1} {}", i18n::tk(UNITS[unit]))
 }
 
 /// Folder list to `PUT` with `path` appended (trimmed). An empty path is an error shown inline; a folder already
@@ -294,7 +306,7 @@ pub fn human_bytes(n: u64) -> String {
 pub fn folders_with(folders: &[String], path: &str) -> Result<Vec<String>, String> {
     let path = path.trim();
     if path.is_empty() {
-        return Err("Enter the path of a folder.".into());
+        return Err(i18n::t("standalone.folder_empty"));
     }
     let mut out = folders.to_vec();
     if !out.iter().any(|f| f == path) {
@@ -323,9 +335,9 @@ pub fn extras_without(s: &Status, path: &str) -> Vec<String> {
 pub fn update_failed_message(reason: &str) -> String {
     let reason = reason.trim();
     if reason.is_empty() {
-        "Update failed: unknown error".into()
+        i18n::t("standalone.update_failed_unknown")
     } else {
-        format!("Update failed: {reason}")
+        i18n::t_args("standalone.update_failed", &[("reason", reason)])
     }
 }
 
@@ -372,10 +384,15 @@ impl DownloadProgress {
 
 /// Reads an `update_status` answer defensively: anything unexpected (other shape, unknown state) means "no update".
 pub fn parse_update_status(v: &Value) -> UpdateStatus {
+    // i18n-ignore
     let state = match v.get("state").and_then(Value::as_str) {
+        // i18n-ignore
         Some("downloading") => UpdateState::Downloading,
+        // i18n-ignore
         Some("verifying") => UpdateState::Verifying,
+        // i18n-ignore
         Some("failed") => UpdateState::Failed,
+        // i18n-ignore
         Some("ready") => UpdateState::Ready,
         _ => UpdateState::None,
     };
@@ -388,9 +405,12 @@ pub fn parse_update_status(v: &Value) -> UpdateStatus {
     };
     UpdateStatus {
         state,
+        // i18n-ignore
         version: text("version"),
+        // i18n-ignore
         notes: text("notes"),
         progress: v
+            // i18n-ignore
             .get("progress")
             .and_then(|p| DownloadProgress::deserialize(p).ok()),
     }
@@ -399,6 +419,7 @@ pub fn parse_update_status(v: &Value) -> UpdateStatus {
 /// `v<version>` label shown next to the running build's version; blank (not expected, defensive) shows nothing.
 pub fn version_label(version: &str) -> Option<String> {
     let v = version.trim();
+    // i18n-ignore
     (!v.is_empty()).then(|| format!("v{v}"))
 }
 
@@ -406,7 +427,7 @@ pub fn version_label(version: &str) -> Option<String> {
 /// ready (its own UI already shows that), `Some` to say the app is up to date.
 pub fn check_now_message(status: &UpdateStatus) -> Option<String> {
     match status.state {
-        UpdateState::None => Some("You're up to date.".to_string()),
+        UpdateState::None => Some(i18n::t("standalone.up_to_date")),
         UpdateState::Downloading
         | UpdateState::Verifying
         | UpdateState::Failed
@@ -444,11 +465,14 @@ pub fn names_text(names: &[String]) -> String {
 
 /// "Start with Windows" setting of the desktop shell: `get_autostart` (no argument, answers a boolean) and
 /// `set_autostart` (`{enabled}`). Off by default (operator decision); the shell writes the per-user Run key.
+// i18n-ignore
 pub const GET_AUTOSTART: &str = "get_autostart";
+// i18n-ignore
 pub const SET_AUTOSTART: &str = "set_autostart";
 
 /// Argument object of `set_autostart`.
 pub fn autostart_args(enabled: bool) -> Value {
+    // i18n-ignore
     serde_json::json!({ "enabled": enabled })
 }
 
@@ -461,9 +485,9 @@ pub fn parse_autostart(v: &Value) -> Option<bool> {
 pub fn autostart_error(reason: &str) -> String {
     let reason = reason.trim();
     if reason.is_empty() {
-        "Could not change “Start with Windows”.".into()
+        i18n::t("standalone.autostart_error")
     } else {
-        format!("Could not change “Start with Windows”: {reason}")
+        i18n::t_args("standalone.autostart_error_reason", &[("reason", reason)])
     }
 }
 
@@ -479,16 +503,18 @@ impl BackupAction {
     /// Tauri command name (`window.__TAURI__.core.invoke(<name>)`, no arguments).
     pub fn command(self) -> &'static str {
         match self {
+            // i18n-ignore
             BackupAction::Export => "export_data",
+            // i18n-ignore
             BackupAction::Import => "import_data",
         }
     }
 
     /// Button text while the command runs.
-    pub fn busy_label(self) -> &'static str {
+    pub fn busy_label(self) -> String {
         match self {
-            BackupAction::Export => "Exporting…",
-            BackupAction::Import => "Importing…",
+            BackupAction::Export => i18n::t("standalone.exporting"),
+            BackupAction::Import => i18n::t("standalone.importing"),
         }
     }
 }
@@ -514,24 +540,32 @@ impl BackupOutcome {
 
 /// Reads the result of `export_data` / `import_data` (`Err` = the shell's rejection text).
 pub fn backup_outcome(action: BackupAction, result: Result<(), &str>) -> BackupOutcome {
-    let (cancelled, done, failed) = match action {
-        BackupAction::Export => ("export cancelled", "✓ Backup saved.", "Export failed"),
+    let (cancelled, done_key, failed_unknown_key, failed_key) = match action {
+        BackupAction::Export => (
+            // i18n-ignore
+            "export cancelled",
+            t_key("standalone.backup_exported"),
+            t_key("standalone.backup_export_failed_unknown"),
+            t_key("standalone.backup_export_failed"),
+        ),
         BackupAction::Import => (
+            // i18n-ignore
             "import cancelled",
-            "✓ Backup imported. Reloading…",
-            "Import failed",
+            t_key("standalone.backup_imported"),
+            t_key("standalone.backup_import_failed_unknown"),
+            t_key("standalone.backup_import_failed"),
         ),
     };
     match result {
-        Ok(()) => BackupOutcome::Done(done.into()),
+        Ok(()) => BackupOutcome::Done(i18n::tk(done_key)),
         Err(reason) => {
             let reason = reason.trim();
             if reason.eq_ignore_ascii_case(cancelled) {
-                BackupOutcome::Cancelled("Cancelled.".into())
+                BackupOutcome::Cancelled(i18n::t("standalone.backup_cancelled"))
             } else if reason.is_empty() {
-                BackupOutcome::Failed(format!("{failed}: unknown error"))
+                BackupOutcome::Failed(i18n::tk(failed_unknown_key))
             } else {
-                BackupOutcome::Failed(format!("{failed}: {reason}"))
+                BackupOutcome::Failed(i18n::tk_args(failed_key, &[("reason", reason)]))
             }
         }
     }

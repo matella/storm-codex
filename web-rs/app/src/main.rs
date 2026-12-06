@@ -42,34 +42,60 @@ fn Legacy(to: &'static str) -> impl IntoView {
 fn App() -> impl IntoView {
     view! {
         <Router base=storm_web_core::route::app_base()>
-            <Routes fallback=|| view! { <div class="empty">"Not found."</div> }>
+            <Routes fallback=|| view! { <div class="empty">{storm_web_core::i18n::t("app.not_found")}</div> }>
                 <ParentRoute path=path!("") view=Layout>
                     <Route path=path!("") view=Session />
+                    // i18n-ignore
                     <Route path=path!("live") view=Live />
+                    // i18n-ignore
                     <Route path=path!("matches") view=Matches />
+                    // i18n-ignore
                     <Route path=path!("chat") view=Chat />
+                    // i18n-ignore
                     <Route path=path!("match/:id") view=MatchDetail />
+                    // i18n-ignore
                     <Route path=path!("players") view=Players />
+                    // i18n-ignore
                     <Route path=path!("player/:toon") view=Player />
+                    // i18n-ignore
                     <Route path=path!("heroes") view=Heroes />
+                    // i18n-ignore
                     <Route path=path!("hero/:name") view=Hero />
+                    // i18n-ignore
                     <Route path=path!("synergies") view=Synergies />
+                    // i18n-ignore
                     <Route path=path!("patches") view=Patches />
+                    // i18n-ignore
                     <Route path=path!("hero-changes") view=HeroChanges />
+                    // i18n-ignore
                     <Route path=path!("patch/:id") view=Patch />
+                    // i18n-ignore
                     <Route path=path!("maps") view=Maps />
+                    // i18n-ignore
                     <Route path=path!("records") view=RecordsPage />
+                    // i18n-ignore
                     <Route path=path!("compare") view=ComparePage />
+                    // i18n-ignore
                     <Route path=path!("trends") view=Trends />
+                    // i18n-ignore
                     <Route path=path!("leagues") view=Leagues />
+                    // i18n-ignore
                     <Route path=path!("cast") view=Cast />
+                    // i18n-ignore
                     <Route path=path!("scouting") view=Scouting />
+                    // i18n-ignore
                     <Route path=path!("scouting/:id") view=ScoutingReport />
+                    // i18n-ignore
                     <Route path=path!("overlay-builder") view=overlay_builder::OverlayBuilder />
+                    // i18n-ignore
                     <Route path=path!("admin") view=Admin />
+                    // i18n-ignore
                     <Route path=path!("welcome") view=Welcome />
+                    // i18n-ignore
                     <Route path=path!("setup") view=Setup />
+                    // i18n-ignore
                     <Route path=path!("draft") view=|| view! { <Legacy to=LEGACY_REDIRECTS[0].1 /> } />
+                    // i18n-ignore
                     <Route path=path!("draft/replay") view=|| view! { <Legacy to=LEGACY_REDIRECTS[1].1 /> } />
                 </ParentRoute>
             </Routes>
@@ -85,11 +111,13 @@ fn main() {
             Some(location) => {
                 let file = location.file().rsplit(['/', '\\']).next().unwrap_or("");
                 format!(
+                    // i18n-ignore
                     "Storm Codex WASM panic at {file}:{}:{}",
                     location.line(),
                     location.column()
                 )
             }
+            // i18n-ignore
             None => "Storm Codex WASM panic (location unavailable)".to_string(),
         };
         web_sys::console::error_1(&message.into());

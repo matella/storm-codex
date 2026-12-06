@@ -11,7 +11,7 @@ use leptos::{
 };
 use storm_web_core::{
     aggregates::minimap_image,
-    i18n::active,
+    i18n::{self, active},
     logic::map_image,
     net,
     reportexport::{export_file_name, heroes_of, maps_of, render_report_html, ExportAssets},
@@ -51,6 +51,7 @@ async fn load_image(url: &str) -> Result<web_sys::HtmlImageElement, String> {
     });
     JsFuture::from(promise)
         .await
+        // i18n-ignore
         .map_err(|_| "image failed to load".to_string())?;
     Ok(img)
 }
@@ -66,9 +67,11 @@ async fn to_data_uri(url: &str, max: f64, square: bool) -> Option<String> {
         .ok()?;
     let is_image = res
         .headers()
+        // i18n-ignore
         .get("content-type")
         .ok()
         .flatten()
+        // i18n-ignore
         .is_some_and(|t| t.starts_with("image/"));
     if !res.ok() || !is_image {
         return None;
@@ -94,6 +97,7 @@ async fn to_data_uri(url: &str, max: f64, square: bool) -> Option<String> {
     let scale = (max / sw.max(sh)).min(1.0);
     let canvas: web_sys::HtmlCanvasElement = web_sys::window()?
         .document()?
+        // i18n-ignore
         .create_element("canvas")
         .ok()?
         .dyn_into()
@@ -101,6 +105,7 @@ async fn to_data_uri(url: &str, max: f64, square: bool) -> Option<String> {
     let (cw, ch) = ((sw * scale).round(), (sh * scale).round());
     canvas.set_width(cw as u32);
     canvas.set_height(ch as u32);
+    // i18n-ignore
     let ctx: web_sys::CanvasRenderingContext2d = canvas.get_context("2d").ok()??.dyn_into().ok()?;
     ctx.draw_image_with_html_image_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
         &img,
@@ -115,6 +120,7 @@ async fn to_data_uri(url: &str, max: f64, square: bool) -> Option<String> {
     )
     .ok()?;
     canvas
+        // i18n-ignore
         .to_data_url_with_type_and_encoder_options("image/webp", &JsValue::from_f64(0.82))
         .ok()
 }
@@ -138,7 +144,9 @@ async fn load_all(jobs: Vec<(String, f64, bool)>) -> Vec<Option<String>> {
 /// `11 Nov 2026, 10:42` in the active locale: `toLocaleString(<active locale>, {dateStyle: "medium", timeStyle: "short"})`.
 fn generated_at() -> String {
     let opts = Object::new();
+    // i18n-ignore
     let _ = Reflect::set(&opts, &"dateStyle".into(), &"medium".into());
+    // i18n-ignore
     let _ = Reflect::set(&opts, &"timeStyle".into(), &"short".into());
     js_sys::Date::new_0()
         .to_locale_string(active().bcp47(), &opts)
@@ -150,16 +158,18 @@ fn generated_at() -> String {
 fn save(html: &str, file_name: &str) -> Result<(), String> {
     let parts = Array::of1(&JsValue::from_str(html));
     let opts = web_sys::BlobPropertyBag::new();
+    // i18n-ignore
     opts.set_type("text/html;charset=utf-8");
     let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &opts).map_err(js_err)?;
     let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(js_err)?;
     let a: web_sys::HtmlAnchorElement = web_sys::window()
         .and_then(|w| w.document())
-        .ok_or("no document")?
+        .ok_or_else(|| i18n::t("export.no_document"))?
+        // i18n-ignore
         .create_element("a")
         .map_err(js_err)?
         .dyn_into()
-        .map_err(|_| "no anchor".to_string())?;
+        .map_err(|_| i18n::t("export.no_anchor"))?;
     a.set_href(&url);
     a.set_download(file_name);
     a.click();
@@ -180,6 +190,7 @@ pub async fn export_report(r: &ScoutingReport, info: &[HeroInfo]) -> Result<Save
         let known = info.iter().find(|i| &i.name == h);
         assets
             .ring
+            // i18n-ignore
             .insert(h.clone(), known.map_or("#afa9ec", |i| i.ring).to_string());
         if let Some(icon) = known.and_then(|i| i.icon.clone()) {
             hero_jobs.push((icon, 128.0, true));

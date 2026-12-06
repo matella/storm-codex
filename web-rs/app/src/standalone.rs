@@ -10,7 +10,7 @@ use std::sync::{
 
 use leptos::{prelude::*, task::spawn_local, wasm_bindgen::JsCast};
 use storm_web_core::{
-    net,
+    i18n, net,
     route::{app_href, app_path, startup_redirect},
     standalone::{
         autostart_args, autostart_error, backup_outcome, check_now_message, error_message,
@@ -24,6 +24,7 @@ use storm_web_core::{
 use crate::ui::use_interval;
 
 /// `sessionStorage` key: the welcome redirect is decided once per session (tab).
+// i18n-ignore
 const WELCOME_DECIDED_KEY: &str = "standalone_welcome_decided";
 
 /// Import status shared by the pages. `known` turns true after the startup request; `status` stays `None` on the
@@ -128,23 +129,27 @@ pub fn use_status_poll(ctx: Standalone) {
 
 /// `PUT /api/standalone/folders`; the new status, or the server's message (400 for a non-directory).
 async fn put_folders(folders: Vec<String>) -> Result<Status, String> {
+    // i18n-ignore
     let body = serde_json::json!({ "folders": folders }).to_string();
+    // i18n-ignore
     match net::write("PUT", "/api/standalone/folders", Some(body), None).await {
         Ok((s, t)) if (200..300).contains(&s) => {
             serde_json::from_str::<Status>(&t).map_err(|e| e.to_string())
         }
         Ok((s, t)) => Err(error_message(s, &t)),
-        Err(_) => Err("network error — server unreachable".into()),
+        Err(_) => Err(i18n::t("standalone.network_error")),
     }
 }
 
 /// `POST /api/standalone/rescan` (202).
 pub fn rescan(msg: RwSignal<Option<String>>) {
     spawn_local(async move {
+        // i18n-ignore
         let m = match net::write("POST", "/api/standalone/rescan", None, None).await {
-            Ok((s, _)) if (200..300).contains(&s) => "✓ rescan queued".to_string(),
+            Ok((s, _)) if (200..300).contains(&s) => i18n::t("standalone.rescan_queued"),
+            // i18n-ignore
             Ok((s, t)) => format!("✗ {}", error_message(s, &t)),
-            Err(_) => "✗ network error — server unreachable".to_string(),
+            Err(_) => i18n::t("standalone.rescan_unreachable"),
         };
         msg.try_set(Some(m));
     });
@@ -211,11 +216,11 @@ pub fn FolderEditor() -> impl IntoView {
     };
     view! {
         <div class="sa-folders">
-            <div class="sa-sub">"Scanned folders — found automatically or under your extra folders"</div>
+            <div class="sa-sub">{i18n::t("standalone.scanned_folders_sub")}</div>
             {move || {
                 let list = scanned.get();
                 if list.is_empty() {
-                    view! { <div class="sa-none">"No replay folder found yet."</div> }.into_any()
+                    view! { <div class="sa-none">{i18n::t("standalone.no_folder_yet")}</div> }.into_any()
                 } else {
                     list.into_iter()
                         .map(|f| view! { <div class="sa-folder"><span class="mono">{f}</span></div> })
@@ -223,11 +228,11 @@ pub fn FolderEditor() -> impl IntoView {
                         .into_any()
                 }
             }}
-            <div class="sa-sub" style="margin-top: 10px">"Your extra folders — scanned with everything under them"</div>
+            <div class="sa-sub" style="margin-top: 10px">{i18n::t("standalone.extra_folders_sub")}</div>
             {move || {
                 let list = extras.get();
                 if list.is_empty() {
-                    view! { <div class="sa-none">"None added."</div> }.into_any()
+                    view! { <div class="sa-none">{i18n::t("standalone.none_added")}</div> }.into_any()
                 } else {
                     list.into_iter()
                         .map(|f| {
@@ -236,7 +241,7 @@ pub fn FolderEditor() -> impl IntoView {
                                 <div class="sa-folder">
                                     <span class="mono">{f}</span>
                                     <button class="ds-btn small danger" disabled=move || busy.get()
-                                        on:click=move |_| remove(&target)>"Remove"</button>
+                                        on:click=move |_| remove(&target)>{i18n::t("common.remove")}</button>
                                 </div>
                             }
                         })
@@ -245,11 +250,13 @@ pub fn FolderEditor() -> impl IntoView {
                 }
             }}
             <div class="sa-row">
-                <input class="ds-input" style="flex: 1; min-width: 240px" placeholder="C:\\path\\to\\a\\replays\\folder"
+                <input class="ds-input" style="flex: 1; min-width: 240px" placeholder=i18n::t("standalone.folder_placeholder")
                     prop:value=move || path.get() on:input=move |e| path.set(event_target_value(&e))
+                    // i18n-ignore
                     on:keydown=move |e| if e.key() == "Enter" { add() } />
-                <button class="ds-btn primary" disabled=move || busy.get() on:click=move |_| add()>"Add folder"</button>
+                <button class="ds-btn primary" disabled=move || busy.get() on:click=move |_| add()>{i18n::t("standalone.add_folder")}</button>
             </div>
+            // i18n-ignore
             {move || error.get().map(|e| view! { <div class="sa-err">{format!("✗ {e}")}</div> })}
         </div>
     }
@@ -274,13 +281,13 @@ pub const CSS: &str = r#"
 "#;
 
 /// OBS browser-source URLs, built from the running origin (never a fixed port).
-fn obs_urls() -> Vec<(&'static str, String)> {
+fn obs_urls() -> Vec<(String, String)> {
     let o = net::origin();
     [
-        ("Cast overlay (1920×1080, transparent)", "/cast/overlay"),
-        ("Queue", "/queue"),
-        ("Ticker", "/ticker"),
-        ("Widget (add ?me=<name>)", "/widget"),
+        (i18n::t("standalone.obs_cast_overlay"), "/cast/overlay"),
+        (i18n::t("standalone.obs_queue"), "/queue"),
+        (i18n::t("standalone.obs_ticker"), "/ticker"),
+        (i18n::t("standalone.obs_widget"), "/widget"),
     ]
     .into_iter()
     .map(|(label, path)| (label, format!("{o}{}", app_href(path))))
@@ -296,14 +303,15 @@ pub fn ThisPc(num: Signal<u32>) -> impl IntoView {
     view! {
         <Show when=move || ctx.status.with(Option::is_some)>
             <style>{CSS}</style>
-            <crate::pages::admin::Sec num=num title="This PC" note=ViewFn::from(|| "desktop app")>
+            <crate::pages::admin::Sec num=num title=i18n::t("standalone.this_pc") note=ViewFn::from(|| i18n::t("standalone.desktop_app"))>
                 <div class="ds-panel">
-                    <div class="ds-label">"Replay folders"</div>
+                    <div class="ds-label">{i18n::t("standalone.replay_folders")}</div>
                     <FolderEditor />
                     <crate::ui::FolderIdentities />
                     <div class="sa-row" style="margin-top: 14px">
-                        <button class="ds-btn" on:click=move |_| rescan(msg)>"Rescan now"</button>
+                        <button class="ds-btn" on:click=move |_| rescan(msg)>{i18n::t("standalone.rescan_now")}</button>
                         {move || msg.get().map(|m| {
+                            // i18n-ignore
                             let class = if m.starts_with('✓') { "sa-ok" } else { "sa-err" };
                             view! { <span class=class>{m}</span> }
                         })}
@@ -311,15 +319,15 @@ pub fn ThisPc(num: Signal<u32>) -> impl IntoView {
                     <Autostart />
                     <Backup />
                     <crate::reference::ReferenceControls />
-                    <div class="ds-label" style="margin-top: 18px">"About"</div>
+                    <div class="ds-label" style="margin-top: 18px">{i18n::t("standalone.about")}</div>
                     <div class="sa-kv">
-                        <span>"Data location"</span>
+                        <span>{i18n::t("standalone.data_location")}</span>
                         <span class="mono">{move || ctx.status.with(|s| s.as_ref().map(|s| s.data_dir.clone()).unwrap_or_default())}</span>
-                        <span>"App version"</span>
+                        <span>{i18n::t("standalone.app_version")}</span>
                         <span class="mono">{move || ctx.status.with(|s| s.as_ref().map(|s| s.version.clone()).unwrap_or_default())}</span>
                     </div>
-                    <p class="sa-privacy">"Replays and stats stay on this PC. Update checks and optional game reference downloads use the internet."</p>
-                    <div class="ds-label" style="margin-top: 18px">"OBS browser sources"</div>
+                    <p class="sa-privacy">{i18n::t("standalone.privacy_note")}</p>
+                    <div class="ds-label" style="margin-top: 18px">{i18n::t("standalone.obs_sources")}</div>
                     <div class="sa-kv">
                         {obs_urls().into_iter().map(|(label, url)| view! {
                             <span>{label}</span>
@@ -334,14 +342,17 @@ pub fn ThisPc(num: Signal<u32>) -> impl IntoView {
 
 /// `window.__TAURI__.core` and its `invoke`, read defensively (absent in a browser and on the box).
 fn tauri_invoke() -> Option<(leptos::wasm_bindgen::JsValue, js_sys::Function)> {
+    // i18n-ignore
     let tauri = js_sys::Reflect::get(&js_sys::global(), &"__TAURI__".into()).ok()?;
     if !tauri.is_object() {
         return None;
     }
+    // i18n-ignore
     let core = js_sys::Reflect::get(&tauri, &"core".into()).ok()?;
     if !core.is_object() {
         return None;
     }
+    // i18n-ignore
     let invoke = js_sys::Reflect::get(&core, &"invoke".into())
         .ok()?
         .dyn_into::<js_sys::Function>()
@@ -355,6 +366,7 @@ fn rejection_reason(e: &leptos::wasm_bindgen::JsValue) -> String {
         return text;
     }
     if e.is_object() {
+        // i18n-ignore
         if let Some(m) = js_sys::Reflect::get(e, &"message".into())
             .ok()
             .and_then(|m| m.as_string())
@@ -380,7 +392,7 @@ async fn invoke_with(
     cmd: &str,
     args: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
-    let (core, f) = tauri_invoke().ok_or_else(|| "desktop shell unavailable".to_string())?;
+    let (core, f) = tauri_invoke().ok_or_else(|| i18n::t("standalone.shell_unavailable"))?;
     let ret = match args {
         None => f.call1(&core, &cmd.into()),
         Some(a) => {
@@ -437,14 +449,14 @@ fn Autostart() -> impl IntoView {
     };
     shell.then(|| {
         view! {
-            <div class="ds-label" style="margin-top: 18px">"Startup"</div>
+            <div class="ds-label" style="margin-top: 18px">{i18n::t("standalone.startup")}</div>
             <div class="sa-row">
                 <label>
                     <input type="checkbox"
                         prop:checked=move || on.get().unwrap_or(false)
                         disabled=move || on.get().is_none() || busy.get()
                         on:change=move |ev| change(event_target_checked(&ev)) />
-                    " Start with Windows (in the tray, so new games are imported even when the window was not opened)"
+                    {i18n::t("standalone.autostart_label")}
                 </label>
                 {move || error.get().map(|m| view! { <span class="sa-err">{m}</span> })}
             </div>
@@ -477,42 +489,46 @@ fn Backup() -> impl IntoView {
             busy.set(None);
         });
     };
-    let label = move |action: BackupAction, idle: &'static str| {
+    let label = move |action: BackupAction, idle: String| {
         move || {
             if busy.get() == Some(action) {
                 match action {
-                    BackupAction::Export => storm_web_core::i18n::t("loading.backup"),
-                    BackupAction::Import => storm_web_core::i18n::t("loading.restore"),
+                    BackupAction::Export => i18n::t("loading.backup"),
+                    BackupAction::Import => i18n::t("loading.restore"),
                 }
             } else {
-                idle.to_string()
+                idle.clone()
             }
         }
     };
     tauri_invoke().is_some().then(|| {
         view! {
-            <div class="ds-label" style="margin-top: 18px">"Backup"</div>
+            <div class="ds-label" style="margin-top: 18px">{i18n::t("standalone.backup")}</div>
             <div class="sa-row">
                 <button class="ds-btn" disabled=move || busy.get().is_some()
-                    on:click=move |_| run(BackupAction::Export)>{move || (busy.get()==Some(BackupAction::Export)).then(|| view! { <crate::loading::ActivityMark /> })}{label(BackupAction::Export, "Export my data")}</button>
+                    on:click=move |_| run(BackupAction::Export)>{move || (busy.get()==Some(BackupAction::Export)).then(|| view! { <crate::loading::ActivityMark /> })}{label(BackupAction::Export, i18n::t("standalone.export_data"))}</button>
                 <button class="ds-btn" disabled=move || busy.get().is_some()
-                    on:click=move |_| run(BackupAction::Import)>{move || (busy.get()==Some(BackupAction::Import)).then(|| view! { <crate::loading::ActivityMark /> })}{label(BackupAction::Import, "Import a backup")}</button>
+                    on:click=move |_| run(BackupAction::Import)>{move || (busy.get()==Some(BackupAction::Import)).then(|| view! { <crate::loading::ActivityMark /> })}{label(BackupAction::Import, i18n::t("standalone.import_backup"))}</button>
                 {move || outcome.get().map(|o| {
                     let class = match o {
+                        // i18n-ignore
                         BackupOutcome::Done(_) => "sa-ok",
+                        // i18n-ignore
                         BackupOutcome::Cancelled(_) => "sa-none",
+                        // i18n-ignore
                         BackupOutcome::Failed(_) => "sa-err",
                     };
                     view! { <span class=class>{o.text().to_string()}</span> }
                 })}
             </div>
             <div class="sa-none" style="margin-top: 6px">
-                "A backup holds your database and your replays. Importing one replaces all Storm Codex data on this PC."
+                {i18n::t("standalone.backup_note")}
             </div>
         }
     })
 }
 
+// i18n-ignore
 const DEFERRED_UPDATE_KEY: &str = "deferred_update";
 
 /// Version display and update controls of the desktop shell, rendered once, globally: always shows the running
@@ -540,6 +556,7 @@ pub fn UpdateBanner() -> impl IntoView {
             let epoch = poll_epoch.get_untracked().wrapping_add(1);
             poll_epoch.set(epoch);
             spawn_local(async move {
+                // i18n-ignore
                 if let Ok(v) = invoke("update_status").await {
                     if poll_epoch.get_untracked() == epoch {
                         let next = parse_update_status(&v);
@@ -559,6 +576,7 @@ pub fn UpdateBanner() -> impl IntoView {
         check();
         use_interval(2_000, check);
         spawn_local(async move {
+            // i18n-ignore
             if let Ok(v) = invoke("app_version").await {
                 version.set(v.as_str().map(str::to_string));
             }
@@ -572,6 +590,7 @@ pub fn UpdateBanner() -> impl IntoView {
         failure.set(None);
         spawn_local(async move {
             // on success the shell restarts the app: the button stays disabled meanwhile
+            // i18n-ignore
             if let Err(reason) = invoke("install_update").await {
                 failure.set(Some(update_failed_message(&reason)));
                 busy.set(false);
@@ -586,6 +605,7 @@ pub fn UpdateBanner() -> impl IntoView {
         check_message.set(None);
         failure.set(None);
         spawn_local(async move {
+            // i18n-ignore
             match invoke("check_for_update_now").await {
                 Ok(v) => {
                     let status = parse_update_status(&v);
@@ -603,16 +623,21 @@ pub fn UpdateBanner() -> impl IntoView {
         <Show when=move || shell && update.with(|u| matches!(u.state, UpdateState::None | UpdateState::Failed))>
             <div class="sa-version">
                 {move || version.get().and_then(|v| version_label(&v)).map(|l| view! {
+                    // i18n-ignore
                     <span class="mono">"Storm Codex "{l}</span>
                 })}
                 <button class="ds-btn small" disabled=move || checking.get() on:click=check_now>
-                    {move || checking.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.updates") /> })}
-                    {move || (!checking.get()).then(|| storm_web_core::i18n::t(
-                        if update.with(|u| u.state == UpdateState::Failed) { "update.retry" } else { "update.check" }
-                    ))}
+                    {move || checking.get().then(|| view! { <crate::loading::ActivityText label=i18n::t("loading.updates") /> })}
+                    {move || (!checking.get()).then(|| {
+                        if update.with(|u| u.state == UpdateState::Failed) {
+                            i18n::t("update.retry")
+                        } else {
+                            i18n::t("update.check")
+                        }
+                    })}
                 </button>
                 {move || (update.with(|u| u.state == UpdateState::Failed) && failure.with(Option::is_none))
-                    .then(|| view! { <span role="status" class="sa-err">{storm_web_core::i18n::t("update.download_failed")}</span> })}
+                    .then(|| view! { <span role="status" class="sa-err">{i18n::t("update.download_failed")}</span> })}
                 {move || (update.with(|u| u.state == UpdateState::None)).then(|| check_message.get()).flatten()
                     .map(|m| view! { <span class="sa-none" role="status">{m}</span> })}
                 {move || failure.get().map(|m| view! { <span class="sa-err">{m}</span> })}
@@ -622,13 +647,13 @@ pub fn UpdateBanner() -> impl IntoView {
             <div class="sa-update">
                 <span role="status" class="ds-activity"><crate::loading::ActivityMark />{move || {
                     if update.with(|u| u.state == UpdateState::Verifying) {
-                        storm_web_core::i18n::t("update.verifying")
+                        i18n::t("update.verifying")
                     } else {
-                        storm_web_core::i18n::t("update.downloading")
+                        i18n::t("update.downloading")
                     }
                 }}</span>
                 <progress max="100" value=move || progress().and_then(|p| p.percent()).map(|p| p.to_string())
-                    aria-label=storm_web_core::i18n::t("update.progress")></progress>
+                    aria-label=i18n::t("update.progress")></progress>
                 {move || progress().filter(|p| p.downloaded_bytes > 0).map(|p| {
                     let done = human_bytes(p.downloaded_bytes);
                     p.total_bytes.map_or(done.clone(), |total| format!("{done} / {}", human_bytes(total)))
@@ -639,17 +664,17 @@ pub fn UpdateBanner() -> impl IntoView {
             <div class="sa-version"><button type="button" class="ds-btn small" on:click=move |_| {
                 net::session_set(DEFERRED_UPDATE_KEY, "");
                 deferred.set(None);
-            }>{storm_web_core::i18n::t("update.available")}</button></div>
+            }>{i18n::t("update.available")}</button></div>
         </Show>
         <Show when=move || update.with(|u| u.state == UpdateState::Ready) && !dismissed()>
             <div class="sa-update">
                 <span>{move || match update.with(|u| u.version.clone()) {
-                    Some(v) => format!("Storm Codex {v} is ready to install."),
-                    None => "A new version of Storm Codex is ready to install.".to_string(),
+                    Some(v) => i18n::t_args("update.ready_version", &[("version", &v)]),
+                    None => i18n::t("update.ready_generic"),
                 }}</span>
                 <button class="ds-btn primary small" disabled=move || busy.get() on:click=install>
-                    {move || busy.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.restart") /> })}
-                    {move || (!busy.get()).then_some("Restart to update")}
+                    {move || busy.get().then(|| view! { <crate::loading::ActivityText label=i18n::t("loading.restart") /> })}
+                    {move || (!busy.get()).then(|| i18n::t("update.restart_button"))}
                 </button>
                 {move || update.with(|u| u.version.is_some()).then(|| view! {
                     <button type="button" class="ds-btn small" disabled=move || busy.get() on:click=move |_| {
@@ -657,17 +682,17 @@ pub fn UpdateBanner() -> impl IntoView {
                             net::session_set(DEFERRED_UPDATE_KEY, &version);
                             deferred.set(Some(version));
                         }
-                    }>{storm_web_core::i18n::t("update.later")}</button>
+                    }>{i18n::t("update.later")}</button>
                 })}
                 {move || update.with(|u| u.notes.is_some()).then(|| view! {
                     <button class="ds-btn small" aria-expanded=move || show_notes.get().to_string()
                         on:click=move |_| show_notes.update(|s| *s = !*s)>
-                        {move || if show_notes.get() { "Hide what's new" } else { "What's new" }}
+                        {move || if show_notes.get() { i18n::t("update.hide_notes") } else { i18n::t("update.show_notes") }}
                     </button>
                 })}
                 // target=_blank: the desktop shell opens it in the system browser
                 {move || update.with(|u| u.version.as_deref().and_then(release_page_url)).map(|href| view! {
-                    <a href=href target="_blank" rel="noreferrer">"Release page ↗"</a>
+                    <a href=href target="_blank" rel="noreferrer">{i18n::t("update.release_page")}</a>
                 })}
                 {move || failure.get().map(|m| view! { <span class="sa-err">{m}</span> })}
                 // plain text node (escaped), never HTML

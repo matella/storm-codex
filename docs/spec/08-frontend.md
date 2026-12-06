@@ -665,7 +665,9 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   change must never add a work-queue line to pass; growth is visible only as a diff of the file. The first extraction
   (the navigation labels, `core/src/route.rs`) took the queue from 86 entries to **85**; Plan 4 PR 2 extracted all OBS
   `sources`, `overlay`, and shared core modules (18 files removed, leaving **63** entries; both OBS bundles are 100%
-  localized via their per-bundle subsets under `web-rs/i18n-obs/`).
+  localized via their per-bundle subsets under `web-rs/i18n-obs/`); Plan 4 PR 3 extracted the app shell, standalone
+  controls, Welcome, Admin, and shared core modules (`live.rs`, `net.rs`, `standalone.rs`, `whatsnew.rs`; 16 files
+  removed, leaving **47** entries).
 - **Fonts per script** (`web-rs/app/fonts.css`, `web-rs/app/fonts/`). Each script is more `@font-face` rules under the
   **existing** `font-family` names (`Figtree`, `Big Shoulders Display`, `JetBrains Mono`) with its own `unicode-range`, next to
   the latin and latin-ext rules. The browser downloads a face only when the page contains a character in its range, so an

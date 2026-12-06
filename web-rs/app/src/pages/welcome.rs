@@ -33,7 +33,7 @@ const PAGE_CSS: &str = r#"
 .welcome ul{margin:8px 0 0;padding-left:18px;font:12px var(--mono);line-height:1.7;overflow-wrap:anywhere}
 "#;
 
-fn tile(n: impl Fn() -> String + Send + Sync + 'static, label: &'static str) -> impl IntoView {
+fn tile(n: impl Fn() -> String + Send + Sync + 'static, label: String) -> impl IntoView {
     view! { <div class="wtile"><b>{n}</b><span>{label}</span></div> }
 }
 
@@ -52,11 +52,14 @@ fn Body() -> impl IntoView {
     let failed = Memo::new(move |_| read(status, |s| s.failed.clone()));
     let space = move || {
         read(status, |s| match (s.phase, s.free_bytes, s.needed_bytes) {
-            (Phase::DiskFull, Some(free), Some(needed)) => Some(format!(
-                "Free: {} · Needed: {}",
-                human_bytes(free),
-                human_bytes(needed)
-            )),
+            (Phase::DiskFull, Some(free), Some(needed)) => {
+                let free = human_bytes(free);
+                let needed = human_bytes(needed);
+                Some(i18n::t_args(
+                    "welcome.disk_space",
+                    &[("free", &free), ("needed", &needed)],
+                ))
+            }
             _ => None,
         })
     };
@@ -74,31 +77,50 @@ fn Body() -> impl IntoView {
                 </span>
             </p>
             {move || status.get().as_ref().and_then(reprocess_message).map(|m| view! { <p class="wmsg">{m}</p> })}
+            // i18n-ignore
             <div style:display=move || if matches!(phase.get(), Some(Phase::NoFolders | Phase::Error)) { "none" } else { "block" }>
                 <div class="wbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=move || pct().to_string()>
                     <i style:width=move || format!("{}%", pct())></i>
                 </div>
-                <div class="wpct">{move || read(status, |s| format!("{}% · {} of {} replays", progress_percent(s.done, s.total), s.done, s.total))}</div>
+                <div class="wpct">{move || read(status, |s| {
+                    let pct = progress_percent(s.done, s.total).to_string();
+                    let done = s.done.to_string();
+                    let total = s.total.to_string();
+                    i18n::t_plural(
+                        "welcome.progress",
+                        i64::try_from(s.total).unwrap_or(i64::MAX),
+                        &[("pct", &pct), ("done", &done), ("total", &total)],
+                    )
+                })}</div>
             </div>
             <div class="wtiles">
-                {tile(move || read(status, |s| format!("{}/{}", s.done, s.total)), "processed")}
-                {tile(move || read(status, |s| s.duplicates.to_string()), "already known")}
-                {tile(move || rejected.with(Vec::len).to_string(), "rejected")}
-                {tile(move || failed.with(Vec::len).to_string(), "failed")}
+                {tile(move || read(status, |s| format!("{}/{}", s.done, s.total)), i18n::t("welcome.tile_processed"))}
+                {tile(move || read(status, |s| s.duplicates.to_string()), i18n::t("welcome.tile_already_known"))}
+                {tile(move || rejected.with(Vec::len).to_string(), i18n::t("welcome.tile_rejected"))}
+                {tile(move || failed.with(Vec::len).to_string(), i18n::t("welcome.tile_failed"))}
             </div>
+            // i18n-ignore
             <details style:display=move || if rejected.with(Vec::is_empty) { "none" } else { "block" }>
-                <summary>{move || format!("Rejected replays, not valid games ({})", rejected.with(Vec::len))}</summary>
+                <summary>{move || {
+                    let count = rejected.with(Vec::len).to_string();
+                    i18n::t_args("welcome.rejected_summary", &[("count", &count)])
+                }}</summary>
                 <ul>{move || rejected.get().into_iter().map(|r| view! { <li>{format!("{} — {}", r.file, error_text(&r.reason, &[]))}</li> }).collect_view()}</ul>
             </details>
+            // i18n-ignore
             <details style:display=move || if failed.with(Vec::is_empty) { "none" } else { "block" }>
-                <summary>{move || format!("Failed uploads, retried at the next start ({})", failed.with(Vec::len))}</summary>
+                <summary>{move || {
+                    let count = failed.with(Vec::len).to_string();
+                    i18n::t_args("welcome.failed_summary", &[("count", &count)])
+                }}</summary>
                 <ul>{move || failed.get().into_iter().map(|f| view! { <li>{f}</li> }).collect_view()}</ul>
             </details>
             <Show when=move || space().is_some()>
                 <div class="sa-row" style="margin-top: 16px">
                     <span class="mono">{move || space().unwrap_or_default()}</span>
-                    <button class="ds-btn" on:click=move |_| rescan(msg)>"Rescan now"</button>
+                    <button class="ds-btn" on:click=move |_| rescan(msg)>{i18n::t("standalone.rescan_now")}</button>
                     {move || msg.get().map(|m| {
+                        // i18n-ignore
                         let class = if m.starts_with('✓') { "sa-ok" } else { "sa-err" };
                         view! { <span class=class>{m}</span> }
                     })}
@@ -118,8 +140,10 @@ pub(crate) fn Identity() -> impl IntoView {
     let save = move || {
         let draft = typed.get_untracked();
         let names = parse_names(&value());
+        // i18n-ignore
         let body = serde_json::json!({ "operator_names": names }).to_string();
         spawn_local(async move {
+            // i18n-ignore
             let m = match net::write("PUT", "/api/admin/settings", Some(body), None).await {
                 Ok((s, _)) if (200..300).contains(&s) => {
                     operator.set(names);
@@ -127,10 +151,13 @@ pub(crate) fn Identity() -> impl IntoView {
                     if typed.try_get_untracked() == Some(draft) {
                         typed.set(None);
                     }
-                    "✓ Saved.".to_string()
+                    i18n::t("welcome.saved")
                 }
-                Ok((s, _)) => format!("Could not save (HTTP {s})."),
-                Err(_) => "Could not save: the local server did not answer.".to_string(),
+                Ok((s, _)) => {
+                    let status = s.to_string();
+                    i18n::t_args("identity.save_http_error", &[("status", &status)])
+                }
+                Err(_) => i18n::t("identity.save_unreachable"),
             };
             msg.set(Some(m));
         });
@@ -138,13 +165,14 @@ pub(crate) fn Identity() -> impl IntoView {
     view! {
         <div class="ds-panel" style="margin-top: 14px">
             <FolderIdentities />
-            <div class="ds-label" style="margin-top: 14px">"Manual in-game names"</div>
-            <p class="sa-none" style="margin: 0 0 10px">"Add names for accounts that cannot be detected, separated by commas. Existing saved names may come from an older version; remove any you don’t use."</p>
+            <div class="ds-label" style="margin-top: 14px">{i18n::t("welcome.manual_names_label")}</div>
+            <p class="sa-none" style="margin: 0 0 10px">{i18n::t("welcome.manual_names_hint")}</p>
             <div class="sa-row">
-                <input class="ds-input" style="min-width: 260px" placeholder="Name, other account"
+                <input class="ds-input" style="min-width: 260px" placeholder=i18n::t("welcome.manual_names_placeholder")
                     prop:value=value on:input=move |ev| typed.set(Some(event_target_value(&ev))) />
-                <button class="ds-btn" on:click=move |_| save()>"Save"</button>
+                <button class="ds-btn" on:click=move |_| save()>{i18n::t("common.save")}</button>
                 {move || msg.get().map(|m| {
+                    // i18n-ignore
                     let class = if m.starts_with('✓') { "sa-ok" } else { "sa-err" };
                     view! { <span class=class>{m}</span> }
                 })}
@@ -268,16 +296,16 @@ pub fn Welcome() -> impl IntoView {
         <div class="ds-page welcome">
             <style>{CSS}{PAGE_CSS}</style>
             <header class="ds-cover" style="margin-top: 18px">
-                <div class="ds-kicker">"Storm Codex · this PC"</div>
-                <h1 class="ds-title" style="cursor: default; font-size: clamp(44px, 7vw, 88px)">"Welcome"</h1>
-                <div class="ds-subtitle" style="cursor: default">"Your replays are imported from this PC. You can browse the app while it runs."</div>
+                <div class="ds-kicker">{i18n::t("welcome.kicker")}</div>
+                <h1 class="ds-title" style="cursor: default; font-size: clamp(44px, 7vw, 88px)">{i18n::t("welcome.title")}</h1>
+                <div class="ds-subtitle" style="cursor: default">{i18n::t("welcome.subtitle")}</div>
             </header>
             <section class="ds-sec" style="margin-top: 34px">
                 <Show when=move || !ctx.known.get()>
-                    <div class="sa-none" role="status"><crate::loading::ActivityText label=storm_web_core::i18n::t("loading.starting") /></div>
+                    <div class="sa-none" role="status"><crate::loading::ActivityText label=i18n::t("loading.starting") /></div>
                 </Show>
                 <Show when=move || ctx.known.get() && !present.get()>
-                    <div class="sa-none">"The import screen is only available in the Storm Codex desktop app."</div>
+                    <div class="sa-none">{i18n::t("welcome.desktop_only")}</div>
                 </Show>
                 <Show when=move || present.get()>
                     <FirstReplay lookup=lookup />
@@ -286,15 +314,15 @@ pub fn Welcome() -> impl IntoView {
                 </Show>
                 <Show when=move || needs_folder.get()>
                     <div class="ds-panel" style="margin-top: 14px">
-                        <div class="ds-label">"Add a replay folder"</div>
-                        <p class="sa-none" style="margin: 0 0 10px">"Usually Documents\\Heroes of the Storm\\Accounts\\…\\Replays\\Multiplayer. Any folder above it works too."</p>
+                        <div class="ds-label">{i18n::t("welcome.add_folder_title")}</div>
+                        <p class="sa-none" style="margin: 0 0 10px">{i18n::t("welcome.add_folder_hint")}</p>
                         <FolderEditor />
                     </div>
                 </Show>
             </section>
             <div class="sa-row" style="margin-top: 22px">
-                <Link to="/" class="pill on">"Continue to the app ›"</Link>
-                <Link to="/admin" class="pill">"Settings"</Link>
+                <Link to="/" class="pill on">{i18n::t("welcome.continue")}</Link>
+                <Link to="/admin" class="pill">{i18n::t("welcome.settings")}</Link>
             </div>
         </div>
     }

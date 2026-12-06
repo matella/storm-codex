@@ -4,6 +4,7 @@
 use leptos::prelude::*;
 use storm_web_core::{
     dashboard::kda,
+    i18n,
     maps::{display_option_label, resolve_option_key},
     net,
     session::{award_label, fmt_dur, mode_badge, MatchPlayer, MatchSummary},
@@ -25,11 +26,16 @@ pub fn Pips(games: Vec<bool>) -> impl IntoView {
 #[component]
 pub fn ModeTag(mode: Option<i64>, #[prop(optional)] short: bool) -> impl IntoView {
     let (code, cls) = mode_badge(mode);
+    // i18n-ignore
     let fam = if cls == "b-sl" {
+        // i18n-ignore
         "sl"
+    // i18n-ignore
     } else if code == "ARAM" {
+        // i18n-ignore
         "aram"
     } else {
+        // i18n-ignore
         "qm"
     };
     let long = storm_web_core::card::mode_name(mode);
@@ -41,7 +47,7 @@ pub fn ModeTag(mode: Option<i64>, #[prop(optional)] short: bool) -> impl IntoVie
 pub fn AwardTag(raw: Option<String>) -> impl IntoView {
     award_label(raw.as_deref()).map(|aw| {
         if aw.mvp {
-            view! { <span class="ds-tag mvp">"👑 MVP"</span> }.into_any()
+            view! { <span class="ds-tag mvp">{i18n::t("award.mvp_badge")}</span> }.into_any()
         } else {
             view! { <span class="ds-tag award" title=aw.label.clone()>{format!("{} {}", aw.icon, aw.label)}</span> }.into_any()
         }
@@ -79,11 +85,11 @@ pub fn GameCard(m: MatchSummary, me: MatchPlayer, won: bool) -> impl IntoView {
                     <em>{move || format!("{} · {}", hero_sub.as_deref().map_or_else(|| "?".into(), |h| dim.with(|d| d.label(h))), dur)}</em>
                     <Kda p=me />
                 </div>
-                <span class="ds-res">{if won { "WIN" } else { "LOSS" }}</span>
+                <span class="ds-res">{if won { i18n::t("result.win") } else { i18n::t("result.loss") }}</span>
             </div>
             {match aw {
-                Some(a) => view! { <div class="ds-gcard-aw">{if a.mvp { "👑 MVP".to_string() } else { format!("◆ {}", a.label) }}</div> }.into_any(),
-                None => view! { <div class="ds-gcard-aw none">"no award"</div> }.into_any(),
+                Some(a) => view! { <div class="ds-gcard-aw">{if a.mvp { i18n::t("award.mvp_badge") } else { format!("◆ {}", a.label) }}</div> }.into_any(),
+                None => view! { <div class="ds-gcard-aw none">{i18n::t("match.no_award")}</div> }.into_any(),
             }}
         </Link>
     }
@@ -97,10 +103,10 @@ pub fn SearchSelect(
     options: Signal<Vec<(String, String)>>,
     value: Signal<String>,
     on_change: impl Fn(String) + Copy + Send + Sync + 'static,
-    placeholder: &'static str,
+    #[prop(into)] placeholder: String,
     #[prop(into)] style: String,
     id: &'static str,
-    clear_label: &'static str,
+    #[prop(into)] clear_label: String,
 ) -> impl IntoView {
     let input_ref = NodeRef::<leptos::html::Input>::new();
     let pad = move || {
@@ -121,7 +127,7 @@ pub fn SearchSelect(
                     on_change(options.with_untracked(|o| resolve_option_key(&typed, o)));
                 } />
             <Show when=move || !value.with(String::is_empty)>
-                <button type="button" aria-label=clear_label title=clear_label on:click=move |_| {
+                <button type="button" aria-label=clear_label.clone() title=clear_label.clone() on:click=move |_| {
                     if let Some(input) = input_ref.get() { let _ = input.focus(); }
                     on_change(String::new());
                 } style="position: absolute; right: 4px; cursor: pointer; background: none; border: 0; padding: 4px; color: var(--text-2); font-size: 11px; line-height: 1">"✕"</button>
