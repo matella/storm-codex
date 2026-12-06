@@ -79,9 +79,10 @@ app" below. `pages.yml` deploys the download page: see "Download page (GitHub Pa
   `.cargo/audit.toml`, each with its reason; only crates that are in the lockfile but compiled for
   no target qualify.
 - `web-rs`: the Rust front-end (`web-rs/`, its own workspace). Static checks first, so they fail before
-  the builds: `cargo fmt --all -- --check`; the **i18n lint** (`scripts/prose-scan.py --mode lint`, seven checks:
-  unwrapped prose outside `web-rs/i18n-allowlist.txt`, catalog keys missing from `en.json` or `fr.json`,
-  placeholder parity, plural sibling pairs, hardcoded locale tags, and stale allowlist entries); the **fonts
+  the builds: `cargo fmt --all -- --check`; the **i18n lint** (`scripts/prose-scan.py --mode lint`, ten checks, driven by
+  `web-rs/i18n/manifest.json`: unwrapped prose, catalog keys and placeholders per tier, per-locale plural categories,
+  hardcoded locale tags, stale allowlist entries, manifest and catalog files in sync, with a coverage line per
+  best-effort catalog; the list is in `08-frontend.md` § Internationalisation); the **fonts
   check** (`scripts/vendor-fonts.sh` verifies every woff2 against `fonts/SHA256SUMS` and its pin in
   `fonts/SOURCES` and regenerates `fonts.css`, then the step fails if `git status --porcelain web-rs/app` reports any
   change or new file — `git diff` would miss an untracked file, such as a deleted face the script re-downloads — no

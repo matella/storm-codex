@@ -1,5 +1,54 @@
 # STATUS — read first, update last
 
+## Internationalisation — ten more UI languages (2026-12-03, branch `i18n-more-languages`)
+
+Spec amendment `docs/specs/2026-12-03-i18n-more-languages-design.md` (approved by the operator 2026-12-03);
+plan `docs/plans/2026-12-03-i18n-more-languages.md` ("Timing and order" step 1). Built on `i18n-2-error-codes`
+(PR #124): 126 of the 169 keys are its server error messages.
+
+Shipped: the UI is selectable in **twelve languages** — English, French, German, Spanish (Spain), Spanish
+(Mexico), Italian, Polish, Portuguese (Brazil), Russian, Korean, Chinese Simplified and Traditional (codes `en`,
+`fr`, `de`, `es`, `es-MX`, `it`, `pl`, `pt-BR`, `ru`, `ko`, `zh-Hans`, `zh-Hant`).
+- `manifest.json` describes each locale (`tier`: reference / maintained / best-effort; `plurals`). A Rust test
+  ties `plural()` to it.
+- CLDR integer plurals (pl, ru one/few/many; ko, zh other only). `t_plural` falls back to English's own category,
+  never a bare `matches.few` key.
+- The i18n lint reads the manifest: French must stay complete; the ten best-effort catalogs print coverage
+  instead of failing, but every catalog fails on placeholder, unknown-key, plural-category and endonym errors.
+- The top-bar chip is a native `<select>` of endonyms; on blocked storage it snaps back to the language in use.
+- Chinese and Korean use system CJK faces through `:lang()` stacks in `theme.css` (no vendored CJK font: zero
+  bytes added).
+- **All ten new catalogs are machine-translated (agent) and unreviewed**, at 169/169 coverage for today's keys.
+  Russian, Korean and both Chinese need a native reader first. Most of the UI is still English in every language
+  until plan 4 extracts it (French included).
+
+Measured: app 1,152,562 br (+101 against 1,152,461; cap 1,250,000); sources 263,771 and overlay 218,455 gzip
+(cap 300,000). Catalogs sit in `i18n/`, outside the size gate.
+
+**Checks run**: root fmt, clippy, `cargo test --workspace` 627 passed / 0 failed / 11 ignored; web-rs fmt,
+clippy native and wasm, `cargo test` 290 passed; Python suites 60 + 10 + 8 OK; i18n lint ok with ten
+`169/169` coverage lines; baseline check and fonts check ok. Browser-checked on a static release build: the
+select lists twelve endonyms in order; picking stores the code and reloads; `?lang=` selects and is cleared on
+pick; blocked storage resets the select; each locale loads its catalog with no fallback notice, translates the
+nav and sets `<html lang>` to its BCP 47 tag; Russian loads the vendored Cyrillic faces; zh-CN, zh-TW and ko-KR
+render through their system stacks with no missing glyphs; phone width (375 px) has no horizontal scroll.
+**Not run, and why**: error messages against a running server (no Postgres locally) — the native test
+`every_catalog_renders_admin_required` stands in; Windows installer acceptance (no shell change).
+
+**Found, not fixed (pre-existing)**: the top bar overflows a 1,024 px window in French (1,079 px), German
+(1,033) and Polish (1,053); English fits. Polish `nav.patches` ("Informacje o aktualizacjach") is the longest
+label. The nav needs to wrap or shorten before most of the UI is translated.
+
+**Open for the operator**: native review of the ten catalogs (the terms flagged in `08-frontend.md`); the
+reviewer's wording notes for zh, ko, ru, it, pl and es-MX are in the PR description.
+
+**Next step**: i18n plan 3 — game vocabulary for every shipped locale (spec D-L7: box ingests all twelve;
+standalone syncs `enus` plus the active locale).
+
+**Carried to plan 4**: the i18n lint does not know `t_plural` yet (`LOOKUP_FNS` in `scripts/prose-scan.py`): the first
+caller would be flagged as an unwrapped string `'<base>'` and its base not checked against `en.json`; teach the lint
+`t_plural` (require `base.one` and `base.other` in English) with that first caller.
+
 ## Internationalisation — server error codes (2026-12-03, branch `i18n-2-error-codes`)
 
 Plan 2 of 5, `docs/plans/2026-12-03-i18n-2-error-codes.md`. The server now sends only codes

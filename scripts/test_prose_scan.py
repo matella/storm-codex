@@ -138,6 +138,11 @@ class InventoryTest(unittest.TestCase):
 class LintTest(unittest.TestCase):
     """lint() returns (exit_code, messages); each test builds a throwaway tree."""
 
+    EN_FR = [
+        {"code": "en", "tier": "reference", "plurals": ["one", "other"]},
+        {"code": "fr", "tier": "maintained", "plurals": ["one", "other"]},
+    ]
+
     def run_lint(self, files: dict[str, str], en: dict, fr: dict, allow: list[str] | None = None,
                  permanent: list[str] | None = None):
         with tempfile.TemporaryDirectory() as tmp:
@@ -147,11 +152,30 @@ class LintTest(unittest.TestCase):
                 (root / name).write_text(source)
             (root / "en.json").write_text(json.dumps(en))
             (root / "fr.json").write_text(json.dumps(fr))
+            (root / "manifest.json").write_text(json.dumps(self.EN_FR))
             lines = ["# comment line", ""]
             lines += [f"{root.as_posix()}/{a}  # area" for a in (allow or [])]
             lines += [f"{root.as_posix()}/{a}  @permanent  # data" for a in (permanent or [])]
             (root / "allow.txt").write_text("\n".join(lines))
-            return prose_scan.lint([root], root / "en.json", root / "fr.json", root / "allow.txt")
+            return prose_scan.lint([root], root / "manifest.json", root / "allow.txt")
+
+    def run_catalogs(self, manifest, catalogs: dict, extra_files: dict | None = None):
+        """Lint a folder holding manifest.json and one JSON file per entry of `catalogs`. The scanned
+        source is a single clean `a.rs`. Returns (code, messages, coverage lines)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            (root / "src" / "a.rs").write_text("// clean")
+            cat = root / "i18n"
+            cat.mkdir()
+            (cat / "manifest.json").write_text(json.dumps(manifest))
+            for name, body in catalogs.items():
+                (cat / f"{name}.json").write_text(json.dumps(body))
+            for name, text in (extra_files or {}).items():
+                (cat / name).write_text(text)
+            (root / "allow.txt").write_text("")
+            code, messages = prose_scan.lint([root / "src"], cat / "manifest.json", root / "allow.txt")
+            return code, messages, prose_scan.coverage_lines(cat / "manifest.json")
 
     UNWRAPPED = 'view! { <p>"Hello world"</p> }'
 
@@ -286,10 +310,9 @@ class LintTest(unittest.TestCase):
             root = Path(tmp)
             (root / "en.json").write_text("{}")
             (root / "fr.json").write_text("{}")
+            (root / "manifest.json").write_text(json.dumps(self.EN_FR))
             (root / "allow.txt").write_text("")
-            code, messages = prose_scan.lint(
-                [root / "nope"], root / "en.json", root / "fr.json", root / "allow.txt"
-            )
+            code, messages = prose_scan.lint([root / "nope"], root / "manifest.json", root / "allow.txt")
         self.assertEqual(code, 1)
         self.assertTrue(any("not a directory" in m for m in messages))
         self.assertTrue(any("no .rs files" in m for m in messages))
@@ -300,13 +323,165 @@ class LintTest(unittest.TestCase):
             (root / "a.rs").write_text(self.UNWRAPPED)
             (root / "en.json").write_text("{}")
             (root / "fr.json").write_text("{}")
+            (root / "manifest.json").write_text(json.dumps(self.EN_FR))
             (root / "allow.txt").write_text("")
             out = io.StringIO()
-            argv = ["--mode", "lint", str(root), "--catalog", str(root / "en.json"),
-                    "--translation", str(root / "fr.json"), "--allowlist", str(root / "allow.txt")]
+            argv = ["--mode", "lint", str(root), "--manifest", str(root / "manifest.json"),
+                    "--allowlist", str(root / "allow.txt")]
             with contextlib.redirect_stdout(out):
                 self.assertEqual(prose_scan.main(argv), 1)
         self.assertIn("1 problem(s)", out.getvalue())
+
+
+    # --- tiers and per-locale plurals, driven by the manifest ---
+
+    @staticmethod
+    def rows(*extra):
+        base = [{"code": "en", "tier": "reference", "plurals": ["one", "other"]}]
+        return base + [{"code": c, "tier": t, "plurals": p} for c, t, p in extra]
+
+    BE = "best-effort"
+    OO = ["one", "other"]
+    OFM = ["one", "few", "many"]
+
+    def test_best_effort_missing_key_reports_coverage_not_failure(self):
+        m = self.rows(("de", self.BE, self.OO))
+        code, messages, cov = self.run_catalogs(m, {"en": {"a": "x", "b": "y"}, "de": {"a": "x"}})
+        self.assertEqual((code, messages), (0, []))
+        self.assertEqual(cov, ["coverage de: 1/2 (50%)"])
+
+    def test_empty_value_is_present_but_not_covered(self):
+        m = self.rows(("de", self.BE, self.OO))
+        code, messages, cov = self.run_catalogs(m, {"en": {"a": "x {n}", "b": "y"}, "de": {"a": "", "b": "z"}})
+        self.assertEqual((code, messages), (0, []))
+        self.assertEqual(cov, ["coverage de: 1/2 (50%)"])
+
+    def test_coverage_main_prints_lines_in_manifest_order_after_messages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.rs").write_text("// clean")
+            m = self.rows(("de", self.BE, self.OO), ("ko", self.BE, ["other"]))
+            (root / "manifest.json").write_text(json.dumps(m))
+            (root / "en.json").write_text(json.dumps({"a": "x"}))
+            (root / "de.json").write_text(json.dumps({"a": "x", "bad": "q"}))
+            (root / "ko.json").write_text(json.dumps({}))
+            (root / "allow.txt").write_text("")
+            out = io.StringIO()
+            argv = ["--mode", "lint", str(root), "--manifest", str(root / "manifest.json"),
+                    "--allowlist", str(root / "allow.txt")]
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(prose_scan.main(argv), 1)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[1:3], ["coverage de: 1/1 (100%)", "coverage ko: 0/1 (0%)"], lines)
+        self.assertIn("'bad'", lines[0])
+
+    def test_maintained_missing_key_fails(self):
+        m = self.rows(("fr", "maintained", self.OO))
+        code, messages, _ = self.run_catalogs(m, {"en": {"a": "x", "b": "y"}, "fr": {"a": "x"}})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1, messages)
+        self.assertIn("'b'", messages[0])
+
+    def test_maintained_empty_value_counts_as_present(self):
+        m = self.rows(("fr", "maintained", self.OO))
+        code, messages, _ = self.run_catalogs(m, {"en": {"a": "x"}, "fr": {"a": ""}})
+        self.assertEqual((code, messages), (0, []))
+
+    def test_best_effort_placeholder_mismatch_fails(self):
+        m = self.rows(("de", self.BE, self.OO))
+        code, messages, _ = self.run_catalogs(m, {"en": {"a": "{n} x"}, "de": {"a": "x"}})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1, messages)
+        self.assertIn("de.json", messages[0])
+        self.assertIn("'a'", messages[0])
+
+    def test_plural_form_compared_to_english_other(self):
+        en = {"x.one": "one match", "x.other": "{count} matches"}
+        m = self.rows(("pl", self.BE, self.OFM))
+        good = {"x.one": "{count} jeden", "x.few": "{count} few", "x.many": "{count} many"}
+        code, messages, _ = self.run_catalogs(m, {"en": en, "pl": good})
+        self.assertEqual((code, messages), (0, []))
+        bad = dict(good, **{"x.few": "few"})
+        code, messages, _ = self.run_catalogs(m, {"en": en, "pl": bad})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1, messages)
+        self.assertIn("'x.few'", messages[0])
+
+    def test_polish_forms_cover_both_english_plural_keys(self):
+        en = {"x.one": "{count} match", "x.other": "{count} matches", "y": "z"}
+        m = self.rows(("pl", self.BE, self.OFM))
+        pl = {"x.one": "{count} a", "x.few": "{count} b", "x.many": "{count} c", "y": "z"}
+        code, messages, cov = self.run_catalogs(m, {"en": en, "pl": pl})
+        self.assertEqual((code, messages), (0, []))
+        self.assertEqual(cov, ["coverage pl: 3/3 (100%)"])
+
+    def test_polish_plural_needs_its_three_forms(self):
+        en = {"x.one": "{count} match", "x.other": "{count} matches"}
+        m = self.rows(("pl", self.BE, self.OFM))
+        code, messages, _ = self.run_catalogs(m, {"en": en, "pl": {"x.one": "{count} a", "x.few": "{count} b"}})
+        self.assertEqual(code, 1)
+        self.assertTrue(any("'x.many'" in msg for msg in messages), messages)
+        full = {"x.one": "{count} a", "x.few": "{count} b", "x.many": "{count} c", "x.other": "{count} d"}
+        code, messages, _ = self.run_catalogs(m, {"en": en, "pl": full})
+        self.assertEqual(code, 1)
+        self.assertTrue(any("'x.other'" in msg and "plurals" in msg for msg in messages), messages)
+
+    def test_korean_plural_base_needs_only_other(self):
+        en = {"x.one": "{count} match", "x.other": "{count} matches"}
+        m = self.rows(("ko", self.BE, ["other"]))
+        code, messages, cov = self.run_catalogs(m, {"en": en, "ko": {"x.other": "{count}"}})
+        self.assertEqual((code, messages), (0, []))
+        self.assertEqual(cov, ["coverage ko: 2/2 (100%)"])
+        code, messages, _ = self.run_catalogs(m, {"en": en, "ko": {"x.other": "{count}", "x.one": "{count}"}})
+        self.assertEqual(code, 1)
+        self.assertTrue(any("'x.one'" in msg for msg in messages), messages)
+
+    def test_unknown_key_fails(self):
+        m = self.rows(("de", self.BE, self.OO))
+        code, messages, _ = self.run_catalogs(m, {"en": {"a": "x"}, "de": {"a": "x", "y.z": "q"}})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1, messages)
+        self.assertIn("'y.z'", messages[0])
+
+    def test_translated_endonym_fails(self):
+        m = self.rows(("fr", "maintained", self.OO))
+        en = {"lang.en": "English", "lang.switch": "Switch language"}
+        fr = {"lang.en": "Anglais", "lang.switch": "Changer de langue"}
+        code, messages, _ = self.run_catalogs(m, {"en": en, "fr": fr})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1, messages)
+        self.assertIn("'lang.en'", messages[0])
+
+    def test_catalog_without_manifest_row_fails(self):
+        m = self.rows()
+        code, messages, _ = self.run_catalogs(m, {"en": {}, "de": {}})
+        self.assertEqual(code, 1)
+        self.assertTrue(any("de.json" in msg and "manifest" in msg for msg in messages), messages)
+
+    def test_manifest_row_without_catalog_fails(self):
+        m = self.rows(("de", self.BE, self.OO))
+        code, messages, _ = self.run_catalogs(m, {"en": {}})
+        self.assertEqual(code, 1)
+        self.assertTrue(any("de.json" in msg and "missing" in msg for msg in messages), messages)
+
+    def test_qps_json_is_ignored(self):
+        m = self.rows()
+        code, messages, _ = self.run_catalogs(m, {"en": {"a": "x"}}, extra_files={"qps.json": "{}"})
+        self.assertEqual((code, messages), (0, []))
+
+    def test_manifest_needs_exactly_one_reference_and_a_known_tier(self):
+        two = self.rows() + [{"code": "fr", "tier": "reference", "plurals": self.OO}]
+        code, messages, _ = self.run_catalogs(two, {"en": {}, "fr": {}})
+        self.assertEqual(code, 1)
+        self.assertTrue(any("exactly one" in msg for msg in messages), messages)
+        none = [{"code": "fr", "tier": "maintained", "plurals": self.OO}]
+        code, messages, _ = self.run_catalogs(none, {"fr": {}})
+        self.assertEqual(code, 1)
+        self.assertTrue(any("exactly one" in msg for msg in messages), messages)
+        odd = self.rows(("de", "beta", self.OO))
+        code, messages, _ = self.run_catalogs(odd, {"en": {}, "de": {}})
+        self.assertEqual(code, 1)
+        self.assertTrue(any("'beta'" in msg for msg in messages), messages)
 
 
 if __name__ == "__main__":
