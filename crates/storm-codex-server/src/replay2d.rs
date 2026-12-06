@@ -6,7 +6,7 @@
 
 use crate::api_error::{self, Code};
 use crate::raw::{
-    archive_not_found, decode_failed, decode_panicked, enforce_lru, filetime_now, json_response,
+    archive_not_found, decode_failed, decode_panicked, enforce_lru, json_response, touch_mtime_bg,
 };
 use crate::AppState;
 use axum::{
@@ -31,15 +31,24 @@ type PlayerMetaRow = (
 
 pub async fn get_replay2d(State(s): State<AppState>, Path(id): Path<i64>) -> Response {
     // archived file of an upload that produced this match (same query as raw.rs)
-    let archived: Option<String> = sqlx::query_scalar(
+    let archived: Option<String> = match sqlx::query_scalar(
         "SELECT archived_path FROM uploads WHERE match_id = $1 AND status = 'parsed'
          AND archived_path IS NOT NULL LIMIT 1",
     )
     .bind(id)
     .fetch_optional(&s.db)
     .await
-    .ok()
-    .flatten();
+    {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::error!("replay2d: db lookup failed: {e}");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                api_error::body(code!("db")),
+            )
+                .into_response();
+        }
+    };
     let Some(file) = archived.map(|a| s.cfg.archived_file(&a)) else {
         return archive_not_found();
     };
@@ -61,44 +70,57 @@ pub async fn get_replay2d(State(s): State<AppState>, Path(id): Path<i64>) -> Res
     };
     let entry = match cached {
         Some(e) => {
-            let _ = filetime_now(&cache);
+            touch_mtime_bg(cache.clone());
             e
         }
         None => {
-            // miss: decoding on the fly (CPU) off the runtime thread — a single decoding for the
-            // geometry AND the playerId→toon mapping (the Replay is consumed in the closure).
-            let decoded =
-                tokio::task::spawn_blocking(move || -> Result<_, storm_replay_viewer::Error> {
-                    let r = Replay::open(file)?;
-                    let model = build_model(&r)?;
-                    let toons = player_toons(&r)?;
-                    Ok((model, toons))
-                })
+            // Throttle concurrent cold decodes via parse_sem; re-check cache once acquired.
+            let Ok(_permit) = s.parse_sem.acquire().await else {
+                return decode_panicked();
+            };
+            let recheck = tokio::fs::read(&cache).await.ok().and_then(Entry::parse);
+            if let Some(e) = recheck {
+                touch_mtime_bg(cache.clone());
+                e
+            } else {
+                // miss: decoding on the fly (CPU) off the runtime thread — a single decoding for the
+                // geometry AND the playerId→toon mapping (the Replay is consumed in the closure).
+                let decoded = tokio::task::spawn_blocking(
+                    move || -> Result<_, storm_replay_viewer::Error> {
+                        let r = Replay::open(file)?;
+                        let model = build_model(&r)?;
+                        let toons = player_toons(&r)?;
+                        Ok((model, toons))
+                    },
+                )
                 .await;
-            let (model, toons) = match decoded {
-                Ok(Ok(v)) => v,
-                Ok(Err(e)) => return decode_failed(&e.to_string()),
-                Err(_) => return decode_panicked(),
-            };
-            // An unserialisable model is an error, never a cached `null`.
-            let e = match Entry::new(&model, toons) {
-                Ok(e) => e,
-                Err(e) => return serialize_failed(code!("model_serialize_failed"), &e.to_string()),
-            };
-            // The cache is best-effort: a failed write only costs a decode on the next request.
-            match e.to_bytes() {
-                Ok(bytes) => {
-                    if let Err(err) = write_atomic(&cache, &bytes).await {
-                        tracing::warn!(
-                            "2D replay cache: could not write {}: {err}",
-                            cache.display()
-                        );
+                let (model, toons) = match decoded {
+                    Ok(Ok(v)) => v,
+                    Ok(Err(e)) => return decode_failed(&e.to_string()),
+                    Err(_) => return decode_panicked(),
+                };
+                // An unserialisable model is an error, never a cached `null`.
+                let e = match Entry::new(&model, toons) {
+                    Ok(e) => e,
+                    Err(e) => {
+                        return serialize_failed(code!("model_serialize_failed"), &e.to_string())
                     }
+                };
+                // The cache is best-effort: a failed write only costs a decode on the next request.
+                match e.to_bytes() {
+                    Ok(bytes) => {
+                        if let Err(err) = write_atomic(&cache, &bytes).await {
+                            tracing::warn!(
+                                "2D replay cache: could not write {}: {err}",
+                                cache.display()
+                            );
+                        }
+                    }
+                    Err(err) => tracing::warn!("2D replay cache: entry not serialisable: {err}"),
                 }
-                Err(err) => tracing::warn!("2D replay cache: entry not serialisable: {err}"),
+                enforce_lru(&s.cfg.raw_cache_dir, s.cfg.raw_cache_max_bytes).await;
+                e
             }
-            enforce_lru(&s.cfg.raw_cache_dir, s.cfg.raw_cache_max_bytes).await;
-            e
         }
     };
 

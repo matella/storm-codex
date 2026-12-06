@@ -54,6 +54,15 @@ impl Value {
         }
     }
 
+    /// Borrowed UTF-8 string (zero allocation for interned `Str` or valid UTF-8 `Blob`).
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Value::Str(s) => Some(s.as_ref()),
+            Value::Blob(b) => std::str::from_utf8(b).ok(),
+            _ => None,
+        }
+    }
+
     /// Text blobs (names, titles…): HotS replays are in UTF-8.
     pub fn as_str_lossy(&self) -> Option<String> {
         match self {

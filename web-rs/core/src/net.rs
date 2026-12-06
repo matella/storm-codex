@@ -120,15 +120,25 @@ pub async fn send_json<B: serde::Serialize, T: serde::de::DeserializeOwned>(
     r.json::<T>().await.map_err(|e| e.to_string())
 }
 
+/// RAII guard for [`observe_width`]: disconnects the `ResizeObserver` when dropped.
+pub struct WidthObserver {
+    observer: web_sys::ResizeObserver,
+    _cb: wasm_bindgen::closure::Closure<dyn FnMut()>,
+}
+
+impl Drop for WidthObserver {
+    fn drop(&mut self) {
+        self.observer.disconnect();
+    }
+}
+
 /// Calls `on_width` with the element's width now and every time it changes (`ResizeObserver`), when it is > 0.
-pub fn observe_width(id: &str, on_width: impl Fn(f64) + 'static) {
+/// Dropping the returned [`WidthObserver`] disconnects the observer and frees its JS callback.
+pub fn observe_width(id: &str, on_width: impl Fn(f64) + 'static) -> Option<WidthObserver> {
     use wasm_bindgen::{closure::Closure, JsCast};
-    let Some(el) = web_sys::window()
+    let el = web_sys::window()
         .and_then(|w| w.document())
-        .and_then(|d| d.get_element_by_id(id))
-    else {
-        return;
-    };
+        .and_then(|d| d.get_element_by_id(id))?;
     let measure = {
         let el = el.clone();
         move || {
@@ -140,11 +150,12 @@ pub fn observe_width(id: &str, on_width: impl Fn(f64) + 'static) {
     };
     measure();
     let cb = Closure::<dyn FnMut()>::new(measure);
-    if let Ok(ro) = web_sys::ResizeObserver::new(cb.as_ref().unchecked_ref()) {
-        ro.observe(&el);
-        std::mem::forget(ro);
-    }
-    cb.forget();
+    let ro = web_sys::ResizeObserver::new(cb.as_ref().unchecked_ref()).ok()?;
+    ro.observe(&el);
+    Some(WidthObserver {
+        observer: ro,
+        _cb: cb,
+    })
 }
 
 /// `fmtTime`: `dd/mm, hh:mm` (en-GB; the comma is part of the output) in the viewer's local time, in the active locale.
@@ -241,34 +252,53 @@ pub fn scoped_live_events(on: impl Fn(&str) + 'static) -> impl FnOnce() + Send +
 }
 
 async fn follow_live(on: impl Fn(&LiveEvent), mut notify_open: bool) {
+    use gloo_net::websocket::State;
     let loc = web_sys::window().map(|w| w.location());
     let host = loc.as_ref().and_then(|l| l.host().ok()).unwrap_or_default();
     let wss = loc
         .and_then(|l| l.protocol().ok())
         .is_some_and(|p| p == "https:");
     let url = format!("{}://{host}/ws", if wss { "wss" } else { "ws" });
+    let mut backoff_ms: u32 = 2_000;
     loop {
+        let mut opened = false;
         if let Ok(mut ws) = WebSocket::open(&url) {
-            if notify_open {
+            // Wait until the handshake completes or fails so unreachable servers do not trigger
+            // synthetic `"open"` refetch storms every 2 seconds.
+            while matches!(ws.state(), State::Connecting) {
+                TimeoutFuture::new(25).await;
+            }
+            if matches!(ws.state(), State::Open) {
+                opened = true;
+                backoff_ms = 2_000;
+                if notify_open {
+                    on(&LiveEvent {
+                        kind: "open".into(),
+                        ..LiveEvent::default()
+                    });
+                }
+                notify_open = true;
+                while let Some(m) = ws.next().await {
+                    match m {
+                        Ok(Message::Text(t)) => {
+                            if let Ok(e) = serde_json::from_str::<LiveEvent>(&t) {
+                                on(&e);
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(_) => break,
+                    }
+                }
                 on(&LiveEvent {
-                    kind: "open".into(),
+                    kind: "close".into(),
                     ..LiveEvent::default()
                 });
             }
-            notify_open = true;
-            while let Some(m) = ws.next().await {
-                match m {
-                    Ok(Message::Text(t)) => {
-                        if let Ok(e) = serde_json::from_str::<LiveEvent>(&t) {
-                            on(&e);
-                        }
-                    }
-                    Ok(_) => {}
-                    Err(_) => break,
-                }
-            }
         }
-        TimeoutFuture::new(2_000).await;
+        TimeoutFuture::new(backoff_ms).await;
+        if !opened {
+            backoff_ms = (backoff_ms.saturating_mul(2)).min(30_000);
+        }
     }
 }
 

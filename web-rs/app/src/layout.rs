@@ -73,7 +73,7 @@ fn start_view_transition_fn() -> Option<js_sys::Function> {
 /// proceeds unchanged. Same-origin links outside the app's routes are always handed to the browser (see below).
 fn view_transition_click(
     ev: web_sys::MouseEvent,
-    navigate: impl Fn(&str, leptos_router::NavigateOptions),
+    navigate: impl Fn(&str, leptos_router::NavigateOptions) + 'static,
 ) {
     if ev.default_prevented()
         || ev.button() != 0
@@ -124,17 +124,16 @@ fn view_transition_click(
     // the anchor, which is why it is carried over with the search string.
     let path = format!("{}{}{}", app_path(&a.pathname()), a.search(), a.hash());
     ev.prevent_default();
-    let cb = wasm_bindgen::closure::Closure::wrap(Box::new(move || {
+    let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
         navigate(&path, Default::default());
-    }) as Box<dyn FnMut()>);
+    });
     let this = web_sys::window()
         .and_then(|w| w.document())
         .map(wasm_bindgen::JsValue::from);
     let _ = start.call1(
         this.as_ref().unwrap_or(&wasm_bindgen::JsValue::UNDEFINED),
-        cb.as_ref().unchecked_ref(),
+        cb.unchecked_ref(),
     );
-    cb.forget();
 }
 
 fn nexus_view(path: &str) -> &'static str {
@@ -227,6 +226,9 @@ pub fn Layout() -> impl IntoView {
             // after a reconnection, what was missed in between is read again
             apply(reopen_effects(opened.get_untracked()));
             opened.set(true);
+            online.set(true);
+        } else if ev.kind == "close" {
+            online.set(false);
         } else {
             apply(effects(&ev.kind, ev.map.as_deref(), ev.name.as_deref()));
         }

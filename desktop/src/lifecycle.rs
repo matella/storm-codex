@@ -119,6 +119,7 @@ impl<S: Stoppable> Lifecycle<S> {
     }
 
     /// Windows announced (`true`) or cancelled (`false`) the end of the session.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn set_session_ending(&self, ending: bool) {
         self.lock().session_ending = ending;
     }

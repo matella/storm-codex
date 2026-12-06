@@ -103,11 +103,7 @@ pub enum LobbyError {
     Unrecognized(String),
 }
 
-/// Hashes of the `.s2ma` files (maps) referenced by the blob, in order of appearance,
-/// deduplicated. The blob never names the map: these hashes are the only lead, and their
-/// mapping to a name lives in [`maps`] (derived from the archive).
-#[must_use]
-pub fn map_hashes(bytes: &[u8]) -> Vec<String> {
+fn map_hashes_str(text: &str) -> Vec<String> {
     static RE: OnceLock<Regex> = OnceLock::new();
     // Same pattern as `parse()`: the literal is checked by the tests, so a failure to
     // compile the regex is impossible in normal use — but no bare `unwrap()`.
@@ -115,17 +111,26 @@ pub fn map_hashes(bytes: &[u8]) -> Vec<String> {
         Ok(r) => r,
         Err(e) => unreachable!("invalid .s2ma regex: {e}"),
     });
-    let text = String::from_utf8_lossy(bytes);
+    let mut seen: HashSet<&str> = HashSet::new();
     let mut out: Vec<String> = Vec::new();
-    for c in re.captures_iter(&text) {
+    for c in re.captures_iter(text) {
         if let Some(h) = c.get(1) {
-            let h = h.as_str().to_string();
-            if !out.contains(&h) {
-                out.push(h);
+            let s = h.as_str();
+            if seen.insert(s) {
+                out.push(s.to_string());
             }
         }
     }
     out
+}
+
+/// Hashes of the `.s2ma` files (maps) referenced by the blob, in order of appearance,
+/// deduplicated. The blob never names the map: these hashes are the only lead, and their
+/// mapping to a name lives in [`maps`] (derived from the archive).
+#[must_use]
+pub fn map_hashes(bytes: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(bytes);
+    map_hashes_str(&text)
 }
 
 /// Decodes a `replay.server.battlelobby` blob.
@@ -152,22 +157,24 @@ pub fn parse(bytes: &[u8]) -> Result<Lobby, LobbyError> {
             continue;
         };
         let name = &full[..hash];
-        // Keep only the digits of the discriminator: the regex allows a final `z`/`Ø` suffix
-        // that belongs to the surrounding binary noise, not to the BattleTag (see brief task 3,
-        // resolution 1). The reference parser compares to an integer (`js_parse_int`).
-        //
-        // This truncation to ASCII digits is deliberate and aligned with `js_parse_int`
-        // (`crates/storm-stats/src/process/js.rs`): both parsers must produce exactly the
-        // same `name#discriminator` key so that a lobby decoded live and an archive decoded after
-        // the fact meet on the same identity. A disagreement on this point would break the
-        // replay ↔ lobby link documented in the companion spec, silently.
-        let discriminant: String = full[hash + 1..]
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect();
-        if discriminant.is_empty() || name.is_empty() {
+        // Keep only the digits of the discriminator and strip leading zeros so the result matches
+        // `js_parse_int` in `storm-stats` (which stores `tag` as an integer, e.g. "0123" -> "123").
+        // Both parsers must produce the same `name#discriminator` key so a live lobby and an
+        // archived match join on the same identity.
+        let raw_digits = full.as_bytes()[hash + 1..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        let raw_disc = &full[hash + 1..hash + 1 + raw_digits];
+        if raw_disc.is_empty() || name.is_empty() {
             continue;
         }
+        let trimmed = raw_disc.trim_start_matches('0');
+        let discriminant = if trimmed.is_empty() {
+            "0".to_string()
+        } else {
+            trimmed.to_string()
+        };
 
         let battletag = format!("{name}#{discriminant}");
         if !seen.insert(battletag) {
@@ -196,13 +203,30 @@ pub fn parse(bytes: &[u8]) -> Result<Lobby, LobbyError> {
     }
 
     // The blob never names the map: it is deduced from the `.s2ma` hashes it references, via the
-    // table derived from the archive (see `maps`). `None` if no known hash.
-    let map = map_hashes(bytes).iter().find_map(|h| {
+    // sorted table derived from the archive (see `maps`). `None` if no known hash.
+    let map = map_hashes_str(&text).iter().find_map(|h| {
         maps::MAP_BY_HASH
-            .iter()
-            .find(|(hash, _)| hash == h)
-            .map(|(_, nom)| (*nom).to_string())
+            .binary_search_by_key(&h.as_str(), |(hash, _)| *hash)
+            .ok()
+            .map(|idx| maps::MAP_BY_HASH[idx].1.to_string())
     });
 
     Ok(Lobby { players, map })
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn leading_zero_discriminant_matches_storm_stats() {
+        let lobby = parse(b"prefix Player#0123 suffix Zero#0000 end").ok();
+        let lobby = match lobby {
+            Some(l) => l,
+            None => panic!("expected parsed lobby"),
+        };
+        assert_eq!(lobby.players.len(), 2);
+        assert_eq!(lobby.players[0].battletag(), "Player#123");
+        assert_eq!(lobby.players[1].battletag(), "Zero#0");
+    }
 }

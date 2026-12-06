@@ -82,9 +82,12 @@ pub struct Http {
 
 impl Http {
     pub fn new(base: &str) -> Http {
+        let config = ureq::Agent::config_builder()
+            .timeout_global(Some(std::time::Duration::from_secs(300)))
+            .build();
         Http {
             base: format!("{}/", base.trim_end_matches('/')),
-            agent: ureq::Agent::new_with_defaults(),
+            agent: ureq::Agent::new_with_config(config),
             limits: Limits::DEFAULT,
         }
     }
@@ -529,7 +532,13 @@ fn copy_images(
                 if let Some(parent) = dest.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
                 }
-                std::fs::write(&dest, &bytes).map_err(|e| io_err(&dest, e))?;
+                let tmp = dest.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
+                let write_res =
+                    std::fs::write(&tmp, &bytes).and_then(|()| std::fs::rename(&tmp, &dest));
+                if let Err(e) = write_res {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(io_err(&dest, e));
+                }
                 copied += 1;
             }
             found.insert(path);
@@ -592,17 +601,24 @@ pub(super) async fn write_rows(
     sqlx::query("DELETE FROM dim_heroes")
         .execute(&mut **tx)
         .await?;
-    for h in &rows.heroes {
+    if !rows.heroes.is_empty() {
+        let h_ids: Vec<&str> = rows.heroes.iter().map(|h| h.id.as_str()).collect();
+        let h_roles: Vec<Option<&str>> = rows.heroes.iter().map(|h| h.role.as_deref()).collect();
+        let h_univs: Vec<Option<&str>> =
+            rows.heroes.iter().map(|h| h.universe.as_deref()).collect();
+        let h_data: Vec<&serde_json::Value> = rows.heroes.iter().map(|h| &h.data).collect();
         sqlx::query(
-            "INSERT INTO dim_heroes (id, locale, name, role, universe, data) VALUES ($1,$2,$1,$3,$4,$5)
+            "INSERT INTO dim_heroes (id, locale, name, role, universe, data)
+             SELECT id, $1, id, role, universe, data
+             FROM UNNEST($2::text[], $3::text[], $4::text[], $5::jsonb[]) AS t(id, role, universe, data)
              ON CONFLICT (id, locale) DO UPDATE SET name=EXCLUDED.name, role=EXCLUDED.role,
                 universe=EXCLUDED.universe, data=EXCLUDED.data",
         )
-        .bind(&h.id)
         .bind(ENUS)
-        .bind(&h.role)
-        .bind(&h.universe)
-        .bind(&h.data)
+        .bind(&h_ids)
+        .bind(&h_roles)
+        .bind(&h_univs)
+        .bind(&h_data)
         .execute(&mut **tx)
         .await?;
     }
@@ -621,17 +637,25 @@ pub(super) async fn write_rows(
     sqlx::query("DELETE FROM dim_talents")
         .execute(&mut **tx)
         .await?;
-    for t in &rows.talents {
+    if !rows.talents.is_empty() {
+        let t_hero: Vec<&str> = rows.talents.iter().map(|t| t.hero_id.as_str()).collect();
+        let t_tier: Vec<i32> = rows.talents.iter().map(|t| t.tier).collect();
+        let t_name: Vec<&str> = rows.talents.iter().map(|t| t.name.as_str()).collect();
+        let t_tree: Vec<&str> = rows.talents.iter().map(|t| t.tree_id.as_str()).collect();
+        let t_data: Vec<&serde_json::Value> = rows.talents.iter().map(|t| &t.data).collect();
         sqlx::query(
-            "INSERT INTO dim_talents (locale, hero_id, tier, name, tree_id, data) VALUES ($1,$2,$3,$4,$5,$6)
+            "INSERT INTO dim_talents (locale, hero_id, tier, name, tree_id, data)
+             SELECT $1, hero_id, tier, name, tree_id, data
+             FROM UNNEST($2::text[], $3::int4[], $4::text[], $5::text[], $6::jsonb[])
+               AS t(hero_id, tier, name, tree_id, data)
              ON CONFLICT (locale, hero_id, tier, name) DO NOTHING",
         )
         .bind(ENUS)
-        .bind(&t.hero_id)
-        .bind(t.tier)
-        .bind(&t.name)
-        .bind(&t.tree_id)
-        .bind(&t.data)
+        .bind(&t_hero)
+        .bind(&t_tier)
+        .bind(&t_name)
+        .bind(&t_tree)
+        .bind(&t_data)
         .execute(&mut **tx)
         .await?;
     }
@@ -711,26 +735,73 @@ pub(super) async fn write_rows(
     sqlx::query("DELETE FROM patch_hero_sections")
         .execute(&mut **tx)
         .await?;
-    for s in &rows.sections {
+    if !rows.sections.is_empty() {
+        let s_pid: Vec<&str> = rows
+            .sections
+            .iter()
+            .map(|s| s.patch_internal_id.as_str())
+            .collect();
+        let s_anchor: Vec<&str> = rows.sections.iter().map(|s| s.anchor.as_str()).collect();
+        let s_short: Vec<&str> = rows
+            .sections
+            .iter()
+            .map(|s| s.hero_short_name.as_str())
+            .collect();
+        let s_hname: Vec<&str> = rows.sections.iter().map(|s| s.hero_name.as_str()).collect();
+        let s_hkey: Vec<&str> = rows.sections.iter().map(|s| s.hero_key.as_str()).collect();
+        let s_class: Vec<&str> = rows
+            .sections
+            .iter()
+            .map(|s| s.classification.as_str())
+            .collect();
+        let s_sum: Vec<&str> = rows
+            .sections
+            .iter()
+            .map(|s| s.short_summary.as_str())
+            .collect();
+        let s_content: Vec<&str> = rows.sections.iter().map(|s| s.content.as_str()).collect();
+        let s_pname: Vec<&str> = rows
+            .sections
+            .iter()
+            .map(|s| s.patch_name.as_str())
+            .collect();
+        let s_ptype: Vec<&str> = rows
+            .sections
+            .iter()
+            .map(|s| s.patch_type.as_str())
+            .collect();
+        let s_date: Vec<Option<&str>> = rows
+            .sections
+            .iter()
+            .map(|s| s.live_date.as_deref())
+            .collect();
+        let s_chan: Vec<&str> = rows.sections.iter().map(|s| s.channel.as_str()).collect();
         sqlx::query(
             "INSERT INTO patch_hero_sections
                (patch_internal_id, anchor, hero_short_name, hero_name, hero_key, classification,
                 short_summary, content, patch_name, patch_type, live_date, channel)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::date::timestamptz,$12)
+             SELECT patch_internal_id, anchor, hero_short_name, hero_name, hero_key,
+                    classification, short_summary, content, patch_name, patch_type,
+                    live_date::date::timestamptz, channel
+             FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[],
+                         $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[])
+               AS t(patch_internal_id, anchor, hero_short_name, hero_name, hero_key,
+                    classification, short_summary, content, patch_name, patch_type,
+                    live_date, channel)
              ON CONFLICT (patch_internal_id, anchor) DO NOTHING",
         )
-        .bind(&s.patch_internal_id)
-        .bind(&s.anchor)
-        .bind(&s.hero_short_name)
-        .bind(&s.hero_name)
-        .bind(&s.hero_key)
-        .bind(&s.classification)
-        .bind(&s.short_summary)
-        .bind(&s.content)
-        .bind(&s.patch_name)
-        .bind(&s.patch_type)
-        .bind(&s.live_date)
-        .bind(&s.channel)
+        .bind(&s_pid)
+        .bind(&s_anchor)
+        .bind(&s_short)
+        .bind(&s_hname)
+        .bind(&s_hkey)
+        .bind(&s_class)
+        .bind(&s_sum)
+        .bind(&s_content)
+        .bind(&s_pname)
+        .bind(&s_ptype)
+        .bind(&s_date)
+        .bind(&s_chan)
         .execute(&mut **tx)
         .await?;
     }

@@ -111,6 +111,8 @@ pub(super) fn process_messages_and_bm(
     }
     // playerBSeq: handle → sequences of (gameloop, m_sequence)
     let mut player_bseq: HashMap<String, Vec<Vec<(f64, f64)>>> = HashMap::new();
+    // Count actions by numeric `m_userId` inside the ~100k-event hot loop, then map once.
+    let mut actions_by_uid: HashMap<i64, i64> = HashMap::new();
     // a "JS exception" during the visit is captured here (the closure cannot `?`)
     let mut abort: Option<Abort> = None;
     data.replay
@@ -137,12 +139,8 @@ pub(super) fn process_messages_and_bm(
             // APM: every player `SCmdEvent` after the start of the game counts as an action
             // (moves, attacks, abilities, items). Counted before the `m_abil` filter below.
             if srv_int(&ev, "_gameloop").is_some_and(|l| l as f64 >= loop_game_start) {
-                if let Some(toon) = ev
-                    .field("_userid")
-                    .and_then(|u| srv_int(u, "m_userId"))
-                    .and_then(|u| player_lobby_id.get(&u.to_string()))
-                {
-                    *actions.entry(toon.clone()).or_default() += 1;
+                if let Some(u) = ev.field("_userid").and_then(|u| srv_int(u, "m_userId")) {
+                    *actions_by_uid.entry(u).or_default() += 1;
                 }
             }
             let Some(abil) = ev.field("m_abil") else {
@@ -214,6 +212,11 @@ pub(super) fn process_messages_and_bm(
         .map_err(Abort::from)?;
     if let Some(a) = abort {
         return Err(a);
+    }
+    for (uid, count) in actions_by_uid {
+        if let Some(toon) = player_lobby_id.get(&uid.to_string()) {
+            *actions.entry(toon.clone()).or_default() += count;
+        }
     }
     process_taunt_data(match_, players, &player_bseq)?;
     Ok(())

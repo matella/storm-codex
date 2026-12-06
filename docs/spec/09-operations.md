@@ -225,7 +225,10 @@ Postgres folder resolves all of its imports. The Tauri shell already links the C
 **Lifecycle (`Postgres`, `postgres.rs`).** All tools run from the bundled `bin/` through
 `std::process::Command` (no shell, no console window on Windows, inherited `PG*` variables removed,
 `LC_MESSAGES=C`), each with a wall-clock limit (pg_ctl 90 s, psql/createdb 60 s, dump/restore
-30 min) after which the process is killed and `PgError::Timeout` is returned.
+30 min) after which the process is killed and `PgError::Timeout` is returned. Subprocess stdout
+and stderr capture (`output_limited`) is bounded to **32 MiB** (killing the child on overflow),
+and `pg_restore`'s temporary `import.toc` is written in the private data directory beside
+`pg-password` rather than `%TEMP%`.
 - **Paths the Postgres tools cannot take (`toolpath.rs`, `ToolPaths`).** Postgres for Windows is a
   narrow-char program: its `argv` is converted to the system ANSI code page and it finds `share/`
   through its own module path, so a Windows user named in a script outside that code page
@@ -242,8 +245,10 @@ Postgres folder resolves all of its imports. The Tauri shell already links the C
   or the folder created while they were) a **directory junction** `%ProgramData%\StormCodex-<user
   SID>\<16 hex FNV-1a of the folder>` → the deepest folder whose name does not do, plus the rest
   of the path. That alias folder is created by the app with owner = the user and a **protected
-  DACL** (the user and SYSTEM only), and refused ("not this user's private folder") if it exists
-  with another owner or an inherited DACL, so no other account can plant or redirect a junction; a
+  DACL** (the user and SYSTEM only). `is_private_dir` opens the handle with
+  `FILE_FLAG_OPEN_REPARSE_POINT`, rejects reparse points, requires a protected non-null DACL owned
+  by the current user, and inspects every ACE to allow only the current user SID, `SYSTEM`, and
+  `Administrators`, so no other account can plant or redirect a junction; a
   junction of ours pointing elsewhere is replaced. The junction holds no data: the cluster, logs,
   dumps and archive stay in the data root, so export/import, the uninstaller's delete-data option
   and a later change between the three forms (e.g. 8.3 names turned off) see the same files.
@@ -479,6 +484,8 @@ fresh migrated cluster → import.
   line "updates disabled: this build has no updater public key".
 - **Updater manual E2E (two signed builds; done with packaging).** Build N and N+1 with the real
   key (`TAURI_SIGNING_PRIVATE_KEY` set, `createUpdaterArtifacts` gives the `.exe` + `.sig`);
+  downloaded installers stream to an anonymous temporary file (`Payload::File`) rather than
+  pinning the full binary in memory, and `tick()` clears its in-flight guard on panic;
   install N; serve a `latest.json` naming N+1 (url + signature) from a local static server and
   point a test build's endpoint at it (or publish a pre-release); start N: within seconds the
   log shows "update N+1 downloaded … ready", the banner shows **Restart to update** and the tray
@@ -517,11 +524,13 @@ fresh migrated cluster → import.
        Windows device name (`CON`, `nul.txt`, `con .txt`, `CONIN$`, `CONOUT$`, `CLOCK$`,
        `COM1`–`9`, `LPT1`–`9`, `COM¹`–`³`, `LPT¹`–`³`) or trailing dot/space; no symlink or
        encrypted entry; ≤ 200,000 entries, ≤ 256 GiB per entry, deflated entries ≤ 200×
-       expansion — and free space ≥ unpacked size + 3 × dump size (the staging database
+       expansion both per entry (16 KiB floor) and across all deflated entries combined — and free
+       space ≥ unpacked size + 3 × dump size (the staging database
        beside the current one) + 1 GiB.
     3. **Unpack** into `import-work` within the validated budget (entry count, total bytes,
-       file count, one dump of the validated size; symlink/encryption re-checked; files created
-       new with exact declared sizes).
+       file count, one dump of the validated size; symlink/encryption re-checked; buffered writes;
+       files created new with exact declared sizes; `db.dump` always synced, archive files synced
+       per-file on Unix).
     4. **Staged restore** while the server keeps running (`Postgres::stage_import`, see below).
        A refused or failed restore (a backup from a newer app included) changes nothing.
     5. **Commit.** `<data>/import-journal` records `staging`, then the server is stopped
@@ -598,12 +607,13 @@ fresh migrated cluster → import.
        can restore `archive.old` only into a missing or empty archive; an unphased journal with
        `archive.old` present cannot prove which archive is current. After safe rollback, the
        journal is removed and staging dropped. Journal without staging database → promoted:
-       before cleanup, require files in the live `archive` and no unpacked archive still at
-       `import-work/archive`. This is a sanity check, not a completeness or integrity proof.
-       If the check fails (including for a legitimately empty archive, which the journal cannot
-       distinguish from one recreated at startup), refuse to start and keep `archive.old`,
-       `import-work`, and the journal for assisted recovery. Otherwise finish the import
-       (`finish_import`, ledger reset, `archive.old` and journal removed). No journal → a
+       for a `swap-ready-empty` journal (written when the backup carried 0 replay files), no live
+       replay files are expected and cleanup proceeds once `import-work/archive` is absent. For a
+       non-empty backup (`swap-ready` / legacy markers), before cleanup require files in the live
+       `archive` and no unpacked archive still at `import-work/archive`. This is a sanity check,
+       not a completeness or integrity proof. If the check fails, refuse to start and keep
+       `archive.old`, `import-work`, and the journal for assisted recovery. Otherwise finish the
+       import (`finish_import`, ledger reset, `archive.old` and journal removed). No journal → a
        staging database is an orphan (dropped), and an `archive.old` next to an **empty**
        `archive` is put back (one next to a non-empty `archive` is left alone). `import-work`
        is removed after successful recovery.

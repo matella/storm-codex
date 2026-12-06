@@ -116,9 +116,12 @@ pub fn Admin() -> impl IntoView {
             if t.is_empty() && !open {
                 return None;
             }
-            let (_, body) = net::write("GET", "/api/admin/uploads", None, Some(&t))
+            let (status, body) = net::write("GET", "/api/admin/uploads", None, Some(&t))
                 .await
                 .ok()?;
+            if !(200..300).contains(&status) {
+                return None;
+            }
             serde_json::from_str::<Value>(&body).ok()
         }
     });
@@ -128,9 +131,12 @@ pub fn Admin() -> impl IntoView {
             if t.is_empty() && !open {
                 return None;
             }
-            let (_, body) = net::write("GET", "/api/admin/goal", None, Some(&t))
+            let (status, body) = net::write("GET", "/api/admin/goal", None, Some(&t))
                 .await
                 .ok()?;
+            if !(200..300).contains(&status) {
+                return None;
+            }
             serde_json::from_str::<Value>(&body).ok()
         }
     });

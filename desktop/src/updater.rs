@@ -98,6 +98,42 @@ impl Announced {
     }
 }
 
+/// Holds a downloaded installer payload off-heap in an anonymous OS temp file (auto-deleted on
+/// close/crash, unlinked on Unix / exclusive handle on Windows) so tens to >100 MiB of installer
+/// bytes do not stay pinned in RAM while waiting for the user to restart.
+enum Payload {
+    File(std::fs::File),
+    /// Fallback when the OS temp directory cannot be opened.
+    Memory(Vec<u8>),
+}
+
+impl Payload {
+    fn store(bytes: Vec<u8>) -> Self {
+        use std::io::Write;
+        if let Ok(mut file) = tempfile::tempfile() {
+            if file.write_all(&bytes).is_ok() && file.flush().is_ok() {
+                return Self::File(file);
+            }
+        }
+        Self::Memory(bytes)
+    }
+
+    fn load(self) -> Result<Vec<u8>, String> {
+        use std::io::{Read, Seek, SeekFrom};
+        match self {
+            Self::Memory(bytes) => Ok(bytes),
+            Self::File(mut file) => {
+                file.seek(SeekFrom::Start(0))
+                    .map_err(|e| format!("seek cached update payload: {e}"))?;
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes)
+                    .map_err(|e| format!("read cached update payload: {e}"))?;
+                Ok(bytes)
+            }
+        }
+    }
+}
+
 enum Phase<P> {
     None,
     Checking,
@@ -106,7 +142,7 @@ enum Phase<P> {
     Ready {
         update: Announced,
         pending: P,
-        bytes: Vec<u8>,
+        payload: Payload,
     },
     Installing(Announced),
 }
@@ -206,15 +242,34 @@ impl<U: UpdateSource> Updater<U> {
                 }
             }
         }
+        // Reset to `Phase::None` if `check()` or `download()` unwinds on panic so the updater
+        // never wedges permanently in `Checking` or `Downloading`.
+        struct ResetOnPanic<'a, S: UpdateSource> {
+            updater: &'a Updater<S>,
+            armed: bool,
+        }
+        impl<S: UpdateSource> Drop for ResetOnPanic<'_, S> {
+            fn drop(&mut self) {
+                if self.armed {
+                    *self.updater.lock() = Phase::None;
+                }
+            }
+        }
+        let mut guard = ResetOnPanic {
+            updater: self,
+            armed: true,
+        };
         let info = match self.source.check() {
             Ok(Some(info)) => info,
             Ok(None) => {
                 *self.lock() = Phase::None;
+                guard.armed = false;
                 return Ok(TickOutcome::Status(UpdateStatus::none()));
             }
             Err(e) => {
                 log(&format!("update check failed: {e}"));
                 *self.lock() = Phase::None;
+                guard.armed = false;
                 return Err(CheckError::CheckFailed);
             }
         };
@@ -241,11 +296,13 @@ impl<U: UpdateSource> Updater<U> {
                     bytes.len()
                 ));
                 let status = announced.status("ready");
+                let payload = Payload::store(bytes);
                 *self.lock() = Phase::Ready {
                     update: announced,
                     pending: info.pending,
-                    bytes,
+                    payload,
                 };
+                guard.armed = false;
                 Ok(TickOutcome::Downloaded(status))
             }
             Err(e) => {
@@ -254,6 +311,7 @@ impl<U: UpdateSource> Updater<U> {
                     announced.version
                 ));
                 *self.lock() = Phase::Failed(announced);
+                guard.armed = false;
                 Err(CheckError::DownloadFailed)
             }
         }
@@ -262,17 +320,17 @@ impl<U: UpdateSource> Updater<U> {
     /// Installs the ready update: refused unless `Ready` (one install at a time); otherwise
     /// `stop_stack` (server then Postgres, full budget), then the installer.
     pub fn install(&self, stop_stack: impl FnOnce() -> Result<(), String>) -> InstallOutcome {
-        let (version, pending, bytes) = {
+        let (version, pending, payload) = {
             let mut phase = self.lock();
             match std::mem::replace(&mut *phase, Phase::None) {
                 Phase::Ready {
                     update,
                     pending,
-                    bytes,
+                    payload,
                 } => {
                     let version = update.version.clone();
                     *phase = Phase::Installing(update);
-                    (version, pending, bytes)
+                    (version, pending, payload)
                 }
                 Phase::Installing(v) => {
                     *phase = Phase::Installing(v);
@@ -283,6 +341,10 @@ impl<U: UpdateSource> Updater<U> {
                     return InstallOutcome::Refused(Refused::NotReady);
                 }
             }
+        };
+        let bytes = match payload.load() {
+            Ok(bytes) => bytes,
+            Err(e) => return InstallOutcome::Failed(format!("installing {version} failed: {e}")),
         };
         if let Err(e) = stop_stack() {
             return InstallOutcome::StopFailed(format!(

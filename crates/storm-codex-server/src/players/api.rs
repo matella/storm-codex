@@ -59,7 +59,15 @@ pub async fn identity(State(s): State<AppState>, Path(toon): Path<String>) -> Re
         return Err(err(StatusCode::NOT_FOUND, code!("unknown_player")));
     }
     let history = names::name_history(&s.db, &toon).await.map_err(db_err)?;
-    let name = names::current_name(&s.db, &toon).await.map_err(db_err)?;
+    let name = match history.first() {
+        Some(first) => Some(first.name.clone()),
+        None => sqlx::query_scalar("SELECT last_name FROM players WHERE toon_handle = $1")
+            .bind(&toon)
+            .fetch_optional(&s.db)
+            .await
+            .map_err(db_err)?
+            .flatten(),
+    };
     let suggestions = identity::suggest(&s.db, &toon).await.map_err(db_err)?;
     let hotkey_profiles = profiles::history(&s.db, &toon).await.map_err(db_err)?;
     let links: Vec<(String, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
@@ -70,9 +78,13 @@ pub async fn identity(State(s): State<AppState>, Path(toon): Path<String>) -> Re
     .fetch_all(&s.db)
     .await
     .map_err(db_err)?;
+    let link_toons: Vec<String> = links.iter().map(|(other, _)| other.clone()).collect();
+    let link_names = names::current_names_batch(&s.db, &link_toons)
+        .await
+        .map_err(db_err)?;
     let mut confirmed = Vec::with_capacity(links.len());
     for (other, decided_at) in links {
-        let other_name = names::current_name(&s.db, &other).await.map_err(db_err)?;
+        let other_name = link_names.get(&other).cloned();
         confirmed.push(json!({ "toon": other, "name": other_name, "decided_at": decided_at }));
     }
     Ok(Json(json!({

@@ -298,6 +298,8 @@ pub fn validate(file: &Path) -> Result<BackupContents, BackupError> {
         source,
     };
     let mut dumps = 0;
+    let mut total_deflated_compressed = 0u64;
+    let mut total_deflated_uncompressed = 0u64;
     let mut contents = BackupContents {
         dump_bytes: 0,
         archive_files: 0,
@@ -320,14 +322,22 @@ pub fn validate(file: &Path) -> Result<BackupContents, BackupError> {
         if size > MAX_ENTRY_BYTES {
             return invalid(format!("entry {name:?} is too large ({size} bytes)"));
         }
-        if entry.compression() != zip::CompressionMethod::Stored
-            && size
-                > entry
-                    .compressed_size()
+        if entry.compression() != zip::CompressionMethod::Stored {
+            let compressed = entry.compressed_size();
+            // Per-entry floor is 16 KiB (not 1 MiB) and we also enforce an archive-wide ratio
+            // cap so many tiny entries cannot expand 10,000:1 into hundreds of gigabytes.
+            if size > compressed.saturating_mul(MAX_RATIO).max(16 << 10) {
+                return invalid(format!("entry {name:?} expands too much"));
+            }
+            total_deflated_compressed = total_deflated_compressed.saturating_add(compressed);
+            total_deflated_uncompressed = total_deflated_uncompressed.saturating_add(size);
+            if total_deflated_uncompressed
+                > total_deflated_compressed
                     .saturating_mul(MAX_RATIO)
                     .max(1 << 20)
-        {
-            return invalid(format!("entry {name:?} expands too much"));
+            {
+                return invalid("archive expands too much overall".into());
+            }
         }
         match kind {
             Entry::Dump => {
@@ -422,13 +432,13 @@ pub fn unpack(
         if seen.total_bytes > budget.total_bytes {
             return over("bytes");
         }
-        let target = match classify(&name).map_err(BackupError::Invalid)? {
+        let (target, is_dump) = match classify(&name).map_err(BackupError::Invalid)? {
             Entry::Dump => {
                 dumps += 1;
                 if dumps > 1 || size != budget.dump_bytes {
                     return over("dump data");
                 }
-                dump_out.to_path_buf()
+                (dump_out.to_path_buf(), true)
             }
             Entry::ArchiveDir(parts) => {
                 let dir = parts
@@ -442,21 +452,38 @@ pub fn unpack(
                 if seen.archive_files > budget.archive_files {
                     return over("files");
                 }
-                parts
-                    .iter()
-                    .fold(archive_out.to_path_buf(), |p, c| p.join(c))
+                (
+                    parts
+                        .iter()
+                        .fold(archive_out.to_path_buf(), |p, c| p.join(c)),
+                    false,
+                )
             }
         };
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(io_err(parent))?;
         }
-        let mut out = std::fs::OpenOptions::new()
+        let out = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&target)
             .map_err(io_err(&target))?;
-        copy_exact(entry, &mut out, size).map_err(io_err(&target))?;
+        let mut writer = io::BufWriter::new(out);
+        copy_exact(entry, &mut writer, size).map_err(io_err(&target))?;
+        let out = writer
+            .into_inner()
+            .map_err(|e| io_err(&target)(e.into_error()))?;
+        // Sync db.dump everywhere (and archive files on Unix where sync_archive_dirs runs);
+        // skipping per-file FlushFileBuffers on Windows avoids minutes-long NTFS stalls on
+        // multi-thousand-replay imports.
+        #[cfg(unix)]
         out.sync_all().map_err(io_err(&target))?;
+        #[cfg(not(unix))]
+        if is_dump {
+            out.sync_all().map_err(io_err(&target))?;
+        }
+        #[cfg(unix)]
+        let _ = is_dump;
     }
     if dumps != 1 {
         return Err(BackupError::Invalid("no db.dump".into()));
@@ -551,6 +578,7 @@ pub const IMPORT_WORK: &str = "import-work";
 pub const IMPORT_JOURNAL: &str = "import-journal";
 const JOURNAL_STAGING: &[u8] = b"staging\n";
 const JOURNAL_SWAP_READY: &[u8] = b"swap-ready\n";
+const JOURNAL_SWAP_READY_EMPTY: &[u8] = b"swap-ready-empty\n";
 // Read-only phases from earlier implementations.
 const JOURNAL_SWAPPING: &[u8] = b"swapping\n";
 const JOURNAL_SWAPPED: &[u8] = b"swapped\n";
@@ -760,7 +788,7 @@ fn recover_staged_archive(journal: &Path, archive: &Path) -> Result<(), BackupEr
         JOURNAL_STAGING => Ok(()),
         // Swap-ready is written only after checking archive.old was absent. Its presence
         // proves the first rename happened; rollback works with zero, one or both done.
-        JOURNAL_SWAP_READY | JOURNAL_SWAPPED => unswap_dir(archive),
+        JOURNAL_SWAP_READY | JOURNAL_SWAP_READY_EMPTY | JOURNAL_SWAPPED => unswap_dir(archive),
         phase @ (JOURNAL_SWAPPING | JOURNAL_LEGACY) => {
             match std::fs::symlink_metadata(&old) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -839,7 +867,10 @@ pub fn recover_import(data: &DataDir, db: &dyn crate::supervise::Db) -> Result<(
                     archive.display()
                 )
             };
-            if !has_files(&archive) {
+            let empty_backup = std::fs::read(&journal)
+                .map(|b| b.as_slice() == JOURNAL_SWAP_READY_EMPTY)
+                .unwrap_or(false);
+            if !empty_backup && !has_files(&archive) {
                 return Err(unconfirmed("no files were found in the live archive"));
             }
             match std::fs::symlink_metadata(&replacement) {
@@ -944,7 +975,15 @@ fn import_into_with(
     clean(&work)?;
     std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
     let result = prepare(source, &work, &root, &free_space).and_then(|contents| {
-        commit(stack, &work, &data, rename, session_ending).map(|()| contents)
+        commit(
+            stack,
+            &work,
+            &data,
+            contents.archive_files == 0,
+            rename,
+            session_ending,
+        )
+        .map(|()| contents)
     });
     if !session_ending() {
         let _ = clean(&work);
@@ -996,6 +1035,7 @@ fn commit(
     stack: &mut Stack,
     work: &Path,
     data: &DataDir,
+    empty_archive: bool,
     rename: Rename,
     session_ending: &dyn Fn() -> bool,
 ) -> Result<(), String> {
@@ -1035,8 +1075,13 @@ fn commit(
         });
     }
     let archive = data.archive();
+    let swap_phase = if empty_archive {
+        JOURNAL_SWAP_READY_EMPTY
+    } else {
+        JOURNAL_SWAP_READY
+    };
     let swap = require_no_old_archive(&archive)
-        .and_then(|()| write_journal(&journal, work, JOURNAL_SWAP_READY))
+        .and_then(|()| write_journal(&journal, work, swap_phase))
         .map(|()| swap_dir(&work.join(ARCHIVE_ENTRY), &archive, rename));
     let committed = match swap {
         Err(e) => Err(discard(stack, e.to_string())),
@@ -1984,7 +2029,7 @@ mod tests {
             Ok(())
         };
         let fault = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            commit(&mut stack, &work, &data, &rename, &|| false)
+            commit(&mut stack, &work, &data, false, &rename, &|| false)
         }));
         assert!(fault.unwrap_err().is::<Interrupted>());
         assert_eq!(calls.get(), renames_done);
@@ -2044,6 +2089,45 @@ mod tests {
     #[test]
     fn crash_right_after_second_rename_before_old_marker_boundary_is_rolled_back_at_start() {
         crash_during_commit_swap(2);
+    }
+
+    #[test]
+    fn crash_after_empty_archive_promotion_finishes_cleanly_at_start() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (stack, log) = crashed(
+            tmp.path(),
+            Some(JOURNAL_SWAP_READY_EMPTY),
+            false,
+            None,
+            Some(b"old"),
+        );
+        assert_eq!(recovery_steps(&log), ["db.finish"]);
+        assert!(archive_tree(&stack.data().archive()).is_empty());
+        assert!(!stack.data().ledger().exists());
+        assert_clean(tmp.path());
+    }
+
+    #[test]
+    fn validate_rejects_multi_entry_zip_bomb() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("bomb.stormcodex");
+        let file = File::create(&path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("db.dump", stored).unwrap();
+        zip.write_all(b"PGDMP-bomb").unwrap();
+        let deflated = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        let zeros = vec![0u8; 64 * 1024];
+        for i in 0..40 {
+            zip.start_file(format!("archive/aa/f{i}.StormReplay"), deflated)
+                .unwrap();
+            zip.write_all(&zeros).unwrap();
+        }
+        zip.finish().unwrap();
+        let err = validate(&path).unwrap_err();
+        assert!(matches!(err, BackupError::Invalid(_)), "got {err:?}");
     }
 
     #[test]

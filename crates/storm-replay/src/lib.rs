@@ -82,8 +82,8 @@ pub struct PlayerDetails {
 /// its stream when called — nothing is cached, the caller stays in control).
 pub struct Replay {
     bytes: Vec<u8>,
-    mpq: nom_mpq::MPQ,
-    /// Header brut complet (dont `m_ngdpRootKey`, `m_dataBuildNum`…).
+    mpq: mpq::MpqArchive,
+    /// Raw replay header (including `m_ngdpRootKey`, `m_dataBuildNum`…).
     pub header_raw: Value,
     pub header: ReplayHeader,
     protocol: Arc<Protocol>,
@@ -96,12 +96,11 @@ impl Replay {
     }
 
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Replay> {
-        let (_, mpq) = nom_mpq::parser::parse(&bytes).map_err(|e| Error::Mpq(format!("{e:?}")))?;
+        let mpq = mpq::MpqArchive::parse(&bytes)?;
         let user_data = mpq
-            .user_data
-            .as_ref()
+            .user_data(&bytes)
             .ok_or_else(|| Error::Mpq("no user data section (header)".into()))?;
-        let header_raw = protocol::latest_protocol()?.decode_header(&user_data.content)?;
+        let header_raw = protocol::latest_protocol()?.decode_header(user_data)?;
 
         let version = header_raw
             .field("m_version")

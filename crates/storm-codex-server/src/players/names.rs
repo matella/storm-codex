@@ -27,6 +27,7 @@ pub async fn name_history(db: &PgPool, toon: &str) -> Result<Vec<NameSpan>, sqlx
 }
 
 /// Current nickname = first of `name_history`, otherwise `players.last_name`, otherwise `None`.
+#[cfg(test)]
 pub async fn current_name(db: &PgPool, toon: &str) -> Result<Option<String>, sqlx::Error> {
     if let Some(first) = name_history(db, toon).await?.into_iter().next() {
         return Ok(Some(first.name));
@@ -36,6 +37,51 @@ pub async fn current_name(db: &PgPool, toon: &str) -> Result<Option<String>, sql
         .fetch_optional(db)
         .await
         .map(Option::flatten)
+}
+
+/// Batched equivalent of [`current_name`] for a set of accounts (2 queries total instead of N).
+pub async fn current_names_batch(
+    db: &PgPool,
+    toons: &[String],
+) -> Result<std::collections::HashMap<String, String>, sqlx::Error> {
+    let mut out = std::collections::HashMap::new();
+    if toons.is_empty() {
+        return Ok(out);
+    }
+    let from_matches: Vec<(String, String)> = sqlx::query_as(
+        "SELECT DISTINCT ON (toon_handle) toon_handle, name
+         FROM (
+            SELECT mp.toon_handle, mp.name, max(m.played_at) AS last_seen
+            FROM match_players mp JOIN matches m ON m.id = mp.match_id
+            WHERE mp.toon_handle = ANY($1) AND mp.name IS NOT NULL
+            GROUP BY mp.toon_handle, mp.name
+         ) t
+         ORDER BY toon_handle, last_seen DESC NULLS LAST, name ASC",
+    )
+    .bind(toons)
+    .fetch_all(db)
+    .await?;
+    for (toon, name) in from_matches {
+        out.insert(toon, name);
+    }
+    let missing: Vec<&str> = toons
+        .iter()
+        .map(String::as_str)
+        .filter(|t| !out.contains_key(*t))
+        .collect();
+    if !missing.is_empty() {
+        let fallback: Vec<(String, String)> = sqlx::query_as(
+            "SELECT toon_handle, last_name FROM players
+             WHERE toon_handle = ANY($1) AND last_name IS NOT NULL",
+        )
+        .bind(&missing)
+        .fetch_all(db)
+        .await?;
+        for (toon, name) in fallback {
+            out.entry(toon).or_insert(name);
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

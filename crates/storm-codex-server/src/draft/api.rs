@@ -93,29 +93,32 @@ pub async fn config(
     Json(b): Json<ConfigBody>,
 ) -> Result<Json<DraftState>, Resp> {
     let forced = series_format(&s).await;
-    let prev = { s.draft.read().await.clone() };
-    let mut d = DraftState::new(forced.unwrap_or(b.format), b.first_pick, b.map);
-    if forced.is_some() {
-        d.blue = prev.blue;
-        d.red = prev.red;
-        d.bo = prev.bo;
-    } else {
-        d.blue = b.blue.unwrap_or(prev.blue);
-        d.red = b.red.unwrap_or(prev.red);
-        d.bo = b.bo.unwrap_or(prev.bo);
+    {
+        let mut guard = s.draft.write().await;
+        let prev = guard.clone();
+        let mut d = DraftState::new(forced.unwrap_or(b.format), b.first_pick, b.map);
+        if forced.is_some() {
+            d.blue = prev.blue;
+            d.red = prev.red;
+            d.bo = prev.bo;
+        } else {
+            d.blue = b.blue.unwrap_or(prev.blue);
+            d.red = b.red.unwrap_or(prev.red);
+            d.bo = b.bo.unwrap_or(prev.bo);
+        }
+        d.score = prev.score;
+        d.series_games = prev.series_games;
+        d.series_bans = prev.series_bans;
+        d.manual_unavailable = prev.manual_unavailable;
+        // the replay queue survives a reconfiguration (current game deselected, playback stopped)
+        d.replay = super::ReplayState {
+            current: None,
+            playing: false,
+            next_at_ms: None,
+            ..prev.replay
+        };
+        *guard = d;
     }
-    d.score = prev.score;
-    d.series_games = prev.series_games;
-    d.series_bans = prev.series_bans;
-    d.manual_unavailable = prev.manual_unavailable;
-    // the replay queue survives a reconfiguration (current game deselected, playback stopped)
-    d.replay = super::ReplayState {
-        current: None,
-        playing: false,
-        next_at_ms: None,
-        ..prev.replay
-    };
-    *s.draft.write().await = d;
     persist(&s).await.map_err(|_| persist_failed())?;
     Ok(get_draft(State(s)).await)
 }

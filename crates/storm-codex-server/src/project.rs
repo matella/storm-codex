@@ -309,6 +309,12 @@ async fn project_once(
     let first_keep = i(m, "firstKeep").map(|v| v as i32);
 
     let mut tx = db.begin().await?;
+    // Serialise concurrent projections for the same fingerprint so two overlapping uploads
+    // cannot both miss `old_id` and collide on `matches_fingerprint_key` (23505).
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(fingerprint)
+        .execute(&mut *tx)
+        .await?;
     // Lock the old match against new override rows, then take its override before the
     // cascade. Deleting the override returns its latest value, including a NULL target.
     let old_id: Option<i64> =

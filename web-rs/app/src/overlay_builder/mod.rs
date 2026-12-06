@@ -107,17 +107,24 @@ impl Editor {
         };
         self.selected.set(None);
         self.draft.update(|draft| {
-            if let Some(kind) = draft
+            let removed_kind = draft
                 .widgets
                 .iter()
                 .find(|w| w.id == id)
                 .map(|w| canvas::kind(&w.placement.settings))
-                .and_then(storm_web_core::overlay_layout::simulation::Kind::from_widget)
-            {
-                self.simulate.update(|state| state.set(kind, false));
-            }
+                .and_then(storm_web_core::overlay_layout::simulation::Kind::from_widget);
             draft.widgets.retain(|widget| widget.id != id);
             draft.normalize_layers();
+            if let Some(kind) = removed_kind {
+                let still_present = draft.widgets.iter().any(|w| {
+                    storm_web_core::overlay_layout::simulation::Kind::from_widget(canvas::kind(
+                        &w.placement.settings,
+                    )) == Some(kind)
+                });
+                if !still_present {
+                    self.simulate.update(|state| state.set(kind, false));
+                }
+            }
         });
     }
 

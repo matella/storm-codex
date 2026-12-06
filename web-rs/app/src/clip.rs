@@ -40,6 +40,17 @@ pub struct Recording {
     _on_data: Closure<dyn FnMut(web_sys::BlobEvent)>,
 }
 
+impl Drop for Recording {
+    fn drop(&mut self) {
+        // Detach JS callbacks before `_on_data` drops so a late `MediaRecorder` event after
+        // unmount never invokes a freed Rust closure (which aborts WASM under `panic = "abort"`).
+        self.recorder.set_ondataavailable(None);
+        self.recorder.set_onstop(None);
+        self.recorder.set_onerror(None);
+        let _ = self.recorder.stop();
+    }
+}
+
 impl Recording {
     /// Starts recording the canvas video stream at `fps`.
     pub fn start(canvas: &web_sys::HtmlCanvasElement, fps: f64) -> Result<Self, String> {
@@ -92,6 +103,7 @@ impl Recording {
             });
             recorder.set_onerror(Some(on_error.unchecked_ref()));
             let (rec2, chunks2) = (recorder.clone(), chunks.clone());
+            let reject_stop = reject.clone();
             let on_stop = Closure::once_into_js(move |_e: JsValue| {
                 let parts = js_sys_array(&chunks2.borrow());
                 let opts = web_sys::BlobPropertyBag::new();
@@ -102,16 +114,20 @@ impl Recording {
                         let _ = resolve.call1(&JsValue::NULL, &blob);
                     }
                     Err(e) => {
-                        let _ = reject.call1(&JsValue::NULL, &e);
+                        let _ = reject_stop.call1(&JsValue::NULL, &e);
                     }
                 }
             });
             recorder.set_onstop(Some(on_stop.unchecked_ref()));
-            let _ = recorder.stop();
+            if let Err(e) = recorder.stop() {
+                let _ = reject.call1(&JsValue::NULL, &e);
+            }
         });
         let v = JsFuture::from(promise)
             .await
             .map_err(|_| "recording failed".to_string())?;
+        // Keep `self` (and `_on_data`) alive until `onstop` resolves above.
+        drop(self);
         v.dyn_into::<web_sys::Blob>()
             .map_err(|_| "recording failed".to_string())
     }
@@ -140,6 +156,9 @@ pub fn download_blob(blob: &web_sys::Blob, filename: &str) -> Result<(), String>
     a.set_href(&url);
     a.set_download(filename);
     a.click();
-    let _ = web_sys::Url::revoke_object_url(&url);
+    // Defer revocation so Firefox/Safari finish initiating the download before the blob URL vanishes.
+    storm_web_core::net::after_ms(10_000, move || {
+        let _ = web_sys::Url::revoke_object_url(&url);
+    });
     Ok(())
 }

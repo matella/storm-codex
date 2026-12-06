@@ -9,7 +9,11 @@ use serde_json::{json, Value as J};
 /// POST `event` to Azure in the background (spawn_blocking: ureq is synchronous).
 pub fn push(url: String, token: Option<String>, event: J) {
     tokio::task::spawn_blocking(move || {
-        let mut req = ureq::post(&url);
+        let cfg = ureq::Agent::config_builder()
+            .timeout_global(Some(std::time::Duration::from_secs(15)))
+            .build();
+        let agent = ureq::Agent::new_with_config(cfg);
+        let mut req = agent.post(&url);
         if let Some(t) = &token {
             req = req.header("Authorization", &format!("Bearer {t}"));
         }

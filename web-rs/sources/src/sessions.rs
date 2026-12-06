@@ -197,8 +197,10 @@ fn widget_card(w: WidgetData) -> impl IntoView {
     let tone = if w.won { "var(--win)" } else { "var(--loss)" };
     let bg = match &w.map_bg {
         // map art under a heavy veil so the text stays readable
-        Some(url) => format!("background-image:linear-gradient(90deg, rgba(14,16,22,.96) 0%, rgba(14,16,22,.86) 55%, rgba(14,16,22,.68) 100%), url({url});"),
-        None => String::new(),
+        Some(url) if storm_web_core::sanitize::url_safe(url, true) && !url.contains('\'') => {
+            format!("background-image:linear-gradient(90deg, rgba(14,16,22,.96) 0%, rgba(14,16,22,.86) 55%, rgba(14,16,22,.68) 100%), url('{url}');")
+        }
+        _ => String::new(),
     };
     let (k, a, d) = w.kad;
     let hero_key = w.hero.clone();

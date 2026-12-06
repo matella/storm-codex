@@ -21,41 +21,26 @@ pub(crate) fn build(replay: &Replay) -> Result<ViewerModel, Error> {
     let norm_world = |x: i64, y: i64| (x as f64 / msx, y as f64 / msy);
 
     // 2) unit(tagIndex) → (player, isHero) from SUnitBornEvent.
-    //    Key = m_unitTagIndex ALONE (not (index, recycle)): SUnitPositionsEvent references the
-    //    units by index only, so we resolve the CURRENT occupant of that index — "last
-    //    Born wins" gives exactly that. Safe for heroes: a hero unit never frees
-    //    its index during the game (Died→Revived keeps it), so the current occupant is
-    //    always the right hero.
-    //    ⚠️ NOT safe as is for structures/minions (fast-follow): created/destroyed in bulk, an
-    //    index can be recycled while a sibling is alive → ambiguous resolution. Before
-    //    extending this pipeline to non-hero units, key by (index, recycle) with per-event
-    //    resolution (via m_unitTagRecycle).
+    //    Skip events missing `m_unitTagIndex` instead of defaulting to `-1`.
     let mut unit_player: HashMap<i64, (i64, bool)> = HashMap::new();
     for e in &tracker {
         if event_name(e) != "SUnitBornEvent" {
             continue;
         }
+        let Some(idx) = field_int(e, "m_unitTagIndex") else {
+            continue;
+        };
         let p = field_int(e, "m_controlPlayerId").unwrap_or(0);
-        let idx = field_int(e, "m_unitTagIndex").unwrap_or(-1);
         let is_hero = e
             .field("m_unitTypeName")
-            .and_then(Value::as_str_lossy)
-            .map(|n| n.starts_with("Hero"))
-            .unwrap_or(false);
-        // US-26: lane minions/camps are controlled by the team AI (11 = blue, 12 = red,
-        // same convention as the structures) — widened beyond 1..=10 so that the resolution of
-        // minions/camps (non-heroes) works in THIS SAME table (see the index recycling
-        // warning above, accepted here since the downstream dedup mitigates it).
+            .and_then(Value::as_str)
+            .is_some_and(|n| n.starts_with("Hero"));
         if (1..=12).contains(&p) {
             unit_player.insert(idx, (p, is_hero));
         }
     }
 
-    // 3) exact samples from SUnitPositionsEvent (m_items = [idxDelta, x, y]*). US-26: the SAME
-    //    pass also feeds the minion/camp samples (resolved non-hero units) — no
-    //    second tracker pass for this volume, already the largest event of the file.
-    //    Aggressive dedup per grid cell (~1/64 tile) × time bucket (~2s): we keep only
-    //    one point per (cell, bucket, team), and a hard cap `MINION_CAP` protects the payload.
+    // 3+6+7) Single pass over tracker events for positions, hero life intervals, and hero deaths.
     const MINION_CAP: usize = 15000;
     const MINION_TIME_BUCKET_SEC: f64 = 2.0;
     let mut samples: HashMap<i64, Vec<Sample>> = HashMap::new();
@@ -63,66 +48,113 @@ pub(crate) fn build(replay: &Replay) -> Result<ViewerModel, Error> {
     let mut minion_seen: HashSet<(i64, i64, i64, i64)> = HashSet::new();
     let mut minion_seen_count: u64 = 0; // non-hero units met (before dedup), for the truncation warning
     let mut minion_truncated = false;
+    let mut life: HashMap<i64, Vec<Interval>> = HashMap::new();
+    let mut open_from: HashMap<i64, f64> = HashMap::new();
+    let mut deaths: Vec<Death> = Vec::new();
+
     for e in &tracker {
-        if event_name(e) != "SUnitPositionsEvent" {
-            continue;
-        }
-        let t = loop_to_sec(field_int(e, "_gameloop").unwrap_or(0));
-        let items: Vec<i64> = e
-            .field("m_items")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_int).collect())
-            .unwrap_or_default();
-        // The first index is not 0: m_firstUnitIndex gives the starting point of the
-        // cumulative sum of the deltas (the following triplets are relative to the previous one).
-        let mut idx = field_int(e, "m_firstUnitIndex").unwrap_or(0);
-        for tri in items.as_chunks::<3>().0 {
-            idx += tri[0]; // index cumulatif
-            match unit_player.get(&idx) {
-                Some(&(p, true)) => {
-                    let (x, y) = norm_tile(tri[1], tri[2]);
-                    samples.entry(p).or_default().push(Sample {
-                        t,
-                        x: q3(x),
-                        y: q3(y),
-                        exact: true,
-                    });
+        match event_name(e) {
+            "SUnitBornEvent" => {
+                let Some(idx) = field_int(e, "m_unitTagIndex") else {
+                    continue;
+                };
+                if let Some(&(p, true)) = unit_player.get(&idx) {
+                    let t = loop_to_sec(field_int(e, "_gameloop").unwrap_or(0));
+                    open_from.entry(p).or_insert(t);
                 }
-                Some(&(p, false)) => {
-                    minion_seen_count += 1;
-                    if minions.len() >= MINION_CAP {
-                        minion_truncated = true;
-                        continue;
-                    }
-                    let team = match p {
-                        11 => 0,
-                        12 => 1,
-                        _ => -1,
-                    };
-                    let (x, y) = norm_tile(tri[1], tri[2]);
-                    // Clamp [0,1] before q3 like heroes/deaths/structures: norm_tile can
-                    // slightly overflow at the map edges (jungle units close to the limits).
-                    let (qx, qy) = (q3(x.clamp(0.0, 1.0)), q3(y.clamp(0.0, 1.0)));
-                    let gx = (qx * 64.0).floor() as i64;
-                    let gy = (qy * 64.0).floor() as i64;
-                    let tbucket = (t / MINION_TIME_BUCKET_SEC).floor() as i64;
-                    if minion_seen.insert((gx, gy, team, tbucket)) {
-                        minions.push(MinionSample {
-                            t,
-                            x: qx,
-                            y: qy,
-                            team,
-                        });
-                    }
-                }
-                None => {}
             }
+            "SUnitPositionsEvent" => {
+                let t = loop_to_sec(field_int(e, "_gameloop").unwrap_or(0));
+                let items: Vec<i64> = e
+                    .field("m_items")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_int).collect())
+                    .unwrap_or_default();
+                let mut idx = field_int(e, "m_firstUnitIndex").unwrap_or(0);
+                for tri in items.as_chunks::<3>().0 {
+                    let Some(next_idx) = idx.checked_add(tri[0]) else {
+                        break;
+                    };
+                    idx = next_idx;
+                    match unit_player.get(&idx) {
+                        Some(&(p, true)) => {
+                            let (x, y) = norm_tile(tri[1], tri[2]);
+                            samples.entry(p).or_default().push(Sample {
+                                t,
+                                x: q3(x),
+                                y: q3(y),
+                                exact: true,
+                            });
+                        }
+                        Some(&(p, false)) => {
+                            minion_seen_count += 1;
+                            if minions.len() >= MINION_CAP {
+                                minion_truncated = true;
+                                continue;
+                            }
+                            let team = match p {
+                                11 => 0,
+                                12 => 1,
+                                _ => -1,
+                            };
+                            let (x, y) = norm_tile(tri[1], tri[2]);
+                            let (qx, qy) = (q3(x.clamp(0.0, 1.0)), q3(y.clamp(0.0, 1.0)));
+                            let gx = (qx * 64.0).floor() as i64;
+                            let gy = (qy * 64.0).floor() as i64;
+                            let tbucket = (t / MINION_TIME_BUCKET_SEC).floor() as i64;
+                            if minion_seen.insert((gx, gy, team, tbucket)) {
+                                minions.push(MinionSample {
+                                    t,
+                                    x: qx,
+                                    y: qy,
+                                    team,
+                                });
+                            }
+                        }
+                        None => {}
+                    }
+                }
+            }
+            "SUnitRevivedEvent" => {
+                let Some(idx) = field_int(e, "m_unitTagIndex") else {
+                    continue;
+                };
+                if let Some(&(p, true)) = unit_player.get(&idx) {
+                    let t = loop_to_sec(field_int(e, "_gameloop").unwrap_or(0));
+                    open_from.entry(p).or_insert(t);
+                }
+            }
+            "SUnitDiedEvent" => {
+                let Some(idx) = field_int(e, "m_unitTagIndex") else {
+                    continue;
+                };
+                let Some(&(victim_player_id, true)) = unit_player.get(&idx) else {
+                    continue;
+                };
+                let t = loop_to_sec(field_int(e, "_gameloop").unwrap_or(0));
+                if let Some(from) = open_from.remove(&victim_player_id) {
+                    life.entry(victim_player_id)
+                        .or_default()
+                        .push(Interval { from, to: t });
+                }
+                let x = field_int(e, "m_x").unwrap_or(0);
+                let y = field_int(e, "m_y").unwrap_or(0);
+                let (nx, ny) = norm_tile(x, y);
+                let killer = field_int(e, "m_killerPlayerId");
+                let killer_player_id = killer.filter(|k| (1..=10).contains(k));
+                deaths.push(Death {
+                    t,
+                    x: q3(nx.clamp(0.0, 1.0)),
+                    y: q3(ny.clamp(0.0, 1.0)),
+                    victim_player_id,
+                    killer_player_id,
+                });
+            }
+            _ => {}
         }
-    }
-    if minion_truncated {
-        eprintln!("minions truncated: {}/{minion_seen_count}", minions.len());
     }
     minions.sort_by(|a, b| a.t.total_cmp(&b.t));
+    deaths.sort_by(|a, b| a.t.total_cmp(&b.t));
 
     // 4) densification via SCmd*/TargetPoint game events keyed by _userid → playerId.
     //    AUTHORITATIVE mapping via SPlayerSetupEvent (m_userId → m_playerId) — NOT the fragile
@@ -267,42 +299,8 @@ pub(crate) fn build(replay: &Replay) -> Result<ViewerModel, Error> {
         });
     }
 
-    // 6) life intervals from Born(spawn)/Died/Revived of the player's hero unit
+    // 6) close each hero's last open life interval at the end of the game.
     let duration_sec = loop_to_sec(replay.header.elapsed_game_loops as i64);
-    let mut life: HashMap<i64, Vec<Interval>> = HashMap::new();
-    let mut open_from: HashMap<i64, f64> = HashMap::new();
-
-    // We replay the tracker in order to build born→died→revived per hero unit.
-    for e in &tracker {
-        let name = event_name(e);
-        match name.as_str() {
-            "SUnitBornEvent" => {
-                let idx = field_int(e, "m_unitTagIndex").unwrap_or(-1);
-                if let Some(&(p, true)) = unit_player.get(&idx) {
-                    let t = loop_to_sec(field_int(e, "_gameloop").unwrap_or(0));
-                    open_from.entry(p).or_insert(t);
-                }
-            }
-            "SUnitDiedEvent" => {
-                let idx = field_int(e, "m_unitTagIndex").unwrap_or(-1);
-                if let Some(&(p, true)) = unit_player.get(&idx) {
-                    let t = loop_to_sec(field_int(e, "_gameloop").unwrap_or(0));
-                    if let Some(from) = open_from.remove(&p) {
-                        life.entry(p).or_default().push(Interval { from, to: t });
-                    }
-                }
-            }
-            "SUnitRevivedEvent" => {
-                let idx = field_int(e, "m_unitTagIndex").unwrap_or(-1);
-                if let Some(&(p, true)) = unit_player.get(&idx) {
-                    let t = loop_to_sec(field_int(e, "_gameloop").unwrap_or(0));
-                    open_from.entry(p).or_insert(t);
-                }
-            }
-            _ => {}
-        }
-    }
-    // Close each hero's last open interval at the end of the game.
     for (p, from) in open_from {
         life.entry(p).or_default().push(Interval {
             from,
@@ -316,32 +314,6 @@ pub(crate) fn build(replay: &Replay) -> Result<ViewerModel, Error> {
     for h in &mut heroes {
         h.life = life.remove(&h.player_id).unwrap_or_default();
     }
-
-    // 7) deaths from the SUnitDiedEvents of the tracked hero units
-    let mut deaths: Vec<Death> = Vec::new();
-    for e in &tracker {
-        if event_name(e) != "SUnitDiedEvent" {
-            continue;
-        }
-        let idx = field_int(e, "m_unitTagIndex").unwrap_or(-1);
-        let Some(&(victim_player_id, true)) = unit_player.get(&idx) else {
-            continue;
-        };
-        let t = loop_to_sec(field_int(e, "_gameloop").unwrap_or(0));
-        let x = field_int(e, "m_x").unwrap_or(0);
-        let y = field_int(e, "m_y").unwrap_or(0);
-        let (nx, ny) = norm_tile(x, y);
-        let killer = field_int(e, "m_killerPlayerId");
-        let killer_player_id = killer.filter(|k| (1..=10).contains(k));
-        deaths.push(Death {
-            t,
-            x: q3(nx.clamp(0.0, 1.0)),
-            y: q3(ny.clamp(0.0, 1.0)),
-            victim_player_id,
-            killer_player_id,
-        });
-    }
-    deaths.sort_by(|a, b| a.t.total_cmp(&b.t));
 
     // 8) heroes already built in player_ids order (sorted + deduplicated) — defensive sort to
     //    guarantee the invariant on the consumer side; warnings = vec![] (US-7 later).
@@ -549,6 +521,12 @@ pub(crate) fn build(replay: &Replay) -> Result<ViewerModel, Error> {
     let (mut objectives, obj_warnings) = crate::maps::objectives(&map_name, &tracker);
     objectives.sort_by(|a, b| a.t.total_cmp(&b.t));
     let mut warnings: Vec<String> = Vec::new();
+    if minion_truncated {
+        warnings.push(format!(
+            "minions truncated: {}/{minion_seen_count}",
+            minions.len()
+        ));
+    }
     warnings.extend(obj_warnings);
 
     Ok(ViewerModel {
@@ -570,11 +548,11 @@ pub(crate) fn build(replay: &Replay) -> Result<ViewerModel, Error> {
     })
 }
 
-pub(crate) fn event_name(e: &Value) -> String {
+pub(crate) fn event_name(e: &Value) -> &str {
     e.field("_event")
-        .and_then(Value::as_str_lossy)
-        .and_then(|s| s.rsplit('.').next().map(str::to_string))
-        .unwrap_or_default()
+        .and_then(Value::as_str)
+        .and_then(|s| s.rsplit('.').next())
+        .unwrap_or("")
 }
 pub(crate) fn field_int(e: &Value, k: &str) -> Option<i64> {
     e.field(k).and_then(Value::as_int)
@@ -627,7 +605,12 @@ fn map_size(tracker: &[Value]) -> Option<(f64, f64)> {
                 _ => {}
             }
         }
-        return Some((sx? as f64, sy? as f64));
+        let sx = sx? as f64;
+        let sy = sy? as f64;
+        if !sx.is_finite() || !sy.is_finite() || sx <= 0.0 || sy <= 0.0 {
+            return None;
+        }
+        return Some((sx, sy));
     }
     None
 }

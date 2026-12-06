@@ -10,10 +10,17 @@ use storm_web_core::{heroes::Dim, maps::MapLabels, model::*, net, scenes::*};
 pub fn Splash(hero: String) -> impl IntoView {
     let dim = expect_context::<RwSignal<Dim>>();
     move || {
-        let (icon, label) = dim.with(|d| (d.icon(&hero).map(str::to_string), d.label(&hero)));
+        let (icon, label) = dim.with(|d| {
+            (
+                d.icon(&hero)
+                    .filter(|u| storm_web_core::sanitize::url_safe(u, true) && !u.contains('\''))
+                    .map(str::to_string),
+                d.label(&hero),
+            )
+        });
         match icon {
             Some(src) => {
-                view! { <div class="por" style=format!("background-image:url({src})")></div> }
+                view! { <div class="por" style=format!("background-image:url('{src}')")></div> }
                     .into_any()
             }
             None => view! { <div class="por none">{draft_initials(&label)}</div> }.into_any(),
@@ -26,10 +33,15 @@ pub fn Splash(hero: String) -> impl IntoView {
 pub fn DraftScene() -> impl IntoView {
     let draft = expect_context::<RwSignal<Option<DraftState>>>();
     let skin = expect_context::<String>();
+    // Gate `<Timeline>` on a boolean Memo so 10 s polls updating `draft` do not unmount/remount
+    // the component and reset the 45 s phase countdown.
+    let loaded = Memo::new(move |_| draft.with(Option::is_some));
     view! {
         <div class="draft-overlay" data-skin=skin>
             <div class="stage"><div class="stars"></div>
-                {move || draft.get().map(|_| view! { <Timeline draft /> })}
+                <Show when=move || loaded.get()>
+                    <Timeline draft />
+                </Show>
             </div>
         </div>
     }

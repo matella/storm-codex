@@ -216,17 +216,19 @@ pub fn sample_at(h: &HeroTrack, t: f64) -> Option<(f64, f64, bool)> {
     Some((x, y, alive))
 }
 
-/// Recent deaths at `t` (a marker that stays about 4 s).
+/// Recent deaths at `t` (a marker that stays about 4 s). `deaths` is sorted ascending by `t`.
 pub fn deaths_near(deaths: &[Death], t: f64) -> Vec<&Death> {
-    deaths
-        .iter()
-        .filter(|d| t >= d.t && t <= d.t + 4.0)
-        .collect()
+    let lo = deaths.partition_point(|d| d.t < t - 4.0);
+    let hi = deaths.partition_point(|d| d.t <= t);
+    deaths[lo..hi].iter().collect()
 }
 
 /// Minion/camp samples within ±5 s of `t` (nearest window, no interpolation).
+/// `minions` is sorted ascending by `t`.
 pub fn minions_near(minions: &[MinionSample], t: f64) -> Vec<&MinionSample> {
-    minions.iter().filter(|m| (m.t - t).abs() <= 5.0).collect()
+    let lo = minions.partition_point(|m| m.t < t - 5.0);
+    let hi = minions.partition_point(|m| m.t <= t + 5.0);
+    minions[lo..hi].iter().collect()
 }
 
 /// Intensity (0..1) of the ability-cast flash at `t`: linear decay from the latest cast at or before `t` over 0.6 s.

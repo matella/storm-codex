@@ -97,9 +97,10 @@ mod imp {
                     if wparam != 0 {
                         shell.life.set_session_ending(true);
                         shell.life.request_stop();
-                        // Returns only once the stack is stopped, even if another thread runs
-                        // the stop.
-                        crate::stop_stack(shell, "Windows session end", StopBudget::SessionEnd);
+                        // Never unwind across an `extern "system"` FFI boundary.
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            crate::stop_stack(shell, "Windows session end", StopBudget::SessionEnd);
+                        }));
                     } else {
                         // The session end was cancelled.
                         shell.life.set_session_ending(false);

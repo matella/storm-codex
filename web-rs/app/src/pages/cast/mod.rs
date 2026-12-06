@@ -142,13 +142,24 @@ const H: f64 = 1080.0;
 #[component]
 fn ScenePreview(on_air: Memo<Scene>) -> impl IntoView {
     let scale = RwSignal::new(None::<f64>);
-    net::after_ms(0, move || {
-        net::observe_width("cr-prev-box", move |w| scale.set(Some(w / W)))
+    let box_ref = NodeRef::<leptos::html::Div>::new();
+    let observer_slot = StoredValue::new_local(None::<net::WidthObserver>);
+    Effect::new(move |_| {
+        if box_ref.get().is_none() {
+            return;
+        }
+        let guard = net::observe_width("cr-prev-box", move |w| {
+            let _ = scale.try_set(Some(w / W));
+        });
+        observer_slot.set_value(guard);
+    });
+    on_cleanup(move || {
+        let _ = observer_slot.try_update_value(Option::take);
     });
     view! {
         <div class="cr-prev">
             <div class="cr-prev-k">{move || format!("Live preview · {} on air", scene_label(on_air.get()))}</div>
-            <div class="cr-prev-box" id="cr-prev-box"
+            <div class="cr-prev-box" id="cr-prev-box" node_ref=box_ref
                 style=move || match scale.get() { None => format!("aspect-ratio: {W} / {H}"), Some(s) => format!("height: {}px", H * s) }>
                 <iframe title="Cast overlay preview" src=storm_web_core::route::app_href("/cast/overlay") width=W.to_string() height=H.to_string()
                     style=move || match scale.get() { None => "visibility: hidden".to_string(), Some(s) => format!("transform: scale({s})") }></iframe>

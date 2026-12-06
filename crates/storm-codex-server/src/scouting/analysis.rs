@@ -143,10 +143,14 @@ fn fenced(text: &str) -> Option<&str> {
     None
 }
 
-/// Balanced object starting at `start` (which points at `{`), braces inside strings ignored.
-fn balanced_from(text: &str, start: usize) -> Option<&str> {
-    let (mut depth, mut in_str, mut esc) = (0i32, false, false);
-    for (i, c) in text[start..].char_indices() {
+/// Finds balanced `{...}` spans in a single O(N) pass (respecting JSON string escapes), ordered
+/// outermost-earliest first so `extract` matches the first valid top-level object without
+/// quadratic rescanning on unmatched `'{'` runs.
+fn balanced_spans(text: &str) -> Vec<(usize, usize)> {
+    let mut stack: Vec<usize> = Vec::new();
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let (mut in_str, mut esc) = (false, false);
+    for (i, c) in text.char_indices() {
         if in_str {
             match (esc, c) {
                 (true, _) => esc = false,
@@ -158,17 +162,18 @@ fn balanced_from(text: &str, start: usize) -> Option<&str> {
         }
         match c {
             '"' => in_str = true,
-            '{' => depth += 1,
+            '{' => stack.push(i),
             '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&text[start..start + i + 1]);
+                if let Some(start) = stack.pop() {
+                    spans.push((start, i + 1));
                 }
             }
             _ => {}
         }
     }
-    None
+    // Earliest start first, outermost (largest end) first for equal starts.
+    spans.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+    spans
 }
 
 /// Extracts the JSON value from the response: fenced block, otherwise the first balanced object that parses.
@@ -176,14 +181,13 @@ pub fn extract(text: &str) -> Result<J, ImportError> {
     if let Some(block) = fenced(text) {
         return serde_json::from_str(block).map_err(|e| ImportError::Invalid(e.to_string()));
     }
+    const MAX_JSON_ATTEMPTS: usize = 64;
     let mut last_err = None;
-    for (i, _) in text.match_indices('{') {
-        if let Some(obj) = balanced_from(text, i) {
-            match serde_json::from_str::<J>(obj) {
-                Ok(v) if v.is_object() => return Ok(v),
-                Ok(_) => {}
-                Err(e) => last_err = Some(e.to_string()),
-            }
+    for (start, end) in balanced_spans(text).into_iter().take(MAX_JSON_ATTEMPTS) {
+        match serde_json::from_str::<J>(&text[start..end]) {
+            Ok(v) if v.is_object() => return Ok(v),
+            Ok(_) => {}
+            Err(e) => last_err = Some(e.to_string()),
         }
     }
     Err(last_err.map_or(ImportError::NoJson, ImportError::Invalid))

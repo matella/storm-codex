@@ -111,14 +111,18 @@ async fn debounce(mut fs_rx: mpsc::UnboundedReceiver<PathBuf>, tx: UnboundedSend
                 Some(path) => { pending.insert(path, Pending::new(Instant::now())); }
                 None => break, // watcher dropped
             },
-            _ = ticker.tick() => {
+            _ = ticker.tick(), if !pending.is_empty() => {
                 let now = Instant::now();
                 let mut emit = Vec::new();
-                pending.retain(|path, state| match evaluate(path, state, now) {
-                    Verdict::Wait => true,
-                    Verdict::Emit => { emit.push(path.clone()); false }
-                    Verdict::Drop => false,
-                });
+                let mut keep = HashMap::with_capacity(pending.len());
+                for (path, mut state) in pending.drain() {
+                    match evaluate(&path, &mut state, now).await {
+                        Verdict::Wait => { keep.insert(path, state); }
+                        Verdict::Emit => emit.push(path),
+                        Verdict::Drop => {}
+                    }
+                }
+                pending = keep;
                 for path in emit {
                     tracing::info!(file = %path.display(), "replay ready");
                     if tx.send(path).is_err() {
@@ -130,7 +134,7 @@ async fn debounce(mut fs_rx: mpsc::UnboundedReceiver<PathBuf>, tx: UnboundedSend
     }
 }
 
-fn evaluate(path: &Path, state: &mut Pending, now: Instant) -> Verdict {
+async fn evaluate(path: &Path, state: &mut Pending, now: Instant) -> Verdict {
     if now.duration_since(state.last_event) < QUIET {
         return Verdict::Wait;
     }
@@ -140,9 +144,12 @@ fn evaluate(path: &Path, state: &mut Pending, now: Instant) -> Verdict {
     {
         return Verdict::Wait;
     }
-    let Ok(meta) = std::fs::metadata(path) else {
+    let Ok(meta) = tokio::fs::metadata(path).await else {
         return Verdict::Drop; // deleted or renamed away; a new event re-adds it
     };
+    if !meta.is_file() {
+        return Verdict::Drop; // ignore directories named *.StormReplay
+    }
     let size = meta.len();
     if state.samples.last().is_some_and(|&prev| prev != size) {
         *state = Pending::new(now); // still growing

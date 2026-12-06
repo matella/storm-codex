@@ -21,6 +21,8 @@ pub const MAX_ATTEMPTS: u32 = 5;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 /// Rejection reasons are codes stored in the ledger: guard their length.
 const MAX_REASON_CHARS: usize = 500;
+/// Maximum replay file size accepted before reading into memory (matches the server's 64 MiB upload cap).
+pub const MAX_REPLAY_BYTES: u64 = 64 << 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UploadResult {
@@ -82,6 +84,13 @@ impl Uploader {
     /// Reads and uploads one replay, with retries.
     pub async fn upload(&self, path: &Path) -> UploadResult {
         let name = file_name(path);
+        match tokio::fs::metadata(path).await {
+            Ok(meta) if meta.len() > MAX_REPLAY_BYTES => {
+                return UploadResult::Rejected("http_413".into());
+            }
+            Ok(_) => {}
+            Err(e) => return UploadResult::Retryable(format!("read error: {e}")),
+        }
         match tokio::fs::read(path).await {
             Ok(bytes) => self.upload_bytes(&name, bytes).await,
             Err(e) => UploadResult::Retryable(format!("read error: {e}")),
@@ -160,7 +169,10 @@ fn classify(status: u16, body: String) -> Attempt {
         s if CONTENT_REJECTIONS.contains(&s) => Attempt::Done(UploadResult::Rejected(
             error_code(&body).unwrap_or_else(|| format!("http_{status}")),
         )),
-        _ => Attempt::Retry(format!("HTTP {status}: {}", body.trim())),
+        _ => {
+            let snippet: String = body.trim().chars().take(MAX_REASON_CHARS).collect();
+            Attempt::Retry(format!("HTTP {status}: {snippet}"))
+        }
     }
 }
 

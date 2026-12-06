@@ -116,6 +116,26 @@ pub async fn list_matches(
 /// Response header of `/api/matches` with the number of games matching the filters.
 const TOTAL_COUNT: &str = "x-total-count";
 
+fn is_valid_timestamp(v: &str) -> bool {
+    chrono::DateTime::parse_from_rfc3339(v).is_ok()
+        || chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d").is_ok()
+}
+
+fn validate_dates(f: &MatchFilter) -> Result<(), (StatusCode, Json<J>)> {
+    for (name, value) in [("from", &f.from), ("to", &f.to)] {
+        if value.as_deref().is_some_and(|v| !is_valid_timestamp(v)) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                crate::api_error::body_with(
+                    code!("bad_filter"),
+                    &[("param", serde_json::json!(name))],
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Parses the replay search filters and checks they have a perspective to apply to.
 /// `toons` is the caller's already-fetched `operator_toons(s)` result, reused here instead of a
 /// second query: every caller needs it again right after for the archive WHERE/join anyway.
@@ -125,6 +145,7 @@ async fn archive_search(
     raw: &[(String, String)],
     toons: &[String],
 ) -> Result<filter::Search, (StatusCode, Json<J>)> {
+    validate_dates(f)?;
     let search = filter::parse(raw).map_err(|filter::BadFilter(param)| {
         (
             StatusCode::BAD_REQUEST,
@@ -306,17 +327,27 @@ pub async fn get_player(State(s): State<AppState>, Path(toon): Path<String>) -> 
         .await
         .map_err(db_err)?;
     let mut v: J = sqlx::query_scalar(
-        "SELECT jsonb_build_object(
+        "WITH agg AS (
+            SELECT count(*) AS matches,
+                   count(*) FILTER (WHERE win) AS wins,
+                   round(avg(kills)::numeric, 1) AS avg_kills,
+                   round(avg(deaths)::numeric, 1) AS avg_deaths,
+                   round(avg(takedowns)::numeric, 1) AS avg_takedowns,
+                   round(avg(apm)::numeric, 0) AS avg_apm,
+                   count(apm) AS apm_games
+            FROM match_players WHERE toon_handle = $1
+         )
+         SELECT jsonb_build_object(
             'toon', $1::text,
             'name', (SELECT last_name FROM players WHERE toon_handle = $1),
             'names', COALESCE((SELECT names FROM players WHERE toon_handle = $1), '[]'::jsonb),
-            'matches', (SELECT count(*) FROM match_players WHERE toon_handle = $1),
-            'wins', (SELECT count(*) FROM match_players WHERE toon_handle = $1 AND win),
-            'avg_kills', (SELECT round(avg(kills)::numeric, 1) FROM match_players WHERE toon_handle = $1),
-            'avg_deaths', (SELECT round(avg(deaths)::numeric, 1) FROM match_players WHERE toon_handle = $1),
-            'avg_takedowns', (SELECT round(avg(takedowns)::numeric, 1) FROM match_players WHERE toon_handle = $1),
-            'avg_apm', (SELECT round(avg(apm)::numeric, 0) FROM match_players WHERE toon_handle = $1),
-            'apm_games', (SELECT count(apm) FROM match_players WHERE toon_handle = $1),
+            'matches', agg.matches,
+            'wins', agg.wins,
+            'avg_kills', agg.avg_kills,
+            'avg_deaths', agg.avg_deaths,
+            'avg_takedowns', agg.avg_takedowns,
+            'avg_apm', agg.avg_apm,
+            'apm_games', agg.apm_games,
             'heroes', COALESCE((SELECT jsonb_agg(h ORDER BY h.games DESC) FROM (
                 SELECT hero, count(*) AS games, count(*) FILTER (WHERE win) AS wins,
                        round(avg(kills)::numeric, 1) AS avg_kills,
@@ -329,7 +360,8 @@ pub async fn get_player(State(s): State<AppState>, Path(toon): Path<String>) -> 
                        round(mp.apm::numeric, 0) AS apm,
                        m.played_at, mp.data #>> '{gameStats,awards,0}' AS award
                 FROM match_players mp JOIN matches m ON m.id = mp.match_id
-                WHERE mp.toon_handle = $1 ORDER BY m.played_at DESC NULLS LAST LIMIT 20) r), '[]'::jsonb))",
+                WHERE mp.toon_handle = $1 ORDER BY m.played_at DESC NULLS LAST LIMIT 20) r), '[]'::jsonb))
+         FROM agg",
     )
     .bind(&toon)
     .fetch_one(&s.db)
@@ -344,6 +376,7 @@ pub async fn get_player(State(s): State<AppState>, Path(toon): Path<String>) -> 
 
 /// GET /api/heroes — aggregated stats per hero (games/wins).
 pub async fn list_heroes(State(s): State<AppState>, Query(f): Query<MatchFilter>) -> Resp {
+    validate_dates(&f)?;
     let v: J = sqlx::query_scalar(
         "WITH ops AS (
             SELECT lower(jsonb_array_elements_text(value)) AS name
@@ -379,6 +412,7 @@ pub async fn hero_detail(
     Path(hero): Path<String>,
     Query(f): Query<MatchFilter>,
 ) -> Resp {
+    validate_dates(&f)?;
     // Same filters as /api/heroes (mode/from/to/mine/account) → list ↔ sheet consistency.
     // Default (mine=false, no account) = all players, like the list.
     let v: J = sqlx::query_scalar(
@@ -591,6 +625,7 @@ pub async fn matches_csv(
 
 /// GET /api/maps — games per map + blue team win rate.
 pub async fn list_maps(State(s): State<AppState>, Query(f): Query<MatchFilter>) -> Resp {
+    validate_dates(&f)?;
     let v: J = sqlx::query_scalar(
         "WITH ops AS (
             SELECT lower(jsonb_array_elements_text(value)) AS name
@@ -632,7 +667,7 @@ pub async fn list_maps(State(s): State<AppState>, Query(f): Query<MatchFilter>) 
 
 /// GET /api/patches — list of the patch notes from `dim_patches` (owned by storm-codex; written by
 /// the `refdata` adapter). `{items:[…]}` shape (front compat); `channel` and `communityOnly` added.
-pub async fn patches_list(State(s): State<AppState>) -> Json<J> {
+pub async fn patches_list(State(s): State<AppState>) -> Resp {
     let v: J = sqlx::query_scalar(
         "SELECT jsonb_build_object('items', COALESCE(jsonb_agg(jsonb_build_object(
             'internalId', internal_id, 'patchName', name, 'patchType', type, 'liveDate', live_date,
@@ -644,15 +679,15 @@ pub async fn patches_list(State(s): State<AppState>) -> Json<J> {
     )
     .fetch_one(&s.db)
     .await
-    .unwrap_or_else(|_| serde_json::json!({ "items": [] }));
-    Json(v)
+    .map_err(db_err)?;
+    Ok(Json(v))
 }
 
 /// GET /api/patches/{id} — detail of a patch, stored offline in `dim_patches.data.detail` (old API
 /// shape, rebuilt by `refdata`). `id` is the dataset id (`live:<build>`, `source:…`) or one of its
 /// `aliases` (the old HotsPatchNotes `internalId`): an alias answers with the canonical patch, whose
 /// `internalId` is the dataset id. `null` when unknown.
-pub async fn patch_detail(State(s): State<AppState>, Path(id): Path<String>) -> Json<J> {
+pub async fn patch_detail(State(s): State<AppState>, Path(id): Path<String>) -> Resp {
     let detail: Option<J> = sqlx::query_scalar(
         "SELECT data->'detail' FROM dim_patches WHERE internal_id = $1 OR $1 = ANY(aliases)
          ORDER BY (internal_id = $1) DESC LIMIT 1",
@@ -660,9 +695,8 @@ pub async fn patch_detail(State(s): State<AppState>, Path(id): Path<String>) -> 
     .bind(&id)
     .fetch_optional(&s.db)
     .await
-    .ok()
-    .flatten();
-    Json(detail.unwrap_or(J::Null))
+    .map_err(db_err)?;
+    Ok(Json(detail.unwrap_or(J::Null)))
 }
 
 #[derive(Deserialize)]
@@ -677,10 +711,7 @@ pub struct HeroChangesFilter {
 /// GET /api/hero-changes — global feed of the hero adjustments (all Hero-type sections), most recent
 /// first, filterable by hero / classification / patch + paginated. Feeds the "by hero" view. PTR
 /// candidates (`channel = 'ptr'`) are not live changes and stay out of it.
-pub async fn hero_changes(
-    State(s): State<AppState>,
-    Query(f): Query<HeroChangesFilter>,
-) -> Json<J> {
+pub async fn hero_changes(State(s): State<AppState>, Query(f): Query<HeroChangesFilter>) -> Resp {
     let limit = f.limit.unwrap_or(60).clamp(1, 300);
     let offset = f.offset.unwrap_or(0).max(0);
     let hkey = f
@@ -711,8 +742,8 @@ pub async fn hero_changes(
     .bind(offset)
     .fetch_one(&s.db)
     .await
-    .unwrap_or_else(|_| serde_json::json!([]));
-    Json(v)
+    .map_err(db_err)?;
+    Ok(Json(v))
 }
 
 /// GET /api/hero-changes/heroes — one hero = one row: number of changes, last patch/date/
@@ -720,7 +751,7 @@ pub async fn hero_changes(
 pub async fn hero_changes_heroes(
     State(s): State<AppState>,
     Query(f): Query<HeroChangesFilter>,
-) -> Json<J> {
+) -> Resp {
     let v: J = sqlx::query_scalar(
         "SELECT COALESCE(jsonb_agg(jsonb_build_object(
             'heroName', hero_name, 'count', cnt, 'latestDate', latest,
@@ -741,13 +772,13 @@ pub async fn hero_changes_heroes(
     .bind(f.patch.filter(|p| !p.is_empty()))
     .fetch_one(&s.db)
     .await
-    .unwrap_or_else(|_| serde_json::json!([]));
-    Json(v)
+    .map_err(db_err)?;
+    Ok(Json(v))
 }
 
 /// GET /api/hero/{hero}/patches — patch note sections concerning this hero (hero → patch direction),
 /// most recent first. Tolerant join through the normalised key (see `refdata::hero_key`).
-pub async fn hero_patches(State(s): State<AppState>, Path(hero): Path<String>) -> Json<J> {
+pub async fn hero_patches(State(s): State<AppState>, Path(hero): Path<String>) -> Resp {
     let key = crate::refdata::hero_key(&hero);
     let v: J = sqlx::query_scalar(
         "SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -760,6 +791,6 @@ pub async fn hero_patches(State(s): State<AppState>, Path(hero): Path<String>) -
     .bind(&key)
     .fetch_one(&s.db)
     .await
-    .unwrap_or_else(|_| serde_json::json!([]));
-    Json(v)
+    .map_err(db_err)?;
+    Ok(Json(v))
 }

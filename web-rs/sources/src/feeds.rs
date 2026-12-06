@@ -93,12 +93,14 @@ impl Feeds {
                 .ok()
                 .map(MapLabels::new)
         });
-        let load_names = refresh(names, async || {
-            net::fetch_settings().await.ok().map(|s| s.operator_names)
-        });
-        let load_voice = refresh(voice, async || {
-            net::fetch_settings().await.ok().map(|s| s.brief_voice)
-        });
+        let load_settings = move || {
+            spawn_local(async move {
+                if let Ok(s) = net::fetch_settings().await {
+                    let _ = names.try_set(s.operator_names);
+                    let _ = voice.try_set(s.brief_voice);
+                }
+            });
+        };
         let load_recent = refresh(recent, async || net::fetch_matches(200).await.ok());
         let load_newest = refresh(newest, async || net::fetch_matches(1).await.ok());
         let load_review = refresh(review, || crate::frame::fetch_review(true));
@@ -129,8 +131,7 @@ impl Feeds {
                 load_maps()
             }
             if bits & NAMES != 0 {
-                load_names();
-                load_voice();
+                load_settings();
             }
             if bits & RECENT != 0 {
                 load_recent()

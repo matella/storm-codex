@@ -32,7 +32,7 @@ pub fn concurrency() -> usize {
 }
 /// Deferred ledger records written at once (or after [`FLUSH_INTERVAL`], whichever first).
 pub const FLUSH_EVERY: usize = 250;
-pub const FLUSH_INTERVAL: Duration = Duration::from_secs(1);
+pub const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
 /// A file modified more recently than this may still be written by the game.
 const RECENT_WRITE_GRACE: Duration = Duration::from_secs(2);
 
@@ -268,6 +268,9 @@ async fn process(uploader: &Uploader, path: &Path) -> FileOutcome {
         .is_ok_and(|age| age < RECENT_WRITE_GRACE);
     if recent {
         return FileOutcome::Unstable;
+    }
+    if before.0 > crate::upload::MAX_REPLAY_BYTES {
+        return FileOutcome::Sent(UploadResult::Rejected("http_413".into()));
     }
     let Ok(bytes) = tokio::fs::read(path).await else {
         return FileOutcome::Unstable;

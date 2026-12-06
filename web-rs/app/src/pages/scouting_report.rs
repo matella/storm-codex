@@ -1214,8 +1214,15 @@ pub fn ScoutingReport() -> impl IntoView {
         msg.set(Some((text, bad)));
         net::after_ms(6000, move || msg.set(None));
     });
-    // the last loaded report, kept while a refresh is in flight
-    let report = Memo::new(move |_| data.get().and_then(Result::ok));
+    // the last loaded report, genuinely kept while a refresh is in flight so `<Games>` upload
+    // queues and `<ImportModal>` are not unmounted and destroyed on refresh.
+    let report = RwSignal::new(None::<Report>);
+    Effect::new(move |_| {
+        if let Some(Ok(rep)) = data.get() {
+            report.set(Some(rep));
+        }
+    });
+    let loaded = Memo::new(move |_| report.with(Option::is_some));
     let r = Signal::derive(move || report.get().unwrap_or_default());
     // The async actions below may finish after the page was left: their callbacks and stored values are then
     // disposed, and running/reading one panics (aborting the release build). `try_run`/`try_with_value` skip them.
@@ -1259,7 +1266,10 @@ pub fn ScoutingReport() -> impl IntoView {
             )
             .await;
             let done = match text {
-                Ok((_, t)) => net::copy_text(&t).await.map(|()| t.encode_utf16().count()),
+                Ok((status, t)) if (200..300).contains(&status) => {
+                    net::copy_text(&t).await.map(|()| t.encode_utf16().count())
+                }
+                Ok((status, _)) => Err(format!("HTTP {status}")),
                 Err(e) => Err(e),
             };
             let _ = copying_pack.try_set(false);
@@ -1358,10 +1368,10 @@ pub fn ScoutingReport() -> impl IntoView {
     };
 
     view! {
-        {move || match (report.get(), data.get()) {
-            (None, None) => view! { <div class="ds-page"><LoadingBlock label=storm_web_core::i18n::t("loading.report") shape=Shape::Cards /></div> }.into_any(),
-            (None, Some(_)) => view! { <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">"Report not found. "<Link to="/scouting">"Back to reports"</Link></div></div> }.into_any(),
-            (Some(_), _) => view! {
+        {move || match (loaded.get(), data.with(|d| d.as_ref().is_some())) {
+            (false, false) => view! { <div class="ds-page"><LoadingBlock label=storm_web_core::i18n::t("loading.report") shape=Shape::Cards /></div> }.into_any(),
+            (false, true) => view! { <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">"Report not found. "<Link to="/scouting">"Back to reports"</Link></div></div> }.into_any(),
+            (true, _) => view! {
                 <div class="ds-page">
                     <div class="ds-crumb"><Link to="/scouting">"Scouting"</Link>{move || format!(" / report #{}", r.get().id)}</div>
                     <Cover r=r on_patch=patch>

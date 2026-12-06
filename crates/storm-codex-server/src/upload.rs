@@ -99,8 +99,11 @@ pub async fn upload(
         );
     };
 
-    // 2. file dedup (content hash) — immediate response if already processed
-    let content_hash = sha256_hex(&bytes);
+    // 2. file dedup (content hash) — immediate response if already processed or in flight
+    let bytes_for_hash = bytes.clone();
+    let content_hash = tokio::task::spawn_blocking(move || sha256_hex(&bytes_for_hash))
+        .await
+        .unwrap_or_else(|_| sha256_hex(&bytes));
     if let Ok(Some(st)) =
         sqlx::query_scalar::<_, String>("SELECT status FROM uploads WHERE fingerprint = $1")
             .bind(&content_hash)
@@ -113,6 +116,18 @@ pub async fn upload(
                 StatusCode::CONFLICT,
                 Json(UploadResponse {
                     status: "duplicate".into(),
+                    match_id: None,
+                    error_class: None,
+                }),
+            );
+        }
+        if st == "pending" {
+            // Already queued/parsing: do not spawn a concurrent duplicate parse that would race
+            // into project_match and risk marking the committed row parse_failed.
+            return (
+                StatusCode::ACCEPTED,
+                Json(UploadResponse {
+                    status: "accepted".into(),
                     match_id: None,
                     error_class: None,
                 }),
@@ -140,16 +155,46 @@ pub async fn upload(
         "INSERT INTO uploads (token_id, filename, fingerprint, archived_path, status)
          VALUES ($1,$2,$3,$4,'pending')
          ON CONFLICT (fingerprint) DO UPDATE SET status = 'pending'
+         WHERE uploads.status NOT IN ('pending', 'parsed', 'duplicate')
          RETURNING id",
     )
     .bind(token_id)
     .bind(filename(&headers).unwrap_or_else(|| format!("{content_hash}.StormReplay")))
     .bind(&content_hash)
     .bind(Config::archive_entry(&content_hash))
-    .fetch_one(&state.db)
+    .fetch_optional(&state.db)
     .await
     {
-        Ok(id) => id,
+        Ok(Some(id)) => id,
+        Ok(None) => {
+            // A concurrent request claimed or completed this fingerprint first.
+            let st = sqlx::query_scalar::<_, String>(
+                "SELECT status FROM uploads WHERE fingerprint = $1",
+            )
+            .bind(&content_hash)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten();
+            if matches!(st.as_deref(), Some("parsed" | "duplicate")) {
+                return (
+                    StatusCode::CONFLICT,
+                    Json(UploadResponse {
+                        status: "duplicate".into(),
+                        match_id: None,
+                        error_class: None,
+                    }),
+                );
+            }
+            return (
+                StatusCode::ACCEPTED,
+                Json(UploadResponse {
+                    status: "accepted".into(),
+                    match_id: None,
+                    error_class: None,
+                }),
+            );
+        }
         Err(e) => {
             tracing::error!("insert upload: {e}");
             return (
@@ -421,15 +466,18 @@ async fn mark_failed(db: &sqlx::PgPool, upload_id: i64, class: &str, msg: &str) 
     }
 }
 
-/// Writes the archive through a temporary file then a rename: a stop in the middle of writing never
-/// leaves a truncated replay in place of the source of truth.
-async fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Writes a file through a unique temporary file then a rename: an interruption never
+/// leaves a truncated file in place, and `&tmp` is cleaned up on either write or rename error.
+pub(crate) async fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
-    if let Err(e) = tokio::fs::write(&tmp, bytes).await {
+    let res = match tokio::fs::write(&tmp, bytes).await {
+        Ok(()) => tokio::fs::rename(&tmp, path).await,
+        Err(e) => Err(e),
+    };
+    if res.is_err() {
         let _ = tokio::fs::remove_file(&tmp).await;
-        return Err(e);
     }
-    tokio::fs::rename(&tmp, path).await
+    res
 }
 
 /// Resumes at startup the uploads left `pending`: a `202 accepted` queues the parse

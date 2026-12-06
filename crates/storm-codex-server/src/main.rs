@@ -31,9 +31,7 @@ mod standalone;
 mod upload;
 mod ws;
 
-use axum::{
-    extract::State, http::StatusCode, routing::any, routing::get, routing::post, Json, Router,
-};
+use axum::{extract::State, http::StatusCode, routing::get, routing::post, Json, Router};
 use config::Config;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -234,7 +232,11 @@ async fn run() -> Result<(), String> {
                             "patchName": name, "internalId": iid,
                         });
                         let _ = tokio::task::spawn_blocking(move || {
-                            let _ = ureq::post(&hook).send_json(body);
+                            let cfg = ureq::Agent::config_builder()
+                                .timeout_global(Some(std::time::Duration::from_secs(15)))
+                                .build();
+                            let agent = ureq::Agent::new_with_config(cfg);
+                            let _ = agent.post(&hook).send_json(body);
                         })
                         .await;
                     }
@@ -359,10 +361,9 @@ fn app_router(state: AppState) -> Router {
         None => app,
     }
     .with_state(state.clone())
-    // Request body limit: the axum default (2 MB) rejected with 413 — BEFORE the handler, so
-    // without a trace or an uploads row — the replays of long games (a 5v5 Braxis Holdout exceeds
-    // 2 MB), making the uploader loop. 64 MB covers it widely (replays < ~10 MB).
-    .layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024))
+    // Small default body limit (256 KiB) for JSON/control endpoints; raw replay/blob upload
+    // routes explicitly opt into 64 MiB below.
+    .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
     // gzip/brotli according to `Accept-Encoding` (API JSON, JS/CSS bundle); the default predicate
     // skips small responses, images and streams (WS: 101 response without a body).
     .layer(tower_http::compression::CompressionLayer::new());
@@ -398,12 +399,26 @@ fn api_router(state: &AppState) -> Router<AppState> {
 }
 
 fn base_router(state: &AppState) -> Router<AppState> {
+    const REPLAY_BODY_LIMIT: usize = 64 * 1024 * 1024;
+    const ANALYSIS_BODY_LIMIT: usize = 512 * 1024;
+    let images = Router::new()
+        .fallback_service(tower_http::services::ServeDir::new(&state.cfg.images_dir))
+        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+            axum::http::header::X_CONTENT_TYPE_OPTIONS,
+            axum::http::HeaderValue::from_static("nosniff"),
+        ));
     Router::new()
         .route("/api/health", get(health))
-        .route("/api/upload", post(upload::upload))
+        .route(
+            "/api/upload",
+            post(upload::upload).layer(axum::extract::DefaultBodyLimit::max(REPLAY_BODY_LIMIT)),
+        )
         // client-rs (Hots-Overlay) compat alias: it posts to /api/upload-raw (raw bytes,
         // X-Filename header, Bearer) — same handler, same guarantees.
-        .route("/api/upload-raw", post(upload::upload))
+        .route(
+            "/api/upload-raw",
+            post(upload::upload).layer(axum::extract::DefaultBodyLimit::max(REPLAY_BODY_LIMIT)),
+        )
         .route("/api/chat", get(read::chat::search))
         .route("/api/matches", get(read::list_matches))
         .route("/api/matches/{id}", get(read::get_match))
@@ -536,7 +551,8 @@ fn base_router(state: &AppState) -> Router<AppState> {
         )
         .route(
             "/api/cast/games/{n}/replay",
-            post(cast::replay::load_game_replay),
+            post(cast::replay::load_game_replay)
+                .layer(axum::extract::DefaultBodyLimit::max(REPLAY_BODY_LIMIT)),
         )
         .route(
             "/api/rank/result",
@@ -544,10 +560,15 @@ fn base_router(state: &AppState) -> Router<AppState> {
                 cast::api::JSON_BODY_LIMIT,
             )),
         )
-        .route("/api/cast/replays/inspect", post(cast::replay::inspect))
+        .route(
+            "/api/cast/replays/inspect",
+            post(cast::replay::inspect)
+                .layer(axum::extract::DefaultBodyLimit::max(REPLAY_BODY_LIMIT)),
+        )
         .route(
             "/api/cast/replays/import",
-            post(cast::replay::import_replay),
+            post(cast::replay::import_replay)
+                .layer(axum::extract::DefaultBodyLimit::max(REPLAY_BODY_LIMIT)),
         )
         .route(
             "/api/cast/score",
@@ -594,7 +615,11 @@ fn base_router(state: &AppState) -> Router<AppState> {
         .route("/api/draft/series/next", post(draft::api::series_next))
         .route("/api/draft/series/new", post(draft::api::series_new))
         .route("/api/draft/replay", get(draft::replay_api::get_replay))
-        .route("/api/draft/replay/load", post(draft::replay_api::load))
+        .route(
+            "/api/draft/replay/load",
+            post(draft::replay_api::load)
+                .layer(axum::extract::DefaultBodyLimit::max(REPLAY_BODY_LIMIT)),
+        )
         .route("/api/draft/replay/next", post(draft::replay_api::next))
         .route("/api/draft/replay/back", post(draft::replay_api::back))
         .route("/api/draft/replay/reset", post(draft::replay_api::reset))
@@ -617,14 +642,18 @@ fn base_router(state: &AppState) -> Router<AppState> {
             "/api/lobby",
             get(lobby::api::get)
                 .post(lobby::api::ingest)
-                .delete(lobby::api::clear),
+                .delete(lobby::api::clear)
+                .layer(axum::extract::DefaultBodyLimit::max(REPLAY_BODY_LIMIT)),
         )
         .route("/api/lobby/hero", post(lobby::api::set_hero))
         .route("/api/lobby/map", post(lobby::api::set_map))
         .route("/api/lobby/teams", post(lobby::api::set_teams))
         // Live feed of a game in progress (TempWriteReplayP1 blocks) + WS broadcast live.updated
         .route("/api/live", get(live::api::get).delete(live::api::clear))
-        .route("/api/live/chunk", post(live::api::chunk))
+        .route(
+            "/api/live/chunk",
+            post(live::api::chunk).layer(axum::extract::DefaultBodyLimit::max(REPLAY_BODY_LIMIT)),
+        )
         .route("/api/live/end", post(live::api::end))
         // Scouting reports (dedicated tables, never projected into matches)
         .route(
@@ -639,7 +668,8 @@ fn base_router(state: &AppState) -> Router<AppState> {
         )
         .route(
             "/api/scouting/{id}/replays",
-            post(scouting::api::add_replay),
+            post(scouting::api::add_replay)
+                .layer(axum::extract::DefaultBodyLimit::max(REPLAY_BODY_LIMIT)),
         )
         .route(
             "/api/scouting/{id}/replays/{gid}",
@@ -652,15 +682,19 @@ fn base_router(state: &AppState) -> Router<AppState> {
         )
         .route(
             "/api/scouting/{id}/analysis",
-            axum::routing::put(scouting::api::put_analysis).delete(scouting::api::delete_analysis),
+            axum::routing::put(scouting::api::put_analysis)
+                .delete(scouting::api::delete_analysis)
+                .layer(axum::extract::DefaultBodyLimit::max(ANALYSIS_BODY_LIMIT)),
         )
-        .route("/ws", any(ws::ws_handler))
-        // vendored hero portraits + map images (served from images_dir)
-        .nest_service(
-            "/images",
-            tower_http::services::ServeDir::new(&state.cfg.images_dir),
-        )
-        // cast/draft writes: admin Bearer required when ADMIN_TOKEN is set
+        .route("/ws", get(ws::ws_handler))
+        // vendored hero portraits + map images (served from images_dir, with nosniff)
+        .nest("/images", images)
+        // upload-token routes: reject before buffering 64 MiB body
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth::guard_upload_token,
+        ))
+        // admin writes & /api/admin/*: reject before buffering/parsing body when ADMIN_TOKEN is set
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             auth::guard_writes,

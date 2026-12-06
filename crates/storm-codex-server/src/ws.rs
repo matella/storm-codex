@@ -7,14 +7,33 @@ use axum::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         State,
     },
-    response::Response,
+    http::StatusCode,
+    response::{IntoResponse, Response},
 };
+use std::sync::{Arc, OnceLock};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
-    ws.on_upgrade(move |socket| handle(socket, state))
+/// Client messages are ignored (server-to-client broadcast only), so cap incoming frames/messages
+/// tightly to prevent memory DoS.
+const MAX_CLIENT_MESSAGE_BYTES: usize = 4096;
+/// Maximum simultaneous WebSocket connections.
+const MAX_WS_CONNECTIONS: usize = 256;
+
+fn ws_semaphore() -> &'static Arc<Semaphore> {
+    static SEM: OnceLock<Arc<Semaphore>> = OnceLock::new();
+    SEM.get_or_init(|| Arc::new(Semaphore::new(MAX_WS_CONNECTIONS)))
 }
 
-async fn handle(mut socket: WebSocket, state: AppState) {
+pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
+    let Ok(permit) = Arc::clone(ws_semaphore()).try_acquire_owned() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    ws.max_message_size(MAX_CLIENT_MESSAGE_BYTES)
+        .max_frame_size(MAX_CLIENT_MESSAGE_BYTES)
+        .on_upgrade(move |socket| handle(socket, state, permit))
+}
+
+async fn handle(mut socket: WebSocket, state: AppState, _permit: OwnedSemaphorePermit) {
     let mut rx = state.events.subscribe();
     loop {
         tokio::select! {
@@ -23,7 +42,7 @@ async fn handle(mut socket: WebSocket, state: AppState) {
                 Ok(value) => {
                     let txt = value.to_string();
                     if socket.send(Message::Text(txt.into())).await.is_err() {
-                        break; // client parti
+                        break; // client left
                     }
                 }
                 // lagged behind on the channel: we continue (the events are not critical)

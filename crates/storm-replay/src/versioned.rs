@@ -78,18 +78,35 @@ impl<'a> VersionedDecoder<'a> {
 
     /// The reference's varint: bit 0 of the 1st byte = sign, then 7 bits/byte (bit 7 = continuation).
     fn vint(&mut self) -> Result<i64> {
-        let b = i64::from(self.read_u8()?);
+        let b = u64::from(self.read_u8()?);
         let negative = b & 1 != 0;
         let mut result = (b >> 1) & 0x3F;
-        let mut bits = 6;
+        let mut bits: u32 = 6;
         let mut cont = b & 0x80 != 0;
         while cont {
-            let b = i64::from(self.read_u8()?);
-            result |= (b & 0x7F) << bits;
+            if bits >= 64 {
+                return Err(Error::Corrupted("varint overflow".into()));
+            }
+            let b = u64::from(self.read_u8()?);
+            let chunk = b & 0x7F;
+            if bits == 62 && chunk > 3 {
+                return Err(Error::Corrupted("varint overflow".into()));
+            }
+            result |= chunk << bits;
             bits += 7;
             cont = b & 0x80 != 0;
         }
-        Ok(if negative { -result } else { result })
+        if negative {
+            if result == (i64::MAX as u64) + 1 {
+                Ok(i64::MIN)
+            } else if let Ok(v) = i64::try_from(result) {
+                Ok(-v)
+            } else {
+                Err(Error::Corrupted("varint overflow".into()))
+            }
+        } else {
+            i64::try_from(result).map_err(|_| Error::Corrupted("varint overflow".into()))
+        }
     }
 
     fn typeinfo(&self, typeid: usize) -> Result<&'a TypeInfo> {
@@ -173,7 +190,9 @@ impl<'a> VersionedDecoder<'a> {
                 self.expect_skip(1)?;
                 let bits = u64::try_from(self.vint()?)
                     .map_err(|_| Error::Corrupted("negative bitarray length".into()))?;
-                let data = self.read_bytes(bits.div_ceil(8) as usize)?.to_vec();
+                let byte_len = usize::try_from(bits.div_ceil(8))
+                    .map_err(|_| Error::Corrupted("bitarray too large".into()))?;
+                let data = self.read_bytes(byte_len)?.to_vec();
                 Value::BitArrayBytes { bits, data }
             }
             TypeInfo::Optional { typeid } => {
@@ -242,7 +261,9 @@ impl<'a> VersionedDecoder<'a> {
         let skip = self.read_u8()?;
         match skip {
             0 => {
-                let len = self.vint()?;
+                let len = usize::try_from(self.vint()?)
+                    .map_err(|_| Error::Corrupted("negative skip array length".into()))?;
+                self.check_count(len)?;
                 for _ in 0..len {
                     self.skip_instance(depth)?;
                 }
@@ -250,7 +271,9 @@ impl<'a> VersionedDecoder<'a> {
             1 => {
                 let bits = u64::try_from(self.vint()?)
                     .map_err(|_| Error::Corrupted("skip bitblob".into()))?;
-                self.read_bytes(bits.div_ceil(8) as usize)?;
+                let byte_len = usize::try_from(bits.div_ceil(8))
+                    .map_err(|_| Error::Corrupted("skip bitblob too large".into()))?;
+                self.read_bytes(byte_len)?;
             }
             2 => {
                 let len = usize::try_from(self.vint()?)
@@ -267,7 +290,9 @@ impl<'a> VersionedDecoder<'a> {
                 }
             }
             5 => {
-                let len = self.vint()?;
+                let len = usize::try_from(self.vint()?)
+                    .map_err(|_| Error::Corrupted("negative skip struct size".into()))?;
+                self.check_count(len)?;
                 for _ in 0..len {
                     self.vint()?;
                     self.skip_instance(depth)?;
@@ -344,5 +369,33 @@ mod tests {
             Err(Error::Corrupted(_))
         ));
         assert_eq!(d.used_bytes(), 0);
+    }
+
+    #[test]
+    fn vint_rejects_overflow_and_handles_i64_min() {
+        // 10 continuation bytes exceed 64 bits and must return Err, never panic.
+        let mut d = VersionedDecoder::new(&[0x80; 10], &[]);
+        assert!(matches!(d.vint(), Err(Error::Corrupted(_))));
+
+        // 10th byte with chunk > 3 overflows u64.
+        let mut d = VersionedDecoder::new(
+            &[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x04],
+            &[],
+        );
+        assert!(matches!(d.vint(), Err(Error::Corrupted(_))));
+
+        // Negative 2^63 decodes to i64::MIN without negation overflow.
+        let mut d = VersionedDecoder::new(
+            &[0x81, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x02],
+            &[],
+        );
+        assert_eq!(d.vint().unwrap(), i64::MIN);
+
+        // Positive 2^63 overflows i64::MAX.
+        let mut d = VersionedDecoder::new(
+            &[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x02],
+            &[],
+        );
+        assert!(matches!(d.vint(), Err(Error::Corrupted(_))));
     }
 }

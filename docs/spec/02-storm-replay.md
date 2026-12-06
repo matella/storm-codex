@@ -16,15 +16,19 @@ Crate: `crates/storm-replay` (public library, MIT). Showcase: its `README.md`.
 - **Raw streams**: `battlelobby_raw()`, `tracker_events_raw()`, `game_events_raw()` return the
   undecoded bytes (live simulator, tests).
 - **Input limits** (security review):
-  - `versioned.rs` rejects struct/array counts greater than the remaining bytes and grows decoded
-    collections only when values are read. `bitpacked.rs` bounds bitarray allocation by input size.
+  - `versioned.rs` rejects struct/array counts greater than the remaining bytes, rejects negative or
+    unbounded counts in `skip_instance`, checks `vint` shift/sign overflow (handling `i64::MIN`
+    safely), and grows decoded collections only when values are read. `bitpacked.rs` bounds
+    bitarray allocation by input size.
   - Skipping unknown fields (versioned) is limited to 64 nested levels (`MAX_SKIP_DEPTH`).
-  - **MPQ stream bounds**: `mpq.rs` rejects declared sizes above `MAX_STREAM_BYTES` (**256 MiB
-    per stream**) and validates sector offsets and lengths. A full sector must decode to the
-    archive's sector size; the final sector must decode to the remaining declared bytes. Raw
-    bytes must match their expected length too. Decoding writes directly into one bounded output
-    buffer, with a one-byte probe for overlong output. Length mismatches are `Error::MissingStream`.
-    nom-mpq still parses the archive tables. Real streams are a few MB.
+  - **MPQ stream bounds**: `mpq.rs` parses the MPQ archive header, user-data header, hash table,
+    block table, and sector decryption directly with checked bounds (no `nom-mpq` panics on crafted
+    headers; `nom-mpq` is a dev-dependency used only by the byte-parity test). It rejects declared
+    sizes above `MAX_STREAM_BYTES` (**256 MiB per stream**), validates sector offsets and lengths,
+    and inflates zlib sectors progressively (`inflate_bounded`) without preallocating declared
+    sizes for unverified streams. A full sector must decode to the archive's sector size; the final
+    sector must decode to the remaining declared bytes. Raw bytes must match their expected length
+    too. Length mismatches are `Error::MissingStream`. Real streams are a few MB.
 
 ## Chunked decoding (`StreamDecoder`)
 
@@ -36,7 +40,9 @@ header and no build.
   protocol; a build without a table → fallback reported by `protocol_fallback()`.
 - `feed(&[u8]) -> Result<Vec<Value>>` returns the **complete** events, identical field for field
   to `tracker_events()` / `game_events()`; a cut-off event (`Error::Truncated`) waits for the next
-  chunk. Any other error is propagated and leaves the decoder in its state from before the call.
+  chunk, with the unread buffer capped at `MAX_PENDING_BYTES` (**16 MiB**). Any other error is
+  propagated and leaves the decoder in its state from before the call. Gameloop deltas use checked
+  arithmetic.
 - `consumed()`, `pending()`, `gameloop()` expose the resume point.
 - The whole-replay path (`tracker_events()`…) is unchanged: perf budget unchanged.
 

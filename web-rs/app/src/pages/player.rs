@@ -186,7 +186,6 @@ pub fn Player() -> impl IntoView {
                 }.into_any(),
                 Some(Ok(d)) => {
                     let tk = toon.get();
-                    let alias = identity.get().and_then(Result::ok).and_then(|i| likely_alias(&i));
                     let main = d.heroes.first().map(|h| h.hero.clone());
                     let wr = pct(d.wins, d.matches);
                     let ratio = kda_ratio(d.avg_takedowns, d.avg_deaths);
@@ -194,6 +193,7 @@ pub fn Player() -> impl IntoView {
                     let others: Vec<String> = d.names.iter().filter(|n| Some(*n) != d.name.as_ref()).cloned().collect();
                     let ring = dim.with(|dm| dm.ring(main.as_deref()));
                     let ident_link = format!("/player/{}?tab=identity", uri_component(&tk));
+                    let ident_link_alias = ident_link.clone();
                     let base_path = format!("/player/{}", uri_component(&tk));
                     let (bp, ip) = (base_path.clone(), ident_link.clone());
                     let ins_link = format!("/player/{}?tab=insights", uri_component(&tk));
@@ -210,8 +210,8 @@ pub fn Player() -> impl IntoView {
                                         {(others.len() > 3).then(|| view! { " "<Link to=ident_link.clone()>{format!("+{} more", others.len() - 3)}</Link> })}
                                     </div>
                                 })}
-                                {alias.map(|a| view! {
-                                    <div class="ds-subtitle" style="cursor: default"><Link to=ident_link.clone()>{format!("Also plays as {} →", a.name.clone().unwrap_or(a.toon.clone()))}</Link></div>
+                                {move || identity.get().and_then(Result::ok).and_then(|i| likely_alias(&i)).map(|a| view! {
+                                    <div class="ds-subtitle" style="cursor: default"><Link to=ident_link_alias.clone()>{format!("Also plays as {} →", a.name.clone().unwrap_or(a.toon.clone()))}</Link></div>
                                 })}
                                 <div class="ds-statline" style="margin-top: 16px">
                                     <div class="ds-stat"><span class="ds-label">"Win rate"</span><strong>{wr}<span>"%"</span></strong><small>{format!("{}–{} · {} games", d.wins, d.matches - d.wins, d.matches)}</small></div>
@@ -235,9 +235,8 @@ pub fn Player() -> impl IntoView {
                         } else if insights_tab() {
                             view! { <PlayerInsightsTab toon=toon /> }.into_any()
                         } else {
-                            let heroes = d.heroes.clone();
-                            let n_heroes = heroes.len();
-                            let shown: Vec<_> = if all_heroes.get() { heroes } else { heroes.into_iter().take(18).collect() };
+                            let heroes = StoredValue::new(d.heroes.clone());
+                            let n_heroes = d.heroes.len();
                             let recent = d.recent.clone();
                             view! {
                                 <section class="ds-sec">
@@ -252,18 +251,21 @@ pub fn Player() -> impl IntoView {
                                     </SecHead>
                                     <div class="ds-panel">
                                         <div class="ds-pool">
-                                            {shown.into_iter().map(|h| {
-                                                let p = pct(h.wins, h.games);
-                                                view! {
-                                                    <Link to=format!("/hero/{}", uri_component(&h.hero)) class="ds-poolrow">
-                                                        <Portrait hero=h.hero.clone() size=34 />
-                                                        <span>{dim.with(|dm| dm.label(&h.hero))}</span>
-                                                        <i class="ds-bar"><b style=format!("width: {}%", ((h.games * 100) as f64 / max_g as f64).round())></b></i>
-                                                        <span class=format!("wr {}", tone(p))>{format!("{p}% · {}g", h.games)}</span>
-                                                        <em>{format!("{}/{}/{}", num_or_blank(h.avg_kills), num_or_blank(h.avg_deaths), num_or_blank(h.avg_takedowns))}</em>
-                                                    </Link>
-                                                }
-                                            }).collect_view()}
+                                            {move || heroes.with_value(|list| {
+                                                let count = if all_heroes.get() { list.len() } else { list.len().min(18) };
+                                                list.iter().take(count).cloned().map(|h| {
+                                                    let p = pct(h.wins, h.games);
+                                                    view! {
+                                                        <Link to=format!("/hero/{}", uri_component(&h.hero)) class="ds-poolrow">
+                                                            <Portrait hero=h.hero.clone() size=34 />
+                                                            <span>{dim.with(|dm| dm.label(&h.hero))}</span>
+                                                            <i class="ds-bar"><b style=format!("width: {}%", ((h.games * 100) as f64 / max_g as f64).round())></b></i>
+                                                            <span class=format!("wr {}", tone(p))>{format!("{p}% · {}g", h.games)}</span>
+                                                            <em>{format!("{}/{}/{}", num_or_blank(h.avg_kills), num_or_blank(h.avg_deaths), num_or_blank(h.avg_takedowns))}</em>
+                                                        </Link>
+                                                    }
+                                                }).collect_view()
+                                            })}
                                         </div>
                                     </div>
                                 </section>

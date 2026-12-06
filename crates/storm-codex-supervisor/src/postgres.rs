@@ -427,7 +427,7 @@ impl Postgres {
         let target = ledger.iter().map(|(v, _)| *v).max().ok_or_else(|| {
             PgError::IncompatibleBackup("the backup holds no database version".into())
         })?;
-        let list_file = file.with_extension("toc");
+        let list_file = self.password_file().with_file_name("import.toc");
         let _ = std::fs::remove_file(&list_file);
         write_private(&list_file, &(entries.join("\n") + "\n")).map_err(io_err(&list_file))?;
         self.discard_import()?;
@@ -896,10 +896,34 @@ fn hide_console(cmd: &mut Command) {
 #[cfg(not(windows))]
 fn hide_console(_cmd: &mut Command) {}
 
+/// Hard byte cap per pipe (stdout or stderr) in [`output_limited`]: prevents a crafted
+/// `pg_dump -Fc` with high internal compression from OOM-crashing the desktop shell during
+/// `pg_restore -l` or `pg_restore -t _sqlx_migrations`.
+const MAX_OUTPUT_BYTES: usize = 32 << 20;
+
 /// Waits for `child`, killing it and returning `Timeout` after `limit`.
-fn wait_limited(mut child: Child, label: &str, limit: Duration) -> Result<ExitStatus, PgError> {
+fn wait_limited(child: Child, label: &str, limit: Duration) -> Result<ExitStatus, PgError> {
+    wait_limited_capped(child, label, limit, None)
+}
+
+/// Waits for `child`, killing it on timeout or if `overflowed` is raised by a pipe reader.
+fn wait_limited_capped(
+    mut child: Child,
+    label: &str,
+    limit: Duration,
+    overflowed: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<ExitStatus, PgError> {
     let deadline = Instant::now() + limit;
     loop {
+        if overflowed.is_some_and(|f| f.load(std::sync::atomic::Ordering::Acquire)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(PgError::CommandFailed {
+                command: label.to_string(),
+                status: "output limit exceeded".into(),
+                stderr: format!("output exceeded the {MAX_OUTPUT_BYTES} B safety cap"),
+            });
+        }
         match child.try_wait() {
             Ok(Some(status)) => return Ok(status),
             Ok(None) => {}
@@ -917,7 +941,7 @@ fn wait_limited(mut child: Child, label: &str, limit: Duration) -> Result<ExitSt
     }
 }
 
-/// Runs `cmd` with captured output and a wall-clock `limit`.
+/// Runs `cmd` with captured output (bounded by [`MAX_OUTPUT_BYTES`] per pipe) and a wall-clock `limit`.
 fn output_limited(cmd: &mut Command, label: &str, limit: Duration) -> Result<Output, PgError> {
     let program = PathBuf::from(cmd.get_program());
     let mut child = cmd
@@ -926,11 +950,18 @@ fn output_limited(cmd: &mut Command, label: &str, limit: Duration) -> Result<Out
         .stderr(Stdio::piped())
         .spawn()
         .map_err(io_err(&program))?;
-    let drain = |pipe: Option<Box<dyn Read + Send>>| {
+    let overflowed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let drain = |pipe: Option<Box<dyn Read + Send>>,
+                 flag: std::sync::Arc<std::sync::atomic::AtomicBool>| {
         std::thread::spawn(move || {
             let mut buf = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut buf);
+            if let Some(pipe) = pipe {
+                let cap = (MAX_OUTPUT_BYTES as u64).saturating_add(1);
+                let _ = pipe.take(cap).read_to_end(&mut buf);
+                if buf.len() > MAX_OUTPUT_BYTES {
+                    flag.store(true, std::sync::atomic::Ordering::Release);
+                    buf.truncate(MAX_OUTPUT_BYTES);
+                }
             }
             buf
         })
@@ -940,18 +971,29 @@ fn output_limited(cmd: &mut Command, label: &str, limit: Duration) -> Result<Out
             .stdout
             .take()
             .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        std::sync::Arc::clone(&overflowed),
     );
     let stderr = drain(
         child
             .stderr
             .take()
             .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        std::sync::Arc::clone(&overflowed),
     );
-    let status = wait_limited(child, label, limit)?;
+    let status = wait_limited_capped(child, label, limit, Some(&overflowed))?;
+    let stdout = stdout.join().unwrap_or_default();
+    let stderr = stderr.join().unwrap_or_default();
+    if overflowed.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(PgError::CommandFailed {
+            command: label.to_string(),
+            status: "output limit exceeded".into(),
+            stderr: format!("output exceeded the {MAX_OUTPUT_BYTES} B safety cap"),
+        });
+    }
     Ok(Output {
         status,
-        stdout: stdout.join().unwrap_or_default(),
-        stderr: stderr.join().unwrap_or_default(),
+        stdout,
+        stderr,
     })
 }
 
