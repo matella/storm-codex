@@ -653,6 +653,16 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
         .get("loopGameStart")
         .and_then(J::as_f64)
         .unwrap_or(f64::NAN);
+    let player_handles: Vec<String> = js_for_in_keys(&player_id_map)
+        .iter()
+        .map(|pid| {
+            player_id_map
+                .get(pid)
+                .and_then(J::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect();
     for event in &data.tracker {
         let eid = get(event, &["_eventid"]).and_then(J::as_i64);
         if eid == Some(score_eventid) {
@@ -788,13 +798,13 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
                 &mut ost,
             )?;
         } else if eid == Some(unit_revived_eventid) {
-            process_unit_revived(event, &mut players, &player_id_map, loop_game_start)?;
+            process_unit_revived(event, &mut players, &player_handles, loop_game_start)?;
         } else if eid == Some(unit_positions_eventid) {
             process_unit_positions(
                 event,
                 &mut match_,
                 &mut players,
-                &player_id_map,
+                &player_handles,
                 loop_game_start,
             )?;
         } else if eid == Some(unit_died_eventid) {
@@ -802,7 +812,7 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
                 event,
                 &mut match_,
                 &mut players,
-                &player_id_map,
+                &player_handles,
                 &cores,
                 loop_game_start,
             )?;

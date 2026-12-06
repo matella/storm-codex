@@ -40,7 +40,7 @@ spec `docs/specs/` i18n plan 2).
 | `GET /api/health` | `{status, parser_version, db}` — 200 or 503 |
 | `GET /api/matches` | paginated list, most recent first (same `played_at`: higher match ID first); filters `map`, `mode`, `hero` (any player), `player` (toon in the game), `account`, `result` (`win`/`loss`), `mvp`, `from`/`to` (ISO, `to` excluded), `limit` (default 50, clamped to 1–200) / `offset` (≥ 0). Each match carries `perspective_toon` (nullable): result and MVP filters use the same perspective as the UI. An explicit account (`toon:` for a verified handle, otherwise case-insensitive name) restricts eligible rows; without it, verified handles precede manual names. Ties are ordered by team and player row ID. **Replay search** (spec `2026-11-19-replay-search`, `read/filter.rs`), all optional and AND-ed, on the perspective row: `my_hero` (hero it played), `with` / `against` (toon on its team, itself excluded / on the other team; the same toon in both = 400), `min_<stat>` / `max_<stat>` (inclusive, numbers clamped to ≥ 0; `stat` ∈ `kills`, `deaths`, `takedowns`, `assists` = takedowns − kills, `hero_damage`, `healing`, `xp`, `apm`; typed columns only), and `min_len` / `max_len` (game length in minutes, inclusive, on `matches.length`; no perspective needed). A blank value for a recognized bound counts as absent, but each bound key may appear only once. Errors: **400** `{error:"bad_filter", param}` for a non-numeric or non-finite value, an unknown `min_*`/`max_*` key (even if blank), a repeated bound (even if blank), or `with` = `against`; **400** `{error:"perspective_required"}` when a perspective filter is used without `account`, `operator_names` or a verified toon. The body stays a bare array; the **`X-Total-Count`** header carries the number of games matching the filters (ignoring `limit`/`offset`), from the same database snapshot as the page, including on an empty page |
 | `GET /api/matches.csv` | CSV export: same filters (including `player` and the replay search filters), errors, perspective selection, order and `offset` as `/api/matches`; `limit` default 5,000, max 50,000 (the UI's "JSON export" = `/api/matches` with a high `limit`) |
-| `GET /api/chat` | **cross-match chat search** over the `match_messages` read table (migration 0025). `q` **required**, ≥ 2 characters after trimming (else **400** `{error:"q_too_short", param:"q"}`); optional `player` (author's toon), `mode`, `from`/`to` (ISO `YYYY-MM-DD` or RFC 3339, `from` included / `to` excluded, validated — a malformed value is **400** `{error:"bad_filter", param}` rather than a 500), `limit` (default 50, clamped 1–200) / `offset` (≥ 0). Matching ignores case **and accents** (`chat_fold`, same mapping as the front-end `core::matchdetail::fold`), and is a plain substring match, so `ort` finds `report`. The body is a bare array, newest game first, each row `{match_id, seq, loop, time_s, team, recipient, text, played_at, map, mode, toon, name, prev, next}` where `name` is the author resolved from `match_players` and `prev`/`next` are the neighbouring messages of the same game (`{toon, time_s, text}` or `null`) — the context that makes a one-line hit readable. **`X-Total-Count`** carries the number of matching messages ignoring `limit`/`offset`, from the same snapshot as the page. Chat only (`type` = 0): pings and callouts have no text. **Budget: p95 < 100 ms is met for a short search and not for a long needle; the relaxed budget was accepted for this route (operator, 2026-12-01)** — numbers and condition in `01-architecture.md` |
+| `GET /api/chat` | **cross-match chat search** over the `match_messages` read table (migration 0025). `q` **required**, ≥ 2 characters after trimming (else **400** `{error:"q_too_short", param:"q"}`); optional `player` (author's toon), `mode`, `from`/`to` (ISO `YYYY-MM-DD` or RFC 3339, `from` included / `to` excluded, validated — a malformed value is **400** `{error:"bad_filter", param}` rather than a 500), `limit` (default 50, clamped 1–200) / `offset` (≥ 0). Matching ignores case **and accents** (`chat_fold`, same mapping as the front-end `core::matchdetail::fold`), and is a literal substring match via `strpos(text_fold, chat_fold($1)) > 0` (`%` and `_` are literal), so `ort` finds `report`. The body is a bare array, newest game first, each row `{match_id, seq, loop, time_s, team, recipient, text, played_at, map, mode, toon, name, prev, next}` where `name` is the author resolved from `match_players` and `prev`/`next` are the neighbouring messages of the same game (`{toon, time_s, text}` or `null`) — the context that makes a one-line hit readable. **`X-Total-Count`** carries the number of matching messages ignoring `limit`/`offset`, from the same snapshot as the page. Chat only (`type` = 0): pings and callouts have no text. **Budget: p95 < 100 ms is met for a short search and not for a long needle; the relaxed budget was accepted for this route (operator, 2026-12-01)** — numbers and condition in `01-architecture.md` |
 | `GET /api/matches/{id}` | full detail `{id, fingerprint, parser_version, match, players}` (each player carries **`apm`**, `null` before re-process) — `match` = full storm-stats object (timeline, objectives, `messages`…) |
 | `GET /api/matches/{id}/raw?stream=…` | dump decoded on the fly (7 heroprotocol streams) + LRU cache. Errors: `400 {error:"unknown_stream", stream}`; `404 archive_not_found`; `500 decode_failed` (+ `detail`) or `decode_panicked`; `/replay2d` also `500 model_serialize_failed` / `players_serialize_failed` (+ `detail`); the same 404/500 codes apply to `/replay2d` |
 | `GET /api/matches/{id}/replay2d` | 2D viewer model decoded on the fly, plus `players[] {playerId, name, hero, team, win}`. The LRU disk cache (`RAW_CACHE_DIR`) holds only the replay-derived model and toon mapping; player metadata is read from Postgres on every request, so in-place hero repairs are visible on the next read |
@@ -49,15 +49,15 @@ spec `docs/specs/` i18n plan 2).
 | `GET /api/players/{toon}/identity` | Identity tab: `{toon, name, names:[{name, first_seen, last_seen, games}], profiles:[{name, first_seen, last_seen, games}], suggestions:[{toon, name, level:"high"\|"low", score, reasons:[{kind, text}]}], confirmed:[{toon, name, decided_at}]}`. `suggestions` = **estimate** of accounts belonging to the same person (pure scoring `players/similarity.rs`, preselection bounded to 30 candidates `players/identity.rs`); `profiles` = non-ignored hotkey profile names (`players/profiles.rs`); a **non-generic** name shared by two accounts (reason `profile`, strong signal) is enough on its own for the HIGH level and makes the account a candidate even if it is otherwise excluded; excludes the operator, upload-token owners (except token/profile signal), accounts already met in a game, decided pairs. 404 `unknown_player` if the player is unknown. ~400 ms on the dev corpus |
 | `GET /api/players/{toon}/chat` | chat habits of an account, **measurements only**: `{games, messages, per_game, all_share, team_share, timing:{early,mid,late}, top_words:[{word,count}], enough}`. Source `matches.data.messages` (type 0, `player` = toon), the account's **500 most recent games** (`games` and `messages` cover that same window; ~65 ms measured on the largest account on the box, 2,128 games); `all_share + team_share` may be < 1 (recipient other than all/team); `top_words` = at most 8 words present in ≥ 3 **distinct messages** (stop words, < 3 and > 20 characters excluded); **never the text**, no toxicity score; `enough` = ≥ 5 games. 404 `unknown_player` if the player is unknown |
 | `PUT /api/players/{toon}/links/{other}` 🔒 | body `{status:"confirmed"\|"dismissed"}`: "same person" note or dismissed suggestion (**no profile merge**). Normalised pair (A→B ≡ B→A), idempotent; 400 `cannot_link_self` if `toon == other`, 404 `unknown_player` if unknown, 422 if the status is invalid |
-| `GET /api/heroes` · `GET /api/hero/{hero}` · `GET /api/hero/{hero}/patches` | hero aggregates; cross-reference with patch notes |
+| `GET /api/heroes` · `GET /api/hero/{hero}` · `GET /api/hero/{hero}/patches` | hero aggregates (malformed `from`/`to` dates return `400 bad_filter`); cross-reference with patch notes |
 | `GET /api/hero-changes` · `GET /api/hero-changes/heroes` | hero sections of the patch notes (buff/nerf); PTR candidates (`channel = ptr`) excluded |
 | `GET /api/synergies` | hero pairs (winrates with/against) |
 | `GET /api/patches` · `GET /api/patches/{id}` | `dim_patches` list (`{items:[…]}`, old shape + `channel`, `communityOnly`); detail stored offline in the old API shape (`internalId`, `patchName`, `patchType`, `liveDate`, `officialLink`, `content`, `tableOfContents[]`, `sections[]`, + `aliases`, `channel`, `availability`, `hasContent`, `communityOnly`, `reason`; the old numeric `id`/`heroId` are gone). `{id}` = the dataset id (`live:<build>`, `source:…`) **or an alias** (old HotsPatchNotes `internalId`): an alias answers with the canonical patch. Unknown → `null` |
-| `GET /api/maps` | aggregate per map |
+| `GET /api/maps` | aggregate per map (malformed `from`/`to` dates return `400 bad_filter`) |
 | `GET /api/dim/heroes` · `GET /api/dim/talents` | replicated reference data |
 | `GET /api/dim/hero-attributes` | 4-letter hero attribute code → canonical parser name (`heroAttribute` from `attr.json`, storm-stats); static, no DB. Resolves draft bans, stored raw (`match.bans[t][i].hero` = `Crus`, `DEAT`…) — `dim_heroes` does not carry the `attributeId` |
 | `GET /api/trends` | winrate/duration per build/patch |
-| `GET /api/settings` | application settings (including `operator_names` and `brief_voice`: `fr` (default) / `en` / `off`, the Jarvis butler brief voice on `/queue`) |
+| `GET /api/settings` | public application settings allowlist (`operator_names`, `brief_voice`: `fr` (default) / `en` / `off`, and `minimap_anchors`); internal keys (such as `standalone_extra_folders`) are not exposed here |
 | `GET /api/goal/progress` | daily goal tracker (`docs/specs/2026-11-20-streamer-widgets.md`, widget 7), recomputed on every read, nothing stored: `{kind, target, done, reset_at}`; all four `null`/`0` when no goal is set. `kind` ∈ `wins_today`/`games_today`, counted from the operator's perspective rows (same `app_settings.operator_names` / standalone `operator_toons` as `/api/trends`) within the box's local-midnight-to-local-midnight window; `reset_at` = that window's end, UTC ISO |
 
 ## Overlay layouts (`overlay_layout.rs`)
@@ -154,7 +154,7 @@ then records 35 ms, early leads 6 ms, player insights 75–100 ms, compare 12 ms
 | `GET/POST /api/collections` · `DELETE /api/collections/{id}` | match collections |
 | `POST /api/admin/tokens` · `DELETE /api/admin/tokens/{id}` | personal upload tokens (the plaintext is only shown at creation); idempotent revocation (date of the 1st revocation kept), `404 unknown_token` if the id does not exist |
 | `GET /api/admin/uploads` | upload health (statuses, failure classes) |
-| `POST /api/admin/reprocess` | idempotent re-parse (driven by `parser_version`); also covers `scouting_games`, then recomputes the affected reports |
+| `POST /api/admin/reprocess` | idempotent single-flight re-parse (driven by `parser_version`; concurrent triggers return without spawning overlapping runs); also covers `scouting_games`, then recomputes the affected reports |
 
 Every write in this section answers `500 {"error":"db"}` if the database fails (before: `200`
 even on failure). Deleting a missing team or collection stays `200` (idempotent).
@@ -181,13 +181,20 @@ write into `uploads`/`matches`/`match_players`. Every mutation re-triggers the f
 | `PUT /api/scouting/{id}/analysis` 🔒 | body = raw text of the LLM answer; extracts/validates/overwrites → `{imported, warnings, tally}`, where each warning is a code object `{"code", args…}` (`report_id_assumed`; `facts_version_mismatch` with `got` and `expected`; `facts_version_missing`) rendered by the SPA like an error code; `422` if the JSON is missing (`analysis_no_json`) or invalid (`analysis_invalid`), `format_version` ≠ 2 (`analysis_format_version`; map-by-map draft plan, v1 is refused) or `report_id` of another report (`analysis_wrong_report`) (nothing is overwritten) |
 | `DELETE /api/scouting/{id}/analysis` 🔒 | removes the analysis |
 
-## Control room, draft and lobby writes — 🔒 if `ADMIN_TOKEN` is set
+## Pre-body auth guards — 🔒 if `ADMIN_TOKEN` is set
 
-Any **non GET/HEAD/OPTIONS** request on `/api/cast`, `/api/cast/*`, `/api/draft`,
-`/api/draft/*`, `/api/lobby` or `/api/lobby/*` (except `POST /api/lobby`, ingestion authenticated
-by upload token) requires `Authorization: Bearer <ADMIN_TOKEN>` when `ADMIN_TOKEN` is set, otherwise
-`401 {"error":"admin_required"}` (middleware `auth::guard_writes`, before the handler). Reads stay open (OBS overlays send no token). In open mode (no
-`ADMIN_TOKEN`), nothing changes. The front-end sends the token entered in Admin (`authHeaders()`).
+Middleware `auth::guard_writes` runs before request-body extraction and requires
+`Authorization: Bearer <ADMIN_TOKEN>` (otherwise `401 {"error":"admin_required"}`) on:
+- every method on `/api/admin/*`;
+- any non-`GET`/`HEAD`/`OPTIONS` request on `/api/cast`, `/api/draft`, `/api/lobby` (except
+  `POST /api/lobby`, authenticated by upload token), `/api/sessions`, `/api/teams`,
+  `/api/collections`, `/api/builds`, `/api/scouting`, and `/api/players/*/links/*` (plus
+  `DELETE /api/live`).
+
+Middleware `auth::guard_upload_token` similarly validates the personal upload Bearer token before
+buffering bodies on `POST /api/upload`, `/api/upload-raw`, `/api/lobby`, `/api/live/chunk`, and
+`/api/live/end`. Reads stay open (OBS overlays send no token). In open mode (no `ADMIN_TOKEN`),
+admin writes remain open. The front-end sends the token entered in Admin (`authHeaders()`).
 
 ## Draft simulator (`draft/api.rs`)
 
@@ -356,6 +363,7 @@ The server negotiates Brotli/gzip on `Accept-Encoding` and prefers a matching pr
 
 ## WebSocket `/ws`
 
-Broadcast to all clients; see [07-evenements.md](07-evenements.md) for the
-types. No useful incoming messages (ping/close only). A lagging client is
-"lagged" without disconnection (non-critical events, re-fetch by TanStack Query).
+`GET /ws` only. Broadcast to all clients; see [07-evenements.md](07-evenements.md) for the
+types. No useful incoming messages (ping/close only; incoming frames and messages are capped at
+4 KiB, and concurrent connections are capped at 256, answering `503` when full). A lagging client
+is "lagged" without disconnection (non-critical events, client re-fetches).

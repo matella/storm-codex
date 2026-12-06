@@ -120,22 +120,73 @@ pub fn is_web_link(url: &str) -> bool {
     (u.starts_with("https://") || u.starts_with("http://")) && url_safe(url, false)
 }
 
-/// A style that cannot load anything or run code (no `url(`, `expression`, `@import`, `javascript:`, backslash
-/// escapes or comments, which hide the others).
+/// CSS properties allowed in inline `style` attributes of untrusted patch-note HTML.
+/// Rejects layout/overlay positioning (`position`, `z-index`, `inset`, `transform`) and
+/// external resource loading (`background`, `background-image`, `content`, etc.).
+const ALLOWED_STYLE_PROPS: &[&str] = &[
+    "color",
+    "background-color",
+    "text-align",
+    "font-weight",
+    "font-style",
+    "text-decoration",
+    "text-transform",
+    "vertical-align",
+    "white-space",
+    "letter-spacing",
+    "line-height",
+    "margin",
+    "margin-top",
+    "margin-bottom",
+    "margin-left",
+    "margin-right",
+    "padding",
+    "padding-top",
+    "padding-bottom",
+    "padding-left",
+    "padding-right",
+    "border",
+    "border-color",
+    "border-radius",
+    "width",
+    "max-width",
+];
+
+/// A style that only uses allowlisted inline formatting properties and cannot load external
+/// resources, run code, or spoof/overlay the SPA UI.
 pub fn style_safe(style: &str) -> bool {
     let s = style.to_ascii_lowercase();
-    ![
+    if [
         "url(",
+        "image-set(",
+        "cross-fade(",
         "expression",
         "@import",
         "javascript:",
         "behavior",
         "-moz-binding",
+        "var(",
         "\\",
         "/*",
     ]
     .iter()
     .any(|bad| s.contains(bad))
+    {
+        return false;
+    }
+    for decl in s.split(';') {
+        let decl = decl.trim();
+        if decl.is_empty() {
+            continue;
+        }
+        let Some((prop, val)) = decl.split_once(':') else {
+            return false;
+        };
+        if !ALLOWED_STYLE_PROPS.contains(&prop.trim()) || val.trim().is_empty() {
+            return false;
+        }
+    }
+    true
 }
 
 #[cfg(test)]
@@ -239,6 +290,10 @@ mod tests {
     fn styles_cannot_load_or_run_anything() {
         assert!(style_safe("color: rgba(153, 0, 255, 1)"));
         assert!(!style_safe("background: url(http://x)"));
+        assert!(!style_safe(
+            r#"background-image: image-set("https://evil.example/x.png" 1x)"#
+        ));
+        assert!(!style_safe("position: fixed; inset: 0; z-index: 99999"));
         assert!(!style_safe("width: expression(alert(1))"));
         assert!(!style_safe("color: \\72 ed"));
     }

@@ -79,9 +79,9 @@ pub async fn search(
            SELECT mm.match_id, mm.seq, mm.toon_handle, mm.team, mm.recipient, mm.loop, mm.time_s,
                   mm.text, m.played_at, m.map, m.mode
            FROM match_messages mm JOIN matches m ON m.id = mm.match_id
-           WHERE mm.text_fold LIKE '%' || chat_fold(",
+           WHERE strpos(mm.text_fold, chat_fold(",
     );
-    qb.push_bind(q).push(") || '%'");
+    qb.push_bind(q).push(")) > 0");
     if let Some(p) = f.player {
         qb.push(" AND mm.toon_handle = ").push_bind(p);
     }

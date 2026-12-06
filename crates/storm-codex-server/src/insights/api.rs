@@ -502,39 +502,65 @@ pub fn ranked(rows: impl Iterator<Item = (String, bool)>) -> Vec<J> {
 /// and heroes (≥ 10 games).
 pub async fn player_insights(State(s): State<AppState>, Path(toon): Path<String>) -> Resp {
     let corpus = cache::corpus(&s.db).await.map_err(db_err)?;
-    let mine: Vec<(&cache::PlayerRow, &cache::Game)> =
-        corpus.rows().filter(|(p, _)| p.toon == toon).collect();
-    let games: Vec<PlayerGame> = mine
-        .iter()
-        .filter_map(|(p, g)| {
-            Some(PlayerGame {
-                team: p.team?,
-                win: p.win,
-                facts: corpus.facts(g),
+    let out = tokio::task::spawn_blocking(move || {
+        let mine: Vec<(&cache::PlayerRow, &cache::Game)> =
+            corpus.rows().filter(|(p, _)| p.toon == toon).collect();
+        let games: Vec<PlayerGame> = mine
+            .iter()
+            .filter_map(|(p, g)| {
+                Some(PlayerGame {
+                    team: p.team?,
+                    win: p.win,
+                    facts: corpus.facts(g),
+                })
             })
-        })
-        .collect();
-    let mut out = personal(&toon, &games);
-    // latest name of each nemesis
-    if let Some(list) = out["nemesis"].as_array_mut() {
-        for n in list.iter_mut() {
-            let t = n["toon"].as_str().unwrap_or_default();
-            let name = corpus
-                .rows()
-                .filter(|(p, _)| p.toon == t && p.name.is_some())
-                .max_by_key(|(_, g)| g.played_at)
-                .and_then(|(p, _)| p.name.clone());
-            n["name"] = json!(name);
+            .collect();
+        let mut out = personal(&toon, &games);
+        // latest name of each nemesis in a single pass over corpus rows
+        if let Some(list) = out["nemesis"].as_array_mut() {
+            type LatestSeen = Option<(Option<chrono::DateTime<chrono::Utc>>, String)>;
+            let mut wanted: HashMap<String, LatestSeen> = list
+                .iter()
+                .filter_map(|n| n["toon"].as_str().map(|t| (t.to_string(), None)))
+                .collect();
+            if !wanted.is_empty() {
+                for (p, g) in corpus.rows() {
+                    if let (Some(name), Some(slot)) = (&p.name, wanted.get_mut(&p.toon)) {
+                        let replace = match slot {
+                            None => true,
+                            Some((prev_ts, _)) => g.played_at > *prev_ts,
+                        };
+                        if replace {
+                            *slot = Some((g.played_at, name.clone()));
+                        }
+                    }
+                }
+            }
+            for n in list.iter_mut() {
+                let t = n["toon"].as_str().unwrap_or_default();
+                let name = wanted
+                    .get(t)
+                    .and_then(|opt| opt.as_ref().map(|(_, name)| name.clone()));
+                n["name"] = json!(name);
+            }
         }
-    }
-    out["maps"] = json!(ranked(
-        mine.iter()
-            .filter_map(|(p, g)| Some((g.map.clone()?, p.win)))
-    ));
-    out["heroes"] = json!(ranked(
-        mine.iter()
-            .filter_map(|(p, _)| Some((p.hero.clone()?, p.win)))
-    ));
+        out["maps"] = json!(ranked(
+            mine.iter()
+                .filter_map(|(p, g)| Some((g.map.clone()?, p.win)))
+        ));
+        out["heroes"] = json!(ranked(
+            mine.iter()
+                .filter_map(|(p, _)| Some((p.hero.clone()?, p.win)))
+        ));
+        out
+    })
+    .await
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            crate::api_error::body(code!("db")),
+        )
+    })?;
     Ok(Json(out))
 }
 

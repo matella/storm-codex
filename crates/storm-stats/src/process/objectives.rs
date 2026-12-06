@@ -1440,51 +1440,63 @@ pub(super) fn first_objective_inner(match_: &Map<String, J>) -> R<J> {
 
 /// Names of the "per-map objective" Stat events (parser.js:974-1189 + 1214-1238).
 pub(super) fn is_map_objective_stat_event(name: &str) -> bool {
-    [
-        "SkyTempleShotsFired",
-        "AltarCaptured",
-        "ImmortalDefeated",
-        "TributeCollected",
-        "DragonKnightActivated",
-        "GardenTerrorActivated",
-        "ShrineCaptured",
-        "PunisherKilled",
-        "SpidersSpawned",
-        "SixTowersStart",
-        "SixTowersEnd",
-        "TowersFortCaptured",
-        "BraxisWaveStart",
-        "GhostShipCaptured",
-    ]
-    .iter()
-    .any(|k| rt_str("StatEventType", k) == name)
+    static SET: std::sync::OnceLock<std::collections::HashSet<&'static str>> =
+        std::sync::OnceLock::new();
+    let set = SET.get_or_init(|| {
+        [
+            "SkyTempleShotsFired",
+            "AltarCaptured",
+            "ImmortalDefeated",
+            "TributeCollected",
+            "DragonKnightActivated",
+            "GardenTerrorActivated",
+            "ShrineCaptured",
+            "PunisherKilled",
+            "SpidersSpawned",
+            "SixTowersStart",
+            "SixTowersEnd",
+            "TowersFortCaptured",
+            "BraxisWaveStart",
+            "GhostShipCaptured",
+        ]
+        .into_iter()
+        .map(|k| rt_str("StatEventType", k))
+        .collect()
+    });
+    set.contains(name)
 }
 
 /// Unit types consumed by the per-map branches of UnitBorn (parser.js:1262-1475).
 pub(super) fn is_map_objective_unit_born(unit_type: &str) -> bool {
-    [
-        "MinesBoss",
-        "RavenLordTribute",
-        "MoonShrine",
-        "SunShrine",
-        "GardenTerrorVehicle",
-        "GardenTerror",
-        "DragonVehicle",
-        "Webweaver",
-        "Triglav",
-        "Nuke",
-        "BraxisZergPath",
-        "BraxisControlPoint",
-        "ImmortalHeaven",
-        "ImmortalHell",
-        "WarheadSpawn",
-        "WarheadDropped",
-        "AllianceCavalry",
-        "HordeCavalry",
-        "NeutralPayload",
-    ]
-    .iter()
-    .any(|k| rt_str("UnitType", k) == unit_type)
+    static SET: std::sync::OnceLock<std::collections::HashSet<&'static str>> =
+        std::sync::OnceLock::new();
+    let set = SET.get_or_init(|| {
+        [
+            "MinesBoss",
+            "RavenLordTribute",
+            "MoonShrine",
+            "SunShrine",
+            "GardenTerrorVehicle",
+            "GardenTerror",
+            "DragonVehicle",
+            "Webweaver",
+            "Triglav",
+            "Nuke",
+            "BraxisZergPath",
+            "BraxisControlPoint",
+            "ImmortalHeaven",
+            "ImmortalHell",
+            "WarheadSpawn",
+            "WarheadDropped",
+            "AllianceCavalry",
+            "HordeCavalry",
+            "NeutralPayload",
+        ]
+        .into_iter()
+        .map(|k| rt_str("UnitType", k))
+        .collect()
+    });
+    set.contains(unit_type)
         || replay_types()["BraxisUnitType"]
             .as_object()
             .is_some_and(|o| o.contains_key(unit_type))

@@ -9,9 +9,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-nom-mpq = "2"
-# Already in the tree through nom-mpq: used directly to inflate the MPQ sectors with a size cap
-# (zip-bomb guard, src/mpq.rs).
+# Used directly to inflate the MPQ sectors with a size cap (zip-bomb guard, src/mpq.rs).
 flate2 = "1"
 bzip2-rs = "0.1"
 serde_json = "1"
@@ -26,6 +24,7 @@ fast-alloc = ["dep:mimalloc"]
 
 [dev-dependencies]
 anyhow = "1"
+nom-mpq = "2"
 
 [lints]
 workspace = true

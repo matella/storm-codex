@@ -441,22 +441,26 @@ pub(super) fn time_with_hero_adv(
     let mut xs: Vec<f64> = base.iter().map(|(t, _)| *t).collect();
     xs.extend(compare.iter().map(|(t, _)| *t));
     xs.sort_by(|a, b| js_cmp(*a, *b));
-    let str_at = |data: &[(f64, f64)], time: f64| -> f64 {
-        let mut s = 0.0;
-        for (t, h) in data {
-            if *t <= time {
-                s = *h;
-            }
-        }
-        s
-    };
+    let mut base_idx = 0usize;
+    let mut base_s = 0.0;
+    let mut cmp_idx = 0usize;
+    let mut cmp_s = 0.0;
     let mut adv = 0.0;
     for i in 0..xs.len() {
-        if str_at(base, xs[i]) > str_at(compare, xs[i]) {
+        let t = xs[i];
+        while base_idx < base.len() && base[base_idx].0 <= t {
+            base_s = base[base_idx].1;
+            base_idx += 1;
+        }
+        while cmp_idx < compare.len() && compare[cmp_idx].0 <= t {
+            cmp_s = compare[cmp_idx].1;
+            cmp_idx += 1;
+        }
+        if base_s > cmp_s {
             adv += if i + 1 >= xs.len() {
-                match_length - xs[i]
+                match_length - t
             } else {
-                xs[i + 1] - xs[i]
+                xs[i + 1] - t
             };
         }
     }

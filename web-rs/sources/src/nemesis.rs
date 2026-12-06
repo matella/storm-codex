@@ -76,14 +76,22 @@ fn watch_lobby() -> ReadSignal<Vec<Grudge>> {
     // last lobby signature already looked up: debounces the per-opponent requests to once per
     // lobby instead of once per `lobby.updated`/poll tick
     let checked = RwSignal::new(String::new());
+    let generation = RwSignal::new(0u32);
 
     let check = move || {
+        let my_gen = generation.get_untracked().wrapping_add(1);
+        generation.set(my_gen);
         spawn_local(async move {
             let Ok(Some(lobby)) = net::get_json_opt::<Lobby>("/api/lobby").await else {
-                grudges.set(Vec::new());
-                checked.set(String::new());
+                if generation.get_untracked() == my_gen {
+                    grudges.set(Vec::new());
+                    checked.set(String::new());
+                }
                 return;
             };
+            if generation.get_untracked() != my_gen {
+                return;
+            }
             let sig = lobby_signature(&lobby);
             if sig.is_empty() {
                 grudges.set(Vec::new());
@@ -96,23 +104,28 @@ fn watch_lobby() -> ReadSignal<Vec<Grudge>> {
             checked.set(sig);
             let mut found = Vec::new();
             for toon in enemy_toons(&lobby) {
+                if generation.get_untracked() != my_gen {
+                    return;
+                }
                 if let Some((rows, wins, games)) = record_against(&toon).await {
                     if is_grudge(wins, games) {
                         found.push(Grudge {
                             name: opponent_name(&rows, &toon),
                             wins,
-                            losses: games - wins,
+                            losses: games.saturating_sub(wins),
                         });
                     }
                 }
             }
-            grudges.set(found);
+            if generation.get_untracked() == my_gen {
+                grudges.set(found);
+            }
         });
     };
 
     check();
     net::start_live_events(move |ev| {
-        if ev == "lobby.detected" || ev == "lobby.updated" {
+        if matches!(ev, "lobby.detected" | "lobby.updated" | "open" | "poll") {
             check();
         }
     });

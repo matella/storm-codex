@@ -339,16 +339,19 @@ mod sys {
     };
     use windows_sys::Win32::Security::Authorization::{
         ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-        GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
+        GetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT,
     };
     use windows_sys::Win32::Security::{
-        GetSecurityDescriptorControl, GetTokenInformation, TokenUser, DACL_SECURITY_INFORMATION,
-        OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
-        SE_DACL_PROTECTED, TOKEN_QUERY, TOKEN_USER,
+        AclSizeInformation, GetAce, GetAclInformation, GetSecurityDescriptorControl,
+        GetTokenInformation, TokenUser, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION,
+        DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+        SECURITY_ATTRIBUTES, SE_DACL_PRESENT, SE_DACL_PROTECTED, TOKEN_QUERY, TOKEN_USER,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateDirectoryW, CreateFileW, GetShortPathNameW, FILE_FLAG_BACKUP_SEMANTICS,
-        FILE_FLAG_OPEN_REPARSE_POINT, OPEN_EXISTING,
+        CreateDirectoryW, CreateFileW, GetFileInformationByHandle, GetShortPathNameW,
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, READ_CONTROL,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     use windows_sys::Win32::System::IO::DeviceIoControl;
@@ -357,6 +360,9 @@ mod sys {
     const FSCTL_SET_REPARSE_POINT: u32 = 0x0009_00A4;
     /// `IO_REPARSE_TAG_MOUNT_POINT` (winnt.h): a directory junction.
     const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
+    /// `ACCESS_ALLOWED_ACE_TYPE` / `ACCESS_DENIED_ACE_TYPE` (winnt.h).
+    const ACCESS_ALLOWED_ACE_TYPE: u32 = 0x00;
+    const ACCESS_DENIED_ACE_TYPE: u32 = 0x01;
     /// UTF-8 as the ANSI code page (the "Beta: Use Unicode UTF-8" option): everything fits.
     const CP_UTF8: u32 = 65001;
 
@@ -531,27 +537,59 @@ mod sys {
         Ok(())
     }
 
-    /// Owned by the current user, with a protected (not inherited) DACL.
+    /// Owned by the current user, non-reparse directory, with a present, protected DACL whose
+    /// allow ACEs grant access only to the current user, SYSTEM, or Administrators.
     pub fn is_private_dir(dir: &Path) -> bool {
         let Ok(sid) = user_sid() else { return false };
         let path = wide(dir.as_os_str());
-        let mut owner: PSID = null_mut();
-        let mut sd: PSECURITY_DESCRIPTOR = null_mut();
-        // SAFETY: NUL-terminated path; out-pointers valid; `sd` is LocalAlloc'ed by the API
-        // and `owner` points inside it.
-        let rc = unsafe {
-            GetNamedSecurityInfoW(
+        // Open without following reparse points so ownership/DACL inspection applies to the
+        // actual directory entry (no TOCTOU swap via symlink/junction).
+        // SAFETY: NUL-terminated path; valid flags; returned handle closed by `Handle` drop.
+        let raw_handle = unsafe {
+            CreateFileW(
                 path.as_ptr(),
+                READ_CONTROL,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                null(),
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                null_mut(),
+            )
+        };
+        if raw_handle == INVALID_HANDLE_VALUE || raw_handle.is_null() {
+            return false;
+        }
+        let handle = Handle(raw_handle);
+
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: valid open handle and writable `info` struct.
+        if unsafe { GetFileInformationByHandle(handle.0, &mut info) } == 0 {
+            return false;
+        }
+        if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0
+            || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        {
+            return false;
+        }
+
+        let mut owner: PSID = null_mut();
+        let mut dacl: *mut ACL = null_mut();
+        let mut sd: PSECURITY_DESCRIPTOR = null_mut();
+        // SAFETY: valid handle; out-pointers valid; `sd` is LocalAlloc'ed by the API and
+        // `owner`/`dacl` point inside it.
+        let rc = unsafe {
+            GetSecurityInfo(
+                handle.0,
                 SE_FILE_OBJECT,
                 OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
                 &mut owner,
                 null_mut(),
-                null_mut(),
+                &mut dacl,
                 null_mut(),
                 &mut sd,
             )
         };
-        if rc != 0 {
+        if rc != 0 || dacl.is_null() {
             return false;
         }
         let _sd = Local(sd);
@@ -562,8 +600,58 @@ mod sys {
         let mut revision = 0u32;
         // SAFETY: valid descriptor from the API; out-pointers valid.
         let ok = unsafe { GetSecurityDescriptorControl(sd, &mut control, &mut revision) } != 0;
-        // String SIDs are canonical: comparing them is comparing the SIDs.
-        ok && owner_text == sid && control & SE_DACL_PROTECTED != 0
+        if !ok
+            || owner_text != sid
+            || control & SE_DACL_PRESENT == 0
+            || control & SE_DACL_PROTECTED == 0
+        {
+            return false;
+        }
+
+        // Inspect every ACE: reject any allow ACE for principals outside {current user, SYSTEM, Administrators}.
+        let mut acl_info: ACL_SIZE_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: `dacl` is a valid non-null ACL inside `sd`.
+        if unsafe {
+            GetAclInformation(
+                dacl,
+                (&mut acl_info as *mut ACL_SIZE_INFORMATION).cast(),
+                std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
+                AclSizeInformation,
+            )
+        } == 0
+        {
+            return false;
+        }
+        for i in 0..acl_info.AceCount {
+            let mut ace_ptr: *mut std::ffi::c_void = null_mut();
+            // SAFETY: `i < acl_info.AceCount` on valid `dacl`.
+            if unsafe { GetAce(dacl, i, &mut ace_ptr) } == 0 || ace_ptr.is_null() {
+                return false;
+            }
+            // SAFETY: every ACE begins with `ACE_HEADER`.
+            let header = unsafe { *(ace_ptr.cast::<ACE_HEADER>()) };
+            let ace_type = u32::from(header.AceType);
+            if ace_type == ACCESS_DENIED_ACE_TYPE {
+                continue;
+            }
+            if ace_type != ACCESS_ALLOWED_ACE_TYPE {
+                return false;
+            }
+            // SAFETY: `AceType == ACCESS_ALLOWED_ACE_TYPE`; `SidStart` is the start of the SID.
+            let ace_sid = unsafe {
+                let ace = ace_ptr.cast::<ACCESS_ALLOWED_ACE>();
+                std::ptr::addr_of!((*ace).SidStart) as PSID
+            };
+            let Ok(ace_sid_text) = sid_string(ace_sid) else {
+                return false;
+            };
+            let allowed =
+                ace_sid_text == sid || ace_sid_text == "S-1-5-18" || ace_sid_text == "S-1-5-32-544";
+            if !allowed {
+                return false;
+            }
+        }
+        true
     }
 
     /// Creates `link` as an empty directory turned into a junction to `target` (absolute).

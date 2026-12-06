@@ -10,6 +10,11 @@ use crate::protocol::{self, Protocol, StreamKind};
 use crate::value::Value;
 use std::sync::Arc;
 
+/// Maximum buffered bytes for an incomplete event in [`StreamDecoder`]. A real single HotS
+/// tracker/game event is a few KB at most; capping at 16 MiB prevents unbounded memory growth
+/// on malformed streams that declare huge lengths and never complete.
+pub const MAX_PENDING_BYTES: usize = 16 << 20;
+
 /// Resumable decoder for a tracker or game events stream.
 ///
 /// ```no_run
@@ -72,6 +77,11 @@ impl StreamDecoder {
     /// unknown eventid — typically a wrong protocol) is returned, and the decoder stays in its
     /// state from before the call: the faulty bytes are not consumed.
     pub fn feed(&mut self, bytes: &[u8]) -> Result<Vec<Value>> {
+        if self.pending.len().saturating_add(bytes.len()) > MAX_PENDING_BYTES {
+            return Err(Error::Corrupted(format!(
+                "pending stream buffer exceeds {MAX_PENDING_BYTES} B cap"
+            )));
+        }
         self.pending.extend_from_slice(bytes);
         let partial = match self
             .protocol

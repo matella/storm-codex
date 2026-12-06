@@ -416,36 +416,34 @@ pub fn Matches() -> impl IntoView {
                 {move || loading().then(|| view! { <LoadingBlock label=storm_web_core::i18n::t("loading.archive") shape=Shape::List /> })}
                 {move || (total() == Some(0) && issue().is_none()).then(|| view! { <div class="ds-empty">"No match for this filter."</div> })}
                 <div class="ds-mlist">
-                    {move || {
-                        list().into_iter().map(|m| {
-                            let own = archive_player(&m);
-                            let (hero, win, award) = (
-                                own.and_then(|p| p.hero.clone()),
-                                own.and_then(|p| p.win),
-                                own.and_then(|p| p.award.clone()),
-                            );
-                            let aw = award_label(award.as_deref());
-                            let cls = match win { Some(true) => "ds-mrow w", Some(false) => "ds-mrow l", None => "ds-mrow " };
-                            let map = m.map.clone().unwrap_or_default();
-                            let style = if has_map_art(&map) { map_art(&map) } else { String::new() };
-                            let id = m.id;
-                            let tone = match win { Some(true) => Tone::Pick, Some(false) => Tone::Loss, None => Tone::Plain };
-                            let what = hero.clone().unwrap_or_else(|| format!("{} team wins", match m.winner { Some(0) => "Blue", Some(1) => "Red", _ => "?" }));
-                            view! {
-                                <Link to=format!("/match/{id}") class=cls.to_string() style=style>
-                                    <span class="when">{net::fmt_time(m.played_at.as_deref())}</span>
-                                    <span><ModeTag mode=m.mode short=true /></span>
-                                    {match hero { Some(h) => view! { <Portrait hero=h size=40 tone=tone /> }.into_any(), None => view! { <span></span> }.into_any() }}
-                                    <span class="what"><span class="map">{if map.is_empty() { "—".to_string() } else { map }}</span><span class="hero">{what}</span></span>
-                                    <span style="display: flex; gap: 6px">
-                                        {win.map(|w| view! { <span class=format!("ds-tag {}", if w { "win" } else { "loss" })>{if w { "WIN" } else { "LOSS" }}</span> })}
-                                        {aw.filter(|a| a.mvp).map(|_| view! { <span class="ds-tag mvp">"👑 MVP"</span> })}
-                                    </span>
-                                    <span class="len">{format!("{} ›", fmt_dur(m.length))}</span>
-                                </Link>
-                            }
-                        }).collect_view()
-                    }}
+                    <For each=list key=|m| m.id children=move |m| {
+                        let own = archive_player(&m);
+                        let (hero, win, award) = (
+                            own.and_then(|p| p.hero.clone()),
+                            own.and_then(|p| p.win),
+                            own.and_then(|p| p.award.clone()),
+                        );
+                        let aw = award_label(award.as_deref());
+                        let cls = match win { Some(true) => "ds-mrow w", Some(false) => "ds-mrow l", None => "ds-mrow " };
+                        let map = m.map.clone().unwrap_or_default();
+                        let style = if has_map_art(&map) { map_art(&map) } else { String::new() };
+                        let id = m.id;
+                        let tone = match win { Some(true) => Tone::Pick, Some(false) => Tone::Loss, None => Tone::Plain };
+                        let what = hero.clone().unwrap_or_else(|| format!("{} team wins", match m.winner { Some(0) => "Blue", Some(1) => "Red", _ => "?" }));
+                        view! {
+                            <Link to=format!("/match/{id}") class=cls.to_string() style=style>
+                                <span class="when">{net::fmt_time(m.played_at.as_deref())}</span>
+                                <span><ModeTag mode=m.mode short=true /></span>
+                                {match hero { Some(h) => view! { <Portrait hero=h size=40 tone=tone /> }.into_any(), None => view! { <span></span> }.into_any() }}
+                                <span class="what"><span class="map">{if map.is_empty() { "—".to_string() } else { map }}</span><span class="hero">{what}</span></span>
+                                <span style="display: flex; gap: 6px">
+                                    {win.map(|w| view! { <span class=format!("ds-tag {}", if w { "win" } else { "loss" })>{if w { "WIN" } else { "LOSS" }}</span> })}
+                                    {aw.filter(|a| a.mvp).map(|_| view! { <span class="ds-tag mvp">"👑 MVP"</span> })}
+                                </span>
+                                <span class="len">{format!("{} ›", fmt_dur(m.length))}</span>
+                            </Link>
+                        }
+                    } />
                 </div>
                 {move || (more_busy() && total().is_some()).then(|| view! {
                     <LoadingBlock label=storm_web_core::i18n::t("loading.more") shape=Shape::List rows=2 indicator=false />

@@ -466,17 +466,20 @@ fn Console(
                                 let n1 = name.clone();
                                 let pre_banned = {
                                     let name = name.clone();
-                                    move || pre_ban.get() && d.with(|x| x.manual_unavailable.contains(&name))
+                                    Memo::new(move |_| {
+                                        pre_ban.get()
+                                            && d.with(|x| x.manual_unavailable.contains(&name))
+                                    })
                                 };
                                 let is_used = { let name = name.clone(); move || used(&name) };
-                                let (c1, c2, p1) = (is_used.clone(), is_used.clone(), pre_banned.clone());
-                                                                let (n2, n3) = (name.clone(), name.clone());
+                                let (c1, c2) = (is_used.clone(), is_used);
+                                let (n2, n3) = (name.clone(), name.clone());
                                 view! {
-                                    <button class=move || format!("hx {} {}", if c1() { "out" } else { "" }, if p1() { "banned" } else { "" })
+                                    <button class=move || format!("hx {} {}", if c1() { "out" } else { "" }, if pre_banned.get() { "banned" } else { "" })
                                         disabled=move || !pre_ban.get() && c2() title=n1.clone()
                                         on:click=move |_| on_hero(n2.clone())
                                         on:contextmenu=move |e: ev::MouseEvent| { e.prevent_default(); toggle(n3.clone()) }>
-                                        {let name = name.clone(); move || view! { <Portrait hero=name.clone() size=46 tone=if pre_banned() { Tone::Ban } else { Tone::Plain } /> }}
+                                        {let name = name.clone(); move || view! { <Portrait hero=name.clone() size=46 tone=if pre_banned.get() { Tone::Ban } else { Tone::Plain } /> }}
                                         <span class="nm">{name.clone()}</span>
                                     </button>
                                 }
@@ -628,7 +631,7 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
                 <h1 class="ds-title" style="cursor: default; font-size: clamp(34px, 5vw, 60px)">"Draft from a replay"</h1>
                 <div class="ds-subtitle" style="cursor: default">
                     "Load custom-game replays, then reveal the draft step by step on the OBS overlay"{" "}
-                    <a href="/draft/overlay" target="_blank" class="olink">"/draft/overlay ↗"</a>
+                    <a href=storm_web_core::route::app_href("/draft/overlay") target="_blank" rel="noopener noreferrer" class="olink">"/draft/overlay ↗"</a>
                 </div>
             </header>
 

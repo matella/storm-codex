@@ -205,8 +205,22 @@ fn cls(prefix: &str, name: &str) -> String {
 
 type Names = HashMap<String, String>;
 
+fn safe_ring(raw: &str) -> &str {
+    let valid = raw.starts_with('#')
+        && matches!(raw.len(), 4 | 7 | 9)
+        && raw[1..].bytes().all(|b| b.is_ascii_hexdigit());
+    if valid {
+        raw
+    } else {
+        "#afa9ec"
+    }
+}
+
 fn portrait(hero: &str, a: &ExportAssets, size: u32, tone: Tone) -> String {
-    let ring = a.ring.get(hero).map_or("#afa9ec", String::as_str);
+    let ring = a
+        .ring
+        .get(hero)
+        .map_or("#afa9ec", |r| safe_ring(r.as_str()));
     let has = a.hero.get(hero).is_some_and(|u| !u.is_empty());
     let inner = if has {
         String::new()
@@ -230,7 +244,7 @@ fn portrait(hero: &str, a: &ExportAssets, size: u32, tone: Tone) -> String {
     )
 }
 
-/// `data:image/…;base64,…` and nothing else (the URIs come from the export itself, never from the LLM).
+/// `data:image/…;base64,…` (raster formats only, never SVG).
 fn safe_data_uri(u: &str) -> bool {
     let Some(rest) = u.strip_prefix("data:image/") else {
         return false;
@@ -238,8 +252,7 @@ fn safe_data_uri(u: &str) -> bool {
     let Some((kind, b64)) = rest.split_once(";base64,") else {
         return false;
     };
-    !kind.is_empty()
-        && kind.chars().all(|c| c.is_ascii_lowercase() || c == '+')
+    matches!(kind, "png" | "jpeg" | "jpg" | "webp" | "gif" | "avif")
         && !b64.is_empty()
         && b64
             .chars()

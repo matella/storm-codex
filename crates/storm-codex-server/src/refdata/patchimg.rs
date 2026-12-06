@@ -153,6 +153,7 @@ impl ImageFetcher for Ureq {
         let res = ureq::get(url)
             .config()
             .max_redirects(0)
+            .timeout_global(Some(std::time::Duration::from_secs(20)))
             .build()
             .call()
             .map_err(|e| PatchImageError::Fetch {

@@ -595,7 +595,8 @@ impl Ctx {
     fn order(&self) -> [usize; 2] {
         match self.my_team {
             None => [0, 1],
-            Some(t) => [t as usize, 1 - t as usize],
+            Some(1) => [1, 0],
+            _ => [0, 1],
         }
     }
 }

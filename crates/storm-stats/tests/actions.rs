@@ -5,18 +5,23 @@ use std::path::PathBuf;
 
 #[test]
 fn commandes_comptees_par_toon_et_plausibles() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../storm-replay/tests/data");
-    let Some(replay) = std::fs::read_dir(&dir).ok().and_then(|d| {
-        d.filter_map(Result::ok)
-            .map(|e| e.path())
-            .find(|p| p.extension().is_some_and(|x| x == "StormReplay"))
-    }) else {
-        return;
-    };
-    let out = storm_stats::process_replay(&replay, "x.StormReplay");
-    let Some(players) = out.players.as_ref() else {
-        return;
-    };
+    let replay = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../storm-replay/tests/data/2026-06-09 20.35.02 Industrial District.StormReplay");
+    assert!(
+        replay.exists(),
+        "committed fixture missing: {}",
+        replay.display()
+    );
+    let out = storm_stats::process_replay(
+        &replay,
+        "2026-06-09 20.35.02 Industrial District.StormReplay",
+    );
+    assert_eq!(
+        out.status,
+        storm_stats::constants::status::OK,
+        "replay must parse cleanly"
+    );
+    let players = out.players.as_ref().expect("players present");
     assert!(!out.actions.is_empty(), "at least one player counted");
     let length = out
         .match_

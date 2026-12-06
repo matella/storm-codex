@@ -28,25 +28,45 @@ pub fn is_admin(headers: &HeaderMap, configured: Option<&str>) -> bool {
         == 0
 }
 
-/// Prefixes of the control room (cast) and draft simulator writes: they change what
-/// goes on air in OBS. With `ADMIN_TOKEN`, they require the admin Bearer like the rest
-/// of the write API; in open mode, nothing changes. Reads (GET/HEAD) stay free:
-/// the OBS overlays do not send a token.
-const GUARDED_PREFIXES: [&str; 4] = ["/api/cast", "/api/draft", "/api/lobby", "/api/sessions"];
+/// Prefixes whose write methods require the admin Bearer when `ADMIN_TOKEN` is set.
+/// Reads (GET/HEAD) stay free except under `/api/admin` (which is always admin-protected).
+const GUARDED_WRITE_PREFIXES: [&str; 8] = [
+    "/api/cast",
+    "/api/draft",
+    "/api/lobby",
+    "/api/sessions",
+    "/api/teams",
+    "/api/collections",
+    "/api/builds",
+    "/api/scouting",
+];
 
 pub fn is_guarded_write(method: &axum::http::Method, path: &str) -> bool {
     use axum::http::Method;
-    let read = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
-    // `POST /api/lobby` = companion ingestion, already authenticated by an upload token.
-    let ingest = *method == Method::POST && path == "/api/lobby";
-    !read
-        && !ingest
-        && GUARDED_PREFIXES
-            .iter()
-            .any(|p| path == *p || path.starts_with(&format!("{p}/")))
+    if *method == Method::OPTIONS {
+        return false;
+    }
+    if path == "/api/admin" || path.starts_with("/api/admin/") {
+        return true;
+    }
+    let read = matches!(*method, Method::GET | Method::HEAD);
+    if read {
+        return false;
+    }
+    // `POST /api/lobby` = companion ingestion, authenticated by an upload token (not admin).
+    if *method == Method::POST && path == "/api/lobby" {
+        return false;
+    }
+    // `PUT /api/players/{toon}/links/{other}` = operator link decision (admin).
+    if path.starts_with("/api/players/") && path.contains("/links/") {
+        return true;
+    }
+    GUARDED_WRITE_PREFIXES
+        .iter()
+        .any(|p| path == *p || path.starts_with(&format!("{p}/")))
 }
 
-/// Middleware: `401 {error}` on a cast/draft write without a valid admin Bearer.
+/// Middleware: `401 {error}` on admin-protected routes BEFORE extracting request bodies.
 pub async fn guard_writes(
     axum::extract::State(state): axum::extract::State<crate::AppState>,
     request: axum::extract::Request,
@@ -59,6 +79,41 @@ pub async fn guard_writes(
         return (
             axum::http::StatusCode::UNAUTHORIZED,
             crate::api_error::body(code!("admin_required")),
+        )
+            .into_response();
+    }
+    next.run(request).await
+}
+
+/// Middleware: rejects upload-token routes BEFORE Axum buffers up to 64 MiB of request body.
+pub async fn guard_upload_token(
+    axum::extract::State(state): axum::extract::State<crate::AppState>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let method = request.method();
+    let path = request.uri().path();
+    let needs_token = *method == axum::http::Method::POST
+        && matches!(
+            path,
+            "/api/upload" | "/api/upload-raw" | "/api/lobby" | "/api/live/chunk" | "/api/live/end"
+        );
+    if needs_token && !crate::upload::token_valide(&state.db, request.headers()).await {
+        if path == "/api/upload" || path == "/api/upload-raw" {
+            return (
+                axum::http::StatusCode::UNAUTHORIZED,
+                axum::Json(serde_json::json!({
+                    "status": "unauthorized",
+                    "match_id": null,
+                    "error_class": null,
+                })),
+            )
+                .into_response();
+        }
+        return (
+            axum::http::StatusCode::UNAUTHORIZED,
+            axum::Json(serde_json::json!({ "status": "unauthorized" })),
         )
             .into_response();
     }

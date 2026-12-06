@@ -111,20 +111,24 @@ pub async fn ingest(
         );
     }
 
-    // Computed before decoding, on the raw bytes: it is the same helper as the replay
-    // upload (`crate::upload::sha256_hex`), and it must be set even if the blob turns out
-    // unreadable below — a re-posted unreadable blob must also be recognised as a repost.
-    let content_hash = crate::upload::sha256_hex(&bytes);
+    // Offload SHA-256 + binary regex parsing off the Tokio async worker.
     let detected_at = chrono::Utc::now().to_rfc3339();
-    let mut state = match storm_lobby::parse(&bytes) {
-        Ok(lobby) => LobbyState::from_lobby(&lobby, detected_at),
-        Err(e) => {
-            // Not an HTTP error: the page must open anyway, with the manual selector.
-            tracing::warn!("unreadable lobby ({} bytes): {e}", bytes.len());
-            LobbyState::unreadable(detected_at)
-        }
-    };
-    state.content_hash = content_hash;
+    let detected_at_bg = detected_at.clone();
+    let mut state = tokio::task::spawn_blocking(move || {
+        let content_hash = crate::upload::sha256_hex(&bytes);
+        let mut st = match storm_lobby::parse(&bytes) {
+            Ok(lobby) => LobbyState::from_lobby(&lobby, detected_at_bg),
+            Err(e) => {
+                // Not an HTTP error: the page must open anyway, with the manual selector.
+                tracing::warn!("unreadable lobby ({} bytes): {e}", bytes.len());
+                LobbyState::unreadable(detected_at_bg)
+            }
+        };
+        st.content_hash = content_hash;
+        st
+    })
+    .await
+    .unwrap_or_else(|_| LobbyState::unreadable(detected_at));
 
     {
         let courant = s.lobby.read().await;
@@ -139,11 +143,14 @@ pub async fn ingest(
         &crate::standalone::operator_toons(&s).await,
     )
     .await;
-    if let Err(e) = store::save(&s.db, &state).await {
-        tracing::error!("lobby save: {e}");
-    }
     let joueurs = state.players.len();
-    *s.lobby.write().await = Some(state);
+    {
+        let mut guard = s.lobby.write().await;
+        if let Err(e) = store::save(&s.db, &state).await {
+            tracing::error!("lobby save: {e}");
+        }
+        *guard = Some(state);
+    }
     let _ = s.events.send(json!({ "type": "lobby.detected" }));
 
     (
@@ -165,10 +172,13 @@ pub async fn get(State(s): State<AppState>) -> (StatusCode, Json<J>) {
 
 /// `DELETE /api/lobby` — close the companion.
 pub async fn clear(State(s): State<AppState>) -> Json<J> {
-    if let Err(e) = store::clear(&s.db).await {
-        tracing::error!("lobby clear: {e}");
+    {
+        let mut guard = s.lobby.write().await;
+        if let Err(e) = store::clear(&s.db).await {
+            tracing::error!("lobby clear: {e}");
+        }
+        *guard = None;
     }
-    *s.lobby.write().await = None;
     let _ = s.events.send(json!({ "type": "lobby.updated" }));
     Json(json!({ "ok": true }))
 }

@@ -107,20 +107,9 @@ impl Protocol {
         let mut events = Vec::new();
         let mut gameloop: i64 = 0;
         while !decoder.done() {
-            let delta = decoder.svaruint32_value(self.svaruint32_typeid)?;
-            gameloop += delta;
-            let eventid = decoder
-                .instance(eventid_typeid)?
-                .as_int()
-                .ok_or_else(|| Error::Corrupted("eventid invalide".into()))?;
-            let (typeid, name) = self.tracker_event_types.get(&eventid).ok_or_else(|| {
-                Error::Corrupted(format!(
-                    "unknown tracker eventid {eventid} at byte {}",
-                    decoder.used_bytes()
-                ))
-            })?;
-            let mut event = decoder.instance(*typeid)?;
-            annotate(&mut event, name, eventid, gameloop, None);
+            let (event, next_loop) =
+                self.next_tracker_event(&mut decoder, eventid_typeid, gameloop)?;
+            gameloop = next_loop;
             events.push(event);
             // byte_align: not applicable, versioned is aligned by construction
         }
@@ -175,21 +164,9 @@ impl Protocol {
         let mut decoder = BitPackedDecoder::new(content, &self.typeinfos);
         let mut gameloop: i64 = 0;
         while !decoder.done() {
-            let delta = decoder.svaruint32_value(self.svaruint32_typeid)?;
-            gameloop += delta;
-            let userid = decoder.instance(self.replay_userid_typeid)?;
-            let eventid = decoder
-                .instance(eventid_typeid)?
-                .as_int()
-                .ok_or_else(|| Error::Corrupted("eventid invalide".into()))?;
-            let (typeid, name) = event_types.get(&eventid).ok_or_else(|| {
-                Error::Corrupted(format!(
-                    "unknown eventid {eventid} at bit {}",
-                    decoder.buffer.used_bits()
-                ))
-            })?;
-            let mut event = decoder.instance(*typeid)?;
-            annotate(&mut event, name, eventid, gameloop, Some(userid));
+            let (event, next_loop) =
+                self.next_bitpacked_event(&mut decoder, eventid_typeid, event_types, gameloop)?;
+            gameloop = next_loop;
             f(event);
             decoder.byte_align(); // the next event is byte-aligned
         }
@@ -281,7 +258,10 @@ impl Protocol {
         eventid_typeid: usize,
         gameloop: i64,
     ) -> Result<(Value, i64)> {
-        let gameloop = gameloop + decoder.svaruint32_value(self.svaruint32_typeid)?;
+        let delta = decoder.svaruint32_value(self.svaruint32_typeid)?;
+        let gameloop = gameloop
+            .checked_add(delta)
+            .ok_or_else(|| Error::Corrupted("gameloop overflow".into()))?;
         let eventid = decoder
             .instance(eventid_typeid)?
             .as_int()
@@ -304,7 +284,10 @@ impl Protocol {
         event_types: &EventTypes,
         gameloop: i64,
     ) -> Result<(Value, i64)> {
-        let gameloop = gameloop + decoder.svaruint32_value(self.svaruint32_typeid)?;
+        let delta = decoder.svaruint32_value(self.svaruint32_typeid)?;
+        let gameloop = gameloop
+            .checked_add(delta)
+            .ok_or_else(|| Error::Corrupted("gameloop overflow".into()))?;
         let userid = decoder.instance(self.replay_userid_typeid)?;
         let eventid = decoder
             .instance(eventid_typeid)?

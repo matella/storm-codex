@@ -1,5 +1,100 @@
 # STATUS — read first, update last
 
+## Code-review security, correctness, and performance fixes (2026-12-06, rebased on `d89a815`)
+
+Synced local `main` to `origin/main` (`d89a815`) and resolved findings across the Rust core crates,
+`storm-codex-server`, `storm-codex-supervisor`, `storm-codex-watcher`, `desktop/`, and `web-rs/`.
+Updated matching sections in `docs/spec/{02-storm-replay,04-serveur,05-api,08-frontend,09-operations}.md`.
+
+Shipped:
+- **Core parsers & stats** (`storm-replay`, `storm-lobby`, `storm-replay-viewer`, `storm-stats`):
+  - Replaced `nom-mpq` archive parsing with a self-contained, bounds-checked `MpqArchive::parse`
+    (static `OnceLock` crypt table, integer-only decryption, no panic on crafted headers; `nom-mpq`
+    moved to dev-dependencies for the byte-parity test) and progressive `inflate_bounded`
+    decompression so tiny garbage streams cannot preallocate `MAX_STREAM_BYTES`.
+  - Hardened `versioned.rs` (`vint` overflow/`i64::MIN`, `skip_instance` negative/unbounded counts),
+    `protocol.rs` (`checked_add` gameloop deltas, deduplicated tracker visitor), and `stream.rs`
+    (`MAX_PENDING_BYTES = 16 MiB`).
+  - Aligned `storm-lobby` discriminator stripping with `storm-stats`, deduplicated map hashes with a
+    `HashSet`, and switched `MAP_BY_HASH` lookup to `binary_search_by_key`.
+  - Fixed `storm-replay-viewer` `map_size()` finite/`> 0` check, missing `m_unitTagIndex` handling,
+    `checked_add`, zero-alloc `event_name`, and structured `warnings` instead of `eprintln!`.
+  - Fixed `storm-stats` `js_cmp` total order via `f64::total_cmp` (no NaN sort panic), precomputed
+    `player_handles`, eliminated cloning in `process_unit_positions`, switched `SCmdEvent` counts to
+    `i64` `m_userId`, cached objective predicates in `OnceLock`, made `time_with_hero_adv` O(n), and
+    hardened `actions.rs`/`hotkey_profiles.rs` tests against the committed fixture.
+- **Server** (`storm-codex-server`):
+  - Moved admin and upload-token auth checks into pre-body middleware (`guard_writes`,
+    `guard_upload_token`); reduced global `DefaultBodyLimit` to `256 KiB` (`64 MiB` only on raw
+    replay routes, `512 KiB` on scouting analysis); mounted `/ws` as `GET` with 4 KiB frame/message
+    caps and a 256-socket semaphore (`503` when full); added `X-Content-Type-Options: nosniff` on
+    `/images`; added HTTP global timeouts (`ureq`) on Azure, patchimg, refdata, and patch webhook.
+  - Allowlisted `GET /api/settings` to `operator_names`, `brief_voice`, `minimap_anchors`;
+    switched `/api/chat` substring match to `strpos(...) > 0`; validated `from`/`to` dates (`400
+    bad_filter`) across `/api/matches`, `/api/heroes`, `/api/hero/{hero}`, and `/api/maps`; stopped
+    swallowing DB errors as `200`/`404` in `admin.rs`, `read.rs`, `raw.rs`, and `replay2d.rs`;
+    added single-flight guard on `POST /api/admin/reprocess`.
+  - Deduplicated concurrent `'pending'` uploads atomically (`ON CONFLICT ... WHERE`), added
+    `pg_advisory_xact_lock` in `project_once`, cleaned up failed atomic temp files, throttled cold
+    `/raw` and `/replay2d` decodes with `parse_sem`, offloaded CPU-heavy work (`sha256_hex`,
+    `storm_lobby::parse`, `xlsx`, scouting `analysis::import`, `player_insights`, raw JSON
+    serialization) to `spawn_blocking`, replaced O(N²) JSON scan in `scouting/analysis.rs` with
+    O(N) stack scan, collapsed `get_player` subqueries into a CTE, bulk-inserted refdata with
+    `UNNEST`, and batched identity candidate feature queries with `ANY($1)`.
+- **Desktop, supervisor, watcher** (`storm-codex-supervisor`, `storm-codex-watcher`, `desktop/`):
+  - Capped `output_limited` subprocess pipes to 32 MiB and moved `import.toc` to the private data
+    dir; hardened Windows `is_private_dir` with `FILE_FLAG_OPEN_REPARSE_POINT`, reparse rejection,
+    and per-ACE DACL verification.
+  - Added 64 MiB pre-read size cap (`http_413`), async metadata checks, symlink-safe `file_type()`,
+    error-body truncation, and 5 s ledger flush interval in `storm-codex-watcher`.
+  - Added archive-wide deflated ZIP ratio cap, buffered unpack (skipping per-file NTFS flushes on
+    Windows for archive replays), and `swap-ready-empty` 0-replay post-promotion recovery in
+    `desktop/src/backup.rs`; wrapped Windows `wndproc` stop in `catch_unwind`; streamed updater
+    installer payloads to an anonymous temp file (`Payload::File`) with panic drop-guard.
+- **Frontend** (`web-rs/`):
+  - Replaced `SafeHtml` style denylist with an explicit CSS property allowlist; blocked SVG `data:`
+    URIs and validated ring hex colors in `reportexport.rs`; quoted/checked CSS `url(...)` in
+    overlays/sources; moved wasm-only crates under wasm32 target dependencies in `core/Cargo.toml`.
+  - Fixed Replay 2D performance and lifecycle (`COLOR_CACHE`, memoized `talent_names`, `taken`,
+    and `saved_anchor`, `raf_loop` cycle cleanup, minimap `on_cleanup` + `try_set`/`try_update`,
+    calibration zero-rect guard) and `clip::Recording` drop cleanup + deferred URL revocation.
+  - Fixed `follow_live` WebSocket open/close events + exponential backoff, `net::observe_width`
+    RAII `WidthObserver`, `Layout` `Closure::once_into_js`, `ScoutingReport` retained shell, keyed
+    `<For>` in `Matches`, `Player` scoped reactive reads, `Nemesis` stale-request guard, `Admin`
+    HTTP status checks, `CastDraft` memoized pre-bans + `noopener`, `MatchDetail` team ordering,
+    `OverlayBuilder` simulation cleanup, and single `/api/settings` fetch in `Feeds`.
+
+Measured: `overlay` 220,855 B gzip (cap 300,000); `sources` 267,625 B gzip (cap 300,000); `app`
+1,216,194 B br (cap 1,250,000).
+
+**Checks passed**:
+- Root workspace: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+  `cargo test --workspace --quiet` (624 passed, 0 failed, 11 ignored).
+- Server + Postgres 17 (Docker `postgres:17`): 514/516 passed in debug (`upload_parse_lecture_et_dedup`
+  hit the 2 s sync-parse timeout in unoptimized debug mode on this Mac where `storm-stats-dump`
+  takes ~2.27 s CPU; `scene_switch_to_overlay_poll_under_500ms` passed standalone in debug, and both
+  passed in 1.05 s total in `cargo test --release -p storm-codex-server`).
+- Windows cross-check: `cargo check -p storm-codex-supervisor --target x86_64-pc-windows-msvc` and
+  `cargo clippy -p storm-codex-supervisor --target x86_64-pc-windows-msvc -- -D warnings`.
+- Desktop: `cargo fmt --manifest-path desktop/Cargo.toml --check`,
+  `cargo clippy --manifest-path desktop/Cargo.toml --all-targets -- -D warnings`,
+  `cargo test --manifest-path desktop/Cargo.toml --quiet` (76 passed, 0 failed, 1 ignored).
+- Frontend (`web-rs/`): `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo clippy --target wasm32-unknown-unknown --workspace -- -D warnings`, `cargo test --quiet`
+  (295 passed, 0 failed), `trunk build --release` (`overlay`, `sources`, `app`) + all 3 size gates.
+- Scripts & invariants: `python3 -m unittest discover -s scripts -p 'test_*.py'` (101 OK),
+  `python3 scripts/prose-baseline-check.py` (0 lost, 0 unlisted reclassified),
+  `python3 scripts/prose-scan.py --mode lint ...` (ok), `sh scripts/vendor-fonts.sh` (ok),
+  `sh scripts/check-migrations.sh origin/main` (ok).
+
+**Not run, and why**:
+- `cargo audit`: `cargo-audit` is not installed in this environment (runs in CI `audit` job).
+- Real-Postgres supervisor/desktop tests (`--include-ignored`, `PG_BIN_DIR`): require Windows
+  Postgres 17 binaries (run in CI `desktop` job on `windows-latest`).
+- Full-dataset `refdata` release tests (`REFDATA_DATASET_DIR`): dataset archive not downloaded locally.
+- Live Playwright/browser E2E smoke tests against a running server.
+- Note: Context7 MCP was not connected during this session.
+
 ## Internationalisation — translation sweep after #126 (2026-12-06, branch `i18n-sweep-1`)
 
 #126 (Nexus redesign) added 184 English and French keys. The ten best-effort catalogs had dropped to 169/353, and

@@ -211,13 +211,28 @@ pub async fn suggest_with(
     let talents_t = talent_rows(db, target).await?;
     let games_a = total_games(&target_heroes);
 
-    let mut out = Vec::new();
+    // Batch-fetch all candidate features in ~5 queries total instead of ~150-180 sequential N+1 queries.
+    let missing_heroes: Vec<String> = ordered
+        .iter()
+        .filter(|c| !all_heroes.contains_key(*c))
+        .cloned()
+        .collect();
+    let extra_heroes = hero_vectors_batch(db, &missing_heroes).await?;
+    let mates_by_cand = teammates_batch(db, &ordered, excluded).await?;
+    let talents_by_cand = talent_rows_batch(db, &ordered).await?;
+    let hours_by_cand = hour_histograms_batch(db, &ordered).await?;
+    let windows_by_cand = match_windows_batch(db, &ordered).await?;
+
+    let empty_heroes = HashMap::new();
+    let empty_mates = HashMap::new();
+    let empty_hours = HashMap::new();
+    let mut scored: Vec<(String, Suggestion)> = Vec::new();
     for cand in ordered {
-        let heroes_c = match all_heroes.get(&cand) {
-            Some(v) => v.clone(),
-            None => hero_vector(db, &cand).await?,
-        };
-        let mates_c = teammates(db, &cand, excluded).await?;
+        let heroes_c = all_heroes
+            .get(&cand)
+            .or_else(|| extra_heroes.get(&cand))
+            .unwrap_or(&empty_heroes);
+        let mates_c = mates_by_cand.get(&cand).unwrap_or(&empty_mates);
         let (mut shared, mut shared_games) = (0u32, 0u32);
         for (t, gt) in &mates_t {
             if let Some(gc) = mates_c
@@ -228,29 +243,40 @@ pub async fn suggest_with(
                 shared_games += (*gt).min(*gc);
             }
         }
+        let talents_c = talents_by_cand.get(&cand).map(Vec::as_slice).unwrap_or(&[]);
+        let hours_c = hours_by_cand.get(&cand).unwrap_or(&empty_hours);
+        let windows_c = windows_by_cand.get(&cand).map(Vec::as_slice).unwrap_or(&[]);
         let features = PairFeatures {
             games_a,
-            games_b: total_games(&heroes_c),
-            hero_cosine: cosine(&target_heroes, &heroes_c),
+            games_b: total_games(heroes_c),
+            hero_cosine: cosine(&target_heroes, heroes_c),
             shared_teammates: shared,
             shared_teammate_games: shared_games,
-            talent_agreement: talent_agreement(&talents_t, &talent_rows(db, &cand).await?),
-            hour_cosine: cosine(&hours_t, &hour_histogram(db, &cand).await?),
-            overlapping_games: intervals_overlap(&windows_t, &match_windows(db, &cand).await?),
+            talent_agreement: talent_agreement(&talents_t, talents_c),
+            hour_cosine: cosine(&hours_t, hours_c),
+            overlapping_games: intervals_overlap(&windows_t, windows_c),
             same_token_owner: owners
                 .values()
                 .any(|o| o.contains(target) && o.contains(&cand)),
             shared_profiles: profiles.get(&cand).cloned().unwrap_or_default(),
         };
         if let Some(suggestion) = score(&features) {
-            let name = super::names::current_name(db, &cand).await?;
-            out.push(Candidate {
-                toon: cand,
-                name,
-                suggestion,
-            });
+            scored.push((cand, suggestion));
         }
     }
+    let scored_toons: Vec<String> = scored.iter().map(|(t, _)| t.clone()).collect();
+    let cand_names = super::names::current_names_batch(db, &scored_toons).await?;
+    let mut out: Vec<Candidate> = scored
+        .into_iter()
+        .map(|(toon, suggestion)| {
+            let name = cand_names.get(&toon).cloned();
+            Candidate {
+                toon,
+                name,
+                suggestion,
+            }
+        })
+        .collect();
     out.sort_by(|a, b| {
         b.suggestion
             .score
@@ -424,6 +450,122 @@ async fn talent_rows(db: &PgPool, toon: &str) -> Result<Vec<(String, J)>, sqlx::
     .bind(toon)
     .fetch_all(db)
     .await
+}
+
+async fn hero_vectors_batch(
+    db: &PgPool,
+    toons: &[String],
+) -> Result<HashMap<String, HashMap<String, u32>>, sqlx::Error> {
+    let mut out: HashMap<String, HashMap<String, u32>> = HashMap::new();
+    if toons.is_empty() {
+        return Ok(out);
+    }
+    let rows: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT toon_handle, hero, count(*) FROM match_players
+         WHERE toon_handle = ANY($1) AND hero IS NOT NULL
+         GROUP BY toon_handle, hero",
+    )
+    .bind(toons)
+    .fetch_all(db)
+    .await?;
+    for (toon, hero, n) in rows {
+        out.entry(toon).or_default().insert(hero, to_u32(n));
+    }
+    Ok(out)
+}
+
+async fn teammates_batch(
+    db: &PgPool,
+    toons: &[String],
+    excluded: &HashSet<String>,
+) -> Result<HashMap<String, HashMap<String, u32>>, sqlx::Error> {
+    let mut out: HashMap<String, HashMap<String, u32>> = HashMap::new();
+    if toons.is_empty() {
+        return Ok(out);
+    }
+    let rows: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT t.toon_handle, o.toon_handle, count(*) FROM match_players t
+         JOIN match_players o ON o.match_id = t.match_id AND o.team = t.team AND o.toon_handle <> t.toon_handle
+         WHERE t.toon_handle = ANY($1)
+         GROUP BY t.toon_handle, o.toon_handle",
+    )
+    .bind(toons)
+    .fetch_all(db)
+    .await?;
+    for (toon, mate, n) in rows {
+        if !excluded.contains(&mate) {
+            out.entry(toon).or_default().insert(mate, to_u32(n));
+        }
+    }
+    Ok(out)
+}
+
+async fn match_windows_batch(
+    db: &PgPool,
+    toons: &[String],
+) -> Result<HashMap<String, Vec<(i64, i64)>>, sqlx::Error> {
+    let mut out: HashMap<String, Vec<(i64, i64)>> = HashMap::new();
+    if toons.is_empty() {
+        return Ok(out);
+    }
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT mp.toon_handle,
+                extract(epoch FROM m.played_at)::bigint,
+                extract(epoch FROM m.played_at)::bigint + COALESCE(m.length, 0)::bigint
+         FROM match_players mp JOIN matches m ON m.id = mp.match_id
+         WHERE mp.toon_handle = ANY($1) AND m.played_at IS NOT NULL",
+    )
+    .bind(toons)
+    .fetch_all(db)
+    .await?;
+    for (toon, start, end) in rows {
+        out.entry(toon).or_default().push((start, end));
+    }
+    Ok(out)
+}
+
+async fn hour_histograms_batch(
+    db: &PgPool,
+    toons: &[String],
+) -> Result<HashMap<String, HashMap<i32, u32>>, sqlx::Error> {
+    let mut out: HashMap<String, HashMap<i32, u32>> = HashMap::new();
+    if toons.is_empty() {
+        return Ok(out);
+    }
+    let rows: Vec<(String, i32, i64)> = sqlx::query_as(
+        "SELECT mp.toon_handle, extract(hour FROM m.played_at AT TIME ZONE 'UTC')::int, count(*)
+         FROM match_players mp JOIN matches m ON m.id = mp.match_id
+         WHERE mp.toon_handle = ANY($1) AND m.played_at IS NOT NULL
+         GROUP BY 1, 2",
+    )
+    .bind(toons)
+    .fetch_all(db)
+    .await?;
+    for (toon, h, n) in rows {
+        out.entry(toon).or_default().insert(h, to_u32(n));
+    }
+    Ok(out)
+}
+
+async fn talent_rows_batch(
+    db: &PgPool,
+    toons: &[String],
+) -> Result<HashMap<String, Vec<(String, J)>>, sqlx::Error> {
+    let mut out: HashMap<String, Vec<(String, J)>> = HashMap::new();
+    if toons.is_empty() {
+        return Ok(out);
+    }
+    let rows: Vec<(String, String, J)> = sqlx::query_as(
+        "SELECT toon_handle, hero, data -> 'talents' FROM match_players
+         WHERE toon_handle = ANY($1) AND hero IS NOT NULL AND jsonb_typeof(data -> 'talents') = 'object'",
+    )
+    .bind(toons)
+    .fetch_all(db)
+    .await?;
+    for (toon, hero, talents) in rows {
+        out.entry(toon).or_default().push((hero, talents));
+    }
+    Ok(out)
 }
 
 /// `other account → status` of the pairs already decided with `toon`.

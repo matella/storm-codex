@@ -535,7 +535,10 @@ pub async fn add_replay(
     if exists.is_none() {
         return Err(not_found());
     }
-    let sha = crate::upload::sha256_hex(&bytes);
+    let bytes_for_hash = bytes.clone();
+    let sha = tokio::task::spawn_blocking(move || crate::upload::sha256_hex(&bytes_for_hash))
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, code!("io")))?;
     let dup: Option<i64> = sqlx::query_scalar(
         "SELECT id FROM scouting_games WHERE report_id = $1 AND file_sha256 = $2",
     )
@@ -555,7 +558,7 @@ pub async fn add_replay(
     let path = dir.join(format!("{sha}.StormReplay"));
     let written = async {
         tokio::fs::create_dir_all(&dir).await?;
-        tokio::fs::write(&path, &bytes).await
+        crate::upload::write_atomic(&path, &bytes).await
     };
     if let Err(e) = written.await {
         tracing::error!("scouting archiving: {e}");
@@ -739,13 +742,22 @@ pub async fn pack_md(State(s): State<AppState>, Path(id): Path<i64>) -> Result<R
 /// GET /api/scouting/{id}/pack.xlsx
 pub async fn pack_xlsx(State(s): State<AppState>, Path(id): Path<i64>) -> Result<Response, Err> {
     let (title, target, fv, facts) = load_pack(&s, id).await?;
-    let meta = PackMeta {
-        report_id: id,
-        facts_version: fv,
-        title: &title,
-        target_name: target.as_deref(),
-    };
-    let bytes = super::xlsx::workbook(&meta, &facts).map_err(|e| {
+    let title_for_header = title.clone();
+    let bytes = tokio::task::spawn_blocking(move || {
+        let meta = PackMeta {
+            report_id: id,
+            facts_version: fv,
+            title: &title,
+            target_name: target.as_deref(),
+        };
+        super::xlsx::workbook(&meta, &facts)
+    })
+    .await
+    .map_err(|e| {
+        tracing::error!("xlsx task failed: {e}");
+        err(StatusCode::INTERNAL_SERVER_ERROR, code!("xlsx"))
+    })?
+    .map_err(|e| {
         tracing::error!("xlsx: {e}");
         err(StatusCode::INTERNAL_SERVER_ERROR, code!("xlsx"))
     })?;
@@ -757,7 +769,10 @@ pub async fn pack_xlsx(State(s): State<AppState>, Path(id): Path<i64>) -> Result
             ),
             (
                 header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{}\"", file_name(&title, "xlsx")),
+                format!(
+                    "attachment; filename=\"{}\"",
+                    file_name(&title_for_header, "xlsx")
+                ),
             ),
         ],
         bytes,
@@ -785,7 +800,13 @@ pub async fn put_analysis(
     let Some((fv, snap)) = row else {
         return Err(not_found());
     };
-    let imported = analysis::import(&body, id, i64::from(fv)).map_err(import_error)?;
+    let imported = tokio::task::spawn_blocking(move || analysis::import(&body, id, i64::from(fv)))
+        .await
+        .map_err(|e| {
+            tracing::error!("analysis import task failed: {e}");
+            err(StatusCode::INTERNAL_SERVER_ERROR, code!("io"))
+        })?
+        .map_err(import_error)?;
     let stored_fv = imported
         .facts_version
         .and_then(|v| i32::try_from(v).ok())

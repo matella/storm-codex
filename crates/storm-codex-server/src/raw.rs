@@ -75,15 +75,20 @@ pub async fn get_raw(
         return unknown_stream(&q.stream).into_response();
     };
     // archived file of an upload that produced this match
-    let archived: Option<String> = sqlx::query_scalar(
+    let archived: Option<String> = match sqlx::query_scalar(
         "SELECT archived_path FROM uploads WHERE match_id = $1 AND status = 'parsed'
          AND archived_path IS NOT NULL LIMIT 1",
     )
     .bind(id)
     .fetch_optional(&s.db)
     .await
-    .ok()
-    .flatten();
+    {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::error!("raw: db lookup failed: {e}");
+            return failure(StatusCode::INTERNAL_SERVER_ERROR, code!("db"));
+        }
+    };
     let Some(file) = archived.map(|a| s.cfg.archived_file(&a)) else {
         return archive_not_found();
     };
@@ -91,21 +96,40 @@ pub async fn get_raw(
     let cache = s.cfg.raw_cache_dir.join(format!("{id}-{stream}.json"));
     // hit: we touch the file (LRU by access mtime) and serve it
     if let Ok(bytes) = tokio::fs::read(&cache).await {
-        let _ = filetime_now(&cache);
+        touch_mtime_bg(cache);
         return json_response(bytes);
     }
 
-    // miss: decoding on the fly (CPU) off the runtime thread
-    let decoded = tokio::task::spawn_blocking(move || decode_stream(&file, stream)).await;
-    let json = match decoded {
+    // miss: throttle concurrent cold decodes via parse_sem, then decode + serialise off-runtime
+    let Ok(_permit) = s.parse_sem.acquire().await else {
+        return decode_panicked();
+    };
+    // Re-check cache after acquiring permit in case another request just populated it.
+    if let Ok(bytes) = tokio::fs::read(&cache).await {
+        touch_mtime_bg(cache);
+        return json_response(bytes);
+    }
+    let decoded = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let json = decode_stream(&file, stream)?;
+        serde_json::to_vec(&json).map_err(|e| format!("serialisation: {e}"))
+    })
+    .await;
+    let bytes = match decoded {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => return decode_failed(&e),
         Err(_) => return decode_panicked(),
     };
-    let bytes = serde_json::to_vec(&json).unwrap_or_default();
-    let _ = tokio::fs::write(&cache, &bytes).await;
+    if let Err(err) = crate::upload::write_atomic(&cache, &bytes).await {
+        tracing::warn!("raw cache: could not write {}: {err}", cache.display());
+    }
     enforce_lru(&s.cfg.raw_cache_dir, s.cfg.raw_cache_max_bytes).await;
     json_response(bytes)
+}
+
+pub(crate) fn touch_mtime_bg(path: std::path::PathBuf) {
+    tokio::task::spawn_blocking(move || {
+        let _ = filetime_now(&path);
+    });
 }
 
 /// Reused by `replay2d.rs` (same LRU disk-cache pattern + JSON response).

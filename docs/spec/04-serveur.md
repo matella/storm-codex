@@ -22,8 +22,18 @@ POST /api/upload(-raw)  [personal Bearer token]
   decoding…) and storm-stats statuses (unsupported_map, stats_failure/-2, unverified_build/-7…),
   plus `too_many_attempts` (startup resume gave up, see "Attempt cap") —
   exhaustive, visible in `GET /api/admin/uploads`.
-- **Body limited to 64 MB** (`DefaultBodyLimit`): the axum default (2 MB) silently rejected long
-  replays (> 2 MB) with a 413 and made the uploader loop.
+- **Body limits**: the global `DefaultBodyLimit` is **256 KiB**; raw replay upload/ingest routes
+  (`/api/upload`, `/api/upload-raw`, `/api/lobby`, `/api/live/chunk`, `/api/scouting/{id}/replays`,
+  `/api/cast/games/{n}/replay`, `/api/cast/replays/inspect`, `/api/cast/replays/import`,
+  `/api/draft/replay/load`) raise their route limit to **64 MiB**, and `PUT /api/scouting/{id}/analysis`
+  allows **512 KiB**.
+- **Pre-body authentication**: `auth::guard_writes` and `auth::guard_upload_token` run as
+  middleware before request bodies are buffered, rejecting unauthenticated admin or upload requests
+  with `401` before reading a 64 MiB payload.
+- **Upload concurrency & projection locking**: concurrent duplicate uploads of the same replay hash
+  deduplicate atomically against `'pending'` rows; `project_once` takes a per-fingerprint
+  transaction advisory lock (`pg_advisory_xact_lock`). Cold `/raw` and `/replay2d` decodes are
+  throttled by `parse_sem`.
 - `X-Filename` is **percent-decoded** (apostrophes in map names: Blackheart's Bay).
 - **Archive written atomically** (temporary file then rename): a shutdown mid-write never
   leaves a truncated replay as the source of truth.
@@ -83,9 +93,12 @@ POST /api/upload(-raw)  [personal Bearer token]
 - **SPA HTTP cache**: successful fingerprinted Trunk CSS, JS and WASM assets get
   `Cache-Control: public, max-age=31536000, immutable`. HTML and unversioned assets (including
   copied fonts) get `no-cache`. Missing assets return 404 with `no-store`, not the SPA HTML.
-- **Referrer privacy**: every application response sends `Referrer-Policy: no-referrer`,
-  including standalone access-guard rejections.
-- **Cast/draft write guard**: middleware `auth::guard_writes` (see 05-api.md).
+- **Referrer and MIME safety**: every application response sends `Referrer-Policy: no-referrer`,
+  including standalone access-guard rejections; `/images` responses send
+  `X-Content-Type-Options: nosniff`.
+- **Auth middleware and WS bounds**: `auth::guard_writes` and `auth::guard_upload_token` run
+  before body extraction (see `05-api.md`). `/ws` caps incoming WebSocket frames and messages at
+  4 KiB and limits concurrent sockets to 256 (`503` when full).
 
 ## Standalone import (`standalone/`)
 

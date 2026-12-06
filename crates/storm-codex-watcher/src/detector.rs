@@ -48,12 +48,16 @@ pub fn find_replay_dirs_under(parent: &Path) -> Vec<PathBuf> {
         };
         let mut has_replay = false;
         for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
             let path = entry.path();
-            if path.is_dir() {
+            // `FileType::is_dir` does not follow symlinks/junctions, preventing traversal loops.
+            if ft.is_dir() {
                 if depth < MAX_DEPTH {
                     stack.push((path, depth + 1));
                 }
-            } else if !has_replay && is_storm_replay(&path) {
+            } else if ft.is_file() && !has_replay && is_storm_replay(&path) {
                 has_replay = true;
             }
         }

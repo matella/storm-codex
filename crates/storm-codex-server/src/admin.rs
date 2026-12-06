@@ -102,7 +102,7 @@ pub async fn uploads_health(
     if !is_admin(&headers, &s) {
         return forbidden();
     }
-    let v: J = sqlx::query_scalar(
+    let v: J = match sqlx::query_scalar(
         "SELECT jsonb_build_object(
             'by_status', COALESCE((SELECT jsonb_object_agg(status, n) FROM
                 (SELECT status, count(*) n FROM uploads GROUP BY status) a), '{}'::jsonb),
@@ -117,7 +117,16 @@ pub async fn uploads_health(
     .bind(PARSER_VERSION)
     .fetch_one(&s.db)
     .await
-    .unwrap_or_else(|_| crate::api_error::body(code!("db")).0);
+    {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::error!("admin uploads_health: {e}");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                crate::api_error::body(code!("db")),
+            );
+        }
+    };
     (StatusCode::OK, Json(v))
 }
 
@@ -147,9 +156,33 @@ pub async fn reprocess(State(s): State<AppState>, headers: HeaderMap) -> (Status
         }
     };
 
+    static REPROCESS_RUNNING: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+    if REPROCESS_RUNNING
+        .compare_exchange(
+            false,
+            true,
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Acquire,
+        )
+        .is_err()
+    {
+        return (
+            StatusCode::ACCEPTED,
+            Json(serde_json::json!({"queued": 0, "already_running": true})),
+        );
+    }
+
     let queued = targets.len();
     let state = s.clone();
     tokio::spawn(async move {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                REPROCESS_RUNNING.store(false, std::sync::atomic::Ordering::Release);
+            }
+        }
+        let _guard = Reset;
         for (upload_id, path) in targets {
             let _permit = state.parse_sem.acquire().await;
             reprocess_one(&state, upload_id, &path).await;

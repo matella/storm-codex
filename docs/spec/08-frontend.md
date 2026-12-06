@@ -8,6 +8,26 @@ design (spec `docs/specs/2026-09-27-design-dossier-app-design.md`): tokens in `w
 Mono, `unicode-range`) — no Google Fonts request from the app. The `body` keeps its original font: OBS sources do not change.
 UI language: **English and French**, plus ten best-effort machine-translated catalogs, chosen per browser (see "Internationalisation" below).
 
+## Security and performance audit fixes (2026-12-06)
+
+- **HTML & CSS sanitization**: `storm_web_core::sanitize::SafeHtml` filters inline `style`
+  attributes through an explicit CSS property allowlist (blocking `image-set()`, `cross-fade()`,
+  and `var()` values). Offline scouting HTML exports (`reportexport.rs`) allow only raster `data:`
+  image URIs (rejecting `image/svg+xml`) and validate hex ring colors. Overlay/source CSS
+  `background-image: url(...)` bindings quote and validate URLs with `url_safe`.
+- **Replay 2D & clip export**: `resolve_color` caches computed CSS custom properties; `TalentStrip2D`
+  reads precomputed `Memo<HashMap<(String, i64), String>>` talent names and memoized per-cell
+  `taken` states; `saved_anchor` is memoized; `raf_loop` clears its closure reference when stopped;
+  minimap `Image` listeners clean up on unmount and guard disposed signals with `try_set`/`try_update`;
+  calibration pointer moves guard zero-size boxes; `clip::Recording` releases `MediaRecorder`
+  callbacks on drop and defers blob URL revocation.
+- **WebSocket & lifecycle hygiene**: `net::follow_live` waits for `State::Open` before emitting
+  `"open"`, emits `"close"` on disconnect (so the top-bar online indicator drops immediately), and
+  uses exponential backoff (2 s–30 s). `net::observe_width` returns a RAII `WidthObserver`
+  disconnected on cleanup. `Layout` view-transition navigation uses `Closure::once_into_js` instead
+  of leaking closures. Scouting report refreshes retain the last loaded report so child panels and
+  modals do not unmount on save; matches list uses keyed `<For>`.
+
 ## Production UI audit fixes (0.1.4)
 
 - Stats and Tools are plain link disclosures, not ARIA menus. Both accept pointer input at desktop

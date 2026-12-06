@@ -257,7 +257,12 @@ fn MapStrip(s: Signal<CastSeries>) -> impl IntoView {
         </div>
         <div class=rows_class style=move || format!("--n:{}", layout().0) data-rows=move || layout().1>
             <For each=cards key=|(name, v)| (name.clone(), v.clone()) children=|(name, v)| {
-                let art = format!("background-image:url({})", map_image(&name));
+                let img = map_image(&name);
+                let art = if storm_web_core::sanitize::url_safe(&img, true) && !img.contains('\'') {
+                    format!("background-image:url('{img}')")
+                } else {
+                    String::new()
+                };
                 let class = format!("mc {}{}", v.tone.class(), if v.struck { " struck" } else { "" });
                 view! {
                     <article class=class>

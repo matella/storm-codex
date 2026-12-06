@@ -27,12 +27,20 @@ fn db_err(e: sqlx::Error) -> (StatusCode, Json<J>) {
     )
 }
 
+/// Public `app_settings` keys exposed by `GET /api/settings`. Internal keys
+/// (`standalone_extra_folders`, `standalone_reference_active`, `refdata_dataset_version`, etc.)
+/// stay private.
+const PUBLIC_SETTINGS_KEYS: [&str; 3] = ["operator_names", "brief_voice", "minimap_anchors"];
+
 // ── Settings (operator_names…) ──────────────────────────────────────────────
-/// GET /api/settings — public settings (read). Today: `operator_names`.
+/// GET /api/settings — public settings (read).
 pub async fn get_settings(State(s): State<AppState>) -> Result<Json<J>, (StatusCode, Json<J>)> {
     let mut v: J = sqlx::query_scalar(
-        "SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb) FROM app_settings",
+        "SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb)
+         FROM app_settings
+         WHERE key = ANY($1)",
     )
+    .bind(&PUBLIC_SETTINGS_KEYS[..])
     .fetch_one(&s.db)
     .await
     .map_err(db_err)?;

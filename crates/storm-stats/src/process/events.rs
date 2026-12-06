@@ -477,19 +477,14 @@ pub(super) fn process_unit_born(
 pub(super) fn process_unit_revived(
     event: &J,
     players: &mut Map<String, J>,
-    player_id_map: &Map<String, J>,
+    player_handles: &[String],
     loop_game_start: f64,
 ) -> R<()> {
     let uid = unit_uid(event);
     let born = loops_to_seconds(js_number(get(event, &["_gameloop"])) - loop_game_start);
-    for pid in js_for_in_keys(player_id_map) {
-        let handle = player_id_map
-            .get(&pid)
-            .and_then(J::as_str)
-            .unwrap_or_default()
-            .to_owned();
+    for handle in player_handles {
         let units = players
-            .get_mut(&handle)
+            .get_mut(handle)
             .and_then(J::as_object_mut)
             .and_then(|p| p.get_mut("units"))
             .and_then(J::as_object_mut)
@@ -518,27 +513,16 @@ pub(super) fn process_unit_positions(
     event: &J,
     match_: &mut Map<String, J>,
     players: &mut Map<String, J>,
-    player_id_map: &Map<String, J>,
+    player_handles: &[String],
     loop_game_start: f64,
 ) -> R<()> {
     let items = get(event, &["m_items"])
         .and_then(J::as_array)
-        .ok_or_else(|| Abort::Throw("positions: m_items absent".into()))?
-        .clone();
+        .ok_or_else(|| Abort::Throw("positions: m_items absent".into()))?;
     let mut unit_index = js_number(get(event, &["m_firstUnitIndex"]));
     let time = jnum(loops_to_seconds(
         js_number(get(event, &["_gameloop"])) - loop_game_start,
     ));
-    let handles: Vec<String> = js_for_in_keys(player_id_map)
-        .iter()
-        .map(|pid| {
-            player_id_map
-                .get(pid)
-                .and_then(J::as_str)
-                .unwrap_or_default()
-                .to_owned()
-        })
-        .collect();
     let mut i = 0usize;
     while i < items.len() {
         unit_index += js_number(items.get(i));
@@ -546,19 +530,16 @@ pub(super) fn process_unit_positions(
         let y = items.get(i + 2).cloned().unwrap_or(J::Null);
         // BUG parser.js:1573/1588 reproduced: startsWith(index) — "12" also matches "120-0"
         let prefix = js_num_str(unit_index);
-        for handle in &handles {
+        for handle in player_handles {
             let units = players
                 .get_mut(handle)
                 .and_then(J::as_object_mut)
                 .and_then(|p| p.get_mut("units"))
                 .and_then(J::as_object_mut)
                 .ok_or_else(|| Abort::Throw(format!("positions: unknown player {handle}")))?;
-            let uids: Vec<String> = units.keys().cloned().collect();
-            for uid in uids {
+            for (uid, unit) in units.iter_mut() {
                 if uid.starts_with(&prefix) {
-                    units
-                        .get_mut(&uid)
-                        .and_then(J::as_object_mut)
+                    unit.as_object_mut()
                         .and_then(|u| u.get_mut("lives"))
                         .and_then(J::as_array_mut)
                         .and_then(|l| l.last_mut())
@@ -577,12 +558,10 @@ pub(super) fn process_unit_positions(
             .and_then(|m| m.get_mut("units"))
             .and_then(J::as_object_mut)
             .ok_or_else(|| Abort::Throw("mercs.units absent".into()))?;
-        let uids: Vec<String> = mercs.keys().cloned().collect();
-        for uid in uids {
+        for (uid, unit) in mercs.iter_mut() {
             if uid.starts_with(&prefix) {
-                let unit = mercs
-                    .get_mut(&uid)
-                    .and_then(J::as_object_mut)
+                let unit = unit
+                    .as_object_mut()
                     .ok_or_else(|| Abort::Throw("positions: merc non-objet".into()))?;
                 if !js_truthy(unit.get("duration")) {
                     unit.get_mut("locations")
@@ -604,7 +583,7 @@ pub(super) fn process_unit_died(
     event: &J,
     match_: &mut Map<String, J>,
     players: &mut Map<String, J>,
-    player_id_map: &Map<String, J>,
+    player_handles: &[String],
     cores: &HashSet<String>,
     loop_game_start: f64,
 ) -> R<()> {
@@ -652,14 +631,9 @@ pub(super) fn process_unit_died(
     }
     // hero units (parser.js:1637-1653)
     let died = loops_to_seconds(gameloop - loop_game_start);
-    for pid in js_for_in_keys(player_id_map) {
-        let handle = player_id_map
-            .get(&pid)
-            .and_then(J::as_str)
-            .unwrap_or_default()
-            .to_owned();
+    for handle in player_handles {
         let units = players
-            .get_mut(&handle)
+            .get_mut(handle)
             .and_then(J::as_object_mut)
             .and_then(|p| p.get_mut("units"))
             .and_then(J::as_object_mut)

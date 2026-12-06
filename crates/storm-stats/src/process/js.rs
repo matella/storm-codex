@@ -136,15 +136,13 @@ pub(super) fn js_for_in_keys(o: &Map<String, J>) -> Vec<String> {
     idx.into_iter().map(|(_, k)| k).chain(rest).collect()
 }
 
-/// JS sort comparator "a < b → -1, a > b → 1, else 0" (NaN → inconsistent Equal/Greater
-/// as in JS; never met on our data). Rust's `sort_by` is stable like V8's TimSort.
+/// Total-order float comparator matching JS order on finite numbers while ordering `NaN`
+/// consistently so Rust 1.81+ `slice::sort_by` never panics on malformed replays.
 pub(super) fn js_cmp(a: f64, b: f64) -> std::cmp::Ordering {
-    if a < b {
-        std::cmp::Ordering::Less
-    } else if a > b {
-        std::cmp::Ordering::Greater
-    } else {
+    if a == 0.0 && b == 0.0 {
         std::cmp::Ordering::Equal
+    } else {
+        a.total_cmp(&b)
     }
 }
 

@@ -56,6 +56,7 @@ struct Bg {
 
 thread_local! {
     static ICONS: RefCell<HashMap<String, web_sys::HtmlImageElement>> = RefCell::default();
+    static COLOR_CACHE: RefCell<HashMap<String, String>> = RefCell::default();
 }
 
 /// Cached portraits (no `Image()` per scrub frame); `on_load` redraws when one arrives.
@@ -79,17 +80,24 @@ fn resolve_color(v: &str) -> String {
     let Some(name) = v.strip_prefix("var(").and_then(|r| r.strip_suffix(')')) else {
         return v.to_string();
     };
+    let key = name.trim();
+    if let Some(cached) = COLOR_CACHE.with(|c| c.borrow().get(key).cloned()) {
+        return cached;
+    }
     let value = web_sys::window()
         .and_then(|w| {
             let root = w.document()?.document_element()?;
             let style = w.get_computed_style(&root).ok()??;
-            style.get_property_value(name.trim()).ok()
+            style.get_property_value(key).ok()
         })
         .map(|s| s.trim().to_string())
         .unwrap_or_default();
     if value.is_empty() {
         "#afa9ec".to_string()
     } else {
+        COLOR_CACHE.with(|c| {
+            c.borrow_mut().insert(key.to_string(), value.clone());
+        });
         value
     }
 }
@@ -110,6 +118,9 @@ fn raf_loop(mut tick: impl FnMut(f64) -> bool + 'static) {
             if let Some(c) = cb2.borrow().as_ref() {
                 let _ = win2.request_animation_frame(c.as_ref().unchecked_ref());
             }
+        } else {
+            // Break the self-referential Rc<RefCell<Option<Closure>>> cycle once stopped.
+            *cb2.borrow_mut() = None;
         }
     }));
     let first = cb.borrow();
@@ -325,7 +336,7 @@ fn draw(ctx: &web_sys::CanvasRenderingContext2d, w: f64, h: f64, s: &Scene) {
 fn TalentStrip2D(
     data: Arc<Model>,
     t: RwSignal<f64>,
-    talent_name_for: Callback<(Option<String>, i64), Option<String>>,
+    talent_names: Memo<HashMap<(String, i64), String>>,
 ) -> impl IntoView {
     if data.heroes.is_empty() {
         return None;
@@ -379,11 +390,15 @@ fn TalentStrip2D(
                             {TIER_LEVELS.iter().enumerate().map(|(i, lvl)| {
                                 let tier = i as i64 + 1;
                                 let (h2, hero2, name2) = (h.clone(), hero.clone(), name.clone());
-                                let taken = Arc::new(move || h2.talents.iter().any(|tp| tp.tier == tier && tp.t <= t.get()));
-                                let (taken_l, taken_b, taken_o) = (taken.clone(), taken.clone(), taken);
+                                let taken = Memo::new(move |_| h2.talents.iter().any(|tp| tp.tier == tier && tp.t <= t.get()));
                                 let lvl = *lvl;
-                                let label = move || if taken_l() {
-                                    talent_name_for.run((name2.clone(), tier)).unwrap_or_else(|| format!("Tier {tier}"))
+                                let label = move || if taken.get() {
+                                    name2
+                                        .as_ref()
+                                        .and_then(|n| {
+                                            talent_names.with(|map| map.get(&(n.clone(), tier)).cloned())
+                                        })
+                                        .unwrap_or_else(|| format!("Tier {tier}"))
                                 } else {
                                     format!("Tier {tier} not taken yet (level {lvl})")
                                 };
@@ -391,7 +406,7 @@ fn TalentStrip2D(
                                 let hero_txt = hero2.unwrap_or_else(|| "hero".to_string());
                                 view! {
                                     <div role="img" aria-label=move || format!("{hero_txt}, tier {tier}: {}", label()) title=label2
-                                        style=move || format!("height: 14px; border-radius: 3px; background: {}; opacity: {}", if taken_b() { team_var } else { "var(--hairline-strong)" }, if taken_o() { "1" } else { "0.35" })></div>
+                                        style=move || format!("height: 14px; border-radius: 3px; background: {}; opacity: {}", if taken.get() { team_var } else { "var(--hairline-strong)" }, if taken.get() { "1" } else { "0.35" })></div>
                                 }
                             }).collect_view()}
                         </div>
@@ -453,13 +468,14 @@ fn Viewer(
     // saved calibrations (settings) override the baked defaults
     let saved_anchor = {
         let slug = slug.clone();
-        move || -> Option<Anchor> {
-            settings
-                .get()
-                .and_then(Result::ok)
-                .and_then(|s| s.get("minimap_anchors").and_then(|a| a.get(&slug)).cloned())
-                .and_then(|v| serde_json::from_value(v).ok())
-        }
+        Memo::new(move |_| -> Option<Anchor> {
+            settings.with(|res| {
+                res.as_ref()
+                    .and_then(|r| r.as_ref().ok())
+                    .and_then(|s| s.get("minimap_anchors").and_then(|a| a.get(&slug)))
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+            })
+        })
     };
     // `window.__cal` override: (slug, anchors); below the saved calibration, above the baked defaults
     let live_cal = RwSignal::new(None::<(String, Anchor)>);
@@ -498,9 +514,9 @@ fn Viewer(
     let cal_ref = NodeRef::<html::Div>::new();
 
     let enter_calibration = {
-        let (slug, saved) = (slug.clone(), saved_anchor.clone());
+        let slug = slug.clone();
         move |_| {
-            let cur = saved().or_else(|| baked_anchor(&slug));
+            let cur = saved_anchor.get_untracked().or_else(|| baked_anchor(&slug));
             edit_anchors.set(Some(match cur {
                 Some(c) => Anchor {
                     blue: c.blue,
@@ -525,6 +541,9 @@ fn Viewer(
             return;
         }
         let rect = el.get_bounding_client_rect();
+        if rect.width() <= 0.0 || rect.height() <= 0.0 {
+            return;
+        }
         let r3 = |n: f64| (n.clamp(0.0, 1.0) * 1000.0).round() / 1000.0;
         let pos = [
             r3((f64::from(e.client_x()) - rect.left()) / rect.width()),
@@ -571,27 +590,36 @@ fn Viewer(
     };
 
     // talent names are keyed by PLAYER NAME (unique per match), not by hero: an ARAM mirror has the same hero twice
-    let talent_name_for = {
-        Callback::new(
-            move |(name, tier): (Option<String>, i64)| -> Option<String> {
-                let name = name?;
-                let tree = match_data.get().and_then(Result::ok).and_then(|m| {
-                    m.get("players")?
-                        .as_object()?
-                        .values()
-                        .find(|p| {
-                            p.get("name").and_then(Value::as_str) == Some(name.as_str())
-                                && p.get("talents").is_some()
-                        })?
-                        .get("talents")?
-                        .get(format!("Tier{tier}Choice"))?
-                        .as_str()
-                        .map(str::to_string)
-                })?;
-                talents.with(|m| m.get(&tree).map(|t| t.name.clone()))
-            },
-        )
-    };
+    let talent_names = Memo::new(move |_| -> HashMap<(String, i64), String> {
+        let mut out = HashMap::new();
+        match_data.with(|res| {
+            let Some(Ok(m)) = res.as_ref() else {
+                return;
+            };
+            let Some(players) = m.get("players").and_then(Value::as_object) else {
+                return;
+            };
+            talents.with(|dim_talents| {
+                for p in players.values() {
+                    let (Some(name), Some(picked)) = (
+                        p.get("name").and_then(Value::as_str),
+                        p.get("talents").and_then(Value::as_object),
+                    ) else {
+                        continue;
+                    };
+                    for tier in 1..=7 {
+                        let key = format!("Tier{tier}Choice");
+                        if let Some(tree) = picked.get(&key).and_then(Value::as_str) {
+                            if let Some(dt) = dim_talents.get(tree) {
+                                out.insert((name.to_string(), tier), dt.name.clone());
+                            }
+                        }
+                    }
+                }
+            });
+        });
+        out
+    });
 
     let t = clock.position;
     let show_minions = RwSignal::new(false);
@@ -639,16 +667,17 @@ fn Viewer(
             let (img2, stage2) = (img.clone(), stage.clone());
             let slug2 = slug.clone();
             let on_load = Closure::<dyn FnMut()>::new(move || {
-                bg.set_value(Some(Bg {
+                let _ = bg.try_set_value(Some(Bg {
                     img: img2.clone(),
                     slug: slug2.clone(),
                     minimap: stage2.get() == 0,
                 }));
                 if img2.natural_width() > 0 && img2.natural_height() > 0 {
-                    bg_aspect
-                        .set(f64::from(img2.natural_width()) / f64::from(img2.natural_height()));
+                    let _ = bg_aspect.try_set(
+                        f64::from(img2.natural_width()) / f64::from(img2.natural_height()),
+                    );
                 }
-                redraw.update(|n| *n += 1);
+                let _ = redraw.try_update(|n| *n += 1);
             });
             let (img3, stage3, urls3) = (img.clone(), stage.clone(), urls.clone());
             let on_error = Closure::<dyn FnMut()>::new(move || {
@@ -656,16 +685,21 @@ fn Viewer(
                     stage3.set(1);
                     img3.set_src(&urls3[1]);
                 } else {
-                    bg.set_value(None);
-                    redraw.update(|n| *n += 1);
+                    let _ = bg.try_set_value(None);
+                    let _ = redraw.try_update(|n| *n += 1);
                 }
             });
             img.set_onload(Some(on_load.as_ref().unchecked_ref()));
             img.set_onerror(Some(on_error.as_ref().unchecked_ref()));
-            on_load.forget();
-            on_error.forget();
             let _ = map;
             img.set_src(&urls[0]);
+            let handle = StoredValue::new_local((img, on_load, on_error));
+            on_cleanup(move || {
+                handle.with_value(|(img, _, _)| {
+                    img.set_onload(None);
+                    img.set_onerror(None);
+                });
+            });
         }
     }
 
@@ -838,7 +872,7 @@ fn Viewer(
                                 );
                             }
                         }
-                        recording.set(false);
+                        let _ = recording.try_set(false);
                     });
                     return false;
                 }
@@ -852,12 +886,11 @@ fn Viewer(
     {
         let (data, players, slug) = (data.clone(), players.clone(), slug.clone());
         let team_color = team_color.clone();
-        let saved = saved_anchor.clone();
         Effect::new(move |_| {
             let now = t.get();
             let (_, _) = (redraw.get(), show_minions.get());
             let (cal_on, edit) = (calibrating.get(), edit_anchors.get());
-            let saved_a = saved();
+            let saved_a = saved_anchor.get();
             let live = live_cal.get();
             dim.track();
             let Some(canvas) = canvas_ref.get() else {
@@ -915,7 +948,9 @@ fn Viewer(
                     .as_deref()
                     .and_then(|h| dim.with_untracked(|d| d.icon(h).map(str::to_string)))
                 {
-                    let _ = load_icon(&url, move || redraw.update(|n| *n += 1));
+                    let _ = load_icon(&url, move || {
+                        let _ = redraw.try_update(|n| *n += 1);
+                    });
                 }
             }
         });
@@ -1084,7 +1119,7 @@ fn Viewer(
                     </span>
                 })}
             </div>
-            <TalentStrip2D data=data.clone() t=t talent_name_for=talent_name_for />
+            <TalentStrip2D data=data.clone() t=t talent_names=talent_names />
         </div>
     }
 }
