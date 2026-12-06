@@ -19,15 +19,9 @@ web-rs/core/src/api_error.rs  @permanent  # server error codes, reason prefixes 
 web-rs/core/src/i18n.rs  @permanent  # catalog-loader diagnostics and CLDR plural category names: developer-facing, cannot be translated. NOTE: permanent for the whole file, so a genuine default UI message added here later would never be linted: put UI text in the catalog, not in this file
 
 # --- WORK QUEUE (shrinks as each area is extracted) ---
-web-rs/app/src/clip.rs  # app shell: clip
-web-rs/app/src/export.rs  # app shell: export
-web-rs/app/src/layout.rs  # app shell: layout
-web-rs/app/src/main.rs  # app shell: main
-web-rs/app/src/matchui.rs  # app shell: matchui
 web-rs/app/src/overlay_builder/canvas.rs  # app overlay builder: canvas
 web-rs/app/src/overlay_builder/inspector.rs  # app overlay builder: inspector
 web-rs/app/src/overlay_builder/mod.rs  # app overlay builder: mod
-web-rs/app/src/pages/admin.rs  # app page: admin
 web-rs/app/src/pages/cast/api.rs  # app cast page: api
 web-rs/app/src/pages/cast/draft.rs  # app cast page: draft
 web-rs/app/src/pages/cast/mod.rs  # app cast page: mod
@@ -56,13 +50,7 @@ web-rs/app/src/pages/scouting_report.rs  # app page: scouting_report
 web-rs/app/src/pages/session.rs  # app page: session
 web-rs/app/src/pages/synergies.rs  # app page: synergies
 web-rs/app/src/pages/trends.rs  # app page: trends
-web-rs/app/src/pages/welcome.rs  # app page: welcome
-web-rs/app/src/patchui.rs  # app shell: patchui
-web-rs/app/src/reference.rs  # app shell: reference
 web-rs/app/src/replay.rs  # app shell: replay
-web-rs/app/src/safehtml.rs  # app shell: safehtml
-web-rs/app/src/standalone.rs  # app shell: standalone
-web-rs/app/src/ui.rs  # app shell: ui
 web-rs/core/src/aggregates.rs  # core aggregates
 web-rs/core/src/card.rs  # core card
 web-rs/core/src/castctl.rs  # core castctl
@@ -70,15 +58,11 @@ web-rs/core/src/dashboard.rs  # core dashboard
 web-rs/core/src/herodetail.rs  # core herodetail
 web-rs/core/src/heroes.rs  # core heroes
 web-rs/core/src/insights.rs  # core insights
-web-rs/core/src/live.rs  # core live
 web-rs/core/src/livegame.rs  # core livegame
 web-rs/core/src/matchdetail.rs  # core matchdetail
-web-rs/core/src/net.rs  # core net
 web-rs/core/src/overlay_layout/wire.rs  # core wire
 web-rs/core/src/patchnotes.rs  # core patchnotes
 web-rs/core/src/players.rs  # core players
 web-rs/core/src/replay2d.rs  # core replay2d
 web-rs/core/src/reportexport.rs  # core reportexport
 web-rs/core/src/scouting.rs  # core scouting
-web-rs/core/src/standalone.rs  # core standalone
-web-rs/core/src/whatsnew.rs  # core whatsnew

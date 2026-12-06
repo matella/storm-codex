@@ -3,7 +3,7 @@
 
 use leptos::prelude::*;
 use storm_web_core::{
-    net,
+    i18n, net,
     patchnotes::{ptag_class, HeroPatchSection},
     route::uri_component,
 };
@@ -39,6 +39,7 @@ pub fn PatchEntry(
         p.short_summary
             .as_deref()
             .filter(|s| !s.is_empty())
+            // i18n-ignore
             .map(|s| format!(" — {s}"))
             .unwrap_or_default()
     );
@@ -48,7 +49,7 @@ pub fn PatchEntry(
         p.anchor
     );
     let label = if class.is_empty() {
-        "UPDATE".to_string()
+        i18n::t("patch.type_update")
     } else {
         class.clone()
     };
@@ -65,7 +66,7 @@ pub fn PatchEntry(
                 <span class="pdate">{date}</span>
                 <span class=format!("ds-ptag {}", ptag_class(Some(&class)))>{label}</span>
                 <span class="pname">{name}</span>
-                <Link class="popen" to=open>"open ›"</Link>
+                <Link class="popen" to=open>{i18n::t("patch.open")}</Link>
             </summary>
             {p.content.clone().filter(|c| !c.is_empty()).map(|c| view! { <SafeHtml class="pbody" html=c /> })}
         </details>

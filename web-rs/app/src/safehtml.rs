@@ -51,8 +51,11 @@ fn clean_attributes(el: &web_sys::Element, tag: &str, keep_ids: bool) {
         let lower = name.to_ascii_lowercase();
         let keep = attr_allowed(tag, &name, keep_ids)
             && match lower.as_str() {
+                // i18n-ignore
                 "href" => url_safe(&value, false),
+                // i18n-ignore
                 "src" => url_safe(&value, true),
+                // i18n-ignore
                 "style" => style_safe(&value),
                 _ => true,
             };
@@ -69,6 +72,7 @@ fn clean_attributes(el: &web_sys::Element, tag: &str, keep_ids: bool) {
 fn sanitised(html: &str, keep_ids: bool) -> Option<web_sys::DocumentFragment> {
     let template = web_sys::window()?
         .document()?
+        // i18n-ignore
         .create_element("template")
         .ok()?
         .dyn_into::<web_sys::HtmlTemplateElement>()

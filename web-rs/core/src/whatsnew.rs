@@ -1,35 +1,37 @@
 //! Product changelog of Storm Codex (not the HotS patch notes). `version` grows with the date; the "What's new"
 //! panel shows the entries newer than the last seen one. Add an entry at the top for each batch of features.
 
+use crate::i18n::{t_key, Key};
+
 pub const APP_VERSION: &str = "2026.09.26";
 
 pub struct Entry {
     pub version: &'static str,
-    pub title: &'static str,
-    pub items: &'static [&'static str],
+    pub title: Key,
+    pub items: &'static [Key],
 }
 
 pub const CHANGELOG: [Entry; 2] = [
     Entry {
         version: "2026.09.26",
-        title: "Scouting reports",
+        title: t_key("whatsnew.2026_09_26.title"),
         items: &[
-            "New Scouting page: drop the replays of an opposing team and its trends come out as numbers (draft, maps, players, flow).",
-            "LLM pack to copy (Markdown) or download (.md / .xlsx) for ChatGPT, Claude or a local model.",
-            "Import of the LLM analysis: each claim shows the numbers behind it, claims without evidence are flagged.",
-            "Anchor player to designate the scouted team when the replays are not enough (series against the same opponent).",
-            "Draft plan map by map (bans, picks, their likely picks) and a stand-alone HTML export to send to the team.",
+            t_key("whatsnew.2026_09_26.item_1"),
+            t_key("whatsnew.2026_09_26.item_2"),
+            t_key("whatsnew.2026_09_26.item_3"),
+            t_key("whatsnew.2026_09_26.item_4"),
+            t_key("whatsnew.2026_09_26.item_5"),
         ],
     },
     Entry {
         version: "2026.06.16",
-        title: "Patch notes, synergies & timeline",
+        title: t_key("whatsnew.2026_06_16.title"),
         items: &[
-            "Built-in Patch Notes (list + detail) with a notification for a new patch.",
-            "Detailed hero page (by mode), richer player page, Synergies page.",
-            "Match timeline: kills / structures / objectives + a pin track.",
-            "Rich filters + text search + persistent filters on Matches.",
-            "Extended stats, team totals, XP curve, awards by type (emoji).",
+            t_key("whatsnew.2026_06_16.item_1"),
+            t_key("whatsnew.2026_06_16.item_2"),
+            t_key("whatsnew.2026_06_16.item_3"),
+            t_key("whatsnew.2026_06_16.item_4"),
+            t_key("whatsnew.2026_06_16.item_5"),
         ],
     },
 ];

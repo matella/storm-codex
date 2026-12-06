@@ -7,7 +7,7 @@ use storm_web_core::{
     aggregates::{AggFilter, MODES},
     herodetail::DimTalent,
     heroes::{Dim, DimHero},
-    i18n::dim_url,
+    i18n::{self, dim_url},
     maps::{DimMap, MapLabels},
     net,
     route::app_href,
@@ -215,6 +215,7 @@ pub fn FolderIdentities() -> impl IntoView {
         spawn_local(async move {
             let result = if currently_confirmed {
                 net::write(
+                    // i18n-ignore
                     "DELETE",
                     &format!(
                         "/api/admin/identity/confirm/{}",
@@ -225,24 +226,27 @@ pub fn FolderIdentities() -> impl IntoView {
                 )
                 .await
             } else {
+                // i18n-ignore
                 let body = serde_json::json!({ "toon": toon }).to_string();
+                // i18n-ignore
                 net::write("POST", "/api/admin/identity/confirm", Some(body), None).await
             };
             match result {
                 Ok((s, _)) if (200..300).contains(&s) => {}
                 Ok((s, _)) => {
                     set_confirmed(toon.clone(), currently_confirmed);
+                    let status = s.to_string();
                     errors.update(|e| {
-                        e.insert(toon.clone(), format!("Could not save (HTTP {s})."));
+                        e.insert(
+                            toon.clone(),
+                            i18n::t_args("identity.save_http_error", &[("status", &status)]),
+                        );
                     });
                 }
                 Err(_) => {
                     set_confirmed(toon.clone(), currently_confirmed);
                     errors.update(|e| {
-                        e.insert(
-                            toon.clone(),
-                            "Could not save: the local server did not answer.".into(),
-                        );
+                        e.insert(toon.clone(), i18n::t("identity.save_unreachable"));
                     });
                 }
             }
@@ -251,10 +255,10 @@ pub fn FolderIdentities() -> impl IntoView {
     };
 
     view! {
-        <div class="sa-sub">"Automatically detected by replay folder"</div>
+        <div class="sa-sub">{i18n::t("identity.detected_heading")}</div>
         {move || folders.with(|folders| {
             if folders.is_empty() {
-                return view! { <div class="sa-none">"No folder identities available yet."</div> }.into_any();
+                return view! { <div class="sa-none">{i18n::t("identity.none_yet")}</div> }.into_any();
             }
             folders.iter().map(|f| {
                 let toon = f.toon.clone();
@@ -263,21 +267,21 @@ pub fn FolderIdentities() -> impl IntoView {
                 view! {
                     <div class="sa-folder">
                         <span class="mono">{f.folder.clone()}</span>
-                        <span>{f.name.clone().unwrap_or_else(|| "Owner not detected".into())}</span>
+                        <span>{f.name.clone().unwrap_or_else(|| i18n::t("identity.owner_not_detected"))}</span>
                         {toon.map(|t| {
                             let busy_toon = t.clone();
                             let click_toon = t.clone();
                             view! {
                                 <span class="sa-identity-toggle">
                                     {if confirmed {
-                                        view! { <span class="sa-ok">"Added to My Identity ✓"</span> }.into_any()
+                                        view! { <span class="sa-ok">{i18n::t("identity.added_badge")}</span> }.into_any()
                                     } else {
                                         ().into_any()
                                     }}
                                     <button class="ds-btn"
                                         disabled=move || pending.with(|p| p.as_deref() == Some(busy_toon.as_str()))
                                         on:click=move |_| toggle(click_toon.clone(), confirmed)>
-                                        {if confirmed { "Remove" } else { "Add to My Identity" }}
+                                        {if confirmed { i18n::t("common.remove") } else { i18n::t("identity.add_button") }}
                                     </button>
                                 </span>
                             }
@@ -305,12 +309,19 @@ pub enum Tone {
 impl Tone {
     fn class(self) -> &'static str {
         match self {
+            // i18n-ignore
             Tone::Ban => "ban",
+            // i18n-ignore
             Tone::Pick => "pick",
+            // i18n-ignore
             Tone::Them => "them",
+            // i18n-ignore
             Tone::Loss => "loss",
+            // i18n-ignore
             Tone::Red => "red",
+            // i18n-ignore
             Tone::Blue => "blue",
+            // i18n-ignore
             Tone::Plain => "plain",
         }
     }
@@ -349,6 +360,7 @@ pub fn initials(h: &str) -> String {
 pub(crate) fn portrait_src(path: &str, revision: Option<&str>) -> String {
     match revision.filter(|_| path.starts_with("/images/heroes/")) {
         Some(revision) => format!(
+            // i18n-ignore
             "{path}?ref={}",
             storm_web_core::route::uri_component(revision)
         ),
@@ -383,7 +395,9 @@ pub fn Portrait(
     let ring = move || dim.with(|d| d.ring(Some(&h2)));
     let style = move || format!("--s: {size}px; --ring: {}", ring());
     let label = Signal::derive(move || dim.with(|d| d.label(&hero)));
+    // i18n-ignore
     let loading = if eager { "eager" } else { "lazy" };
+    // i18n-ignore
     let fetchpriority = if eager { "high" } else { "auto" };
     view! {
         <span class=format!("ds-pt ds-pt-{}{}{class}", tone.class(), if class.is_empty() { "" } else { " " }) style=style title=move || label.get()>
@@ -406,8 +420,10 @@ pub fn Avatar(hero: Option<String>, #[prop(default = 24)] size: u32) -> impl Int
     let revision = crate::reference::use_reference().revision;
     let h = hero.clone();
     let ring = Signal::derive(move || dim.with(|d| d.ring_var(h.as_deref())));
-    let border =
-        Signal::derive(move || format!("{}px solid {}", (size as f64 / 16.0).max(1.5), ring.get()));
+    let border = Signal::derive(move || {
+        // i18n-ignore
+        format!("{}px solid {}", (size as f64 / 16.0).max(1.5), ring.get())
+    });
     let h = hero.clone();
     let icon = move || {
         dim.with(|d| {
@@ -556,8 +572,10 @@ pub fn map_art(map: &str) -> String {
 /// Pill that is "on" when `on` is true.
 pub(crate) fn pill_class(on: bool) -> &'static str {
     if on {
+        // i18n-ignore
         "ds-pill on"
     } else {
+        // i18n-ignore
         "ds-pill"
     }
 }
@@ -567,8 +585,9 @@ pub(crate) fn pill_class(on: bool) -> &'static str {
 #[component]
 pub fn AggFilterBar(
     value: RwSignal<AggFilter>,
-    #[prop(default = "Mine only")] mine_label: &'static str,
+    #[prop(optional, into)] mine_label: Option<String>,
 ) -> impl IntoView {
+    let mine_label = mine_label.unwrap_or_else(|| i18n::t("filter.mine_only"));
     let accounts = use_account_options();
     view! {
         <div class="ds-filterbar">
@@ -587,7 +606,7 @@ pub fn AggFilterBar(
                         let v = event_target_value(&e);
                         value.update(|f| f.account = (!v.is_empty()).then_some(v));
                     }>
-                        <option value="" selected=move || value.with(|v| v.account.is_none())>"All my accounts"</option>
+                        <option value="" selected=move || value.with(|v| v.account.is_none())>{i18n::t("filter.all_accounts")}</option>
                         {list.into_iter().map(|(a1, a)| {
                             let a2 = a1.clone();
                             view! { <option value=a1 selected=move || value.with(|v| v.account.as_deref() == Some(a2.as_str()))>{a}</option> }
@@ -595,14 +614,14 @@ pub fn AggFilterBar(
                     </select>
                 })
             }}
-            <label>"from "<input type="date" class="ds-input"
+            <label>{i18n::t("filter.from")}<input type="date" class="ds-input"
                 prop:value=move || value.with(|v| v.from.clone().unwrap_or_default())
                 on:input=move |e| { let v = event_target_value(&e); value.update(|f| f.from = (!v.is_empty()).then_some(v)); } /></label>
-            <label>"to "<input type="date" class="ds-input"
+            <label>{i18n::t("filter.to")}<input type="date" class="ds-input"
                 prop:value=move || value.with(|v| v.to.clone().unwrap_or_default())
                 on:input=move |e| { let v = event_target_value(&e); value.update(|f| f.to = (!v.is_empty()).then_some(v)); } /></label>
             <Show when=move || value.with(|v| v.is_active())>
-                <button type="button" class="ds-pill" on:click=move |_| value.set(AggFilter::default())>"✕ reset"</button>
+                <button type="button" class="ds-pill" on:click=move |_| value.set(AggFilter::default())>{i18n::t("filter.reset")}</button>
             </Show>
         </div>
     }

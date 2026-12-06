@@ -22,7 +22,9 @@ use crate::{
 };
 use storm_web_core::standalone::Phase;
 
+// i18n-ignore
 pub(crate) const ONBOARDING_KEY: &str = "onboarding_done";
+// i18n-ignore
 pub(crate) const WHATSNEW_KEY: &str = "whatsnew_seen";
 
 pub(crate) fn first_run_pending() -> bool {
@@ -51,6 +53,7 @@ fn bump(s: RwSignal<u32>) {
 fn start_view_transition_fn() -> Option<js_sys::Function> {
     let window = web_sys::window()?;
     let reduced = window
+        // i18n-ignore
         .match_media("(prefers-reduced-motion: reduce)")
         .ok()
         .flatten()
@@ -91,6 +94,7 @@ fn view_transition_click(
         return;
     };
     let Some(a) = target
+        // i18n-ignore
         .closest("a[href]")
         .ok()
         .flatten()
@@ -98,6 +102,7 @@ fn view_transition_click(
     else {
         return;
     };
+    // i18n-ignore
     if !a.target().is_empty() || a.has_attribute("download") {
         return;
     }
@@ -138,13 +143,20 @@ fn view_transition_click(
 
 fn nexus_view(path: &str) -> &'static str {
     match path.trim_matches('/').split('/').next() {
+        // i18n-ignore
         Some("") | Some("live") => "play",
+        // i18n-ignore
         Some("matches" | "match") => "replays",
         Some(
+            // i18n-ignore
             "chat" | "players" | "player" | "heroes" | "hero" | "maps" | "patches" | "patch"
+            // i18n-ignore
             | "hero-changes" | "synergies" | "records" | "compare" | "trends" | "leagues",
+        // i18n-ignore
         ) => "research",
+        // i18n-ignore
         Some("scouting" | "cast" | "overlay-builder") => "production",
+        // i18n-ignore
         _ => "settings",
     }
 }
@@ -222,11 +234,13 @@ pub fn Layout() -> impl IntoView {
     };
     let opened = RwSignal::new(false); // has the channel connected once already
     net::start_live_full(move |ev| {
+        // i18n-ignore
         if ev.kind == "open" {
             // after a reconnection, what was missed in between is read again
             apply(reopen_effects(opened.get_untracked()));
             opened.set(true);
             online.set(true);
+        // i18n-ignore
         } else if ev.kind == "close" {
             online.set(false);
         } else {
@@ -251,6 +265,7 @@ pub fn Layout() -> impl IntoView {
         })
             as Box<dyn FnMut(web_sys::MouseEvent)>);
         let _ = target.add_event_listener_with_callback_and_bool(
+            // i18n-ignore
             "click",
             cb.as_ref().unchecked_ref(),
             true,
@@ -303,6 +318,7 @@ pub fn Layout() -> impl IntoView {
                 let inside = ev
                     .target()
                     .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                    // i18n-ignore
                     .and_then(|t| t.closest(".ds-navgroup").ok().flatten())
                     .is_some();
                 if !inside {
@@ -316,6 +332,7 @@ pub fn Layout() -> impl IntoView {
 
         let key_cb =
             wasm_bindgen::closure::Closure::wrap(Box::new(move |ev: web_sys::KeyboardEvent| {
+                // i18n-ignore
                 if ev.key() != "Escape" {
                     return;
                 }
@@ -333,6 +350,7 @@ pub fn Layout() -> impl IntoView {
                 let trigger = ev
                     .target()
                     .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                    // i18n-ignore
                     .and_then(|t| t.closest(".ds-navgroup").ok().flatten())
                     .and_then(|g| {
                         g.query_selector("button[aria-expanded=true]")
@@ -356,6 +374,7 @@ pub fn Layout() -> impl IntoView {
     Effect::new(move |_| {
         let title = i18n::tk(page_title(app_path(&loc.pathname.get())));
         if let Some(document) = web_sys::window().and_then(|w| w.document()) {
+            // i18n-ignore
             document.set_title(&format!("{title} · Storm Codex"));
             if let Ok(Some(h)) = document.query_selector("#main h1, #main .ds-title") {
                 if h.get_attribute("tabindex").is_none() {
@@ -370,25 +389,26 @@ pub fn Layout() -> impl IntoView {
 
     view! {
         <div class="ds-app" node_ref=root_ref>
-            <a class="ds-skip" href="#main">"Skip to content"</a>
+            <a class="ds-skip" href="#main">{i18n::t("layout.skip_to_content")}</a>
             <header class="ds-top">
+                // i18n-ignore
                 <Link to="/" class="ds-brand"><crate::loading::ActivityMark working=false />"STORM "<b>"CODEX"</b></Link>
                 <div class="ds-top-tools">
                     <button type="button" class="ds-btn nexus-nav-toggle" node_ref=rail_toggle
                         aria-controls="nexus-navigation" aria-expanded=move || rail_open.get().to_string()
                         on:click=move |_| rail_open.update(|open| *open = !*open)>{i18n::t("nexus.navigation")}</button>
-                    <button type="button" class="ds-help" title="Help / what's new" aria-label="Help / what's new" on:click=move |_| tour.set(true)>"?"</button>
+                    <button type="button" class="ds-help" title=i18n::t("layout.help_title") aria-label=i18n::t("layout.help_title") on:click=move |_| tour.set(true)>"?"</button>
                     <LangChip />
                     <span class=move || if online.get() { "ds-live" } else { "ds-live off" }>
                         <i></i>
-                        {move || if online.get() { "online" } else { "offline" }}
+                        {move || if online.get() { i18n::t("layout.online") } else { i18n::t("layout.offline") }}
                     </span>
                 </div>
             </header>
 
             <div class="nexus-workspace">
                 <aside id="nexus-navigation" class="nexus-rail" data-open=move || rail_open.get().to_string()>
-                    <nav class="ds-topnav" aria-label="Main">
+                    <nav class="ds-topnav" aria-label=i18n::t("layout.main_nav")>
                         {NAV.iter().map(|entry| match entry {
                             NavEntry::Section(label) => view! {
                                 <span class="nexus-nav-label">{i18n::tk(*label)}</span>
@@ -429,6 +449,7 @@ fn option_label(l: Locale) -> String {
     if l == Locale::Qps {
         return l.code().to_string();
     }
+    // i18n-ignore
     i18n::t(&format!("lang.{}", l.code()))
 }
 
@@ -543,6 +564,7 @@ fn NavGroup(
     };
     // The id comes from the key's stable slug (`ds-navgroup-stats` in every language), never from the
     // translated label: that changes with the language and may contain spaces, which break `aria-controls`.
+    // i18n-ignore
     let menu_id = format!("ds-navgroup-{}", label.dom_slug());
     let group = NodeRef::<leptos::html::Div>::new();
     view! {
@@ -578,7 +600,7 @@ fn NavGroup(
                                     {i18n::tk(item_label)}
                                     {(to == "/patches").then(|| view! {
                                         <Show when=move || new_patch.get()>
-                                            <i class="dot" title="new patch"></i>
+                                            <i class="dot" title=i18n::t("layout.new_patch")></i>
                                         </Show>
                                     })}
                                 </a>
@@ -592,7 +614,7 @@ fn NavGroup(
 }
 
 #[component]
-fn Step(n: u32, title: &'static str, children: Children) -> impl IntoView {
+fn Step(n: u32, #[prop(into)] title: String, children: Children) -> impl IntoView {
     view! {
         <div style="display: flex; gap: 12px; margin-bottom: 14px">
             <span class="mono" style="flex-shrink: 0; width: 24px; height: 24px; border-radius: 999px; background: var(--accent); color: #0b0d12; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px">{n}</span>
@@ -626,27 +648,28 @@ fn Onboarding(force: RwSignal<bool>) -> impl IntoView {
             if dialog_ref.get().is_some_and(|d| t == **d) { close(); }
         } style="background: var(--surface); border: 1px solid var(--hairline-strong); border-radius: 14px; padding: 22px 26px; max-width: 560px; max-height: 82vh; overflow-y: auto; color: inherit; margin: auto; box-shadow: 0 20px 60px rgba(0,0,0,.6)">
                     <div style="display: flex; align-items: baseline; gap: 10px; margin-bottom: 16px">
-                        <h2 style="margin: 0">"Welcome to Storm Codex"</h2>
-                        <button type="button" class="pill" style="margin-left: auto" on:click=move |_| close()>"skip"</button>
+                        <h2 style="margin: 0">{i18n::t("onboarding.title")}</h2>
+                        <button type="button" class="pill" style="margin-left: auto" on:click=move |_| close()>{i18n::t("onboarding.skip")}</button>
                     </div>
-                    <Step n=1 title="Set your in-game name(s)">
-                        "Open "<Link to="/admin" on:click=move |_| close() style="color: var(--accent); text-decoration: underline">"Admin → My identity"</Link>
-                        " and enter your HotS name(s), comma-separated. This drives all your stats, the session panel and overlays."
+                    <Step n=1 title=i18n::t("onboarding.step1_title")>
+                        {i18n::t("onboarding.step1_prefix")}<Link to="/admin" on:click=move |_| close() style="color: var(--accent); text-decoration: underline">{i18n::t("onboarding.step1_link")}</Link>
+                        {i18n::t("onboarding.step1_suffix")}
                     </Step>
-                    <Step n=2 title="Connect the uploader (your gaming PC)">
-                        "In "<Link to="/admin" on:click=move |_| close() style="color: var(--accent); text-decoration: underline">"Admin → Upload tokens"</Link>
-                        ", create a token, then run the uploader on your PC pointing here (server URL + token + your HotS replays folder). It backfills and watches new games automatically."
+                    <Step n=2 title=i18n::t("onboarding.step2_title")>
+                        {i18n::t("onboarding.step2_prefix")}<Link to="/admin" on:click=move |_| close() style="color: var(--accent); text-decoration: underline">{i18n::t("onboarding.step2_link")}</Link>
+                        {i18n::t("onboarding.step2_suffix")}
                     </Step>
-                    <Step n=3 title="Add the OBS overlays (optional)">
-                        "Cast control room: add "<span class="mono">{move || format!("{}{}", net::origin(), app_href("/cast/overlay"))}</span>
-                        " as a Browser Source (1920×1080, transparent). Its URL is always shown at the top of "<span class="mono">"/cast"</span>
-                        ". Other overlays, optional:"
+                    <Step n=3 title=i18n::t("onboarding.step3_title")>
+                        {i18n::t("onboarding.step3_prefix")}<span class="mono">{move || format!("{}{}", net::origin(), app_href("/cast/overlay"))}</span>
+                        {i18n::t("onboarding.step3_mid")}<span class="mono">"/cast"</span>
+                        {i18n::t("onboarding.step3_suffix")}
                         <div class="mono" style="font-size: 11px; margin-top: 6px; line-height: 1.8">
+                            // i18n-ignore
                             {move || { let o = net::origin(); format!("{o}{} · {o}{} · {o}{}?me=<name>", app_href("/queue"), app_href("/ticker"), app_href("/widget")) }}
                         </div>
                     </Step>
                     <div style="display: flex; justify-content: flex-end; margin-top: 8px">
-                        <Link to="/admin" on:click=move |_| close() class="pill on">"Get started ›"</Link>
+                        <Link to="/admin" on:click=move |_| close() class="pill on">{i18n::t("onboarding.get_started")}</Link>
                     </div>
         </dialog>
     }
@@ -684,17 +707,17 @@ fn WhatsNew() -> impl IntoView {
             if dialog_ref.get().is_some_and(|d| t == **d) { close(); }
         } style="background: var(--surface); border: 1px solid var(--hairline-strong); border-radius: 14px; padding: 20px 24px; max-width: 520px; max-height: 80vh; overflow-y: auto; color: inherit; margin: auto; box-shadow: 0 20px 60px rgba(0,0,0,.6)">
                     <div style="display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px">
-                        <h2 style="margin: 0">"What's new"</h2>
+                        <h2 style="margin: 0">{i18n::t("whatsnew.title")}</h2>
                         <span class="mono muted" style="font-size: 11px">{APP_VERSION}</span>
-                        <button type="button" class="pill" style="margin-left: auto" on:click=move |_| close()>"got it"</button>
+                        <button type="button" class="pill" style="margin-left: auto" on:click=move |_| close()>{i18n::t("whatsnew.got_it")}</button>
                     </div>
                     {entries
                         .iter()
                         .map(|c| view! {
                             <div style="margin-bottom: 14px">
-                                <div class="kick" style="font-size: 12px; margin-bottom: 6px">{c.title}</div>
+                                <div class="kick" style="font-size: 12px; margin-bottom: 6px">{i18n::tk(c.title)}</div>
                                 <ul style="margin: 0; padding-left: 18px; line-height: 1.6; font-size: 13.5px">
-                                    {c.items.iter().map(|it| view! { <li>{*it}</li> }).collect_view()}
+                                    {c.items.iter().map(|it| view! { <li>{i18n::tk(*it)}</li> }).collect_view()}
                                 </ul>
                             </div>
                         })

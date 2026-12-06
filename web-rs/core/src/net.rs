@@ -1,7 +1,7 @@
 //! Browser I/O shared by the Rust front-end: fetch the series, follow the `/ws` live channel with
 //! reconnection, 10 s safety-net poll. Same behaviour as `useLiveUpdates` + `useCast` in the React app.
 
-use crate::i18n::active;
+use crate::i18n::{self, active};
 use crate::model::CastSeries;
 use futures_util::StreamExt;
 use gloo_net::{
@@ -17,6 +17,7 @@ pub async fn fetch_cast() -> Result<CastSeries, String> {
         .await
         .map_err(|e| e.to_string())?;
     if !r.ok() {
+        // i18n-ignore
         return Err(format!("HTTP {}", r.status()));
     }
     r.json::<CastSeries>().await.map_err(|e| e.to_string())
@@ -26,6 +27,7 @@ pub async fn fetch_cast() -> Result<CastSeries, String> {
 pub async fn get_json<T: serde::de::DeserializeOwned>(path: &str) -> Result<T, String> {
     let r = Request::get(path).send().await.map_err(|e| e.to_string())?;
     if !r.ok() {
+        // i18n-ignore
         return Err(format!("{path} → {}", r.status()));
     }
     r.json::<T>().await.map_err(|e| e.to_string())
@@ -39,16 +41,19 @@ pub async fn get_json_counted<T: serde::de::DeserializeOwned>(
 ) -> Result<(T, Option<u64>), String> {
     let r = Request::get(path).send().await.map_err(|e| e.to_string())?;
     if !r.ok() {
+        // i18n-ignore
         let fallback = format!("http_{}", r.status());
         return Err(r
             .json::<serde_json::Value>()
             .await
             .ok()
+            // i18n-ignore
             .and_then(|v| v.get("error")?.as_str().map(str::to_owned))
             .unwrap_or(fallback));
     }
     let total = r
         .headers()
+        // i18n-ignore
         .get("x-total-count")
         .and_then(|v| v.parse().ok());
     Ok((r.json::<T>().await.map_err(|e| e.to_string())?, total))
@@ -75,6 +80,7 @@ async fn get_json_with_missing<T: serde::de::DeserializeOwned>(
         return Ok(None);
     }
     if !r.ok() {
+        // i18n-ignore
         return Err(format!("{path} → {}", r.status()));
     }
     r.json::<T>().await.map(Some).map_err(|e| e.to_string())
@@ -96,6 +102,7 @@ pub async fn send_json<B: serde::Serialize, T: serde::de::DeserializeOwned>(
     body: &B,
 ) -> Result<T, String> {
     let req = match method {
+        // i18n-ignore
         "PUT" => Request::put(path),
         _ => Request::post(path),
     };
@@ -115,6 +122,7 @@ pub async fn send_json<B: serde::Serialize, T: serde::de::DeserializeOwned>(
             .json::<E>()
             .await
             .map(|e| e.error)
+            // i18n-ignore
             .unwrap_or_else(|_| format!("http_{status}")));
     }
     r.json::<T>().await.map_err(|e| e.to_string())
@@ -162,7 +170,9 @@ pub fn observe_width(id: &str, on_width: impl Fn(f64) + 'static) -> Option<Width
 pub fn fmt_time(iso: Option<&str>) -> String {
     let Some(iso) = iso else { return "—".into() };
     let opts = js_sys::Object::new();
+    // i18n-ignore
     for k in ["day", "month", "hour", "minute"] {
+        // i18n-ignore
         let _ = js_sys::Reflect::set(&opts, &k.into(), &"2-digit".into());
     }
     let d = js_sys::Date::new(&iso.into());
@@ -186,6 +196,7 @@ pub fn skin_from_search(search: &str) -> Option<String> {
     search
         .trim_start_matches('?')
         .split('&')
+        // i18n-ignore
         .find_map(|kv| kv.strip_prefix("skin="))
         .map(str::to_string)
 }
@@ -195,7 +206,9 @@ pub fn set_body_transparent() {
         .and_then(|w| w.document())
         .and_then(|d| d.body())
     {
+        // i18n-ignore
         let _ = b.style().set_property("background", "transparent");
+        // i18n-ignore
         let _ = b.style().set_property("margin", "0");
     }
 }
@@ -224,6 +237,7 @@ pub struct LiveEvent {
 /// Calls `refresh` on every `cast.updated`, after each (re)connection, and every 10 s.
 pub fn start_live(refresh: impl Fn() + Clone + 'static) {
     start_live_events(move |ev| {
+        // i18n-ignore
         if ev != "draft.updated" {
             refresh()
         }
@@ -243,6 +257,7 @@ pub fn start_live_full(on: impl Fn(&LiveEvent) + Clone + 'static) {
         ..LiveEvent::default()
     };
     let poll = on.clone();
+    // i18n-ignore
     Interval::new(10_000, move || poll(&kind("poll"))).forget();
     wasm_bindgen_futures::spawn_local(follow_live(on, true));
 }
@@ -267,7 +282,9 @@ async fn follow_live(on: impl Fn(&LiveEvent), mut notify_open: bool) {
     let host = loc.as_ref().and_then(|l| l.host().ok()).unwrap_or_default();
     let wss = loc
         .and_then(|l| l.protocol().ok())
+        // i18n-ignore
         .is_some_and(|p| p == "https:");
+    // i18n-ignore
     let url = format!("{}://{host}/ws", if wss { "wss" } else { "ws" });
     let mut backoff_ms: u32 = 2_000;
     loop {
@@ -283,6 +300,7 @@ async fn follow_live(on: impl Fn(&LiveEvent), mut notify_open: bool) {
                 backoff_ms = 2_000;
                 if notify_open {
                     on(&LiveEvent {
+                        // i18n-ignore
                         kind: "open".into(),
                         ..LiveEvent::default()
                     });
@@ -300,6 +318,7 @@ async fn follow_live(on: impl Fn(&LiveEvent), mut notify_open: bool) {
                     }
                 }
                 on(&LiveEvent {
+                    // i18n-ignore
                     kind: "close".into(),
                     ..LiveEvent::default()
                 });
@@ -369,8 +388,11 @@ pub fn fmt_day(key: &str) -> String {
         return key.to_string();
     };
     let opts = js_sys::Object::new();
+    // i18n-ignore
     let _ = js_sys::Reflect::set(&opts, &"weekday".into(), &"short".into());
+    // i18n-ignore
     let _ = js_sys::Reflect::set(&opts, &"day".into(), &"2-digit".into());
+    // i18n-ignore
     let _ = js_sys::Reflect::set(&opts, &"month".into(), &"short".into());
     js_sys::Date::new_with_year_month_day(y as u32, m as i32 - 1, d as i32)
         .to_locale_date_string(active().bcp47(), &opts)
@@ -428,6 +450,7 @@ async fn get_standalone<T: serde::de::DeserializeOwned>(path: &str) -> Result<Op
         return Ok(None);
     }
     if !r.ok() {
+        // i18n-ignore
         return Err(format!("{path} → {}", r.status()));
     }
     r.json().await.map(Some).map_err(|e| e.to_string())
@@ -454,6 +477,7 @@ pub fn after_ms(ms: u32, f: impl FnOnce() + 'static) {
 
 /// Local midnight of a `YYYY-MM-DD` day (plus `plus_days`) as an ISO string; `None` for a date the browser cannot read.
 pub fn local_midnight_iso(day: &str, plus_days: u32) -> Option<String> {
+    // i18n-ignore
     let date = js_sys::Date::new(&format!("{day}T00:00:00").into());
     if date.get_time().is_nan() {
         return None;
@@ -494,6 +518,7 @@ pub fn hhmm(iso: &str) -> String {
     locale(
         iso,
         active().bcp47(),
+        // i18n-ignore
         &[("hour", "2-digit"), ("minute", "2-digit")],
         false,
     )
@@ -505,9 +530,13 @@ pub fn long_date(iso: &str) -> String {
         iso,
         active().bcp47(),
         &[
+            // i18n-ignore
             ("weekday", "short"),
+            // i18n-ignore
             ("day", "numeric"),
+            // i18n-ignore
             ("month", "long"),
+            // i18n-ignore
             ("year", "numeric"),
         ],
         true,
@@ -520,6 +549,7 @@ pub fn fmt_date_short(iso: Option<&str>) -> String {
         Some(i) if !i.is_empty() => locale(
             i,
             active().bcp47(),
+            // i18n-ignore
             &[("day", "2-digit"), ("month", "short"), ("year", "2-digit")],
             true,
         ),
@@ -531,6 +561,7 @@ pub fn fmt_date_short(iso: Option<&str>) -> String {
 pub fn date_block(iso: &str) -> (String, String) {
     let d = js_sys::Date::new(&iso.into());
     let opts = js_sys::Object::new();
+    // i18n-ignore
     let _ = js_sys::Reflect::set(&opts, &"month".into(), &"short".into());
     let month: String = d
         .to_locale_date_string(active().bcp47(), &opts)
@@ -557,6 +588,7 @@ pub async fn write(
 ) -> Result<(u16, String), String> {
     let (content_type, body) = match body {
         Some(b) => (
+            // i18n-ignore
             Some("application/json"),
             Some(wasm_bindgen::JsValue::from_str(&b)),
         ),
@@ -575,18 +607,24 @@ pub async fn write_raw(
     token: Option<&str>,
 ) -> Result<(u16, String), String> {
     let mut builder = match method {
+        // i18n-ignore
         "PUT" => Request::put(url),
+        // i18n-ignore
         "PATCH" => Request::patch(url),
+        // i18n-ignore
         "DELETE" => Request::delete(url),
+        // i18n-ignore
         "GET" => Request::get(url),
         _ => Request::post(url),
     };
     let stored = admin_token();
     let token = token.unwrap_or(&stored);
     if !token.is_empty() {
+        // i18n-ignore
         builder = builder.header("Authorization", &format!("Bearer {token}"));
     }
     if let Some(ct) = content_type {
+        // i18n-ignore
         builder = builder.header("Content-Type", ct);
     }
     for (k, v) in headers {
@@ -603,21 +641,24 @@ pub async fn write_raw(
 
 /// `navigator.clipboard.writeText` (called through `js_sys` because the typed API is unstable in web-sys).
 pub async fn copy_text(text: &str) -> Result<(), String> {
-    let nav = web_sys::window().ok_or("no window")?.navigator();
-    let clipboard = js_sys::Reflect::get(&nav, &"clipboard".into()).map_err(|_| "no clipboard")?;
+    let nav = web_sys::window()
+        .ok_or_else(|| i18n::t("net.no_window"))?
+        .navigator();
+    let clipboard = js_sys::Reflect::get(&nav, &"clipboard".into()) // i18n-ignore
+        .map_err(|_| i18n::t("net.no_clipboard"))?;
     if clipboard.is_undefined() || clipboard.is_null() {
-        return Err("no clipboard".into());
+        return Err(i18n::t("net.no_clipboard"));
     }
     let f: js_sys::Function = js_sys::Reflect::get(&clipboard, &"writeText".into())
-        .map_err(|_| "no writeText")?
+        .map_err(|_| i18n::t("net.no_write_text"))?
         .into();
     let p = f
         .call1(&clipboard, &text.into())
-        .map_err(|_| "copy refused")?;
+        .map_err(|_| i18n::t("net.copy_refused"))?;
     wasm_bindgen_futures::JsFuture::from(js_sys::Promise::from(p))
         .await
         .map(|_| ())
-        .map_err(|_| "copy refused".to_string())
+        .map_err(|_| i18n::t("net.copy_refused"))
 }
 
 /// `window.confirm`; `false` when there is no window.
@@ -629,7 +670,7 @@ pub fn confirm(message: &str) -> bool {
 pub async fn read_file_bytes(file: &web_sys::File) -> Result<wasm_bindgen::JsValue, String> {
     let buf = wasm_bindgen_futures::JsFuture::from(file.array_buffer())
         .await
-        .map_err(|_| "could not read the file".to_string())?;
+        .map_err(|_| i18n::t("net.file_read_failed"))?;
     Ok(js_sys::Uint8Array::new(&buf).into())
 }
 
@@ -639,5 +680,5 @@ pub async fn read_file_text(file: &web_sys::File) -> Result<String, String> {
         .await
         .ok()
         .and_then(|v| v.as_string())
-        .ok_or_else(|| "could not read the file".to_string())
+        .ok_or_else(|| i18n::t("net.file_read_failed"))
 }

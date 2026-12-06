@@ -8,11 +8,15 @@ use leptos::{
     wasm_bindgen::{closure::Closure, JsCast, JsValue},
     web_sys,
 };
+use storm_web_core::i18n;
 use wasm_bindgen_futures::JsFuture;
 
 const CANDIDATES: [&str; 3] = [
+    // i18n-ignore
     "video/webm;codecs=vp9",
+    // i18n-ignore
     "video/webm;codecs=vp8",
+    // i18n-ignore
     "video/webm",
 ];
 
@@ -28,6 +32,7 @@ pub fn supported() -> bool {
     let canvas = get(&global, "HTMLCanvasElement");
     let capture = canvas
         .as_ref()
+        // i18n-ignore
         .and_then(|c| get(c, "prototype"))
         .and_then(|p| get(&p, "captureStream"));
     defined(&recorder) && defined(&canvas) && capture.is_some_and(|f| f.is_function())
@@ -56,7 +61,7 @@ impl Recording {
     pub fn start(canvas: &web_sys::HtmlCanvasElement, fps: f64) -> Result<Self, String> {
         let stream = canvas
             .capture_stream_with_frame_request_rate(fps)
-            .map_err(|_| "captureStream failed".to_string())?;
+            .map_err(|_| i18n::t("clip.capture_failed"))?;
         let mime = CANDIDATES
             .iter()
             .find(|m| web_sys::MediaRecorder::is_type_supported(m));
@@ -70,7 +75,7 @@ impl Recording {
             }
             None => web_sys::MediaRecorder::new_with_media_stream(&stream),
         }
-        .map_err(|_| "MediaRecorder failed".to_string())?;
+        .map_err(|_| i18n::t("clip.recorder_failed"))?;
         let chunks: Rc<RefCell<Vec<web_sys::Blob>>> = Rc::default();
         let sink = chunks.clone();
         let on_data =
@@ -82,9 +87,7 @@ impl Recording {
                 }
             });
         recorder.set_ondataavailable(Some(on_data.as_ref().unchecked_ref()));
-        recorder
-            .start()
-            .map_err(|_| "could not start".to_string())?;
+        recorder.start().map_err(|_| i18n::t("clip.start_failed"))?;
         Ok(Self {
             recorder,
             chunks,
@@ -108,6 +111,7 @@ impl Recording {
                 let parts = js_sys_array(&chunks2.borrow());
                 let opts = web_sys::BlobPropertyBag::new();
                 let mime = rec2.mime_type();
+                // i18n-ignore
                 opts.set_type(if mime.is_empty() { "video/webm" } else { &mime });
                 match web_sys::Blob::new_with_blob_sequence_and_options(&parts, &opts) {
                     Ok(blob) => {
@@ -125,11 +129,11 @@ impl Recording {
         });
         let v = JsFuture::from(promise)
             .await
-            .map_err(|_| "recording failed".to_string())?;
+            .map_err(|_| i18n::t("clip.recording_failed"))?;
         // Keep `self` (and `_on_data`) alive until `onstop` resolves above.
         drop(self);
         v.dyn_into::<web_sys::Blob>()
-            .map_err(|_| "recording failed".to_string())
+            .map_err(|_| i18n::t("clip.recording_failed"))
     }
 }
 
@@ -145,14 +149,15 @@ fn js_sys_array(blobs: &[web_sys::Blob]) -> JsValue {
 pub fn download_blob(blob: &web_sys::Blob, filename: &str) -> Result<(), String> {
     let doc = web_sys::window()
         .and_then(|w| w.document())
-        .ok_or("no document for download")?;
+        .ok_or_else(|| i18n::t("clip.no_document"))?;
     let a = doc
+        // i18n-ignore
         .create_element("a")
-        .map_err(|_| "could not create download link")?
+        .map_err(|_| i18n::t("clip.link_create_failed"))?
         .dyn_into::<web_sys::HtmlAnchorElement>()
-        .map_err(|_| "invalid download link")?;
+        .map_err(|_| i18n::t("clip.link_invalid"))?;
     let url = web_sys::Url::create_object_url_with_blob(blob)
-        .map_err(|_| "could not create download URL")?;
+        .map_err(|_| i18n::t("clip.url_create_failed"))?;
     a.set_href(&url);
     a.set_download(filename);
     a.click();
