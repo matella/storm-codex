@@ -24,7 +24,7 @@ spec `docs/specs/` i18n plan 2).
 | Cast control room (`cast/`) | `409`: `unknown_map`, `not_in_pool`, `duplicate_decider`, `map_not_chosen`, `unknown_game`, `winner_already_set`, `not_last_game`, `game_has_result`, `map_already_played`, `series_inactive`, `side_mismatch`, `series_changed`, `map_mismatch`; `400`: `bad_bo`, `bad_pool`, `bad_team`, `bad_index`, `bad_toon`, `too_many_players`, `empty_body`; logo: `bad_side`, `unsupported_mime`, `mime_mismatch`, `logo_too_large`, `no_logo`; replay `422`: `not_custom`, `parse_failed`, `incomplete` (all + `detail`); `500`: `persist_failed`, `db`, `pool`, `io` |
 | Draft (`draft/`) | `409`: `hero_unavailable`, `draft_complete`, `nothing_to_undo`, `no_game` (`DraftError::code()`), `series_active`; `400`: `bad_interval`, `empty_body`; replay `422`: `not_custom`, `no_draft`, `parse_failed` (+ `detail`); `500`: `persist_failed`, `pool`, `io` |
 | Lobby, live | `no_current_lobby`; live also `bad_session_header`, `bad_stream_header`, `bad_offset_header`, `bad_build_header` (body keeps `status: "bad_request"`) |
-| Standalone | `bad_host`, `cross_origin`, `identity_read_failed`, `identity_confirm_failed`, `identity_unconfirm_failed`, `too_many_folders` (+ `max`), `not_a_folder` (+ `folder`), `folders_read_failed`, `folders_save_failed`, `folders_saved_worker_stopped`, `worker_stopped`, `reference_save_failed`, `reference_sync_disabled` |
+| Standalone | `bad_host`, `cross_origin`, `identity_read_failed`, `identity_confirm_failed`, `identity_unconfirm_failed`, `too_many_folders` (+ `max`), `not_a_folder` (+ `folder`), `folders_read_failed`, `folders_save_failed`, `folders_saved_worker_stopped`, `worker_stopped`, `reference_save_failed`, `reference_sync_disabled`, `unknown_locale` |
 
 ## Upload
 
@@ -320,14 +320,17 @@ in [04-serveur.md](04-serveur.md) ("Standalone import").
 
 | Request | Response |
 |---|---|
-| `GET /api/standalone/reference` | `200` with `{enabled, phase, version, revision, artwork}` |
+| `GET /api/standalone/reference` | `200` with `{enabled, phase, version, revision, artwork, locale, locales: [{code, missing}]}` |
 | `PUT /api/standalone/reference` with `{enabled: bool}` | Persists the preference, queues a check when enabled, and returns `200` with the same shape. |
+| `PUT /api/standalone/reference/locale` with `{locale: string}` | Persists the wanted UI locale (`app_settings.standalone_reference_locale`), bumps the round epoch and queues a check when changed, and returns `200` with the same shape. Rejects unknown codes with `400 {error: "unknown_locale"}` and extra fields with `422`. |
 | `POST /api/standalone/reference/refresh` | Requests one check: `202` when enabled, `409` when disabled. |
 
 These routes are standalone-only (`404` otherwise) and use the same Host/Origin checks. There is
 no request-supplied feed URL. `phase` is `waiting`, `syncing`, `ready` or `error` and is independent
 of import progress. `enabled` is independent of cached dataset usability. `version` is the active
-dataset version (a string), or `null`. `artwork` is `true` only when the active dataset's managed
+dataset version (a string), or `null`. `locale` is the UI locale code requested (`"en"` by default);
+`locales` lists each UI locale ingested in the active generation with its dataset `missingTranslations`
+count. `artwork` is `true` only when the active dataset's managed
 image generation is complete on this PC; it is checked locally (never over the network) at startup,
 so it is `false` after restoring a database without its asset folder, for a legacy unmanaged image
 folder, or with no active dataset, even while downloads are disabled. `revision` is an opaque **string**: compare for equality, not

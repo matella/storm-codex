@@ -112,6 +112,8 @@ async fn platform_only_matching_managed_image_bytes_are_immutable() {
         revision: Uuid::new_v4().to_string(),
         images: [(path.to_owned(), crate::refdata::sha256_hex(b"new image"))].into(),
         bundle_hash: None,
+        locales: default_locales(),
+        missing: BTreeMap::new(),
     });
     let file = active.dir(&asset_root(&app)).join(path);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -189,6 +191,8 @@ async fn platform_unverified_restored_artwork_is_not_immutable() {
         revision: Uuid::new_v4().to_string(),
         images: [(path.to_owned(), crate::refdata::sha256_hex(b"new image"))].into(),
         bundle_hash: None,
+        locales: default_locales(),
+        missing: BTreeMap::new(),
     });
     let file = active.dir(&asset_root(&app)).join(path);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -1573,6 +1577,8 @@ fn startup_hash_stops_when_asked_and_expires() {
         revision: Uuid::new_v4().to_string(),
         images: [("heroes/a.png".to_string(), "00".repeat(32))].into(),
         bundle_hash: None,
+        locales: default_locales(),
+        missing: BTreeMap::new(),
     };
     fs::create_dir_all(active.dir(tmp.path()).join("heroes")).unwrap();
     assert_eq!(active.complete_unless(tmp.path(), || true), None);
@@ -1608,4 +1614,133 @@ fn legacy_bundle_hash_is_streamed_within_the_archive_budget() {
         load::file_sha256(&file, 4095),
         Err(RefdataError::Budget { limit: 4095, .. })
     ));
+}
+
+#[test]
+fn active_without_locales_field_reads_as_enus() {
+    let raw = r#"{"version":"v1","revision":"00000000-0000-0000-0000-000000000001","images":{},"bundle_hash":null}"#;
+    let active: Active = serde_json::from_str(raw).unwrap();
+    assert_eq!(active.locales, ["enus"]);
+    assert!(active.missing.is_empty());
+    assert_eq!(
+        active.locale_counts(),
+        vec![LocaleCount {
+            code: "en".into(),
+            missing: 0
+        }]
+    );
+}
+
+#[tokio::test]
+async fn put_locale_rejects_unknown_code() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy("postgres://localhost/unused")
+        .unwrap();
+    let app = setup(&db, tmp.path(), vec![]);
+    let router = crate::app_router(app);
+    let (status, body) = call(
+        &router,
+        "PUT",
+        "/api/standalone/reference/locale",
+        Body::from(r#"{"locale":"xx"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body, json!({"error": "unknown_locale"}));
+
+    // unknown fields are rejected
+    let (status, _) = call(
+        &router,
+        "PUT",
+        "/api/standalone/reference/locale",
+        Body::from(r#"{"locale":"fr","extra":1}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn put_locale_is_404_on_the_box() {
+    let Some(state) = crate::api_tests::test_state(None).await else {
+        return;
+    };
+    let router = crate::api_tests::app(&state);
+    let (status, _) = call(
+        &router,
+        "PUT",
+        "/api/standalone/reference/locale",
+        Body::from(r#"{"locale":"fr"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn locale_switch_triggers_a_round_with_that_locale() {
+    let Some((db, name)) = isolated_db().await else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let feed = fixture_dir_copy(tmp.path());
+    let app = setup(&db, tmp.path(), vec![]);
+    let st = app.standalone.as_ref().unwrap();
+    st.reference.load(&db).await;
+    let router = crate::app_router(app.clone());
+
+    let src1 = Arc::new(DirSource::new(feed.clone()));
+    round(&app, &st.reference, src1.clone()).await.unwrap();
+    let before = get_json(&router, STATUS).await;
+    assert_eq!(before["locale"], "en");
+    assert_eq!(before["locales"], json!([{"code": "en", "missing": 0}]));
+    assert!(src1.asked().contains(&"dataset.tar.gz".to_string()));
+    assert!(!src1.asked().contains(&"frfr.json".to_string()));
+
+    // Switching to French persists the preference and makes the next round ingest frfr without
+    // re-downloading dataset.tar.gz.
+    let (code, body) = call(
+        &router,
+        "PUT",
+        "/api/standalone/reference/locale",
+        Body::from(r#"{"locale":"fr"}"#),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    let put_status: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(put_status["locale"], "fr");
+
+    let src2 = Arc::new(DirSource::new(feed.clone()));
+    round(&app, &st.reference, src2.clone()).await.unwrap();
+    let asked = src2.asked();
+    assert!(asked.contains(&"frfr.json".to_string()), "{asked:?}");
+    assert!(
+        !asked.contains(&"dataset.tar.gz".to_string()),
+        "same-version locale switch should reuse verified local images: {asked:?}"
+    );
+    let after = get_json(&router, STATUS).await;
+    assert_eq!(after["locale"], "fr");
+    assert_eq!(
+        after["locales"],
+        json!([{"code": "en", "missing": 0}, {"code": "fr", "missing": 0}])
+    );
+    assert_ne!(after["revision"], before["revision"]);
+    assert_eq!(
+        st.reference.view().active.as_ref().unwrap().locales,
+        ["enus", "frfr"]
+    );
+
+    // A second round with nothing new downloads only manifest.json.
+    let src3 = Arc::new(DirSource::new(feed));
+    round(&app, &st.reference, src3.clone()).await.unwrap();
+    assert_eq!(src3.asked(), ["manifest.json"]);
+
+    // Reload from DB preserves both locale and active locale counts.
+    let restarted = setup(&db, tmp.path(), vec![]);
+    let st2 = restarted.standalone.as_ref().unwrap();
+    st2.reference.load(&db).await;
+    let router2 = crate::app_router(restarted);
+    assert_eq!(get_json(&router2, STATUS).await, after);
+
+    drop_db(db, &name).await;
 }

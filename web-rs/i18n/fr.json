@@ -342,6 +342,7 @@
   "error.unauthorized": "Le jeton d'envoi est absent ou non valide.",
   "error.unknown_build": "Build inconnu.",
   "error.unknown_game": "Aucune partie ne porte ce numéro.",
+  "error.unknown_locale": "Cette langue n’est pas prise en charge.",
   "error.unknown_map": "Carte inconnue.",
   "error.unknown_match": "Partie inconnue.",
   "error.unknown_player": "Joueur inconnu.",
@@ -351,5 +352,7 @@
   "error.unsupported_mime": "Utilisez une image PNG, JPEG ou WebP.",
   "error.winner_already_set": "Cette partie a déjà un vainqueur.",
   "error.worker_stopped": "L'import est arrêté. Redémarrez l'application.",
-  "error.xlsx": "L'export du tableur a échoué."
+  "error.xlsx": "L'export du tableur a échoué.",
+  "reference.missing_translations.one": "{count} traduction manquante",
+  "reference.missing_translations.other": "{count} traductions manquantes"
 }

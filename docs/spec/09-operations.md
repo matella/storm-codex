@@ -740,7 +740,9 @@ fresh migrated cluster → import.
 The approved `docs/specs/2026-11-19-standalone-reference-download.md` supersedes the installer
 snapshot requirement. From 0.1.2, the desktop release build neither downloads the reference
 dataset nor trims an archive for the installer. Runtime sync is separate from this packaging
-change and from the signed application updater.
+change and from the signed application updater. Per `docs/specs/2026-12-03-i18n-more-languages-design.md`
+(D-L7), standalone downloads only `enus` plus the active UI locale (~3 MB per chosen locale; a language
+switch reuses verified local artwork instead of re-downloading `dataset.tar.gz`), never unchosen locales.
 
 - **CI pin.** `desktop/referential-pin.txt` is kept for `ci.yml` full-release adapter tests, not used
   by `release-desktop.yml`. To refresh the fixture pin, update the dataset URL and SHA-256 together.

@@ -158,6 +158,7 @@
   "error.unauthorized": "Das Upload-Token fehlt oder ist ungültig.",
   "error.unknown_build": "Unbekannter Build.",
   "error.unknown_game": "Kein Spiel mit dieser Nummer.",
+  "error.unknown_locale": "Diese Sprache wird nicht unterstützt.",
   "error.unknown_map": "Unbekannte Karte.",
   "error.unknown_match": "Unbekanntes Spiel.",
   "error.unknown_player": "Unbekannter Spieler.",
@@ -167,5 +168,7 @@
   "error.unsupported_mime": "Verwende ein PNG-, JPEG- oder WebP-Bild.",
   "error.winner_already_set": "Dieses Spiel hat bereits einen Sieger.",
   "error.worker_stopped": "Der Import ist angehalten. Starte die App neu.",
-  "error.xlsx": "Der Tabellenexport ist fehlgeschlagen."
+  "error.xlsx": "Der Tabellenexport ist fehlgeschlagen.",
+  "reference.missing_translations.one": "{count} fehlende Übersetzung",
+  "reference.missing_translations.other": "{count} fehlende Übersetzungen"
 }

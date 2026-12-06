@@ -381,7 +381,11 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   after standalone detection, the layout reads `GET /api/standalone/reference` immediately and every 3 s across routes,
   with at most one status request in flight. No reference request on the box; a 404 from the reference endpoint itself
   hides the controls and stops polling on older standalone servers. This PC shows waiting, syncing, ready or failed, with
-  the cached version (if any) independent of whether downloads are enabled. **Automatically download game reference data**
+  the cached version (if any) independent of whether downloads are enabled, plus one line per ingested dataset
+  locale showing its endonym and missing-translation count (`reference.missing_translations` via `t_plural`).
+  Once the first status poll arrives, the layout sends one `PUT /api/standalone/reference/locale` when the server's
+  requested locale differs from the active shipped UI locale; until the next activation bumps `revision`, labels
+  fall back to English. **Automatically download game reference data**
   saves `{enabled}` by `PUT /api/standalone/reference`; **Retry reference sync** sends `POST /api/standalone/reference/refresh`
   (202 means queued; disabled is 409). Writes are serialized within the tab and an older poll cannot overwrite a write.
   Cached data remains usable if checking fails or downloads are turned off. When no dataset is cached, empty Patch Notes
@@ -544,7 +548,8 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   `nav.live` on screen. A label used as an identity or DOM string (an `id`, `aria-controls`) uses `Key::dom_slug()`
   (`nav.stats` -> `stats`, ASCII, language-independent: the group menu id is `ds-navgroup-stats` in every language),
   never translated text. `NavEntry` and the tables carry `Key` (paths and structure unchanged). `page_title` returns a `Key`
-  as well and `layout.rs` resolves it for `document.title`. The i18n lint treats `t_key("..")` like `t("..")`: the literal is
+  as well and `layout.rs` resolves it for `document.title`. The i18n lint treats `t_key("..")` like `t("..")` and
+  `t_plural("..", ..)` as a plural base requiring both `<base>.one` and `<base>.other` in `en.json`: the literal is
   not reported as prose and the key is checked against `en.json`. Keys follow `nav.<slug>` (`nav.patches`,
   `nav.scouting_report`); English values are the former labels verbatim. A native test
   (`every_nav_and_title_key_is_in_the_english_catalog`, using the test-only `Key::as_str`) fails on a key missing from

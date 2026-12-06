@@ -321,9 +321,9 @@ disappears is removed) and records `app_settings.refdata_dataset_version`, `refd
   (deduplicating repeated map names with `ON CONFLICT (id, locale) DO NOTHING`) and upserts
   `refdata_locales` and `refdata_missing` in `app_settings`. Every non-label reader of `dim_heroes`
   and `dim_talents` filters `locale = 'enus'`. The box refresh asks for all twelve UI locales
-  (`box_wanted`); standalone still asks for `enus` only until its per-locale sync lands. Legacy
-  bundles (`stage_bundle`, `refdata trim`) stay `enus`-only: a bundle carrying another locale file
-  still loads, but `trim` never keeps one.
+  (`box_wanted`); standalone asks for `enus` plus the active UI locale (`app_settings.standalone_reference_locale`,
+  `"en"` by default). Legacy bundles (`stage_bundle`, `refdata trim`) stay `enus`-only: a bundle
+  carrying another locale file still loads, but `trim` never keeps one.
 - **Front values kept.** Universe: `Starcraft` → `StarCraft`, `Classic` → `Nexus`. Patch type
   labels of the old API: `live` → `Patch Notes`, `balance` → `Balance Update`, `hotfix` →
   `Hotfix Patch`, `ptr` → `PTR`. Hero icon `/images/heroes/<slug>.png`, slug = English name,
@@ -415,10 +415,15 @@ change bumps a round epoch: a round only fetches and activates while its startin
 so disabling then re-enabling during a download cannot revive that round; the queued check runs
 once instead.
 
-- The manifest schema and metadata checks use the existing adapter. An unchanged version with
-  complete verified local images fetches only `manifest.json`. Otherwise the worker verifies the
-  archive checksum, verifies every required image against both asset and manifest hashes, and
-  flushes the images to an isolated generation under `<data>/reference-assets/<revision>`.
+- The manifest schema and metadata checks use the existing adapter. The worker ingests `enus` plus
+  the requested UI locale (`app_settings.standalone_reference_locale`, updated by
+  `PUT /api/standalone/reference/locale`; `"en"` downloads `enus` only). An unchanged version with the
+  same ingested locale set (`enus` + wanted ∩ manifest) and complete verified local images fetches only
+  `manifest.json`. A same-version locale switch re-reads the data files and the new locale file, and
+  copies already-verified local images from the active generation into the new generation instead of
+  re-downloading `dataset.tar.gz` (falling back to the archive if any image fails verification).
+  Otherwise the worker verifies the archive checksum, verifies every required image against both asset
+  and manifest hashes, and flushes the images to an isolated generation under `<data>/reference-assets/<revision>`.
 - The shared transaction writer installs the reference rows and records the generation and version
   in `app_settings` (`standalone_reference_active` and `refdata_dataset_version`). Until commit the
   old generation remains active. Standalone hero and battleground artwork use the committed

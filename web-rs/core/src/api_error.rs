@@ -167,6 +167,7 @@ pub const ERROR_KEYS: &[(&str, Key)] = &[
     ("unauthorized", t_key("error.unauthorized")),
     ("unknown_build", t_key("error.unknown_build")),
     ("unknown_game", t_key("error.unknown_game")),
+    ("unknown_locale", t_key("error.unknown_locale")),
     ("unknown_map", t_key("error.unknown_map")),
     ("unknown_match", t_key("error.unknown_match")),
     ("unknown_player", t_key("error.unknown_player")),

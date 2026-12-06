@@ -157,6 +157,7 @@
   "error.unauthorized": "上傳權杖遺失或無效。",
   "error.unknown_build": "不明的組建版本。",
   "error.unknown_game": "沒有此編號的對局。",
+  "error.unknown_locale": "不支援此語言。",
   "error.unknown_map": "不明的地圖。",
   "error.unknown_match": "不明的比賽。",
   "error.unknown_player": "不明的玩家。",
@@ -166,5 +167,6 @@
   "error.unsupported_mime": "請使用 PNG、JPEG 或 WebP 圖片。",
   "error.winner_already_set": "這一局已有勝方。",
   "error.worker_stopped": "匯入已停止。請重新啟動應用程式。",
-  "error.xlsx": "試算表匯出失敗。"
+  "error.xlsx": "試算表匯出失敗。",
+  "reference.missing_translations.other": "缺少 {count} 筆翻譯"
 }

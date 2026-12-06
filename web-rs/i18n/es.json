@@ -158,6 +158,7 @@
   "error.unauthorized": "Falta el token de subida o no es válido.",
   "error.unknown_build": "Build desconocida.",
   "error.unknown_game": "No hay ninguna partida con este número.",
+  "error.unknown_locale": "Este idioma no es compatible.",
   "error.unknown_map": "Mapa desconocido.",
   "error.unknown_match": "Partida desconocida.",
   "error.unknown_player": "Jugador desconocido.",
@@ -167,5 +168,7 @@
   "error.unsupported_mime": "Usa una imagen PNG, JPEG o WebP.",
   "error.winner_already_set": "Esta partida ya tiene un ganador.",
   "error.worker_stopped": "La importación se ha detenido. Reinicia la aplicación.",
-  "error.xlsx": "Ha fallado la exportación a hoja de cálculo."
+  "error.xlsx": "Ha fallado la exportación a hoja de cálculo.",
+  "reference.missing_translations.one": "{count} traducción faltante",
+  "reference.missing_translations.other": "{count} traducciones faltantes"
 }
