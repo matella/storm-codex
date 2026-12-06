@@ -1,5 +1,17 @@
 # STATUS — read first, update last
 
+## Internationalisation — translation sweep after #126 (2026-12-06, branch `i18n-sweep-1`)
+
+#126 (Nexus redesign) added 184 English and French keys. The ten best-effort catalogs had dropped to 169/353, and
+this sweep brings them back to 353/353 (spec amendment, "Timing and order" step 3: a sweep after each area PR).
+The new strings are machine-translated by an agent and unreviewed, like the rest of these catalogs. Terms the
+translators were least sure of, for a native reader: "builds", "Atlas", "mid ban", "dossier"/"scouting",
+"broadcast" vs the existing `nav.cast` term, "first fort", "takedowns" (ru), the confidence-interval abbreviation
+(pl, pt-BR, ru). es-MX was derived from es with regional substitutions. Checks: i18n lint ok (ten `353/353`),
+`cargo test -p storm-web-core` 292 passed.
+
+**Next step**: unchanged, i18n plan 3 (game vocabulary, spec D4 + D-L7).
+
 ## Internationalisation — ten more UI languages (2026-12-03, branch `i18n-more-languages`)
 
 Spec amendment `docs/specs/2026-12-03-i18n-more-languages-design.md` (approved by the operator 2026-12-03);
