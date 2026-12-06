@@ -1435,6 +1435,7 @@ version = "0.0.0"
 dependencies = [
  "leptos",
  "storm-web-core",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]
@@ -1444,6 +1445,7 @@ dependencies = [
  "leptos",
  "serde_json",
  "storm-web-core",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]
