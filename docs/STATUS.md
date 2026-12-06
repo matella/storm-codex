@@ -1,5 +1,19 @@
 # STATUS — read first, update last
 
+## Internationalisation — best-effort sweep 2: Butler brief (`brief.*`) keys (2026-12-06, branch `i18n-sweep-2`)
+
+Translated the 35 `brief.*` keys added by PR #130 into all ten `best-effort` catalogs (`de`, `es`, `es-MX`, `it`, `pl`, `pt-BR`, `ru`, `ko`, `zh-Hans`, `zh-Hant`) and regenerated `web-rs/i18n-obs/`. All ten remain machine-translated and **unreviewed**.
+
+**Checks passed**:
+- `scripts/prose-scan.py --mode lint` (`i18n lint: ok`, all 10 best-effort catalogs at `391/391 (100%)`).
+- `scripts/prose-scan.py --mode emit-obs-catalogs --manifest web-rs/i18n/manifest.json --out web-rs/i18n-obs` (clean).
+- `scripts/prose-baseline-check.py` (`lost: []`).
+- `web-rs/`: `cargo test` (306 passed, 0 failed — includes runtime JSON parser checks on all 12 full catalogs and all 24 OBS subset catalogs).
+
+**Not run locally**: full Trunk builds and server/desktop CI (catalog-only change; verified in PR CI).
+
+**Next step**: Merge `i18n-sweep-2` once CI is green, then start Plan 4 PR 2 (`i18n-4-obs`: extract `sources`, `overlay`, and shared core OBS modules).
+
 ## Internationalisation — plan 4 PR 1: scanner enhancements, OBS per-bundle catalogs (D-L4), and Butler brief (D9) (2026-12-06, branch `i18n-4-prereqs`)
 
 Plan `docs/plans/2026-12-06-i18n-4-extraction.md` (PR 1 of 6), built on `origin/main` (`aa5b345`, PR #129).
