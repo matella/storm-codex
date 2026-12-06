@@ -54,13 +54,16 @@ def read_accepted(text: str) -> tuple[dict[str, str], list[str]]:
 
 def classify(baseline, live, catalog, accepted, is_prose):
     """Split baseline strings that are in neither source nor catalog into (lost, listed_reclassified,
-    unlisted_reclassified, stale_listing)."""
+    unlisted_reclassified, stale_listing).
+
+    A missing string explicitly listed in `accepted` (with a reviewed reason in prose-reclassified.txt)
+    counts as listed_reclassified whether it was dropped by shape (`not is_prose`) or by location
+    (non-prose function/attribute suppression). Any unlisted missing string still fails."""
     missing = [s for s in baseline if s not in live and s not in catalog]
-    lost = [s for s in missing if is_prose(s)]
-    reclassified = [s for s in missing if not is_prose(s)]
-    listed = [s for s in reclassified if s in accepted]
-    unlisted = [s for s in reclassified if s not in accepted]
-    stale = [s for s in accepted if s not in reclassified]
+    listed = [s for s in missing if s in accepted]
+    unlisted = [s for s in missing if s not in accepted and not is_prose(s)]
+    lost = [s for s in missing if s not in accepted and is_prose(s)]
+    stale = [s for s in accepted if s not in missing]
     return lost, listed, unlisted, stale
 
 

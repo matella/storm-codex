@@ -23,9 +23,10 @@ from pathlib import Path
 PROSE_ATTRS = {"aria-label", "title", "placeholder", "alt"}
 # Plain attribute names whose string value is not prose. aria-* and data-* are handled by prefix.
 NON_PROSE_ATTRS = {
-    "class", "href", "id", "node_ref", "src", "type", "style", "name", "for", "value", "target",
+    "class", "href", "to", "id", "node_ref", "src", "type", "style", "name", "for", "value", "target",
     "rel", "role", "d", "viewBox", "fill", "stroke", "width", "height", "xmlns", "action",
     "method", "autocomplete", "lang", "key", "loading", "inputmode", "enctype", "download",
+    "preserveAspectRatio", "accept", "clip-path", "vector-effect",
 }
 # Macros whose string arguments are developer-facing or non-UI, never prose. A name counts only
 # when written as a macro (`name!`), so a variable called `error` or `info` never hides anything.
@@ -41,7 +42,8 @@ NON_PROSE_FNS = {
     "expect", "get_element_by_id", "query_selector", "query_selector_all", "set_attribute",
     "remove_attribute", "get_attribute", "get_item", "set_item", "remove_item",
     "add_event_listener_with_callback", "from_str", "from_static", "new_with_str", "dispatch_event",
-    "query_value", "map_art",
+    "query_value", "map_art", "storage_get", "storage_set", "storage_remove", "session_get",
+    "session_set", "map_image", "minimap_image",
 }
 
 # Filter class 1: an HTML fragment (a literal starting with `<`) is markup, not prose.
@@ -101,11 +103,20 @@ def _unescape(body: str) -> str:
 
 
 def _tokenize(src: str):
-    """Yield (kind, text) with kind in ident|str|punct. Comments, chars and byte strings are dropped."""
-    i, n = 0, len(src)
+    """Yield (kind, text, ignored) with kind in ident|str|punct. Comments, chars and byte strings are dropped.
+    `ignored` is True for tokens on a line whose `//` comment contains `i18n-ignore`."""
+    ignored_lines = {
+        lineno
+        for lineno, line in enumerate(src.splitlines(), 1)
+        if "//" in line and "i18n-ignore" in line.split("//", 1)[1]
+    }
+    i, n, lineno = 0, len(src), 1
     while i < n:
         c = src[i]
-        if c.isspace():
+        if c == "\n":
+            lineno += 1
+            i += 1
+        elif c.isspace():
             i += 1
         elif src.startswith("//", i):
             j = src.find("\n", i)
@@ -113,7 +124,10 @@ def _tokenize(src: str):
         elif src.startswith("/*", i):  # block comments nest in Rust
             depth, i = 1, i + 2
             while i < n and depth:
-                if src.startswith("/*", i):
+                if src[i] == "\n":
+                    lineno += 1
+                    i += 1
+                elif src.startswith("/*", i):
                     depth, i = depth + 1, i + 2
                 elif src.startswith("*/", i):
                     depth, i = depth - 1, i + 2
@@ -122,6 +136,7 @@ def _tokenize(src: str):
         elif c == '"' or (c == "r" and re.match(r'r#*"', src[i : i + 40])) or (
             c == "b" and re.match(r'b(r#*)?"', src[i : i + 40])
         ):
+            start_line = lineno
             is_byte = c == "b"
             j = i + (1 if is_byte else 0)
             raw = src[j] == "r"
@@ -129,14 +144,19 @@ def _tokenize(src: str):
                 hashes = len(re.match(r"r(#*)", src[j:]).group(1))
                 j += 1 + hashes
                 end = src.index('"' + "#" * hashes, j + 1)
-                body, i = src[j + 1 : end], end + 1 + hashes
+                raw_body = src[j + 1 : end]
+                lineno += raw_body.count("\n")
+                body, i = raw_body, end + 1 + hashes
             else:
                 k = j + 1
                 while src[k] != '"':
+                    if src[k] == "\n":
+                        lineno += 1
                     k += 2 if src[k] == "\\" else 1
-                body, i = _unescape(src[j + 1 : k]), k + 1
+                raw_body = src[j + 1 : k]
+                body, i = _unescape(raw_body), k + 1
             if not is_byte:
-                yield "str", body
+                yield "str", body, start_line in ignored_lines
         elif c == "'":
             m = re.match(r"'(\\.[^']*|[^\\'])'", src[i:])  # a char literal; otherwise a lifetime
             if m:
@@ -145,10 +165,10 @@ def _tokenize(src: str):
                 i += 1
         elif c.isalpha() or c == "_":
             m = _IDENT.match(src, i)
-            yield "ident", m.group()
+            yield "ident", m.group(), lineno in ignored_lines
             i = m.end()
         else:
-            yield "punct", c
+            yield "punct", c, lineno in ignored_lines
             i += 1
 
 
@@ -199,6 +219,28 @@ def _suppresses(toks, idx: int, test_block_pending: bool) -> bool:
 # base (`t_plural("matches", n, &[])`), requiring `<base>.one` and `<base>.other` in en.json.
 LOOKUP_FNS = ("t", "t_args", "t_key")
 PLURAL_LOOKUP_FNS = ("t_plural",)
+ARGS_LOOKUP_FNS = ("t_args", "t_plural", "tk_args")
+
+# Default source inputs per OBS bundle for `--mode emit-obs-catalogs` (D-L4).
+OBS_BUNDLES = {
+    "sources": [
+        "web-rs/sources/src",
+        "web-rs/core/src/session.rs",
+        "web-rs/core/src/review.rs",
+        "web-rs/core/src/goal.rs",
+        "web-rs/core/src/nemesis.rs",
+        "web-rs/core/src/insights.rs",
+        "web-rs/core/src/aggregates.rs",
+        "web-rs/core/src/overlay_layout/simulation.rs",
+        "web-rs/core/src/route.rs",
+    ],
+    "overlay": [
+        "web-rs/overlay/src",
+        "web-rs/core/src/logic.rs",
+        "web-rs/core/src/scenes.rs",
+        "web-rs/core/src/route.rs",
+    ],
+}
 
 
 def _is_lookup(toks, idx: int, fns) -> bool:
@@ -221,18 +263,73 @@ def _is_plural_key(toks, idx: int) -> bool:
     return _is_lookup(toks, idx, PLURAL_LOOKUP_FNS)
 
 
+def _is_placeholder_name(toks, idx: int) -> bool:
+    """True when toks[idx] is the placeholder-name first element of a `("name", val)` tuple inside
+    the argument slice of `t_args`, `t_plural` or `tk_args`. The second element stays linted."""
+    if idx < 2 or idx + 1 >= len(toks):
+        return False
+    if toks[idx - 1][1] != "(" or toks[idx + 1][1] != ",":
+        return False
+    # Walk backwards over balanced brackets to find the enclosing `[` and then the call `(`.
+    depth = 0
+    j = idx - 2
+    in_slice = False
+    while j >= 0:
+        t = toks[j][1]
+        if t in ")]}":
+            depth += 1
+        elif t in "([{":
+            if depth > 0:
+                depth -= 1
+            elif t == "[" and not in_slice:
+                in_slice = True
+            elif t == "(" and in_slice:
+                return (
+                    j >= 1
+                    and toks[j - 1][0] == "ident"
+                    and toks[j - 1][1] in ARGS_LOOKUP_FNS
+                    and (toks[j - 2][1] if j >= 2 else None) not in (".", "fn")
+                )
+            else:
+                return False
+        j -= 1
+    return False
+
+
+def _is_non_prose_attr_name(name: str, prefix: str | None) -> bool:
+    if prefix in ("class", "prop", "attr"):
+        return True  # class:active= / prop:value= / attr:data-x= (NOT on:click=, whose handler may hold UI text!)
+    if prefix is not None:
+        return False
+    if name in PROSE_ATTRS:
+        return False
+    if name.startswith(("aria-", "data-")):
+        return True
+    return name in NON_PROSE_ATTRS
+
+
 def _walk(toks):
     """Yield (idx, kind, text, suppressed, in_test) for every token.
 
-    `suppressed` is true inside any suppressing construct (see `_suppresses`); `in_test` is true only
-    inside a `#[cfg(test)]` block, the one region the key check also ignores.
+    `suppressed` is true inside any suppressing construct (see `_suppresses`), inside a
+    closure/expression-computed non-prose markup attribute in `view! { ... }` (e.g. `class=move || ...`,
+    `style=format!(...)`, `to=format!(...)`), or on a line annotated with `// i18n-ignore`.
+    `in_test` is true only inside a `#[cfg(test)]` block, the one region the key check also ignores.
     """
-    stack: list[tuple[bool, bool]] = []  # one (suppresses, is_test) pair per open bracket
+    # Each frame: [suppresses, is_test, is_view, in_tag, in_attr_suppress]
+    stack: list[list[bool]] = []
     pending_test = False
-    for idx, (kind, text) in enumerate(toks):
-        prev = toks[idx - 1] if idx else (None, None)
+    n = len(toks)
+    for idx, (kind, text, ignored) in enumerate(toks):
+        prev = toks[idx - 1] if idx >= 1 else (None, None, False)
+        prev2 = toks[idx - 2] if idx >= 2 else (None, None, False)
+        nxt = toks[idx + 1] if idx + 1 < n else (None, None, False)
+        top = stack[-1] if stack else None
         if kind == "punct" and text in "([{":
-            stack.append((_suppresses(toks, idx, pending_test), text == "{" and pending_test))
+            is_view = text == "{" and prev[1] == "!" and prev2[0] == "ident" and prev2[1] == "view"
+            attr_sup = bool(top and top[2] and top[3] and top[4])
+            sup = _suppresses(toks, idx, pending_test) or attr_sup
+            stack.append([sup, text == "{" and pending_test, is_view, False, False])
             if text == "{":
                 pending_test = False
         elif kind == "punct" and text in ")]}":
@@ -242,7 +339,25 @@ def _walk(toks):
             pending_test = False
         elif kind == "ident" and text == "test" and prev[1] == "(" and idx >= 2 and toks[idx - 2][1] == "cfg":
             pending_test = True  # #[cfg(test)] -> the next `{` opens a test-only block
-        yield idx, kind, text, any(f[0] for f in stack), any(f[1] for f in stack)
+        elif top and top[2]:  # directly inside a `view! { ... }` block
+            if not top[3] and kind == "punct" and text == "<" and nxt[0] == "ident":
+                top[3] = True
+                top[4] = False
+            elif top[3]:
+                if kind == "punct" and text == ">" and prev[1] not in ("-", "=") and (
+                    prev[1] == "/" or nxt[0] == "str" or nxt[1] in ("<", "{", "}") or idx + 1 >= n
+                ):
+                    top[3] = False
+                    top[4] = False
+                elif kind == "punct" and text == "=" and prev[0] == "ident":
+                    prefix = (
+                        toks[idx - 3][1]
+                        if idx >= 3 and toks[idx - 2][1] == ":" and toks[idx - 3][0] == "ident"
+                        else None
+                    )
+                    top[4] = _is_non_prose_attr_name(prev[1], prefix)
+        attr_sup_now = bool(stack and stack[-1][2] and stack[-1][3] and stack[-1][4])
+        yield idx, kind, text, ignored or attr_sup_now or any(f[0] for f in stack), any(f[1] for f in stack)
 
 
 _LANG_TAG = re.compile(r"[a-z]{2,3}-[A-Z]{2}")
@@ -271,6 +386,7 @@ def literals(path) -> list[str]:
             and not _in_attribute_position(toks, idx)
             and not _is_key(toks, idx)
             and not _is_plural_key(toks, idx)
+            and not _is_placeholder_name(toks, idx)
             and _is_prose(text)
         ):
             found.append(text)
@@ -328,7 +444,70 @@ def inventory(dirs) -> list[str]:
 
 def _rust_files(dirs):
     for d in dirs:
-        yield from sorted(Path(d).rglob("*.rs"))
+        p = Path(d)
+        if p.is_file() and p.suffix == ".rs":
+            yield p
+        else:
+            yield from sorted(p.rglob("*.rs"))
+
+
+def emit_bundle_catalogs(paths, manifest, out_dir) -> list[Path]:
+    """Emit per-locale catalog subsets for one OBS bundle into `out_dir/<code>.json` (D-L4).
+
+    Only keys referenced by `t`/`t_args`/`t_key` and plural forms of `t_plural` bases found in `paths`
+    are emitted. Keys follow `en.json` order; non-reference catalogs omit keys that are empty or absent
+    (runtime falls back to compiled-in English). Stale JSON files in `out_dir` are removed.
+    """
+    rows, problems = _load_manifest(manifest)
+    if problems:
+        raise ValueError("; ".join(problems))
+    catalogs = _read_catalogs(manifest, rows)
+    refs = [r for r in rows if r["tier"] == "reference"]
+    if len(refs) != 1 or refs[0]["code"] not in catalogs:
+        raise ValueError(f"{Path(manifest).as_posix()}: missing reference catalog")
+    en_code = refs[0]["code"]
+    en = catalogs[en_code]
+    keys: set[str] = set()
+    bases: set[str] = set()
+    for path in _rust_files(paths):
+        keys.update(catalog_keys(path))
+        bases.update(plural_bases(path))
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    expected_names: set[str] = set()
+    for row in rows:
+        code = row["code"]
+        if code not in catalogs:
+            continue
+        cat = catalogs[code]
+        plurals = row["plurals"]
+        subset: dict[str, str] = {}
+        # Follow en.json order for deterministic output; emit each locale's own plural categories.
+        emitted_bases: set[str] = set()
+        for k in en:
+            form = _plural_form(k, en)
+            if form is not None:
+                base = form[0]
+                if base in bases and base not in emitted_bases:
+                    emitted_bases.add(base)
+                    for c in plurals:
+                        pk = f"{base}.{c}"
+                        val = cat.get(pk)
+                        if isinstance(val, str) and (code == en_code or val != ""):
+                            subset[pk] = val
+            elif k in keys:
+                val = cat.get(k)
+                if isinstance(val, str) and (code == en_code or val != ""):
+                    subset[k] = val
+        dest = out / f"{code}.json"
+        dest.write_text(json.dumps(subset, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        written.append(dest)
+        expected_names.add(dest.name)
+    for stale in sorted(out.glob("*.json")):
+        if stale.name not in expected_names:
+            stale.unlink()
+    return written
 
 
 def read_allowlist(path) -> list[tuple[str, bool]]:
@@ -587,11 +766,23 @@ def lint(dirs, manifest, allowlist) -> tuple[int, list[str]]:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--mode", choices=["inventory", "lint"], default="inventory")
-    parser.add_argument("--manifest", type=Path, help="lint: web-rs/i18n/manifest.json; catalogs sit beside it as <code>.json")
+    parser.add_argument("--mode", choices=["inventory", "lint", "emit-obs-catalogs"], default="inventory")
+    parser.add_argument("--manifest", type=Path, help="lint/emit: web-rs/i18n/manifest.json; catalogs sit beside it as <code>.json")
     parser.add_argument("--allowlist", type=Path, help="lint: path prefixes whose files are not linted")
-    parser.add_argument("dirs", nargs="+", type=Path)
+    parser.add_argument("--out", type=Path, help="emit-obs-catalogs: output root directory (e.g. web-rs/i18n/obs)")
+    parser.add_argument("dirs", nargs="*", type=Path)
     args = parser.parse_args(argv)
+    if args.mode == "emit-obs-catalogs":
+        if not (args.manifest and args.out):
+            parser.error("--mode emit-obs-catalogs needs --manifest and --out")
+        if args.dirs:
+            emit_bundle_catalogs(args.dirs, args.manifest, args.out)
+        else:
+            for bundle, paths in OBS_BUNDLES.items():
+                emit_bundle_catalogs(paths, args.manifest, args.out / bundle)
+        return 0
+    if not args.dirs:
+        parser.error("dirs are required for inventory and lint modes")
     if args.mode == "lint":
         if not (args.manifest and args.allowlist):
             parser.error("--mode lint needs --manifest and --allowlist")
