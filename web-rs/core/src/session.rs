@@ -178,8 +178,8 @@ pub fn award_label(raw: Option<&str>) -> Option<Award> {
     let core = raw.strip_prefix("EndOfMatchAward").unwrap_or(raw);
     let core = core.strip_suffix("Boolean").unwrap_or(core); // i18n-ignore
     let icon = award_icon(core);
+    // i18n-ignore
     if core == "MVP" {
-        // i18n-ignore
         return Some(Award {
             label: t("award.mvp"),
             icon,

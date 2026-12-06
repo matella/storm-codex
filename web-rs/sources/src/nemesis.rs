@@ -126,8 +126,8 @@ fn watch_lobby() -> ReadSignal<Vec<Grudge>> {
 
     check();
     net::start_live_events(move |ev| {
+        // i18n-ignore
         if matches!(ev, "lobby.detected" | "lobby.updated" | "open" | "poll") {
-            // i18n-ignore
             check();
         }
     });

@@ -582,6 +582,13 @@ class LintTest(unittest.TestCase):
             p.write_text(src, encoding="utf-8")
             self.assertEqual(prose_scan.literals(p), [])
 
+    def test_standalone_i18n_ignore_comment_applies_to_next_line_only(self):
+        src = 'fn f(ev: &str) {\n    // i18n-ignore\n    if ev == "match.parsed" {\n        let _ = "Visible";\n    }\n}\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "a.rs"
+            p.write_text(src, encoding="utf-8")
+            self.assertEqual(prose_scan.literals(p), ["Visible"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -460,8 +460,8 @@ fn Lineups(s: Signal<CastSeries>) -> impl IntoView {
                     ],
                 ),
                 Mode::B => {
+                    // i18n-ignore
                     let suffix = if s.format == "fearless" {
-                        // i18n-ignore
                         t("cast.fearless_locked_suffix")
                     } else {
                         String::new()
@@ -478,10 +478,10 @@ fn Lineups(s: Signal<CastSeries>) -> impl IntoView {
                 }
             };
             let (cls, mc) = if mode == Mode::A {
-                ("lu lu-a", "A")
+                ("lu lu-a", "A") // i18n-ignore
             } else {
-                ("lu lu-b", "B")
-            }; // i18n-ignore
+                ("lu lu-b", "B") // i18n-ignore
+            };
             let cards = [Side::Blue, Side::Red].map(|side| match mode {
                 Mode::A => mode_a(s, side, heroes.get().flatten()).into_any(),
                 Mode::B => mode_b(s, side).into_any(),

@@ -38,8 +38,8 @@ fn watch_patch_banner() -> Memo<Option<PatchItem>> {
     };
     fetch();
     net::start_live_events(move |ev| {
+        // i18n-ignore
         if ev == "patch.new" {
-            // i18n-ignore
             fetch()
         }
     });

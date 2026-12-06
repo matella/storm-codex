@@ -31,8 +31,8 @@ const READY: &str = "storm-overlay-preview-ready"; // i18n-ignore
 
 pub fn render() -> impl IntoView {
     let search = net::search();
+    // i18n-ignore
     if query_value(&search, "scene").as_deref() == Some("waiting") {
-        // i18n-ignore
         return view! {
             <div class="activity-waiting">
                 <span class="activity-mark working" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
@@ -178,8 +178,8 @@ fn object(value: &JsValue, max_keys: u32) -> Option<&Object> {
 
 fn parse_simulate(data: &JsValue) -> Option<(Kind, bool)> {
     object(data, 3)?;
+    // i18n-ignore
     if property(data, "type")? != simulation::MESSAGE {
-        // i18n-ignore
         return None;
     }
     simulation::parse(
@@ -192,8 +192,8 @@ fn parse_snapshot(data: JsValue) -> Option<Vec<WidgetInstance>> {
     // Bound the depth and size of the JSON conversion before serializing structured clone data.
     // The wire decoder below is responsible for required field names and their exact types.
     object(&data, 3)?;
+    // i18n-ignore
     if property(&data, "type")? != PREVIEW || property(&data, "version")?.as_f64()? != 1.0 {
-        // i18n-ignore
         return None;
     }
     let array = property(&data, "widgets")?.dyn_into::<Array>().ok()?; // i18n-ignore

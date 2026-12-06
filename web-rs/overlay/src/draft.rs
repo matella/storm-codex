@@ -190,8 +190,8 @@ fn DraftPage() -> impl IntoView {
     fetch();
     // `draft.updated` carries the change; a (re)connection and the 10 s poll catch up on missed events
     net::start_live_events(move |ev| {
+        // i18n-ignore
         if matches!(ev, "draft.updated" | "open" | "poll") {
-            // i18n-ignore
             fetch()
         }
     });
