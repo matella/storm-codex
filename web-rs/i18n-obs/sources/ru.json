@@ -121,5 +121,22 @@
   "obs.session": "Сессия",
   "obs.kda_ratio": "Соотношение KDA",
   "obs.avg_prefix": "ср. ",
-  "obs.per_game_suffix": " за игру"
+  "obs.per_game_suffix": " за игру",
+  "mode.all": "Все",
+  "mode.storm_league": "Лига Нексуса",
+  "mode.hero_league": "Лига героев",
+  "mode.qm_short": "БИ",
+  "mode.aram": "ARAM",
+  "mode.custom": "Своя игра",
+  "leagues.unassigned": "Без лиги",
+  "patch.heroes_count.one": "{count} герой",
+  "patch.heroes_count.few": "{count} героя",
+  "patch.heroes_count.many": "{count} героев",
+  "patch.maps_count.one": "{count} карта",
+  "patch.maps_count.few": "{count} карты",
+  "patch.maps_count.many": "{count} карт",
+  "insights.camp_traded": "Разменяно на задачу карты",
+  "insights.camp_before_obj": "Перед задачей карты",
+  "insights.camp_after_fight": "После выигранного боя",
+  "insights.camp_quiet": "Спокойный момент"
 }
