@@ -186,6 +186,25 @@ dual-emit window is needed. This is a check to perform, not an open question.
 - The dataset's `missingTranslations` count per locale is surfaced in Admin → This PC.
 - The standalone installer's trimmed dataset grows by one locale file (~3 MB).
 
+### Correction, 2026-12-03 (plan 3)
+
+Made by the agent while planning plan 3 (`docs/plans/2026-12-03-i18n-3-game-vocabulary.md`), under the operator's
+delegation of the i18n programme. Each point is a fact found in the code or the dataset that the decision above did
+not account for:
+
+- **Patches stay English.** The dataset publishes patch `contents` only under `enus`, and a patch `name` is a plain
+  string (release `data-d6776d73…`: the 234 patches with content are all `enus` only). `dim_patches` and
+  `patch_hero_sections` therefore get **no** `locale` column: it would store the same English text twelve times. The
+  adapter adds one when the dataset ships other locales. Patch-type labels ("Hotfix Patch", "Balance Update") are UI
+  vocabulary and move to the catalogs in plan 4.
+- **The installer line is superseded.** Since 0.1.2 the installer bundles no dataset; standalone downloads it at
+  runtime (`docs/specs/2026-11-19-standalone-reference-download.md`). D-L7 of the 2026-12-03 amendment governs:
+  standalone syncs `enus` plus the active UI locale.
+- **`MAPS` stays, as a list of keys**, renamed `CAST_MAPS`; only its labels come from refdata. Reference data is
+  optional on standalone (it can be switched off), and deleting the list would empty the cast rail whenever it is.
+- **A standalone language switch runs a normal sync round**, which re-reads `game.json` and `patches.json` (about
+  26 MB) but not the images, instead of a second, locale-only write path. It happens once per switch.
+
 ### D5 — Proving every string is wrapped
 
 **A static source scan in CI** (operator decision, 2026-12-01): a lint that fails on unwrapped prose
