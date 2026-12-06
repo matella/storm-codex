@@ -5,6 +5,8 @@
 use leptos::{prelude::*, task::spawn_local};
 use storm_web_core::{
     heroes::{Dim, DimHero},
+    i18n::dim_url,
+    maps::{DimMap, MapLabels},
     net,
     route::{frame_position, Anchor, Offsets},
     session::MatchSummary,
@@ -17,9 +19,24 @@ pub fn provide_dim() {
     provide_context(dim);
     spawn_local(async move {
         if let Ok(m) =
-            net::get_json::<std::collections::HashMap<String, DimHero>>("/api/dim/heroes").await
+            net::get_json::<std::collections::HashMap<String, DimHero>>(&dim_url("/api/dim/heroes"))
+                .await
         {
             dim.set(Dim::new(m));
+        }
+    });
+}
+
+/// Loads battleground display names once and shares them as `RwSignal<MapLabels>`.
+pub fn provide_maps() {
+    let maps = RwSignal::new(MapLabels::default());
+    provide_context(maps);
+    spawn_local(async move {
+        if let Ok(m) =
+            net::get_json::<std::collections::HashMap<String, DimMap>>(&dim_url("/api/dim/maps"))
+                .await
+        {
+            maps.set(MapLabels::new(m));
         }
     });
 }
@@ -152,17 +169,18 @@ pub fn Avatar(hero: Option<String>, #[prop(default = 24.0)] size: f64) -> impl I
         let icon = h
             .as_deref()
             .and_then(|h| dim.with(|d| d.icon(h).map(str::to_string)));
+        let label = h.as_deref().map(|h| dim.with(|d| d.label(h)));
         match icon.filter(|_| !broken.get()) {
             Some(src) => view! {
-                <img src=src alt=h.clone().unwrap_or_default() title=h.clone() loading="lazy"
+                <img src=src alt=label.clone().unwrap_or_default() title=label loading="lazy"
                     on:error=move |_| broken.set(true)
                     style=format!("width:{size}px;height:{size}px;border-radius:50%;object-fit:cover;border:{border};background:#181a22;flex-shrink:0") />
             }
             .into_any(),
             None => view! {
-                <span class="av" title=h.clone()
+                <span class="av" title=label.clone()
                     style=format!("width:{size}px;height:{size}px;border:{border};color:{ring};background:#181a22;font-size:{}px", size * 0.34)>
-                    {initials(h.as_deref())}
+                    {initials(label.as_deref())}
                 </span>
             }
             .into_any(),

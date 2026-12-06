@@ -14,6 +14,7 @@ pub mod insights;
 pub mod live;
 pub mod livegame;
 pub mod logic;
+pub mod maps;
 pub mod matchdetail;
 pub mod model;
 pub mod nemesis;

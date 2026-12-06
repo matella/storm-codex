@@ -287,6 +287,27 @@ class LintTest(unittest.TestCase):
         self.assertEqual(len(messages), 1)
         self.assertIn("'a.missing'", messages[0])
 
+    def test_t_plural_requires_one_and_other(self):
+        src = 'view! { <p>{i18n::t_plural("items.count", n, &[])}</p> }'
+        en = {"items.count.one": "{count} item", "items.count.other": "{count} items"}
+        fr = {"items.count.one": "{count} objet", "items.count.other": "{count} objets"}
+        code, messages = self.run_lint({"a.rs": src}, en, fr)
+        self.assertEqual((code, messages), (0, []))
+
+        code, messages = self.run_lint({"a.rs": src}, {}, {})
+        self.assertEqual(code, 1)
+        self.assertTrue(any("'items.count.one'" in m for m in messages), messages)
+        self.assertTrue(any("'items.count.other'" in m for m in messages), messages)
+        self.assertFalse(any("unwrapped string" in m for m in messages), messages)
+
+        code, messages = self.run_lint(
+            {"a.rs": src},
+            {"items.count.one": "{count} item"},
+            {"items.count.one": "{count} objet", "items.count.other": "{count} objets"},
+        )
+        self.assertEqual(code, 1)
+        self.assertTrue(any("t_plural('items.count')" in m and "'items.count.other'" in m for m in messages), messages)
+
     def test_stale_work_queue_entry_matching_no_file_fails(self):
         code, messages = self.run_lint({"a.rs": self.UNWRAPPED}, {}, {}, allow=["a.rs", "gone.rs"])
         self.assertEqual(code, 1)

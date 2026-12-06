@@ -1,12 +1,12 @@
 //! Standalone reference sync. A complete immutable image generation precedes the DB commit
 //! that selects it. In-flight downloads never write to either the active or the legacy image tree.
 
-use super::{load, parse_manifest, safe_image_dest, Dataset, Manifest, RefdataError, Rows};
+use super::{load, locale, parse_manifest, safe_image_dest, Dataset, Manifest, RefdataError, Rows};
 use crate::{standalone::api::error, AppState};
 use axum::extract::{Path as RoutePath, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 const ENABLED: &str = "standalone_reference_enabled";
 const ACTIVE: &str = "standalone_reference_active";
+const LOCALE: &str = "standalone_reference_locale";
 const DAILY: Duration = Duration::from_secs(24 * 3600);
 /// The startup hash of the active generation stands in for the first network check's own hash
 /// only while it is this recent (sync can be off at startup and turned on much later).
@@ -41,7 +42,14 @@ enum Phase {
     Error,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+struct LocaleCount {
+    code: String,
+    missing: u64,
+}
+
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Status {
     enabled: bool,
     phase: Phase,
@@ -49,6 +57,14 @@ struct Status {
     revision: String,
     /// The active generation's artwork is complete on this PC, checked locally (no network).
     artwork: bool,
+    /// UI locale code asked for by the SPA (`"en"` by default).
+    locale: String,
+    /// UI locales ingested in the active generation, with their untranslated-string counts.
+    locales: Vec<LocaleCount>,
+}
+
+fn default_locales() -> Vec<String> {
+    vec![locale::ENUS.to_string()]
 }
 
 /// Committed in the same transaction as the reference rows. The UUID is both the
@@ -59,9 +75,30 @@ struct Active {
     revision: String,
     images: BTreeMap<String, String>,
     bundle_hash: Option<String>,
+    #[serde(default = "default_locales")]
+    locales: Vec<String>,
+    #[serde(default)]
+    missing: BTreeMap<String, u64>,
 }
 
 impl Active {
+    fn same_locales(&self, expected: &[String]) -> bool {
+        let mut have = self.locales.clone();
+        have.sort();
+        have.dedup();
+        have == expected
+    }
+
+    fn locale_counts(&self) -> Vec<LocaleCount> {
+        locale::LOCALES
+            .iter()
+            .filter(|(_, ds)| self.locales.iter().any(|l| l == ds))
+            .map(|(ui, ds)| LocaleCount {
+                code: (*ui).to_string(),
+                missing: self.missing.get(*ds).copied().unwrap_or(0),
+            })
+            .collect()
+    }
     fn dir(&self, root: &Path) -> PathBuf {
         root.join(&self.revision)
     }
@@ -152,6 +189,8 @@ impl ReferenceState {
                     version: None,
                     revision: Uuid::new_v4().to_string(),
                     artwork: false,
+                    locale: "en".into(),
+                    locales: Vec::new(),
                 },
                 settings_loaded: false,
                 active: None,
@@ -185,7 +224,7 @@ impl ReferenceState {
         let settings: BTreeMap<String, Value> = match sqlx::query_as::<_, (String, Value)>(
             "SELECT key, value FROM app_settings WHERE key = ANY($1)",
         )
-        .bind(&[ENABLED, ACTIVE, load::VERSION_KEY][..])
+        .bind(&[ENABLED, ACTIVE, LOCALE, load::VERSION_KEY][..])
         .fetch_all(db)
         .await
         {
@@ -222,6 +261,7 @@ impl ReferenceState {
         view.status.artwork = artwork;
         if let Some(active) = active {
             view.status.revision = active.revision.clone();
+            view.status.locales = active.locale_counts();
             view.active = Some(Arc::new(active));
         }
         view.settings_loaded = true;
@@ -229,6 +269,12 @@ impl ReferenceState {
             .get(ENABLED)
             .and_then(Value::as_bool)
             .unwrap_or(true);
+        view.status.locale = settings
+            .get(LOCALE)
+            .and_then(Value::as_str)
+            .filter(|code| locale::dataset_code(code).is_some())
+            .unwrap_or("en")
+            .to_owned();
         view.status.version = version.map(str::to_owned);
         view.status.phase = idle(&view.status);
     }
@@ -245,6 +291,7 @@ fn idle(status: &Status) -> Phase {
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/standalone/reference", get(status).put(set_enabled))
+        .route("/api/standalone/reference/locale", put(set_locale))
         .route("/api/standalone/reference/refresh", post(refresh))
         .route("/images/heroes/{name}", get(hero_image))
         .route("/images/battlegrounds/{name}", get(map_image))
@@ -293,6 +340,45 @@ async fn set_enabled(State(app): State<AppState>, Json(body): Json<Preference>) 
         view.status.phase = idle(&view.status);
     }
     state.check.notify_one();
+    Json(view.status.clone()).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocalePreference {
+    locale: String,
+}
+
+async fn set_locale(State(app): State<AppState>, Json(body): Json<LocalePreference>) -> Response {
+    let Some(st) = &app.standalone else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if locale::dataset_code(&body.locale).is_none() {
+        return error(StatusCode::BAD_REQUEST, code!("unknown_locale"));
+    }
+    let state = &st.reference;
+    let _guard = state.control.lock().await;
+    if let Err(e) = sqlx::query(
+        "INSERT INTO app_settings (key, value) VALUES ($1, $2)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .bind(LOCALE)
+    .bind(json!(body.locale))
+    .execute(&app.db)
+    .await
+    {
+        tracing::warn!("reference sync: could not save locale ({e})");
+        return error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            code!("reference_save_failed"),
+        );
+    }
+    let mut view = state.view();
+    if view.status.locale != body.locale {
+        view.status.locale = body.locale;
+        view.epoch += 1;
+        state.check.notify_one();
+    }
     Json(view.status.clone()).into_response()
 }
 
@@ -636,6 +722,8 @@ fn stage(
                 revision,
                 images,
                 bundle_hash,
+                locales: rows.locales.clone(),
+                missing: rows.missing.clone(),
             },
             rows,
             dir: dir.clone(),
@@ -737,6 +825,35 @@ struct Outcome {
     result: Result<Option<Prepared>, SyncError>,
 }
 
+fn wanted_for(ui_locale: &str) -> Vec<&'static str> {
+    match locale::dataset_code(ui_locale) {
+        Some(code) if code != locale::ENUS => vec![code],
+        _ => Vec::new(),
+    }
+}
+
+/// Reuses verified images from an existing generation (e.g. a same-version locale switch) so a
+/// language change does not re-download `dataset.tar.gz`. Every copied file is still hashed by
+/// [`stage`] against the manifest.
+fn copy_verified_images(from: &Path, to: &Path, images: &[super::ImageCopy]) -> bool {
+    for img in images {
+        let src_path = from.join(&img.dest);
+        if load::check_file_hash(&src_path, &img.sha256).is_err() {
+            return false;
+        }
+        let dst_path = to.join(&img.dest);
+        if let Some(parent) = dst_path.parent() {
+            if fs::create_dir_all(parent).is_err() {
+                return false;
+            }
+        }
+        if fs::copy(&src_path, &dst_path).is_err() {
+            return false;
+        }
+    }
+    true
+}
+
 /// One network check. Returns the manifest's `datasetVersion` (once read) so the worker can
 /// remember a refused release; when the manifest still names `refused`, the round stops there.
 async fn round_with(
@@ -749,7 +866,7 @@ async fn round_with(
     let Some(st) = &app.standalone else {
         return (None, Ok(()));
     };
-    let (epoch, active, checked) = {
+    let (epoch, active, checked, ui_locale) = {
         let mut view = state.view();
         let active = view.active.clone();
         let checked = view
@@ -757,7 +874,7 @@ async fn round_with(
             .take()
             .zip(active.as_ref())
             .and_then(|(checked, a)| View::fresh_check(Some(checked), &a.revision));
-        (view.epoch, active, checked)
+        (view.epoch, active, checked, view.status.locale.clone())
     };
     let src = EnabledSource {
         st: st.clone(),
@@ -777,10 +894,12 @@ async fn round_with(
             let result = (|| -> Result<Option<Prepared>, SyncError> {
                 let manifest = parse_manifest(&src.get("manifest.json")?)?;
                 version = Some(manifest.dataset_version.clone());
-                if let Some(a) = generation
+                let wanted = wanted_for(&ui_locale);
+                let expected_locales = manifest.round_locales(&wanted);
+                let same_version = generation
                     .as_ref()
-                    .filter(|a| a.version == manifest.dataset_version)
-                {
+                    .filter(|a| a.version == manifest.dataset_version);
+                if let Some(a) = same_version.filter(|a| a.same_locales(&expected_locales)) {
                     let complete = checked.unwrap_or_else(|| a.complete(&root));
                     verified = Some(complete);
                     if complete {
@@ -790,11 +909,24 @@ async fn round_with(
                 if refused.as_deref() == Some(manifest.dataset_version.as_str()) {
                     return Err(SyncError::Refused(manifest.dataset_version));
                 }
-                let ds = Dataset::from_files(manifest, |path| src.get(load::asset_name(path)))?;
+                let ds =
+                    Dataset::from_files(manifest, &wanted, |path| src.get(load::asset_name(path)))?;
                 let rows = super::build(&ds)?;
-                // `build` refuses a release without artwork, so the archive is always staged.
+                // `build` refuses a release without artwork, so images are always staged (reused
+                // from the active generation on a same-version locale switch, else fetched).
+                let reuse_from = same_version.map(|a| a.dir(&root));
                 let prepared = stage(&root, None, |dir| {
-                    load::fetch_images_via(&src, &rows.images, dir, &dir.join("dataset.tar.gz"))?;
+                    if !reuse_from
+                        .as_deref()
+                        .is_some_and(|from| copy_verified_images(from, dir, &rows.images))
+                    {
+                        load::fetch_images_via(
+                            &src,
+                            &rows.images,
+                            dir,
+                            &dir.join("dataset.tar.gz"),
+                        )?;
+                    }
                     Ok((rows, ds.manifest))
                 })?;
                 Ok(Some(prepared))
@@ -896,6 +1028,7 @@ async fn activate(
     view.status.revision = staged.active.revision.clone();
     view.status.phase = Phase::Ready;
     view.status.artwork = true;
+    view.status.locales = staged.active.locale_counts();
     // Freshly staged images were hashed against the manifest while downloading (`load::copy_images`):
     // this activation *is* the digest check, so the new generation is immediately cache-eligible.
     view.digest_verified = Some(staged.active.revision.clone());

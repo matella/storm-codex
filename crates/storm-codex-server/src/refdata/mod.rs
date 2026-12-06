@@ -13,6 +13,7 @@
 
 pub mod classify;
 pub mod load;
+pub mod locale;
 pub mod patchimg;
 pub mod standalone;
 
@@ -23,7 +24,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 /// The only dataset schema this adapter reads. Anything else is refused before a write.
 pub const SCHEMA_VERSION: u64 = 1;
 
-/// The data files the adapter reads: (path in the manifest/tarball, release asset name).
+/// The data files the adapter always reads: (path in the manifest/tarball, release asset name). The
+/// other locale files (`locales/<code>.json`, published as `<code>.json`) are read only when wanted.
 pub const DATA_FILES: [(&str, &str); 4] = [
     ("game.json", "game.json"),
     ("locales/enus.json", "enus.json"),
@@ -61,6 +63,17 @@ pub struct Manifest {
     pub dataset_version: String,
     /// path → SHA-256 (hex) of every file of the dataset except the manifest itself.
     pub files: BTreeMap<String, String>,
+    /// Dataset locale codes the release publishes (`locales`; `["enus"]` when absent).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "parsed as published; the rounds test `files` (`Manifest::lists_locale`)"
+        )
+    )]
+    pub locales: Vec<String>,
+    /// Untranslated string count per locale (`missingTranslations`; empty when absent).
+    pub missing: BTreeMap<String, u64>,
 }
 
 /// Parses `manifest.json` and refuses a schema version other than [`SCHEMA_VERSION`].
@@ -87,9 +100,25 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<Manifest, RefdataError> {
         .iter()
         .filter_map(|(k, h)| h.as_str().map(|h| (k.clone(), h.to_ascii_lowercase())))
         .collect();
+    let locales = v
+        .get("locales")
+        .and_then(J::as_array)
+        .map(|a| a.iter().filter_map(J::as_str).map(str::to_string).collect())
+        .unwrap_or_else(|| vec![locale::ENUS.to_string()]);
+    let missing = v
+        .get("missingTranslations")
+        .and_then(J::as_object)
+        .map(|m| {
+            m.iter()
+                .filter_map(|(k, n)| n.as_u64().map(|n| (k.clone(), n)))
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(Manifest {
         dataset_version: text("datasetVersion")?,
         files,
+        locales,
+        missing,
     })
 }
 
@@ -99,6 +128,24 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 impl Manifest {
+    /// Whether the release ships the dataset locale `code` (its file is listed). The one test for
+    /// "the release has this locale": [`Dataset::from_files`] and [`Manifest::round_locales`] share it.
+    pub fn lists_locale(&self, code: &str) -> bool {
+        self.files.contains_key(&locale::locale_path(code))
+    }
+
+    /// The dataset locales a round asking for `wanted` ingests: `enus` plus every wanted locale the
+    /// release lists, sorted (what [`build`] then reports as [`Rows::locales`]).
+    pub fn round_locales(&self, wanted: &[&str]) -> Vec<String> {
+        let mut out: Vec<String> = std::iter::once(locale::ENUS)
+            .chain(wanted.iter().copied().filter(|c| self.lists_locale(c)))
+            .map(str::to_string)
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
     /// Checks `bytes` against the SHA-256 the manifest lists for `path`.
     pub fn verify(&self, path: &str, bytes: &[u8]) -> Result<(), RefdataError> {
         let expected = self
@@ -122,15 +169,20 @@ pub struct Dataset {
     pub manifest: Manifest,
     pub game: J,
     pub enus: J,
+    /// The wanted locale files other than `enus` that the release lists (dataset code → file).
+    pub others: BTreeMap<String, J>,
     pub patches: J,
     pub assets: J,
 }
 
 impl Dataset {
     /// Builds a dataset from the raw bytes of [`DATA_FILES`] (`get(path)` returns the file as listed in
-    /// the manifest). Every file is checked against the manifest before it is parsed.
+    /// the manifest), then of each `wanted` dataset locale other than `enus` that the manifest lists at
+    /// [`locale::locale_path`]. A wanted locale the release does not list is skipped with a warning,
+    /// never an error. Every file read is checked against the manifest before it is parsed.
     pub fn from_files(
         manifest: Manifest,
+        wanted: &[&str],
         mut get: impl FnMut(&str) -> Result<Vec<u8>, RefdataError>,
     ) -> Result<Dataset, RefdataError> {
         let mut read = |path: &str| -> Result<J, RefdataError> {
@@ -140,13 +192,29 @@ impl Dataset {
                 .map_err(|e| RefdataError::Json(path.into(), e.to_string()))
         };
         let game = read("game.json")?;
-        let enus = read("locales/enus.json")?;
+        let enus = read(&locale::locale_path(locale::ENUS))?;
         let patches = read("patches.json")?;
         let assets = read("assets.json")?;
+        let mut others = BTreeMap::new();
+        for &code in wanted {
+            if code == locale::ENUS || others.contains_key(code) {
+                continue;
+            }
+            let path = locale::locale_path(code);
+            if !manifest.lists_locale(code) {
+                tracing::warn!(
+                    "reference data: dataset {} has no {path}, locale {code} skipped",
+                    manifest.dataset_version
+                );
+                continue;
+            }
+            others.insert(code.to_string(), read(&path)?);
+        }
         Ok(Dataset {
             manifest,
             game,
             enus,
+            others,
             patches,
             assets,
         })
@@ -171,6 +239,46 @@ pub struct TalentRow {
     pub name: String,
     pub tree_id: String,
     pub data: J,
+}
+
+/// The name of a hero in a locale other than `enus` (absent when the locale has no text for it).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeroLabel {
+    /// Dataset locale code (`frfr`).
+    pub locale: String,
+    /// Parser name of the hero, as in [`HeroRow::id`].
+    pub id: String,
+    pub name: String,
+}
+
+/// The name of a talent in a locale other than `enus`, keyed like its [`TalentRow`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct TalentLabel {
+    pub locale: String,
+    pub hero_id: String,
+    pub tier: i32,
+    pub tree_id: String,
+    pub name: String,
+}
+
+/// A battleground with an English name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MapRow {
+    /// English name: the key (`matches.map`, cast pools, the draft `map`).
+    pub id: String,
+    /// Image slug (the release's `slug`, else [`map_slug`] of the English name).
+    pub slug: String,
+    /// `{key, mapId}`: the dataset battleground id and its game map id.
+    pub data: J,
+}
+
+/// The name of a battleground in a locale other than `enus`, keyed by its English name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MapLabel {
+    pub locale: String,
+    /// English name, as in [`MapRow::id`].
+    pub id: String,
+    pub name: String,
 }
 
 /// A `dim_patches` row; `data.detail` holds the patch detail in the old API shape.
@@ -224,6 +332,16 @@ pub struct Rows {
     pub dataset_version: String,
     pub heroes: Vec<HeroRow>,
     pub talents: Vec<TalentRow>,
+    /// Labels exist only for the other locales read, and only where the locale has a non-empty
+    /// text: a missing one falls back to `enus` at read time, never to another locale.
+    pub hero_labels: Vec<HeroLabel>,
+    pub talent_labels: Vec<TalentLabel>,
+    pub maps: Vec<MapRow>,
+    pub map_labels: Vec<MapLabel>,
+    /// `enus` plus the other locales read, sorted.
+    pub locales: Vec<String>,
+    /// The manifest's `missingTranslations`, restricted to `locales`.
+    pub missing: BTreeMap<String, u64>,
     pub patches: Vec<PatchRow>,
     pub sections: Vec<HeroSectionRow>,
     pub images: Vec<ImageCopy>,
@@ -346,6 +464,13 @@ pub fn build(ds: &Dataset) -> Result<Rows, RefdataError> {
         .assets
         .as_object()
         .ok_or_else(|| RefdataError::Shape("assets.json is not an object".into()))?;
+    // The other locales read: optional, so a catalog one of them lacks only means no labels for it.
+    let others: Vec<Labels> = ds
+        .others
+        .iter()
+        .filter(|(code, _)| code.as_str() != locale::ENUS)
+        .map(|(code, v)| Labels::of(code, v))
+        .collect();
     // Required catalogs: a checksum-valid release that lost one of them is incomplete, not "no data".
     for (name, len) in [
         ("game.json heroes", game_heroes.len()),
@@ -400,6 +525,8 @@ pub fn build(ds: &Dataset) -> Result<Rows, RefdataError> {
 
     let mut heroes = Vec::new();
     let mut talents = Vec::new();
+    let mut hero_labels = Vec::new();
+    let mut talent_labels = Vec::new();
     let mut images = BTreeSet::new();
     // dataset hero key → parser name (for the hero sections of the patch notes).
     let mut canonical: HashMap<&str, String> = HashMap::new();
@@ -432,6 +559,15 @@ pub fn build(ds: &Dataset) -> Result<Rows, RefdataError> {
             .and_then(J::as_array)
             .and_then(|r| loc_text(r.first()));
         let franchise = s.get("franchise").and_then(J::as_str);
+        for o in &others {
+            if let Some(name) = label(o.heroes, key) {
+                hero_labels.push(HeroLabel {
+                    locale: o.code.to_string(),
+                    id: id.clone(),
+                    name,
+                });
+            }
+        }
         heroes.push(HeroRow {
             id: id.clone(),
             role: role.clone(),
@@ -460,10 +596,19 @@ pub fn build(ds: &Dataset) -> Result<Rows, RefdataError> {
                     let Some(tree_id) = t.get("talentId").and_then(J::as_str) else {
                         continue;
                     };
-                    let tl = t
-                        .get("linkId")
-                        .and_then(J::as_str)
-                        .and_then(|l| enus_talents.get(l));
+                    let link = t.get("linkId").and_then(J::as_str);
+                    let tl = link.and_then(|l| enus_talents.get(l));
+                    for o in &others {
+                        if let Some(name) = link.and_then(|l| label(o.talents, l)) {
+                            talent_labels.push(TalentLabel {
+                                locale: o.code.to_string(),
+                                hero_id: id.clone(),
+                                tier,
+                                tree_id: tree_id.to_string(),
+                                name,
+                            });
+                        }
+                    }
                     talents.push(TalentRow {
                         hero_id: id.clone(),
                         tier,
@@ -476,6 +621,7 @@ pub fn build(ds: &Dataset) -> Result<Rows, RefdataError> {
                             "description": loc_text(tl.and_then(|l| l.get("fullText"))),
                             "sort": t.get("sort"),
                             "isQuest": t.get("isQuest"),
+                            "linkId": link,
                         }),
                     });
                 }
@@ -485,12 +631,19 @@ pub fn build(ds: &Dataset) -> Result<Rows, RefdataError> {
     }
     heroes.sort_by(|a, b| a.id.cmp(&b.id));
     talents.sort_by(|a, b| (&a.hero_id, a.tier, &a.tree_id).cmp(&(&b.hero_id, b.tier, &b.tree_id)));
+    hero_labels.sort_by(|a, b| (&a.locale, &a.id).cmp(&(&b.locale, &b.id)));
+    talent_labels.sort_by(|a, b| {
+        (&a.locale, &a.hero_id, a.tier, &a.tree_id)
+            .cmp(&(&b.locale, &b.hero_id, b.tier, &b.tree_id))
+    });
 
+    let mut maps = Vec::new();
+    let mut map_labels = Vec::new();
     for (key, m) in game_maps {
         let english = loc_text(enus_maps.get(key).and_then(|l| l.get("name")));
         let Some(name) = english else { continue };
-        let art = m
-            .get("structure")
+        let structure = m.get("structure");
+        let art = structure
             .and_then(|s| s.get("loadingScreenImage"))
             .and_then(J::as_str);
         // The release's `slug` (HotsPatchNotes, same rule) wins; older releases have none.
@@ -502,7 +655,38 @@ pub fn build(ds: &Dataset) -> Result<Rows, RefdataError> {
         if let Some(img) = image(&art, format!("battlegrounds/{slug}.png"))? {
             images.insert(img);
         }
+        for o in &others {
+            if let Some(translated) = label(o.maps, key) {
+                map_labels.push(MapLabel {
+                    locale: o.code.to_string(),
+                    id: name.clone(),
+                    name: translated,
+                });
+            }
+        }
+        let map_id = m
+            .get("mapId")
+            .or_else(|| structure.and_then(|s| s.get("mapId")));
+        maps.push(MapRow {
+            id: name,
+            slug,
+            data: json!({ "key": key, "mapId": map_id }),
+        });
     }
+    maps.sort_by(|a, b| a.id.cmp(&b.id));
+    map_labels.sort_by(|a, b| (&a.locale, &a.id).cmp(&(&b.locale, &b.id)));
+    let mut locales: Vec<String> = std::iter::once(locale::ENUS.to_string())
+        .chain(others.iter().map(|o| o.code.to_string()))
+        .collect();
+    locales.sort();
+    locales.dedup();
+    let missing = ds
+        .manifest
+        .missing
+        .iter()
+        .filter(|(code, _)| locales.contains(code))
+        .map(|(code, n)| (code.clone(), *n))
+        .collect();
 
     let list = ds
         .patches
@@ -525,11 +709,49 @@ pub fn build(ds: &Dataset) -> Result<Rows, RefdataError> {
         dataset_version: ds.manifest.dataset_version.clone(),
         heroes,
         talents,
+        hero_labels,
+        talent_labels,
+        maps,
+        map_labels,
+        locales,
+        missing,
         patches,
         sections,
         images: images.into_iter().collect(),
         patch_images: patch_images.into_iter().collect(),
     })
+}
+
+/// The catalogs of one locale other than `enus` that labels are read from.
+struct Labels<'a> {
+    code: &'a str,
+    heroes: Option<&'a Map<String, J>>,
+    talents: Option<&'a Map<String, J>>,
+    maps: Option<&'a Map<String, J>>,
+}
+
+impl<'a> Labels<'a> {
+    fn of(code: &'a str, file: &'a J) -> Labels<'a> {
+        let catalog = |key: &str| {
+            let found = file.get(key).and_then(J::as_object);
+            if found.is_none() {
+                tracing::warn!("reference data: locale {code} has no `{key}` catalog, no labels");
+            }
+            found
+        };
+        Labels {
+            code,
+            heroes: catalog("heroes"),
+            talents: catalog("talents"),
+            maps: catalog("battlegrounds"),
+        }
+    }
+}
+
+/// The non-empty `name.text` of entry `key` of a locale catalog, `None` when absent or empty (the
+/// read side then falls back to `enus`, never to another locale).
+fn label(catalog: Option<&Map<String, J>>, key: &str) -> Option<String> {
+    loc_text(catalog.and_then(|c| c.get(key)).and_then(|e| e.get("name")))
 }
 
 fn required(name: &str, len: usize) -> Result<(), RefdataError> {

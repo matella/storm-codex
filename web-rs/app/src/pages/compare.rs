@@ -14,7 +14,7 @@ use storm_web_core::{
     route::{query_value, uri_component},
 };
 
-use crate::ui::{fetch_reference, Link, Portrait, SecHead};
+use crate::ui::{fetch_reference, use_dim, use_maps, Link, Portrait, SecHead};
 
 /// Name field + "Find" → a list of accounts to pick from. Never picks the first hit on its own.
 #[component]
@@ -79,6 +79,7 @@ pub(crate) fn Picker(label: &'static str, on_pick: Callback<String>) -> impl Int
 
 #[component]
 fn PlayerCard(c: Card) -> impl IntoView {
+    let dim = use_dim();
     let wr = pct(c.wins, c.games);
     let name = c.name.clone().unwrap_or_else(|| c.toon.clone());
     view! {
@@ -95,8 +96,13 @@ fn PlayerCard(c: Card) -> impl IntoView {
                 </strong></div>
             </div>
             <div class="ds-chips" style="margin-top: 12px">
-                {c.heroes.into_iter().map(|h| view! {
-                    <span class="ds-chip"><Portrait hero=h.hero.clone() size=24 />{format!(" {} · {}g · {}%", h.hero, h.games, pct(h.wins, h.games))}</span>
+                {c.heroes.into_iter().map(|h| {
+                    let hero_key = h.hero.clone();
+                    let rate = pct(h.wins, h.games);
+                    let games = h.games;
+                    view! {
+                        <span class="ds-chip"><Portrait hero=h.hero size=24 />{move || format!(" {} · {}g · {}%", dim.with(|d| d.label(&hero_key)), games, rate)}</span>
+                    }
                 }).collect_view()}
             </div>
         </div>
@@ -105,6 +111,8 @@ fn PlayerCard(c: Card) -> impl IntoView {
 
 #[component]
 pub fn ComparePage() -> impl IntoView {
+    let dim = use_dim();
+    let map_labels = use_maps();
     let loc = use_location();
     let nav = StoredValue::new_local(use_navigate());
     let a = Signal::derive(move || query_value(&loc.search.get(), "a").filter(|s| !s.is_empty()));
@@ -166,10 +174,10 @@ pub fn ComparePage() -> impl IntoView {
                             view! {
                                 <tr>
                                     <td><Link to=format!("/match/{}", g.match_id)>{net::fmt_time(g.played_at.as_deref())}</Link></td>
-                                    <td>{g.map.clone().unwrap_or_default()}</td>
+                                    <td>{g.map.as_deref().map(|m| map_labels.with(|ml| ml.label(m))).unwrap_or_default()}</td>
                                     <td>{if g.together { "together" } else { "against" }}</td>
-                                    <td>{g.a_hero.clone().unwrap_or_default()}</td>
-                                    <td>{g.b_hero.clone().unwrap_or_default()}</td>
+                                    <td>{g.a_hero.as_deref().map(|h| dim.with(|d| d.label(h))).unwrap_or_default()}</td>
+                                    <td>{g.b_hero.as_deref().map(|h| dim.with(|d| d.label(h))).unwrap_or_default()}</td>
                                     <td class=if won { "ds-us" } else { "ds-them" }>{if g.together { if won { "won" } else { "lost" } } else if won { "A won" } else { "B won" }}</td>
                                 </tr>
                             }

@@ -342,6 +342,7 @@
   "error.unauthorized": "O token de envio está ausente ou não é válido.",
   "error.unknown_build": "Build desconhecida.",
   "error.unknown_game": "Nenhuma partida com este número.",
+  "error.unknown_locale": "Este idioma não é suportado.",
   "error.unknown_map": "Mapa desconhecido.",
   "error.unknown_match": "Partida desconhecida.",
   "error.unknown_player": "Jogador desconhecido.",
@@ -351,5 +352,7 @@
   "error.unsupported_mime": "Use uma imagem PNG, JPEG ou WebP.",
   "error.winner_already_set": "Esta partida já tem um vencedor.",
   "error.worker_stopped": "A importação parou. Reinicie o app.",
-  "error.xlsx": "A exportação da planilha falhou."
+  "error.xlsx": "A exportação da planilha falhou.",
+  "reference.missing_translations.one": "{count} tradução ausente",
+  "reference.missing_translations.other": "{count} traduções ausentes"
 }

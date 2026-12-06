@@ -1,5 +1,79 @@
 # STATUS — read first, update last
 
+## Internationalisation — plan 3: game vocabulary (2026-12-06, branch `i18n-3-game-vocabulary`, merged `origin/main` `13d910f`)
+
+Plan `docs/plans/2026-12-03-i18n-3-game-vocabulary.md` (spec D4 + D-L7), built on `origin/main` (`13d910f`).
+
+Shipped:
+- **Spec correction (D4, 2026-12-03)**: `docs/specs/2026-12-01-i18n-and-first-run-design.md` records that
+  the Heroes of the Storm dataset bundles per-locale name maps (`locales/<code4>.json`) with known partial
+  gaps (per-locale `missing` counts in `manifest.json`) rather than complete per-locale hero/talent/map JSONs;
+  every missing translation falls back to `enus`, never another locale.
+- **Database & refdata ingest** (`migrations/0026_refdata_locales.sql`, `crates/storm-codex-server/src/refdata/`):
+  - Composite locale PKs on `dim_heroes(id, locale)`, `dim_talents(locale, hero_id, tier, name)`, and new
+    `dim_maps(id, locale)` (with English `enus` canonical rows + per-locale label rows; existing English
+    queries stay scoped to `locale = 'enus'`, keeping projection/scouting/search counts unchanged).
+  - Pure `refdata::locale` mapper (`dataset_code`: UI code → 4-letter dataset code, exact match, fallback
+    `enus`) and per-locale reader; `app_settings` keys `refdata_locales` and `refdata_missing`.
+  - Merged `origin/main` `UNNEST` batch inserts for `dim_heroes` and `dim_talents` while keeping `locale`.
+- **Localized `/api/dim` endpoints** (`crates/storm-codex-server/src/read.rs`):
+  - `GET /api/dim/heroes?lang=`, `GET /api/dim/talents?lang=`, and new `GET /api/dim/maps?lang=` return
+    `displayName` in the requested locale (falling back to `enus`, never an error); English `name`/keys
+    stay untouched.
+- **Standalone locale sync** (`crates/storm-codex-server/src/refdata/standalone.rs`, `web-rs/app/src/reference.rs`):
+  - `PUT /api/standalone/reference/locale` (`400 unknown_locale`, `404` on box), persisted in
+    `app_settings.standalone_reference_locale`; `GET /api/standalone/reference` reports `locale` and
+    `locales: [{code, missing}]`. Same-version locale switches reuse verified local images without
+    re-downloading `dataset.tar.gz`.
+  - App reports the active locale once after the first status read and displays per-locale missing-translation
+    counts in This PC via `t_plural("reference.missing_translations", ...)`.
+  - Added `error.unknown_locale` and `reference.missing_translations.*` to all 12 catalogs (bringing all 10
+    best-effort catalogs to `356/356 (100%)` after merging `#128`; machine-translated and unreviewed).
+- **`t_plural` lint** (`scripts/prose-scan.py`, `scripts/test_prose_scan.py`): validates `<base>.one` and
+  `<base>.other` in `en.json` for `t_plural("..", ..)` calls (closes the item previously carried to plan 4).
+- **Front-end display sweep** (`web-rs/{core,app,sources,overlay}`):
+  - `i18n::dim_url` appends `?lang=<code>` to `/api/dim/{heroes,talents,maps}` fetches; `Dim::label`,
+    `DimTalent::label`, and `MapLabels::label` resolve `displayName` with English-key fallback (`DimMap::safe_slug`
+    guards slugs).
+  - Swept hero, talent, and battleground display sites across app pages, Cast control room, Scouting report,
+    Replay 2D viewer, and OBS `sources`/`overlay` bundles (including `Portrait`/`Avatar`/`HeroPortrait`/`Splash`
+    alt/title/Unicode initials, `SearchSelect` `(key, label)` typeahead helpers, localized hero filter in
+    `/hero-changes` and Draft picker, and explicit English `<option value>` attributes) while keeping URLs,
+    API queries, filter keys, comparisons, and asset slugs English. (OBS `sources`/`overlay` do not read
+    `?lang=` until plan 4, D-L4.)
+- **Rule no. 0 docs updated**: `docs/spec/{04-serveur,05-api,06-modele-donnees,08-frontend,09-operations}.md`.
+
+Measured after merging `origin/main` (`13d910f`): `overlay` **225,518 B gzip** (cap 300,000); `sources`
+**274,300 B gzip** (cap 300,000); `app` **1,232,086 B br** (cap 1,250,000).
+
+**Checks passed**:
+- Root workspace: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+  `cargo test --workspace` (all non-DB tests green).
+- Server + Postgres 17 (Docker `postgres:17`): `DATABASE_URL=... cargo test -p storm-codex-server -- refdata::`
+  (86 passed, 0 failed — covers migrations, two-locale ingest, `/api/dim/{heroes,talents,maps}`, and standalone
+  locale sync).
+- Migrations & fonts: `sh scripts/check-migrations.sh origin/main`, `sh scripts/vendor-fonts.sh` (clean).
+- Python & i18n: `test_prose_scan.py` (61 OK), `test_gen_pseudo_locale.py`, `test_prose_baseline_check.py`,
+  `test_build_pages.py`, `test_release_notes.py`, `scripts/prose-baseline-check.py` (`lost: []`),
+  `scripts/prose-scan.py --mode lint` (`i18n lint: ok`, all 10 best-effort catalogs `356/356 (100%)`).
+- Frontend (`web-rs/`): `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo clippy --target wasm32-unknown-unknown --workspace -- -D warnings`, `cargo test` (304 passed, 0 failed),
+  `trunk build --release` (`overlay`, `sources`, `app`) + all 3 `scripts/check-web-rs-size.sh` gates.
+- Static browser check on `web-rs/dist/app` at `/v2/matches?lang=fr` (`<html lang="fr-FR">`, French nav +
+  `Français` selected) and `?lang=en` (`<html lang="en-GB">`, English nav + `English` selected): clean WASM
+  mount, zero JS/WASM page errors.
+
+**Not run, and why**:
+- Full server Postgres 17 test suite outside `refdata::` and `cargo audit` (run in PR CI).
+- Desktop / Windows cross-target tests (`desktop/` untouched by plan 3; run in PR CI).
+- Full-dataset `refdata` release tests (`REFDATA_DATASET_DIR` not downloaded locally).
+- Live browser check against a running server with real localized refdata (static SPA only).
+
+**Next step**: Push `i18n-3-game-vocabulary`, open PR, confirm all CI checks green, squash-merge (pending
+operator confirmation of PR/merge delegation); then write and execute **i18n plan 4** (bulk UI extraction,
+top-bar 1,024 px overflow fix, lint attribute check, D-L4 OBS per-bundle catalogs, D9 butler brief, D11
+formatting, area PRs + best-effort sweeps).
+
 ## Code-review security, correctness, and performance fixes (2026-12-06, rebased on `d89a815`)
 
 Synced local `main` to `origin/main` (`d89a815`) and resolved findings across the Rust core crates,

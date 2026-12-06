@@ -341,6 +341,7 @@ fn TalentStrip2D(
     if data.heroes.is_empty() {
         return None;
     }
+    let dim = use_dim();
     let by_player: HashMap<i64, PlayerMeta> = data
         .players
         .iter()
@@ -380,12 +381,12 @@ fn TalentStrip2D(
                     let team_var = if team == 0 { "var(--tm-blue)" } else { "var(--tm-red)" };
                     let hero = p.as_ref().and_then(|p| p.hero.clone());
                     let name = p.as_ref().and_then(|p| p.name.clone());
-                    let hero_label = hero.clone().unwrap_or_else(|| "—".to_string());
+                    let hero_key = hero.clone();
                     view! {
                         <div style="display: contents">
                             <div style="display: flex; align-items: center; gap: 4px; overflow: hidden; min-width: 0">
                                 <Avatar hero=hero.clone() size=14 />
-                                <span class=team_class style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{hero_label}</span>
+                                <span class=team_class style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{move || hero_key.as_deref().map_or_else(|| "—".to_string(), |h| dim.with(|d| d.label(h)))}</span>
                             </div>
                             {TIER_LEVELS.iter().enumerate().map(|(i, lvl)| {
                                 let tier = i as i64 + 1;
@@ -403,9 +404,11 @@ fn TalentStrip2D(
                                     format!("Tier {tier} not taken yet (level {lvl})")
                                 };
                                 let label2 = label.clone();
-                                let hero_txt = hero2.unwrap_or_else(|| "hero".to_string());
                                 view! {
-                                    <div role="img" aria-label=move || format!("{hero_txt}, tier {tier}: {}", label()) title=label2
+                                    <div role="img" aria-label=move || {
+                                        let hero_txt = hero2.as_deref().map_or_else(|| "hero".to_string(), |h| dim.with(|d| d.label(h)));
+                                        format!("{hero_txt}, tier {tier}: {}", label())
+                                    } title=label2
                                         style=move || format!("height: 14px; border-radius: 3px; background: {}; opacity: {}", if taken.get() { team_var } else { "var(--hairline-strong)" }, if taken.get() { "1" } else { "0.35" })></div>
                                 }
                             }).collect_view()}
@@ -611,7 +614,7 @@ fn Viewer(
                         let key = format!("Tier{tier}Choice");
                         if let Some(tree) = picked.get(&key).and_then(Value::as_str) {
                             if let Some(dt) = dim_talents.get(tree) {
-                                out.insert((name.to_string(), tier), dt.name.clone());
+                                out.insert((name.to_string(), tier), dt.label().to_string());
                             }
                         }
                     }
@@ -763,7 +766,14 @@ fn Viewer(
     }
     let hero_for = {
         let players = players.clone();
-        move |pid: Option<i64>| pid.and_then(|p| players.get(&p).and_then(|m| m.hero.clone()))
+        move |pid: Option<i64>| {
+            pid.and_then(|p| {
+                players
+                    .get(&p)
+                    .and_then(|m| m.hero.as_deref())
+                    .map(|h| dim.with(|d| d.label(h)))
+            })
+        }
     };
     let row_color = {
         let (players, tc) = (players.clone(), team_color.clone());
@@ -969,12 +979,15 @@ fn Viewer(
         data.players
             .iter()
             .filter(|p| p.team == Some(team))
-            .map(|p| view! {
-                <div style="display: flex; align-items: center; gap: 6px; padding: 3px 0">
-                    <Avatar hero=p.hero.clone() size=18 />
-                    <span style="font-size: 11px">{p.name.clone().unwrap_or_else(|| "—".to_string())}</span>
-                    <span class="muted" style="font-size: 10px">{p.hero.clone()}</span>
-                </div>
+            .map(|p| {
+                let hero_key = p.hero.clone();
+                view! {
+                    <div style="display: flex; align-items: center; gap: 6px; padding: 3px 0">
+                        <Avatar hero=p.hero.clone() size=18 />
+                        <span style="font-size: 11px">{p.name.clone().unwrap_or_else(|| "—".to_string())}</span>
+                        <span class="muted" style="font-size: 10px">{move || hero_key.as_deref().map(|h| dim.with(|d| d.label(h)))}</span>
+                    </div>
+                }
             })
             .collect_view()
     };
@@ -983,13 +996,17 @@ fn Viewer(
         .iter()
         .enumerate()
         .map(|(i, row)| {
-            let aria = match row {
+            let row_aria = row.clone();
+            let row_lbl = row.clone();
+            let hf_aria = hero_for.clone();
+            let hf_lbl = hero_for.clone();
+            let aria = move || match &row_aria {
                 FeedRow::Objective(o) => objective_aria_label(o),
-                FeedRow::Event(e) => feed_aria_label(e, &hero_for),
+                FeedRow::Event(e) => feed_aria_label(e, &hf_aria),
             };
-            let label = match row {
+            let label = move || match &row_lbl {
                 FeedRow::Objective(o) => objective_label(o),
-                FeedRow::Event(e) => feed_label(e, &hero_for),
+                FeedRow::Event(e) => feed_label(e, &hf_lbl),
             };
             let color = row_color(row);
             let (c2, tt) = (color.clone(), row.t());

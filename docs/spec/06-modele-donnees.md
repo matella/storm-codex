@@ -60,18 +60,26 @@ not yet meet, are in `01-architecture.md`.
 unused: grouping is done by `teams.league`), `collections` (match_ids JSONB).
 Recreated by hand in the UI — **never** derived from replays.
 
-## Replicated reference data (0001, 0005, 0006, 0007, 0017) — owned by the `refdata` adapter
+## Replicated reference data (0001, 0005, 0006, 0007, 0017, 0026) — owned by the `refdata` adapter
 
 | Table | Contents | Join key |
 |---|---|---|
-| `dim_heroes` | 91 heroes (name, role, universe, data: dataset key, attributeId, icon, expandedRole…) | `id` = `name` = parser name (via `attributeId`) |
-| `dim_talents` | ~1,940 talents | **`tree_id`** (0005) = dataset `talentId` (= the old `talentTreeId`), the same identifier as `player.talents[TierNChoice]` written by the parser |
-| `dim_patches` | 260 patch notes, detail in `data.detail` | `internal_id` = dataset id; **`aliases`** (0017, `text[]`, GIN) = old HotsPatchNotes internalIds |
-| `patch_hero_sections` | hero sections of patches (0007) | `hero_key` (normalised parser name) → hero ↔ patch links, BUFF/NERF/MIXED/REWORK/BUGFIX classification (`refdata::classify`); **`channel`** (0017) `live`/`ptr` |
+| `dim_heroes` | 91 `enus` heroes (name, role, universe, data: dataset key, attributeId, icon, expandedRole…) + per-locale label rows (`role`/`universe` NULL, `data` `{}`); PK `(id, locale)` (0026) | `id` = `name` (`locale = 'enus'`) = parser name (via `attributeId`) |
+| `dim_talents` | ~1,940 `enus` talents + per-locale label rows (`data` `{}`); PK `(locale, hero_id, tier, name)` (0026), index `(tree_id, locale)` | **`tree_id`** (0005, `locale = 'enus'`) = dataset `talentId` (= the old `talentTreeId`), the same identifier as `player.talents[TierNChoice]` written by the parser |
+| `dim_maps` | Battlegrounds (0026): `enus` rows (`name = id`, `slug`, `data` `{key, mapId}`) + per-locale label rows (`slug` NULL, `data` `{}`); PK `(id, locale)` | `id` = English map name (`matches.map`, cast pools, draft `map`) |
+| `dim_patches` | 260 patch notes, detail in `data.detail` (English only) | `internal_id` = dataset id; **`aliases`** (0017, `text[]`, GIN) = old HotsPatchNotes internalIds |
+| `patch_hero_sections` | hero sections of patches (0007, English only) | `hero_key` (normalised parser name) → hero ↔ patch links, BUFF/NERF/MIXED/REWORK/BUGFIX classification (`refdata::classify`); **`channel`** (0017) `live`/`ptr` |
 
 These tables are **rebuildable** (one-transaction full refresh from a HotsPatchNotes dataset release, see
-`04-serveur.md`) — no primary data. `app_settings.refdata_dataset_version` holds the `datasetVersion` last
-ingested (a box round with the same version stops after the manifest).
+`04-serveur.md`) — no primary data. Every non-label reader of `dim_heroes` and `dim_talents` filters
+`locale = 'enus'`. `app_settings.refdata_dataset_version` holds the `datasetVersion` last ingested,
+`app_settings.refdata_locales` the JSON array of dataset locale codes last ingested, and
+`app_settings.refdata_missing` the JSON object of untranslated-string counts per ingested locale (a box
+round stops after the manifest only when both `datasetVersion` and the ingested locale set are unchanged).
+
+Migration **0026** (`refdata_locales`): adds `locale TEXT NOT NULL DEFAULT 'enus'` to `dim_heroes` (PK
+`(id, locale)`) and `dim_talents` (PK `(locale, hero_id, tier, name)`, index `dim_talents_tree_id_idx` on
+`(tree_id, locale)`), and creates `dim_maps`. Existing rows backfill as `enus`.
 
 Migration **0017** (`refdata_dataset`): empties `dim_patches` and `patch_hero_sections` (the patch identity becomes
 the dataset id, so the first ingest is a first seed and sends no `patch.new`), adds `dim_patches.aliases`

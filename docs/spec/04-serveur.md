@@ -303,15 +303,40 @@ migration 0018.
 Spec `docs/specs/2026-11-15-reference-dataset-adapter-design.md`. HotsPatchNotes publishes a
 **versioned dataset** (schema v1) as GitHub releases (`data-<sha256 of dataset.tar.gz>`); its old
 HTTP API is gone. `refdata::build` (pure, no I/O) turns the dataset's `manifest.json`, `game.json`,
-`locales/enus.json`, `patches.json` and `assets.json` into the rows of `dim_heroes`, `dim_talents`,
-`dim_patches` (+ `aliases`) and `patch_hero_sections`, plus the images to copy. `refdata::load::store`
-writes them in **one transaction** (full refresh; a dataset row that disappears is removed) and
-records `app_settings.refdata_dataset_version`.
+`locales/enus.json`, `patches.json` and `assets.json` (plus any wanted `locales/<code>.json`) into the rows of
+`dim_heroes`, `dim_talents`, `dim_maps`, `dim_patches` (+ `aliases`) and `patch_hero_sections`, plus the
+images to copy. `refdata::load::store` writes them in **one transaction** (full refresh; a dataset row that
+disappears is removed) and records `app_settings.refdata_dataset_version`, `refdata_locales` and
+`refdata_missing`.
 
 - **Join keys.** Hero: the parser name (`dim_heroes.id` = `name`), via the dataset `attributeId`
   → `storm_stats::constants::hero_attribute()`; fallback the English name, then the dataset key.
   Talent: `tree_id` = the dataset `talentId` (= the parser's `TierNChoice`); name/description from
   `enus.talents[linkId]`, tier from the `LevelN` key, `type` = `abilityType`.
+- **Locales.** `locales/enus.json` is mandatory: it gives the keys and every English value above.
+  The manifest's `locales` (default `["enus"]` when absent) and `missingTranslations` (default
+  empty) are read into `Manifest`. Any other locale is optional and read only when the caller
+  wants it: `Dataset::from_files(manifest, wanted, get)` / `load::prepare(src, last, stored, wanted)` take
+  dataset codes, and each wanted code other than `enus` whose `locales/<code>.json` the manifest
+  lists is downloaded (release asset `<code>.json`) and hash-checked like the other files. A
+  wanted code the manifest does not list is skipped with a warning, never an error. The UI code →
+  dataset code mapping lives only in `refdata::locale` (`LOCALES`, exact match): en→enus, fr→frfr,
+  de→dede, es→eses, es-MX→esmx, it→itit, pl→plpl, pt-BR→ptbr, ru→ruru, ko→kokr, zh-Hans→zhcn,
+  zh-Hant→zhtw. `build` turns each locale read into label rows keyed like the enus rows: hero
+  labels by the parser name (looked up with the same dataset hero key), talent labels by
+  (hero, tier, `tree_id`) through the same `linkId` (talent rows' `data.linkId`), map labels by
+  the English map name. A label exists only where that locale has a non-empty `name.text`; a
+  missing entry or an empty text gets no label, so the read side falls back to `enus`, never to
+  another locale. `build` also emits one map row per battleground with an English name (`id` =
+  English name, `slug` as for the map art, `data` = `{key, mapId}`; 35 in the pinned release),
+  `Rows.locales` (`enus` + the locales read, sorted) and `Rows.missing` (the manifest counts of
+  those locales). `store` writes the `enus` rows, label rows and `dim_maps` in the same transaction
+  (deduplicating repeated map names with `ON CONFLICT (id, locale) DO NOTHING`) and upserts
+  `refdata_locales` and `refdata_missing` in `app_settings`. Every non-label reader of `dim_heroes`
+  and `dim_talents` filters `locale = 'enus'`. The box refresh asks for all twelve UI locales
+  (`box_wanted`); standalone asks for `enus` plus the active UI locale (`app_settings.standalone_reference_locale`,
+  `"en"` by default). Legacy bundles (`stage_bundle`, `refdata trim`) stay `enus`-only: a bundle
+  carrying another locale file still loads, but `trim` never keeps one.
 - **Front values kept.** Universe: `Starcraft` → `StarCraft`, `Classic` → `Nexus`. Patch type
   labels of the old API: `live` → `Patch Notes`, `balance` → `Balance Update`, `hotfix` →
   `Hotfix Patch`, `ptr` → `PTR`. Hero icon `/images/heroes/<slug>.png`, slug = English name,
@@ -383,10 +408,13 @@ records `app_settings.refdata_dataset_version`.
 no refresh). Background task at startup then every 24 h, **best-effort**; while `dim_heroes` is
 empty, retry every **10 min**. Each round (`refdata::load::refresh`):
 1. download `manifest.json`; refuse a `schemaVersion` other than 1 (logged, previous data kept);
-2. stop when `datasetVersion` equals `app_settings.refdata_dataset_version` (the round downloaded
-   only the manifest);
-3. else download `game.json`, `enus.json`, `patches.json`, `assets.json`, check each against the
-   manifest SHA-256 (any mismatch refuses the round before a write), build and store;
+2. stop when `load::unchanged` holds: `datasetVersion` equals `app_settings.refdata_dataset_version`
+   **and** `app_settings.refdata_locales` equals the locales this round would ingest (`enus` plus every
+   wanted locale the manifest lists) — an upgraded install with no stored locale list ingests again at
+   the same `datasetVersion` (otherwise the round downloads only the manifest);
+3. else download `game.json`, `enus.json`, `patches.json`, `assets.json` plus each of the twelve UI
+   locales (`box_wanted`) the manifest lists, check each against the manifest SHA-256 (any mismatch
+   refuses the round before a write), build and store;
 4. when some image is missing from `IMAGES_DIR`, download `dataset.tar.gz`, check it against
    `dataset.tar.gz.sha256`, and copy the missing images (each checked against `assets.json`).
 
@@ -400,10 +428,15 @@ change bumps a round epoch: a round only fetches and activates while its startin
 so disabling then re-enabling during a download cannot revive that round; the queued check runs
 once instead.
 
-- The manifest schema and metadata checks use the existing adapter. An unchanged version with
-  complete verified local images fetches only `manifest.json`. Otherwise the worker verifies the
-  archive checksum, verifies every required image against both asset and manifest hashes, and
-  flushes the images to an isolated generation under `<data>/reference-assets/<revision>`.
+- The manifest schema and metadata checks use the existing adapter. The worker ingests `enus` plus
+  the requested UI locale (`app_settings.standalone_reference_locale`, updated by
+  `PUT /api/standalone/reference/locale`; `"en"` downloads `enus` only). An unchanged version with the
+  same ingested locale set (`enus` + wanted ∩ manifest) and complete verified local images fetches only
+  `manifest.json`. A same-version locale switch re-reads the data files and the new locale file, and
+  copies already-verified local images from the active generation into the new generation instead of
+  re-downloading `dataset.tar.gz` (falling back to the archive if any image fails verification).
+  Otherwise the worker verifies the archive checksum, verifies every required image against both asset
+  and manifest hashes, and flushes the images to an isolated generation under `<data>/reference-assets/<revision>`.
 - The shared transaction writer installs the reference rows and records the generation and version
   in `app_settings` (`standalone_reference_active` and `refdata_dataset_version`). Until commit the
   old generation remains active. Standalone hero and battleground artwork use the committed

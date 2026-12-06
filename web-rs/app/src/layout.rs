@@ -18,7 +18,7 @@ use crate::{
     pages::setup::SetupDone,
     reference::provide_reference,
     standalone::{provide_standalone, UpdateBanner},
-    ui::{provide_dim, provide_operator, provide_talents, Link},
+    ui::{provide_dim, provide_maps, provide_operator, provide_talents, Link},
 };
 use storm_web_core::standalone::Phase;
 
@@ -166,6 +166,7 @@ pub fn Layout() -> impl IntoView {
     provide_reference(standalone);
     provide_talents();
     provide_dim(); // reference data (universe rings)
+    provide_maps(); // battleground display names
     provide_operator(standalone);
     let importing = move || {
         standalone

@@ -8,7 +8,7 @@ use storm_web_core::{
     route::uri_component,
 };
 
-use crate::ui::{fetch_reference, Link, Portrait, SecHead, Tone};
+use crate::ui::{fetch_reference, use_dim, Link, Portrait, SecHead, Tone};
 
 fn pill(on: bool) -> &'static str {
     if on {
@@ -20,6 +20,7 @@ fn pill(on: bool) -> &'static str {
 
 #[component]
 pub fn Synergies() -> impl IntoView {
+    let dim = use_dim();
     let data = fetch_reference::<SynergyData>(|| "/api/synergies".to_string());
     let sort = RwSignal::new(SynergySort::WinRate);
     view! {
@@ -74,7 +75,7 @@ pub fn Synergies() -> impl IntoView {
                                             view! {
                                                 <Link to=format!("/hero/{}", uri_component(&e.hero)) class="ds-srow">
                                                     <Portrait hero=e.hero.clone() size=34 tone=if p < 45 { Tone::Red } else { Tone::Plain } />
-                                                    <span class="nm">{e.hero.clone()}</span>
+                                                    <span class="nm">{dim.with(|d| d.label(&e.hero))}</span>
                                                     <i class="ds-bar"><b style=format!("width: {}%", ((e.games * 100) as f64 / max_e as f64).round())></b></i>
                                                     <span class=format!("wr {}", wr_tone(p))>{format!("{p}%")}</span>
                                                     <em>{format!("{}–{}", e.wins, e.games - e.wins)}</em>

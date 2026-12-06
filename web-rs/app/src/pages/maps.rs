@@ -10,12 +10,13 @@ use storm_web_core::{
     session::fmt_dur,
 };
 
-use crate::ui::{fetch_operator_stats, map_art, AggFilterBar, Link, SecHead};
+use crate::ui::{fetch_operator_stats, map_art, use_maps, AggFilterBar, Link, SecHead};
 
 /// How often getting there first won the game (spec `docs/specs/2026-11-17-local-insights-design.md`, F2).
 #[component]
 fn EarlyLeadsBlock(filter: RwSignal<AggFilter>) -> impl IntoView {
     use storm_web_core::insights::{pct, EarlyLeads};
+    let map_labels = use_maps();
     let data = fetch_operator_stats::<EarlyLeads>(move || {
         format!("/api/maps/early-leads?{}", net::agg_params(&filter.get()))
     });
@@ -51,7 +52,7 @@ fn EarlyLeadsBlock(filter: RwSignal<AggFilter>) -> impl IntoView {
                     None => view! { <td class="ds-num">"—"</td> }.into_any(),
                 }
             }).collect_view();
-            view! { <tr><td>{m.map.clone()}</td><td class="ds-num">{m.games}</td>{cells}</tr> }
+            view! { <tr><td>{map_labels.with(|ml| ml.label(&m.map))}</td><td class="ds-num">{m.games}</td>{cells}</tr> }
         }).collect_view();
         let heads = keys
             .iter()
@@ -79,6 +80,7 @@ fn EarlyLeadsBlock(filter: RwSignal<AggFilter>) -> impl IntoView {
 
 #[component]
 pub fn Maps() -> impl IntoView {
+    let map_labels = use_maps();
     let filter = RwSignal::new(AggFilter::default());
     let data = fetch_operator_stats::<Vec<MapStat>>(move || {
         format!("/api/maps?{}", net::agg_params(&filter.get()))
@@ -118,11 +120,12 @@ pub fn Maps() -> impl IntoView {
                                 let (mine, p) = map_rate(&m);
                                 let t = if mine { tone(p) } else { "" };
                                 let art = has_map_art(&m.map);
+                                let map_label = map_labels.with(|ml| ml.label(&m.map));
                                 view! {
                                     <Link to=format!("/matches?map={}", uri_component(&m.map))
                                         class=if art { "ds-mapt" } else { "ds-mapt noart" }
                                         style=if art { map_art(&m.map) } else { String::new() }>
-                                        <strong>{m.map.clone()}</strong>
+                                        <strong>{map_label}</strong>
                                         <div class="ds-mapt-f">
                                             <span class=format!("wr {t}")>{if mine { p.to_string() } else { "—".to_string() }}{mine.then(|| view! { <i>"%"</i> })}</span>
                                             <em>{if mine { format!("you {}–{}", m.my_wins, m.my_games - m.my_wins) } else { "you haven't played it".to_string() }}</em>

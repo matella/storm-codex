@@ -9,8 +9,9 @@ use serde_json::{json, Value};
 use storm_web_core::{
     api_error::error_text,
     castctl::{
-        current_phase, load_error_line, phase_label, phases_of, seconds_left, side_id, MAPS,
+        current_phase, load_error_line, phase_label, phases_of, seconds_left, side_id, CAST_MAPS,
     },
+    i18n::dim_url,
     model::{CastSeries, DraftAction, DraftState, Side},
     net,
     scenes::side_of_step,
@@ -19,7 +20,7 @@ use storm_web_core::{
 use super::api;
 use crate::{
     layout::LiveBus,
-    ui::{fetch, use_dim, use_interval, Portrait, Tone},
+    ui::{fetch, use_dim, use_interval, use_maps, Portrait, Tone},
 };
 
 const FORMATS: [(&str, &str); 3] = [
@@ -171,6 +172,7 @@ fn TeamColumn(d: Memo<DraftState>, side: Side, locked: Memo<bool>) -> impl IntoV
             .map(|(i, _)| i)
             .collect::<Vec<_>>()
     };
+    let dim = use_dim();
     let hero_at = move |i: usize| d.with(|x| x.assignments.get(i).cloned().flatten());
     let cur = move |i: usize| d.with(|x| x.cursor == i);
     let default_name = if side == Side::Blue { "Blue" } else { "Red" };
@@ -188,7 +190,7 @@ fn TeamColumn(d: Memo<DraftState>, side: Side, locked: Memo<bool>) -> impl IntoV
                 <div class="bans">
                     {b.into_iter().map(|i| view! {
                         <span class=move || format!("bn {} {}", if hero_at(i).is_some() { "filled" } else { "" }, if cur(i) { "cur" } else { "" })
-                            title=move || hero_at(i)>
+                            title=move || hero_at(i).map(|h| dim.with(|x| x.label(&h)))>
                             {move || match hero_at(i) { Some(h) => view! { <Portrait hero=h size=36 tone=Tone::Ban /> }.into_any(), None => "ban".into_any() }}
                         </span>
                     }).collect_view()}
@@ -202,7 +204,7 @@ fn TeamColumn(d: Memo<DraftState>, side: Side, locked: Memo<bool>) -> impl IntoV
                     }}
                     <div class="info">
                         <div class=move || format!("hero {}", if hero_at(i).is_some() { "" } else { "none" })>
-                            {move || hero_at(i).unwrap_or_else(|| if cur(i) { "picking…".to_string() } else { "—".to_string() })}
+                            {move || hero_at(i).map(|h| dim.with(|x| x.label(&h))).unwrap_or_else(|| if cur(i) { "picking…".to_string() } else { "—".to_string() })}
                         </div>
                         {move || if locked.get() {
                             let n = team().players.get(k).cloned().unwrap_or_default();
@@ -251,7 +253,8 @@ fn Console(
         })
     });
     // roles in the order the server lists the heroes (the tab order of React)
-    let ordered = crate::ui::fetch_reference::<Value>(|| "/api/dim/heroes".to_string());
+    let ordered = crate::ui::fetch_reference::<Value>(|| dim_url("/api/dim/heroes"));
+    let maps = use_maps();
     let roles = Memo::new(move |_| {
         let mut all = vec![ALL.to_string()];
         let from_server: Vec<String> = match ordered.get() {
@@ -279,15 +282,22 @@ fn Console(
     };
     let filtered = Memo::new(move |_| {
         let (r, q) = (role.get(), search.get().to_lowercase());
-        let mut v: Vec<String> = heroes
-            .get()
-            .into_iter()
-            .filter(|(_, hr)| r == ALL || hr.as_deref() == Some(r.as_str()))
-            .filter(|(n, _)| n.to_lowercase().contains(&q))
-            .map(|(n, _)| n)
-            .collect();
-        v.sort_by_key(|n| n.to_lowercase());
-        v
+        let mut v: Vec<(String, String)> = dim.with(|d| {
+            heroes
+                .get()
+                .into_iter()
+                .filter(|(_, hr)| r == ALL || hr.as_deref() == Some(r.as_str()))
+                .filter_map(|(n, _)| {
+                    let lbl = d.label(&n);
+                    (q.is_empty()
+                        || n.to_lowercase().contains(&q)
+                        || lbl.to_lowercase().contains(&q))
+                    .then_some((n, lbl))
+                })
+                .collect()
+        });
+        v.sort_by_key(|(_, l)| l.to_lowercase());
+        v.into_iter().map(|(n, _)| n).collect::<Vec<String>>()
     });
     let toggle = move |name: String| {
         let on = !d.with_untracked(|x| x.manual_unavailable.contains(&name));
@@ -343,7 +353,7 @@ fn Console(
                         <span class="tb">{move || team_name(Side::Blue, "Blue")}</span>" "<i>"vs"</i>" "<span class="tr">{move || team_name(Side::Red, "Red")}</span>
                     </h1>
                     <div class="ds-subtitle" style="cursor: default">
-                        {move || d.with(|x| format!("{} · {} · Bo{} · series {}–{}", x.map, FORMATS.iter().find(|f| f.0 == x.format).map_or("", |f| f.1), x.bo, x.score.0, x.score.1))}
+                        {move || d.with(|x| format!("{} · {} · Bo{} · series {}–{}", maps.with(|ml| ml.label(&x.map)), FORMATS.iter().find(|f| f.0 == x.format).map_or("", |f| f.1), x.bo, x.score.0, x.score.1))}
                     </div>
                     <div class="ds-cover-foot">
                         <button type="button" class="olink linkbtn" on:click=move |_| on_replay.run(())>"Draft from a replay →"</button>
@@ -359,7 +369,7 @@ fn Console(
                     </Field>
                     <Field label="Map">
                         <select on:change=move |e| { let v = event_target_value(&e); config(&|c| c["map"] = json!(v)) }>
-                            {MAPS.iter().map(|m| { let m = *m; view! { <option selected=move || d.with(|x| x.map == m)>{m}</option> } }).collect_view()}
+                            {CAST_MAPS.iter().map(|m| { let m = *m; view! { <option value=m selected=move || d.with(|x| x.map == m)>{move || maps.with(|ml| ml.label(m))}</option> } }).collect_view()}
                         </select>
                     </Field>
                     <Field label="First pick">
@@ -435,7 +445,8 @@ fn Console(
                     <div class="pool">
                         {move || d.with(|x| x.manual_unavailable.is_empty()).then(|| view! { <span class="none">"none"</span> })}
                         {move || d.with(|x| x.manual_unavailable.clone()).into_iter().map(|h| {
-                            let (h2, title) = (h.clone(), format!("remove {h}"));
+                            let h_lbl = dim.with(|d| d.label(&h));
+                            let (h2, title) = (h.clone(), { let h = h_lbl; format!("remove {h}") });
                             view! { <button class="si rm" title=title on:click=move |_| post(bus, "/unavailable", Some(json!({ "hero": h2, "value": false })))><Portrait hero=h size=30 tone=Tone::Ban /></button> }
                         }).collect_view()}
                     </div>
@@ -444,7 +455,7 @@ fn Console(
                 {move || (d.with(|x| x.format == "fearless" && !x.series_bans.is_empty())).then(|| view! {
                     <div class="series">
                         <div class="lab">{move || format!("Series bans — fearless (automatic, previous games) · {}", d.with(|x| x.series_bans.len()))}</div>
-                        <div class="pool">{move || d.with(|x| x.series_bans.clone()).into_iter().map(|h| { let t = h.clone(); view! { <span class="si" title=t><Portrait hero=h size=30 tone=Tone::Ban /></span> } }).collect_view()}</div>
+                        <div class="pool">{move || d.with(|x| x.series_bans.clone()).into_iter().map(|h| { let t = dim.with(|d| d.label(&h)); view! { <span class="si" title=t><Portrait hero=h size=30 tone=Tone::Ban /></span> } }).collect_view()}</div>
                     </div>
                 })}
 
@@ -473,14 +484,15 @@ fn Console(
                                 };
                                 let is_used = { let name = name.clone(); move || used(&name) };
                                 let (c1, c2) = (is_used.clone(), is_used);
-                                let (n2, n3) = (name.clone(), name.clone());
+                                let (n2, n3, n_nm) = (name.clone(), name.clone(), name.clone());
                                 view! {
                                     <button class=move || format!("hx {} {}", if c1() { "out" } else { "" }, if pre_banned.get() { "banned" } else { "" })
-                                        disabled=move || !pre_ban.get() && c2() title=n1.clone()
+                                        disabled=move || !pre_ban.get() && c2()
+                                        title=move || dim.with(|x| x.label(&n1))
                                         on:click=move |_| on_hero(n2.clone())
                                         on:contextmenu=move |e: ev::MouseEvent| { e.prevent_default(); toggle(n3.clone()) }>
                                         {let name = name.clone(); move || view! { <Portrait hero=name.clone() size=46 tone=if pre_banned.get() { Tone::Ban } else { Tone::Plain } /> }}
-                                        <span class="nm">{name.clone()}</span>
+                                        <span class="nm">{move || dim.with(|x| x.label(&n_nm))}</span>
                                     </button>
                                 }
                             } />
@@ -527,6 +539,8 @@ fn progress(d: &DraftState) -> String {
 #[component]
 fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
     let bus = expect_context::<LiveBus>();
+    let dim = use_dim();
+    let map_labels = use_maps();
     let data = fetch::<ReplayState>(move || {
         bus.draft.get();
         "/api/draft/replay".to_string()
@@ -662,7 +676,7 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
                             view! {
                                 <div class=format!("q {}", if is_cur { "cur" } else { "" })>
                                     <button class="n" title="prepare this game" on:click=move |_| call("/select", Some(json!({ "index": i })))>{i + 1}</button>
-                                    <div class="t"><b>{if g.map.is_empty() { "—".to_string() } else { g.map.clone() }}</b><span>{format!("{}{prog}", g.source)}</span></div>
+                                    <div class="t"><b>{if g.map.is_empty() { "—".to_string() } else { map_labels.with(|ml| ml.label(&g.map)) }}</b><span>{format!("{}{prog}", g.source)}</span></div>
                                     <button class="x" disabled=i == 0 title="move up" on:click=move |_| call("/queue/move", Some(json!({ "from": i, "to": i.saturating_sub(1) })))>"↑"</button>
                                     <button class="x" disabled=i + 1 == n title="move down" on:click=move |_| call("/queue/move", Some(json!({ "from": i, "to": i + 1 })))>"↓"</button>
                                     <button class="x" title="remove" on:click=move |_| run(Box::pin(api::draft_replay_remove(i)))>"✕"</button>
@@ -696,7 +710,7 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
                                     <div class=format!("ph {} {} {}", side_id(side), if done { "done" } else { "" }, if cur_ph == Some(i) { "cur" } else { "" })>
                                         <b>{format!("{} · {}", i + 1, phase_label(p))}</b>
                                         {if done {
-                                            heroes.into_iter().map(|h| view! { <span class="hh">{h.unwrap_or_else(|| "no ban".to_string())}</span> }).collect_view().into_any()
+                                            heroes.into_iter().map(|h| view! { <span class="hh">{h.map(|k| dim.with(|x| x.label(&k))).unwrap_or_else(|| "no ban".to_string())}</span> }).collect_view().into_any()
                                         } else {
                                             view! { <span class="hh hid">"••••"</span> }.into_any()
                                         }}

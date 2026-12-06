@@ -12,7 +12,7 @@ use storm_web_core::{
     api_error::error_text,
     castctl::{
         next_hint, propose_imports, reconcile_team, replay_import_order, replay_note, resync_team,
-        setup_steps, toggle_pool, MAPS,
+        setup_steps, toggle_pool, CAST_MAPS,
     },
     logic::{series_score, startable_maps},
     model::{CastSeries, Side, Team},
@@ -375,6 +375,7 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
         })
     };
 
+    let map_labels = crate::ui::use_maps();
     let importable = move || {
         items.with(|v| {
             v.iter()
@@ -414,7 +415,7 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                         let td = sm.get("takedowns").and_then(Value::as_array);
                         let g = |i: usize| td.and_then(|a| a.get(i)).and_then(Value::as_i64).unwrap_or(0);
                         format!("{} · {} · {} won · {}–{}", when(sum_str(it, "played_at")),
-                            sum_str(it, "map").unwrap_or_else(|| "unknown map".to_string()),
+                            sum_str(it, "map").map(|m| map_labels.with(|ml| ml.label(&m))).unwrap_or_else(|| "unknown map".to_string()),
                             sm.get("winner").and_then(Value::as_str).unwrap_or(""), g(0), g(1))
                     });
                     let (n1, n2) = (name.clone(), name.clone());
@@ -428,7 +429,10 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                                     <select class="ds-input" aria-label=format!("Game for {n1}") disabled=move || busy.get()
                                         on:change=move |e| { let v = event_target_value(&e); patch(key, &|x| { x.map = if v.is_empty() { None } else { Some(v.clone()) }; reready(x); }); }>
                                         <option value="" selected=sel.is_none()>"skip"</option>
-                                        {options.iter().map(|m| view! { <option value=m.clone() selected=sel.as_deref() == Some(m.as_str())>{m.clone()}</option> }).collect_view()}
+                                        {options.iter().map(|m| {
+                                            let label = map_labels.with(|ml| ml.label(m));
+                                            view! { <option value=m.clone() selected=sel.as_deref() == Some(m.as_str())>{label}</option> }
+                                        }).collect_view()}
                                     </select>
                                 </label>
                                 <label class="cr-note" title="The series' Blue team played as the replay's second team">
@@ -547,6 +551,7 @@ pub fn SeriesRail(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
     let unsaved =
         move || blue.get() != s.with(|x| x.blue.clone()) || red.get() != s.with(|x| x.red.clone());
     let score = move || series_score(&s.get());
+    let maps = crate::ui::use_maps();
 
     view! {
         <aside class="cr-rail">
@@ -574,12 +579,12 @@ pub fn SeriesRail(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                 </label>
             </div>
             <div class="cr-poolpick" role="group" aria-label="Map pool">
-                {MAPS.iter().map(|m| {
+                {CAST_MAPS.iter().map(|m| {
                     let m = *m;
                     let on = move || pool.with(|p| p.iter().any(|n| n == m));
                     view! {
                         <label class=move || if on() { "on" } else { "" }>
-                            <input type="checkbox" prop:checked=on on:change=move |_| pool.update(|p| *p = toggle_pool(p, m)) />{m}
+                            <input type="checkbox" prop:checked=on on:change=move |_| pool.update(|p| *p = toggle_pool(p, m)) />{move || maps.with(|ml| ml.label(m))}
                         </label>
                     }
                 }).collect_view()}

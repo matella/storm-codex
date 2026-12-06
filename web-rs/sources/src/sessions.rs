@@ -3,10 +3,10 @@
 //! `storm_web_core::session` (tested natively).
 
 use crate::frame::{
-    brief_voice, operator_names, provide_dim, recent_matches, Avatar, OverlayFrame,
+    brief_voice, operator_names, provide_dim, provide_maps, recent_matches, Avatar, OverlayFrame,
 };
 use leptos::prelude::*;
-use storm_web_core::{net, route::Anchor, session::*};
+use storm_web_core::{heroes::Dim, maps::MapLabels, net, route::Anchor, session::*};
 use storm_web_sources::options::WidgetOptions;
 
 // ── /ticker ────────────────────────────────────────────────────────────────────
@@ -128,6 +128,7 @@ struct WidgetData {
 /// name, else the first player).
 fn standalone_widget() -> impl IntoView {
     provide_dim();
+    provide_maps();
     let names = operator_names().read_only();
     let matches = recent_matches(1).read_only();
     let options = WidgetOptions::from_search(&net::search());
@@ -191,6 +192,8 @@ pub fn widget_content(
 }
 
 fn widget_card(w: WidgetData) -> impl IntoView {
+    let dim = expect_context::<RwSignal<Dim>>();
+    let map_labels = expect_context::<RwSignal<MapLabels>>();
     let tone = if w.won { "var(--win)" } else { "var(--loss)" };
     let bg = match &w.map_bg {
         // map art under a heavy veil so the text stays readable
@@ -200,14 +203,15 @@ fn widget_card(w: WidgetData) -> impl IntoView {
         _ => String::new(),
     };
     let (k, a, d) = w.kad;
-    let hero_name = w.hero.clone().unwrap_or_else(|| "?".into());
+    let hero_key = w.hero.clone();
+    let map_key = w.map;
     view! {
         <div style=format!("max-width:360px;background-color:rgba(14,16,22,.92);{bg}background-size:cover;background-position:center 30%;border:1px solid {tone};border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:12px;box-shadow:0 8px 30px rgba(0,0,0,.5)")>
-            <Avatar hero=w.hero.clone() size=44.0 />
+            <Avatar hero=w.hero size=44.0 />
             <div style="flex:1">
                 <div style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px">
                     <span style=format!("color:{tone}")>{if w.won { "VICTORY" } else { "DEFEAT" }}</span>
-                    <span style="color:var(--text-2);font-weight:400">{format!("· {hero_name} · {}", w.map)}</span>
+                    <span style="color:var(--text-2);font-weight:400">{move || format!("· {} · {}", hero_key.as_deref().map_or_else(|| "?".into(), |h| dim.with(|x| x.label(h))), map_labels.with(|ml| ml.label(&map_key)))}</span>
                     {w.award.map(|aw| view! {
                         <span style=format!("margin-left:auto;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;color:{};background:{};box-shadow:{};white-space:nowrap",
                             if aw.mvp { "#1a1500" } else { "var(--text)" },
@@ -271,6 +275,7 @@ struct QueueData {
 /// slots for the camera and the game capture. English UI, transparent background.
 fn standalone_queue() -> impl IntoView {
     provide_dim();
+    provide_maps();
     let names = operator_names().read_only();
     let voice = brief_voice().read_only();
     let matches = recent_matches(200).read_only();
@@ -406,25 +411,30 @@ fn queue_panel(q: QueueData) -> impl IntoView {
             })
             .collect_view()
     });
+    let dim = expect_context::<RwSignal<Dim>>();
+    let map_labels = expect_context::<RwSignal<MapLabels>>();
     let last_idx = q.chrono.len().saturating_sub(1);
     let dots = q.chrono.iter().enumerate().map(|(i, (_, won, map))| {
         let last = i == last_idx;
+        let won = *won;
+        let map_key = map.clone();
         view! {
-            <span title=format!("{} · {map}", if *won { "W" } else { "L" })
+            <span title=move || format!("{} · {}", if won { "W" } else { "L" }, map_labels.with(|ml| ml.label(&map_key)))
                 style=format!("width:17px;height:17px;border-radius:5px;background:{};opacity:{};box-shadow:{}",
-                    if *won { "var(--win)" } else { "var(--loss)" },
+                    if won { "var(--win)" } else { "var(--loss)" },
                     if last { "1" } else { "0.82" },
                     if last { "0 0 0 2px rgba(255,255,255,.35)" } else { "none" })></span>
         }
     }).collect_view();
     let rows = q.rows.iter().map(|r| {
         let (k, a, d) = r.kad;
+        let map_key = r.map.clone();
         view! {
             <div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--hairline);font-size:15px">
                 <span class=format!("bdg {}", r.mode.1)>{r.mode.0}</span>
                 <Avatar hero=r.hero.clone() size=28.0 />
                 <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-                    {r.map.clone()}
+                    {move || map_labels.with(|ml| ml.label(&map_key))}
                     {r.account.clone().map(|a| view! { <span class="muted" style="font-size:11px;margin-left:8px">{format!("· {a}")}</span> })}
                 </span>
                 {r.award.clone().map(|aw| if aw.mvp {
@@ -438,10 +448,11 @@ fn queue_panel(q: QueueData) -> impl IntoView {
         }
     }).collect_view();
     let heroes = q.heroes.iter().map(|(h, w, l)| {
+        let hero_key = h.clone();
         view! {
             <div style="display:flex;align-items:center;gap:9px;margin-bottom:6px;font-size:14px">
                 <Avatar hero=Some(h.clone()) size=24.0 />
-                <span style="flex:1">{h.clone()}</span>
+                <span style="flex:1">{move || dim.with(|x| x.label(&hero_key))}</span>
                 <span class="mono" style="color:#cfd3e0">
                     <span style="color:var(--win)">{*w}</span>"-"<span style="color:var(--loss)">{*l}</span>
                 </span>

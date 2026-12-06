@@ -195,18 +195,30 @@ def _suppresses(toks, idx: int, test_block_pending: bool) -> bool:
 
 # `t`/`t_args` look a key up at once. `t_key` is the identity marker for a key held in a const table
 # (`("/live", t_key("nav.live"))`): the render site calls `t(key)`, but the lint still sees the literal,
-# so it is neither reported as prose nor exempt from the en.json key check.
+# so it is neither reported as prose nor exempt from the en.json key check. `t_plural` takes a plural
+# base (`t_plural("matches", n, &[])`), requiring `<base>.one` and `<base>.other` in en.json.
 LOOKUP_FNS = ("t", "t_args", "t_key")
+PLURAL_LOOKUP_FNS = ("t_plural",)
 
 
-def _is_key(toks, idx: int) -> bool:
-    """True when toks[idx] is the literal first argument of a `t(..)` / `t_args(..)` / `t_key(..)` call.
+def _is_lookup(toks, idx: int, fns) -> bool:
+    """True when toks[idx] is the literal first argument of a call to one of `fns`.
 
     A method call (`row.t(..)`) and a definition (`fn t(..)`) are not lookups.
     """
-    if idx < 2 or toks[idx - 1][1] != "(" or toks[idx - 2][0] != "ident" or toks[idx - 2][1] not in LOOKUP_FNS:
+    if idx < 2 or toks[idx - 1][1] != "(" or toks[idx - 2][0] != "ident" or toks[idx - 2][1] not in fns:
         return False
     return (toks[idx - 3][1] if idx >= 3 else None) not in (".", "fn")
+
+
+def _is_key(toks, idx: int) -> bool:
+    """True when toks[idx] is the literal first argument of a `t(..)` / `t_args(..)` / `t_key(..)` call."""
+    return _is_lookup(toks, idx, LOOKUP_FNS)
+
+
+def _is_plural_key(toks, idx: int) -> bool:
+    """True when toks[idx] is the literal base argument of a `t_plural(..)` call."""
+    return _is_lookup(toks, idx, PLURAL_LOOKUP_FNS)
 
 
 def _walk(toks):
@@ -253,7 +265,14 @@ def literals(path) -> list[str]:
     toks = list(_tokenize(Path(path).read_text(encoding="utf-8")))
     found: list[str] = []
     for idx, kind, text, suppressed, _in_test in _walk(toks):
-        if kind == "str" and not suppressed and not _in_attribute_position(toks, idx) and not _is_key(toks, idx) and _is_prose(text):
+        if (
+            kind == "str"
+            and not suppressed
+            and not _in_attribute_position(toks, idx)
+            and not _is_key(toks, idx)
+            and not _is_plural_key(toks, idx)
+            and _is_prose(text)
+        ):
             found.append(text)
     return found
 
@@ -270,6 +289,16 @@ def catalog_keys(path) -> list[str]:
         if kind == "str" and not in_test and _is_key(toks, idx):
             keys.append(text)
     return keys
+
+
+def plural_bases(path) -> list[str]:
+    """Literal bases of `t_plural("..", ..)` calls in one Rust file, outside test blocks."""
+    toks = list(_tokenize(Path(path).read_text(encoding="utf-8")))
+    bases: list[str] = []
+    for idx, kind, text, _suppressed, in_test in _walk(toks):
+        if kind == "str" and not in_test and _is_plural_key(toks, idx):
+            bases.append(text)
+    return bases
 
 
 def _in_attribute_position(toks, idx: int) -> bool:
@@ -485,6 +514,12 @@ def lint(dirs, manifest, allowlist) -> tuple[int, list[str]]:
             for key in dict.fromkeys(catalog_keys(path)):
                 if key not in en:
                     messages.append(f"{name}: key {key!r} is used but missing from {en_path}")
+            for base in dict.fromkeys(plural_bases(path)):
+                for cat in ("one", "other"):
+                    if f"{base}.{cat}" not in en:
+                        messages.append(
+                            f"{name}: plural key '{base}.{cat}' (from t_plural({base!r})) is missing from {en_path}"
+                        )
     if en is not None:
         for key in en:  # the English one/other sibling rule
             partner = _plural_partner(key)

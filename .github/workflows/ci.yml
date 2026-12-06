@@ -77,7 +77,7 @@ jobs:
           base="$(sed -n 's/^url=\(.*\/\)dataset\.tar\.gz$/\1/p' desktop/referential-pin.txt)"
           test -n "$base"
           mkdir -p "$RUNNER_TEMP/dataset"
-          for f in manifest.json game.json enus.json patches.json assets.json; do
+          for f in manifest.json game.json enus.json frfr.json patches.json assets.json; do
             curl -fsSL --retry 3 -o "$RUNNER_TEMP/dataset/$f" "$base$f"
           done
           echo "REFDATA_DATASET_DIR=$RUNNER_TEMP/dataset" >> "$GITHUB_ENV"

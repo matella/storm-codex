@@ -10,7 +10,7 @@ use storm_web_core::{
 
 use crate::{
     safehtml::SafeHtml,
-    ui::{Link, Portrait},
+    ui::{use_dim, Link, Portrait},
 };
 
 /// A section of a patch about a hero: date, classification, patch and summary; content unfolds, a link opens the
@@ -20,6 +20,7 @@ pub fn PatchEntry(
     p: HeroPatchSection,
     #[prop(optional, into)] hero: Option<String>,
 ) -> impl IntoView {
+    let dim = use_dim();
     let class = p.classification.clone().unwrap_or_default().to_uppercase();
     let date = match p.live_date.as_deref().filter(|d| !d.is_empty()) {
         Some(d) => format!(
@@ -55,8 +56,11 @@ pub fn PatchEntry(
         <details class="ds-patch">
             <summary style=summary_style>
                 {hero.clone().map(|h| view! { <Portrait hero=h size=30 /> })}
-                {hero.clone().map(|h| view! {
-                    <Link to=format!("/hero/{}", uri_component(&h)) style="font: 800 17px var(--display); text-transform: uppercase; text-decoration: none; color: var(--text)">{h}</Link>
+                {hero.clone().map(|h| {
+                    let to = format!("/hero/{}", uri_component(&h));
+                    view! {
+                        <Link to=to style="font: 800 17px var(--display); text-transform: uppercase; text-decoration: none; color: var(--text)">{move || dim.with(|d| d.label(&h))}</Link>
+                    }
                 })}
                 <span class="pdate">{date}</span>
                 <span class=format!("ds-ptag {}", ptag_class(Some(&class)))>{label}</span>

@@ -8,7 +8,9 @@ use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys};
 use storm_web_core::{
     aggregates::{form_encode, PatchList},
     net,
-    patchnotes::{filter_heroes, ptag_class, HeroChangeSummary, HeroPatchSection, CLASSES, PAGE},
+    patchnotes::{
+        filter_heroes_labeled, ptag_class, HeroChangeSummary, HeroPatchSection, CLASSES, PAGE,
+    },
     route::uri_component,
 };
 
@@ -64,7 +66,20 @@ pub fn HeroChanges() -> impl IntoView {
     let limit = RwSignal::new(PAGE);
     let opened = RwSignal::new(HashSet::<String>::new());
     let patches = fetch_reference::<PatchList>(|| "/api/patches".to_string());
-    let hero_options = Signal::derive(move || dim.with(|d| d.names()));
+    let hero_options = Signal::derive(move || {
+        dim.with(|d| {
+            let mut v: Vec<(String, String)> = d
+                .names()
+                .into_iter()
+                .map(|k| {
+                    let l = d.label(&k);
+                    (k, l)
+                })
+                .collect();
+            v.sort_by_key(|(_, l)| l.to_lowercase());
+            v
+        })
+    });
 
     let refresh = crate::reference::use_reference().refresh;
     // one request per view: the other one waits until it is shown
@@ -148,7 +163,17 @@ pub fn HeroChanges() -> impl IntoView {
             <section class="ds-sec" style="margin-top: 26px">
                 {move || if !timeline.get() {
                     let rows = heroes.get().flatten();
-                    let shown: Vec<HeroChangeSummary> = rows.as_deref().map(|r| filter_heroes(r, &hero.get()).into_iter().cloned().collect()).unwrap_or_default();
+                    let shown: Vec<HeroChangeSummary> = rows
+                        .as_deref()
+                        .map(|r| {
+                            dim.with(|d| {
+                                filter_heroes_labeled(r, &hero.get(), |k| d.label(k))
+                                    .into_iter()
+                                    .cloned()
+                                    .collect()
+                            })
+                        })
+                        .unwrap_or_default();
                     view! {
                         {rows.is_none().then(|| view! { <LoadingBlock label=storm_web_core::i18n::t("loading.patches") shape=Shape::List /> })}
                         {(rows.is_some() && shown.is_empty()).then(|| view! { <div class="ds-empty">"No hero for this filter."</div> })}
@@ -171,11 +196,15 @@ pub fn HeroChanges() -> impl IntoView {
                                     move || opened.with(|s| s.contains(&name)).then(|| view! { <HeroHistory hero=name.clone() /> })
                                 };
                                 let latest = h.latest_class.clone().filter(|c| !c.is_empty());
+                                let label = {
+                                    let name = name.clone();
+                                    move || dim.with(|d| d.label(&name))
+                                };
                                 view! {
                                     <details class="ds-hc" on:toggle=on_toggle>
                                         <summary>
                                             <Portrait hero=name.clone() size=34 />
-                                            <strong>{name.clone()}</strong>
+                                            <strong>{label}</strong>
                                             <span class="ds-tag award">{format!("{} change{}", h.count, if h.count > 1 { "s" } else { "" })}</span>
                                             {latest.map(|c| view! { <span class=format!("ds-ptag {}", ptag_class(Some(&c))) style="padding: 3px 8px">{c.to_uppercase()}</span> })}
                                             <Link to=format!("/hero/{}", uri_component(&name)) class="ds-pill" style="padding: 3px 10px">"hero page ›"</Link>

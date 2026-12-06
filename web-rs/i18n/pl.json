@@ -343,6 +343,7 @@
   "error.unauthorized": "Brak tokenu przesyłania lub jest on nieprawidłowy.",
   "error.unknown_build": "Nieznana kompilacja.",
   "error.unknown_game": "Brak gry o tym numerze.",
+  "error.unknown_locale": "Ten język nie jest obsługiwany.",
   "error.unknown_map": "Nieznana mapa.",
   "error.unknown_match": "Nieznany mecz.",
   "error.unknown_player": "Nieznany gracz.",
@@ -352,5 +353,8 @@
   "error.unsupported_mime": "Użyj obrazu PNG, JPEG lub WebP.",
   "error.winner_already_set": "Ta gra ma już zwycięzcę.",
   "error.worker_stopped": "Import się zatrzymał. Uruchom ponownie aplikację.",
-  "error.xlsx": "Eksport arkusza kalkulacyjnego nie powiódł się."
+  "error.xlsx": "Eksport arkusza kalkulacyjnego nie powiódł się.",
+  "reference.missing_translations.one": "{count} brakujące tłumaczenie",
+  "reference.missing_translations.few": "{count} brakujące tłumaczenia",
+  "reference.missing_translations.many": "{count} brakujących tłumaczeń"
 }

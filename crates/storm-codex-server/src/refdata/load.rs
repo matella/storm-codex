@@ -1,14 +1,17 @@
 //! Shared dataset loading and writing, plus the box refresh and legacy bundle tooling.
 //!
 //! - **Box** ([`refresh`]): reads `manifest.json` from `REFDATA_URL` (a release download base), refuses a
-//!   schema other than v1, skips the round when `datasetVersion` is the one last ingested, else downloads
-//!   the data files, checks each against the manifest SHA-256 and writes them in one transaction. Images
-//!   missing from `images_dir` come from `dataset.tar.gz` (checked against `dataset.tar.gz.sha256`).
+//!   schema other than v1, skips the round when `datasetVersion` is the one last ingested **and** the
+//!   locales last ingested are the ones this round would ingest ([`unchanged`]), else downloads the data
+//!   files and every UI locale the release lists ([`box_wanted`]), checks each against the manifest
+//!   SHA-256 and writes them in one transaction. Images missing from `images_dir` come from
+//!   `dataset.tar.gz` (checked against `dataset.tar.gz.sha256`).
 //! - **Standalone** stages the feed or a legacy trimmed bundle ([`trim`]) via `standalone`.
 //!
 //! Any refusal (schema, hash, shape, resource budget) happens before the transaction: the previous
 //! data is kept. Archive downloads and decompression are bounded by [`Limits`].
 
+use super::locale::{locale_asset, ENUS, LOCALES};
 use super::{
     build, parse_manifest, sha256_hex, Dataset, ImageCopy, Manifest, RefdataError, Rows, DATA_FILES,
 };
@@ -22,6 +25,13 @@ use std::sync::Arc;
 
 /// `app_settings` key holding the `datasetVersion` last ingested.
 pub const VERSION_KEY: &str = "refdata_dataset_version";
+
+/// `app_settings` key holding the dataset locales last ingested (JSON array, [`Rows::locales`]).
+pub const LOCALES_KEY: &str = "refdata_locales";
+
+/// `app_settings` key holding the untranslated string count per ingested locale (JSON object,
+/// [`Rows::missing`]).
+pub const MISSING_KEY: &str = "refdata_missing";
 
 /// Default `REFDATA_URL`: the producer's latest validated release.
 pub const DEFAULT_URL: &str =
@@ -142,26 +152,58 @@ pub(super) fn io_err(path: &Path, e: impl std::fmt::Display) -> RefdataError {
     RefdataError::Io(format!("{}: {e}", path.display()))
 }
 
-/// Release asset name of a dataset path (`locales/enus.json` is published as `enus.json`).
+/// Release asset name of a dataset path: every locale file is published flat
+/// (`locales/enus.json` → `enus.json`, `locales/frfr.json` → `frfr.json`).
 pub(super) fn asset_name(path: &str) -> &str {
     DATA_FILES
         .iter()
         .find(|(p, _)| *p == path)
-        .map_or(path, |(_, a)| a)
+        .map(|(_, a)| *a)
+        .or_else(|| locale_asset(path))
+        .unwrap_or(path)
 }
 
-/// First step of a box round (blocking): the manifest, then — unless `datasetVersion` equals `last` —
-/// the data files, each checked against the manifest. `Ok(None)` = unchanged, nothing else downloaded.
-pub fn prepare(src: &dyn Source, last: Option<&str>) -> Result<Option<Dataset>, RefdataError> {
+/// The dataset locales the box asks for: every UI locale ([`LOCALES`], `enus` included).
+pub fn box_wanted() -> Vec<&'static str> {
+    LOCALES.iter().map(|(_, code)| *code).collect()
+}
+
+/// Box skip rule: the release is the one last ingested (`last`) **and** the locales last ingested
+/// (`stored`, [`LOCALES_KEY`]) are the ones a round asking for `wanted` would ingest (`enus` plus the
+/// wanted locales the release lists). An install upgraded at an unchanged `datasetVersion` has no
+/// stored list yet, so it ingests again and picks up the new locales without waiting for a release.
+pub fn unchanged(
+    manifest: &Manifest,
+    last: Option<&str>,
+    stored: &[String],
+    wanted: &[&str],
+) -> bool {
+    if last != Some(manifest.dataset_version.as_str()) {
+        return false;
+    }
+    let mut stored = stored.to_vec();
+    stored.sort();
+    stored.dedup();
+    stored == manifest.round_locales(wanted)
+}
+
+/// First step of a box round (blocking): the manifest, then — unless the round is [`unchanged`] —
+/// the data files and the `wanted` dataset locales the release lists, each checked against the
+/// manifest. `Ok(None)` = unchanged, nothing else downloaded.
+pub fn prepare(
+    src: &dyn Source,
+    last: Option<&str>,
+    stored: &[String],
+    wanted: &[&str],
+) -> Result<Option<Dataset>, RefdataError> {
     let manifest = parse_manifest(&src.get("manifest.json")?)?;
-    if last == Some(manifest.dataset_version.as_str()) {
+    if unchanged(&manifest, last, stored, wanted) {
         return Ok(None);
     }
-    Dataset::from_files(manifest, |path| src.get(asset_name(path))).map(Some)
+    Dataset::from_files(manifest, wanted, |path| src.get(asset_name(path))).map(Some)
 }
 
-/// One box round: returns the patches that are new since the previous ingest (for `patch.new`), empty on
-/// the first seed, when nothing changed, or on any failure (logged; the previous data stays).
+/// One box round over every UI locale ([`box_wanted`]): see [`refresh_with`].
 pub async fn refresh(
     db: &PgPool,
     images_dir: &Path,
@@ -169,11 +211,36 @@ pub async fn refresh(
     patch_image_max_file_bytes: u64,
     patch_image_cache_max_bytes: u64,
 ) -> Vec<(String, String)> {
+    refresh_with(
+        db,
+        images_dir,
+        src,
+        &box_wanted(),
+        patch_image_max_file_bytes,
+        patch_image_cache_max_bytes,
+    )
+    .await
+}
+
+/// One box round asking for the `wanted` dataset locales: returns the patches that are new since the
+/// previous ingest (for `patch.new`), empty on the first seed, when nothing changed, or on any failure
+/// (logged; the previous data stays).
+pub(super) async fn refresh_with(
+    db: &PgPool,
+    images_dir: &Path,
+    src: Arc<dyn Source>,
+    wanted: &[&str],
+    patch_image_max_file_bytes: u64,
+    patch_image_cache_max_bytes: u64,
+) -> Vec<(String, String)> {
     let last = last_version(db).await;
+    let stored = stored_locales(db).await;
+    let wanted: Vec<String> = wanted.iter().map(|c| c.to_string()).collect();
     let prepared = tokio::task::spawn_blocking({
         let src = src.clone();
         move || -> Result<Option<Rows>, RefdataError> {
-            match prepare(src.as_ref(), last.as_deref())? {
+            let wanted: Vec<&str> = wanted.iter().map(String::as_str).collect();
+            match prepare(src.as_ref(), last.as_deref(), &stored, &wanted)? {
                 Some(ds) => build(&ds).map(Some),
                 None => Ok(None),
             }
@@ -499,8 +566,23 @@ pub async fn last_version(db: &PgPool) -> Option<String> {
     .flatten()
 }
 
+/// Dataset locales last ingested ([`LOCALES_KEY`]); empty before the first ingest that recorded them
+/// (or if the value is unreadable), which makes the next round ingest again.
+pub async fn stored_locales(db: &PgPool) -> Vec<String> {
+    sqlx::query_scalar::<_, sqlx::types::Json<Vec<String>>>(
+        "SELECT value FROM app_settings WHERE key = $1",
+    )
+    .bind(LOCALES_KEY)
+    .fetch_optional(db)
+    .await
+    .ok()
+    .flatten()
+    .map(|sqlx::types::Json(v)| v)
+    .unwrap_or_default()
+}
+
 /// Writes `rows` in one transaction (full refresh: rows the dataset no longer has are removed) and
-/// records the dataset version. Returns the new patches, none on the first seed (empty `dim_patches`).
+/// records the dataset version and its locales. Returns the new patches, none on the first seed (empty `dim_patches`).
 pub async fn store(db: &PgPool, rows: &Rows) -> Result<Vec<(String, String)>, sqlx::Error> {
     let mut tx = db.begin().await?;
     let new = write_rows(&mut tx, rows).await?;
@@ -526,16 +608,28 @@ pub(super) async fn write_rows(
             rows.heroes.iter().map(|h| h.universe.as_deref()).collect();
         let h_data: Vec<&serde_json::Value> = rows.heroes.iter().map(|h| &h.data).collect();
         sqlx::query(
-            "INSERT INTO dim_heroes (id, name, role, universe, data)
-             SELECT id, id, role, universe, data
-             FROM UNNEST($1::text[], $2::text[], $3::text[], $4::jsonb[]) AS t(id, role, universe, data)
-             ON CONFLICT (id) DO UPDATE SET role=EXCLUDED.role, universe=EXCLUDED.universe,
-                data=EXCLUDED.data",
+            "INSERT INTO dim_heroes (id, locale, name, role, universe, data)
+             SELECT id, $1, id, role, universe, data
+             FROM UNNEST($2::text[], $3::text[], $4::text[], $5::jsonb[]) AS t(id, role, universe, data)
+             ON CONFLICT (id, locale) DO UPDATE SET name=EXCLUDED.name, role=EXCLUDED.role,
+                universe=EXCLUDED.universe, data=EXCLUDED.data",
         )
+        .bind(ENUS)
         .bind(&h_ids)
         .bind(&h_roles)
         .bind(&h_univs)
         .bind(&h_data)
+        .execute(&mut **tx)
+        .await?;
+    }
+    for l in &rows.hero_labels {
+        sqlx::query(
+            "INSERT INTO dim_heroes (id, locale, name, role, universe, data) VALUES ($1,$2,$3,NULL,NULL,'{}'::jsonb)
+             ON CONFLICT (id, locale) DO UPDATE SET name=EXCLUDED.name",
+        )
+        .bind(&l.id)
+        .bind(&l.locale)
+        .bind(&l.name)
         .execute(&mut **tx)
         .await?;
     }
@@ -550,17 +644,58 @@ pub(super) async fn write_rows(
         let t_tree: Vec<&str> = rows.talents.iter().map(|t| t.tree_id.as_str()).collect();
         let t_data: Vec<&serde_json::Value> = rows.talents.iter().map(|t| &t.data).collect();
         sqlx::query(
-            "INSERT INTO dim_talents (hero_id, tier, name, tree_id, data)
-             SELECT hero_id, tier, name, tree_id, data
-             FROM UNNEST($1::text[], $2::int4[], $3::text[], $4::text[], $5::jsonb[])
+            "INSERT INTO dim_talents (locale, hero_id, tier, name, tree_id, data)
+             SELECT $1, hero_id, tier, name, tree_id, data
+             FROM UNNEST($2::text[], $3::int4[], $4::text[], $5::text[], $6::jsonb[])
                AS t(hero_id, tier, name, tree_id, data)
-             ON CONFLICT (hero_id, tier, name) DO NOTHING",
+             ON CONFLICT (locale, hero_id, tier, name) DO NOTHING",
         )
+        .bind(ENUS)
         .bind(&t_hero)
         .bind(&t_tier)
         .bind(&t_name)
         .bind(&t_tree)
         .bind(&t_data)
+        .execute(&mut **tx)
+        .await?;
+    }
+    for l in &rows.talent_labels {
+        sqlx::query(
+            "INSERT INTO dim_talents (locale, hero_id, tier, name, tree_id, data) VALUES ($1,$2,$3,$4,$5,'{}'::jsonb)
+             ON CONFLICT (locale, hero_id, tier, name) DO NOTHING",
+        )
+        .bind(&l.locale)
+        .bind(&l.hero_id)
+        .bind(l.tier)
+        .bind(&l.name)
+        .bind(&l.tree_id)
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    sqlx::query("DELETE FROM dim_maps")
+        .execute(&mut **tx)
+        .await?;
+    for m in &rows.maps {
+        sqlx::query(
+            "INSERT INTO dim_maps (id, locale, name, slug, data) VALUES ($1,$2,$1,$3,$4)
+             ON CONFLICT (id, locale) DO NOTHING",
+        )
+        .bind(&m.id)
+        .bind(ENUS)
+        .bind(&m.slug)
+        .bind(&m.data)
+        .execute(&mut **tx)
+        .await?;
+    }
+    for l in &rows.map_labels {
+        sqlx::query(
+            "INSERT INTO dim_maps (id, locale, name, slug, data) VALUES ($1,$2,$3,NULL,'{}'::jsonb)
+             ON CONFLICT (id, locale) DO NOTHING",
+        )
+        .bind(&l.id)
+        .bind(&l.locale)
+        .bind(&l.name)
         .execute(&mut **tx)
         .await?;
     }
@@ -679,11 +814,29 @@ pub(super) async fn write_rows(
     .bind(&rows.dataset_version)
     .execute(&mut **tx)
     .await?;
+    sqlx::query(
+        "INSERT INTO app_settings (key, value) VALUES ($1, $2)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .bind(LOCALES_KEY)
+    .bind(sqlx::types::Json(&rows.locales))
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO app_settings (key, value) VALUES ($1, $2)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .bind(MISSING_KEY)
+    .bind(sqlx::types::Json(&rows.missing))
+    .execute(&mut **tx)
+    .await?;
     tracing::info!(
-        "reference data: dataset {} ingested — {} heroes, {} talents, {} patches ({} new), {} hero sections",
+        "reference data: dataset {} ingested — {} heroes, {} talents, {} maps, {} locales, {} patches ({} new), {} hero sections",
         rows.dataset_version,
         rows.heroes.len(),
         rows.talents.len(),
+        rows.maps.len(),
+        rows.locales.len(),
         rows.patches.len(),
         new.len(),
         rows.sections.len()
@@ -722,18 +875,25 @@ fn read_tar(
     Ok(out)
 }
 
-fn is_data_file(path: &str) -> bool {
+/// The manifest and the [`DATA_FILES`]: what a legacy bundle needs, and all [`trim`] keeps.
+fn is_base_file(path: &str) -> bool {
     path == "manifest.json" || DATA_FILES.iter().any(|(p, _)| *p == path)
 }
 
+/// A base file or any locale file (`locales/<code>.json`): data, held to the data-file cap.
+fn is_data_file(path: &str) -> bool {
+    is_base_file(path) || locale_asset(path).is_some()
+}
+
 /// Parses the dataset held in `files` (`path → bytes`, as in the tarball), checked against its manifest.
+/// Legacy bundles stay `enus`-only: no other locale is read.
 fn dataset_from(files: &HashMap<String, Vec<u8>>) -> Result<Dataset, RefdataError> {
     let manifest = parse_manifest(
         files
             .get("manifest.json")
             .ok_or_else(|| RefdataError::Manifest("manifest.json missing".into()))?,
     )?;
-    Dataset::from_files(manifest, |path| {
+    Dataset::from_files(manifest, &[], |path| {
         files
             .get(path)
             .cloned()
@@ -773,7 +933,7 @@ pub fn trim(from: &Path, out: &Path) -> Result<Trimmed, RefdataError> {
     check_file_hash(from, &expected)?;
 
     let open = || std::fs::File::open(from).map_err(|e| io_err(from, e));
-    let data = read_tar(open()?, is_data_file, &Limits::DEFAULT)?;
+    let data = read_tar(open()?, is_base_file, &Limits::DEFAULT)?;
     let ds = dataset_from(&data)?;
     let rows = build(&ds)?;
     let images: BTreeSet<&str> = rows.images.iter().map(|i| i.source.as_str()).collect();

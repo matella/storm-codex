@@ -342,6 +342,7 @@
   "error.unauthorized": "Il token di caricamento manca o non è valido.",
   "error.unknown_build": "Build sconosciuta.",
   "error.unknown_game": "Nessuna partita con questo numero.",
+  "error.unknown_locale": "Questa lingua non è supportata.",
   "error.unknown_map": "Mappa sconosciuta.",
   "error.unknown_match": "Partita sconosciuta.",
   "error.unknown_player": "Giocatore sconosciuto.",
@@ -351,5 +352,7 @@
   "error.unsupported_mime": "Usa un'immagine PNG, JPEG o WebP.",
   "error.winner_already_set": "Questa partita ha già un vincitore.",
   "error.worker_stopped": "L'importazione si è interrotta. Riavvia l'app.",
-  "error.xlsx": "Esportazione del foglio di calcolo non riuscita."
+  "error.xlsx": "Esportazione del foglio di calcolo non riuscita.",
+  "reference.missing_translations.one": "{count} traduzione mancante",
+  "reference.missing_translations.other": "{count} traduzioni mancanti"
 }

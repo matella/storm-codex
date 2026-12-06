@@ -82,10 +82,11 @@ pub fn Heroes() -> impl IntoView {
                                     let q = agg_to_search(&filter.get());
                                     let q = if q.is_empty() { String::new() } else { format!("?{q}") };
                                     let href = format!("/hero/{}{q}", uri_component(&name));
+                                    let label = dim.with(|dm| dm.label(&name));
                                     view! {
                                         <Link to=href class="ds-htile">
                                             <Portrait hero=h.hero.clone() size=64 eager=i < 8 captioned=true />
-                                            <strong>{h.hero.clone()}</strong>
+                                            <strong>{label}</strong>
                                             <span class=format!("wr {cls}")>{p}<i>"%"</i></span>
                                             <i class=bar_class(cls)><b style=format!("width: {p}%")></b></i>
                                             <em>{format!("{}/{} games", h.wins, h.games)}</em>

@@ -341,6 +341,7 @@
   "error.unauthorized": "上传令牌缺失或无效。",
   "error.unknown_build": "未知版本号。",
   "error.unknown_game": "没有此编号的对局。",
+  "error.unknown_locale": "不支持此语言。",
   "error.unknown_map": "未知地图。",
   "error.unknown_match": "未知比赛。",
   "error.unknown_player": "未知玩家。",
@@ -350,5 +351,6 @@
   "error.unsupported_mime": "请使用 PNG、JPEG 或 WebP 图片。",
   "error.winner_already_set": "这一局已有胜方。",
   "error.worker_stopped": "导入已停止。请重启应用。",
-  "error.xlsx": "电子表格导出失败。"
+  "error.xlsx": "电子表格导出失败。",
+  "reference.missing_translations.other": "缺少 {count} 条翻译"
 }

@@ -1,0 +1,3367 @@
+{
+ "battlegrounds": {
+  "alterac_pass": {
+   "name": {
+    "html": "La passe d’Alterac",
+    "text": "La passe d’Alterac"
+   }
+  },
+  "garden_of_terror": {
+   "name": {
+    "html": "Les jardins de terreur",
+    "text": "Les jardins de terreur"
+   }
+  },
+  "silver_city": {
+   "name": {
+    "html": "La cité d’argent",
+    "text": "La cité d’argent"
+   }
+  }
+ },
+ "heroes": {
+  "Abathur": {
+   "description": {
+    "html": "Un héros unique capable d’influer sur le cours du combat depuis n’importe quel endroit de la carte.",
+    "text": "Un héros unique capable d’influer sur le cours du combat depuis n’importe quel endroit de la carte."
+   },
+   "difficulty": {
+    "html": "très élevée",
+    "text": "très élevée"
+   },
+   "expandedRole": {
+    "html": "Soutien",
+    "text": "Soutien"
+   },
+   "infoText": {
+    "html": "Abathur, le maître des évolutions de l’Essaim de Kerrigan, travaille sans relâche pour améliorer les Zergs à partir de leur matériel génétique. Il abomine le chaos et l’imperfection presque autant que les formes verbales.",
+    "text": "Abathur, le maître des évolutions de l’Essaim de Kerrigan, travaille sans relâche pour améliorer les Zergs à partir de leur matériel génétique. Il abomine le chaos et l’imperfection presque autant que les formes verbales."
+   },
+   "lifeType": {
+    "html": "Vie",
+    "text": "Vie"
+   },
+   "name": {
+    "html": "Abathur",
+    "text": "Abathur"
+   },
+   "roles": [
+    {
+     "html": "Spécialiste",
+     "text": "Spécialiste"
+    }
+   ],
+   "searchText": {
+    "html": "Abathur Zerg Swarm Essaim HotS Heart of the Swarm StarCraft II 2 SC2 Star2 Starcraft2 SC Slug Limace Double Soak Expérience sur deux lignes",
+    "text": "Abathur Zerg Swarm Essaim HotS Heart of the Swarm StarCraft II 2 SC2 Star2 Starcraft2 SC Slug Limace Double Soak Expérience sur deux lignes"
+   },
+   "title": {
+    "html": "Maître des évolutions",
+    "text": "Maître des évolutions"
+   }
+  },
+  "Amazon": {
+   "description": {
+    "html": "Un assassin redoutable contre les héros adeptes des dégâts physiques.",
+    "text": "Un assassin redoutable contre les héros adeptes des dégâts physiques."
+   },
+   "difficulty": {
+    "html": "moyenne",
+    "text": "moyenne"
+   },
+   "energyType": {
+    "html": "Mana",
+    "text": "Mana"
+   },
+   "expandedRole": {
+    "html": "Assassin à distance",
+    "text": "Assassin à distance"
+   },
+   "infoText": {
+    "html": "Briser la Pierre-Monde changea profondément la jeune Cassia. L’Amazone avait regardé en face la haine, la terreur et la destruction. Si les Askari espéraient survivre aux ténèbres imminentes, elles allaient avoir besoin d’une armée. Cassia commença l’entraînement des recrues immédiatement.",
+    "text": "Briser la Pierre-Monde changea profondément la jeune Cassia. L’Amazone avait regardé en face la haine, la terreur et la destruction. Si les Askari espéraient survivre aux ténèbres imminentes, elles allaient avoir besoin d’une armée. Cassia commença l’entraînement des recrues immédiatement."
+   },
+   "lifeType": {
+    "html": "Vie",
+    "text": "Vie"
+   },
+   "name": {
+    "html": "Cassia",
+    "text": "Cassia"
+   },
+   "roles": [
+    {
+     "html": "Assassin",
+     "text": "Assassin"
+    }
+   ],
+   "searchText": {
+    "html": "Casia Amazone Javazon D2 Diablo 2 II Diablo2 Humain, étourdissement, cécité, explosion, tireur d’élite",
+    "text": "Casia Amazone Javazon D2 Diablo 2 II Diablo2 Humain, étourdissement, cécité, explosion, tireur d’élite"
+   },
+   "title": {
+    "html": "Chef de guerre amazone",
+    "text": "Chef de guerre amazone"
+   }
+  },
+  "Falstad": {
+   "description": {
+    "html": "Un assassin capable de couvrir de longues distances en volant, et qui excelle sur les champs de bataille les plus vastes.",
+    "text": "Un assassin capable de couvrir de longues distances en volant, et qui excelle sur les champs de bataille les plus vastes."
+   },
+   "difficulty": {
+    "html": "moyenne",
+    "text": "moyenne"
+   },
+   "energyType": {
+    "html": "Mana",
+    "text": "Mana"
+   },
+   "expandedRole": {
+    "html": "Assassin à distance",
+    "text": "Assassin à distance"
+   },
+   "infoText": {
+    "html": "Falstad, grand thane des Marteaux-Hardis, est un membre fondateur du conseil des Trois marteaux qui dirige Forgefer. Malgré les nombreuses spéculations, Falstad n’a jamais disparu et tous ceux qui disent le contraire sont des menteurs.",
+    "text": "Falstad, grand thane des Marteaux-Hardis, est un membre fondateur du conseil des Trois marteaux qui dirige Forgefer. Malgré les nombreuses spéculations, Falstad n’a jamais disparu et tous ceux qui disent le contraire sont des menteurs."
+   },
+   "lifeType": {
+    "html": "Vie",
+    "text": "Vie"
+   },
+   "name": {
+    "html": "Falstad",
+    "text": "Falstad"
+   },
+   "roles": [
+    {
+     "html": "Assassin",
+     "text": "Assassin"
+    }
+   ],
+   "searchText": {
+    "html": "Falstad Fallstad Chevaucheur de griffon Wildhammer Marteau-Hardi Marteau Hardi Nain Alliance WoW World of Warcraft Cataclysm BFA Battle for Azeroth Slow Ralentissement Ralentir Displace Déplacer Global Mobile Mobilité Escape Retraite",
+    "text": "Falstad Fallstad Chevaucheur de griffon Wildhammer Marteau-Hardi Marteau Hardi Nain Alliance WoW World of Warcraft Cataclysm BFA Battle for Azeroth Slow Ralentissement Ralentir Displace Déplacer Global Mobile Mobilité Escape Retraite"
+   },
+   "title": {
+    "html": "Thane des Marteaux-Hardis",
+    "text": "Thane des Marteaux-Hardis"
+   }
+  },
+  "Guldan": {
+   "description": {
+    "html": "Un mage capable d’infliger des dégâts en continu, qui utilise ses points de vie comme source de mana, mais peut aussi voler ceux de ses ennemis.",
+    "text": "Un mage capable d’infliger des dégâts en continu, qui utilise ses points de vie comme source de mana, mais peut aussi voler ceux de ses ennemis."
+   },
+   "difficulty": {
+    "html": "moyenne",
+    "text": "moyenne"
+   },
+   "energyType": {
+    "html": "Mana",
+    "text": "Mana"
+   },
+   "expandedRole": {
+    "html": "Assassin à distance",
+    "text": "Assassin à distance"
+   },
+   "infoText": {
+    "html": "Abandonnant la voie du chamanisme, Gul’dan a fait un pacte avec le seigneur démon Kil’jaeden et trahi son peuple en échange d’un pouvoir sans limite. Avec la Horde orque sous la coupe de son maître, il a failli réussir à s’emparer de Draenor et Azeroth.",
+    "text": "Abandonnant la voie du chamanisme, Gul’dan a fait un pacte avec le seigneur démon Kil’jaeden et trahi son peuple en échange d’un pouvoir sans limite. Avec la Horde orque sous la coupe de son maître, il a failli réussir à s’emparer de Draenor et Azeroth."
+   },
+   "lifeType": {
+    "html": "Vie",
+    "text": "Vie"
+   },
+   "name": {
+    "html": "Gul’dan",
+    "text": ""
+   },
+   "roles": [
+    {
+     "html": "Assassin",
+     "text": "Assassin"
+    }
+   ],
+   "searchText": {
+    "html": "Gul’dan Guldan Gulden Orc Mage Warlock Démoniste War1 1 I War2 War3 WC1 WC2 WC3 Warcraft1 Warcraft2 Warcraft3 Warcraft 2 Tides of Darkness ToD II 2 III 3 Reign of Chaos RoC WoW World of Warcraft Burning Crusade BC Warlords of Draenor WoD Legion Horde Hearthstone HS Displace Déplacer Sustain Autonome Clear Waveclear Artillerie",
+    "text": "Gul’dan Guldan Gulden Orc Mage Warlock Démoniste War1 1 I War2 War3 WC1 WC2 WC3 Warcraft1 Warcraft2 Warcraft3 Warcraft 2 Tides of Darkness ToD II 2 III 3 Reign of Chaos RoC WoW World of Warcraft Burning Crusade BC Warlords of Draenor WoD Legion Horde Hearthstone HS Displace Déplacer Sustain Autonome Clear Waveclear Artillerie"
+   },
+   "title": {
+    "html": "Les ténèbres incarnées",
+    "text": "Les ténèbres incarnées"
+   }
+  },
+  "Kerrigan": {
+   "description": {
+    "html": "Un assassin spécialiste des enchaînements qui n’hésite pas à plonger au cœur de l’équipe adverse.",
+    "text": "Un assassin spécialiste des enchaînements qui n’hésite pas à plonger au cœur de l’équipe adverse."
+   },
+   "difficulty": {
+    "html": "très élevée",
+    "text": "très élevée"
+   },
+   "energyType": {
+    "html": "Mana",
+    "text": "Mana"
+   },
+   "expandedRole": {
+    "html": "Assassin en mêlée",
+    "text": "Assassin en mêlée"
+   },
+   "infoText": {
+    "html": "Autrefois fantôme terrane aux talents psychiques exceptionnels, Sarah Kerrigan fut trahie par ses alliés et transformée pour devenir la reine des Lames. À présent libérée de la corruption du Maître noir, Kerrigan affronte une menace qui pèse sur la galaxie toute entière.",
+    "text": "Autrefois fantôme terrane aux talents psychiques exceptionnels, Sarah Kerrigan fut trahie par ses alliés et transformée pour devenir la reine des Lames. À présent libérée de la corruption du Maître noir, Kerrigan affronte une menace qui pèse sur la galaxie toute entière."
+   },
+   "lifeType": {
+    "html": "Vie",
+    "text": "Vie"
+   },
+   "name": {
+    "html": "Kerrigan",
+    "text": "Kerrigan"
+   },
+   "roles": [
+    {
+     "html": "Assassin",
+     "text": "Assassin"
+    }
+   ],
+   "searchText": {
+    "html": "Kerrigan Kerigan Keriggan Kerrigann Kerigann Sarah Swarm Essaim Reine Lames Zerg HotS Heart of the Swarm StarCraft II 2 SC2 Brood War BW LotV Legacy Void Wings Liberty WoL SC 1 SC1 Star2 Starcraft2 Stun Étourdissement Étourdir Initiation Début du combat Displace Déplacer Ganker Embuscade Shields Boucliers Dive Plongeon Plonger Escape Retraite Burst Pic de dégâts Roam Élimination Infested Contaminé",
+    "text": "Kerrigan Kerigan Keriggan Kerrigann Kerigann Sarah Swarm Essaim Reine Lames Zerg HotS Heart of the Swarm StarCraft II 2 SC2 Brood War BW LotV Legacy Void Wings Liberty WoL SC 1 SC1 Star2 Starcraft2 Stun Étourdissement Étourdir Initiation Début du combat Displace Déplacer Ganker Embuscade Shields Boucliers Dive Plongeon Plonger Escape Retraite Burst Pic de dégâts Roam Élimination Infested Contaminé"
+   },
+   "title": {
+    "html": "Reine des Lames",
+    "text": "Reine des Lames"
+   }
+  },
+  "LostVikings": {
+   "description": {
+    "html": "Trois héros en un&nbsp;! Ils permettent d’accumuler de l’expérience simultanément en divers endroits de la carte.",
+    "text": "Trois héros en un ! Ils permettent d’accumuler de l’expérience simultanément en divers endroits de la carte."
+   },
+   "difficulty": {
+    "html": "très élevée",
+    "text": "très élevée"
+   },
+   "expandedRole": {
+    "html": "Soutien",
+    "text": "Soutien"
+   },
+   "infoText": {
+    "html": "Les Vikings perdus sont de retour&nbsp;! Même s’ils ont fugacement envisagé de prendre leur retraite après être venus à bout de l’empereur Tomator, lutter à mains nues contre des ours polaires est rapidement devenu monotone et la décision de passer par le premier portail du Nexus venu s’est imposée.",
+    "text": "Les Vikings perdus sont de retour ! Même s’ils ont fugacement envisagé de prendre leur retraite après être venus à bout de l’empereur Tomator, lutter à mains nues contre des ours polaires est rapidement devenu monotone et la décision de passer par le premier portail du Nexus venu s’est imposée."
+   },
+   "lifeType": {
+    "html": "Vie",
+    "text": "Vie"
+   },
+   "name": {
+    "html": "Les Vikings perdus",
+    "text": "Les Vikings perdus"
+   },
+   "roles": [
+    {
+     "html": "Spécialiste",
+     "text": "Spécialiste"
+    }
+   ],
+   "searchText": {
+    "html": "Les Vikings perdus The lost Vikings Viking perdu Lostvikings LV Olaf Eric Baleog 2 LV2 Niveau 2 Classique Slow Ralentissement Ralentir Camps Double Soak Expérience sur deux lignes",
+    "text": "Les Vikings perdus The lost Vikings Viking perdu Lostvikings LV Olaf Eric Baleog 2 LV2 Niveau 2 Classique Slow Ralentissement Ralentir Camps Double Soak Expérience sur deux lignes"
+   },
+   "sortName": {
+    "html": "Les Vikings perdus",
+    "text": "Les Vikings perdus"
+   },
+   "title": {
+    "html": "Trois pour le prix d’un",
+    "text": "Trois pour le prix d’un"
+   }
+  },
+  "Lucio": {
+   "description": {
+    "html": "Un soigneur capable de rendre des points de vie en continu, d’accroître la mobilité de ses alliés et de les débarrasser des ennemis.",
+    "text": "Un soigneur capable de rendre des points de vie en continu, d’accroître la mobilité de ses alliés et de les débarrasser des ennemis."
+   },
+   "difficulty": {
+    "html": "moyenne",
+    "text": "moyenne"
+   },
+   "energyType": {
+    "html": "Mana",
+    "text": "Mana"
+   },
+   "expandedRole": {
+    "html": "Soigneur",
+    "text": "Soigneur"
+   },
+   "infoText": {
+    "html": "Des rues de Rio aux clubs de King’s Row, les morceaux de Lúcio enflamment les fêtes et électrisent les foules. Désormais en tournée dans le Nexus, le champion de la liberté est déterminé à faire un malheur et poursuivre son combat pour la justice.",
+    "text": "Des rues de Rio aux clubs de King’s Row, les morceaux de Lúcio enflamment les fêtes et électrisent les foules. Désormais en tournée dans le Nexus, le champion de la liberté est déterminé à faire un malheur et poursuivre son combat pour la justice."
+   },
+   "lifeType": {
+    "html": "Vie",
+    "text": "Vie"
+   },
+   "name": {
+    "html": "Lúcio",
+    "text": "Lúcio"
+   },
+   "roles": [
+    {
+     "html": "Soutien",
+     "text": "Soutien"
+    }
+   ],
+   "searchText": {
+    "html": "Lúcio Lùcio Lucio Humain Overwatch OW Displace Déplacer Mobile Mobilité Sustain Autonome Shields Boucliers Healer Soigneur",
+    "text": "Lúcio Lùcio Lucio Humain Overwatch OW Displace Déplacer Mobile Mobilité Sustain Autonome Shields Boucliers Healer Soigneur"
+   },
+   "title": {
+    "html": "DJ, champion de la liberté",
+    "text": "DJ, champion de la liberté"
+   }
+  },
+  "Sylvanas": {
+   "description": {
+    "html": "Un assassin capable de posséder les serviteurs adverses.",
+    "text": "Un assassin capable de posséder les serviteurs adverses."
+   },
+   "difficulty": {
+    "html": "élevée",
+    "text": "élevée"
+   },
+   "energyType": {
+    "html": "Mana",
+    "text": "Mana"
+   },
+   "expandedRole": {
+    "html": "Assassin à distance",
+    "text": "Assassin à distance"
+   },
+   "infoText": {
+    "html": "Sylvanas Coursevent n’a pas toujours été la Dame noire des Réprouvés. Dans une autre vie, elle œuvrait en tant que général des Forestiers de Lune-d’Argent. Mais c’était avant qu’Arthas, le chevalier de la mort, ne la massacre – elle et tout son peuple – et ne fasse d’elle la toute première banshee.",
+    "text": "Sylvanas Coursevent n’a pas toujours été la Dame noire des Réprouvés. Dans une autre vie, elle œuvrait en tant que général des Forestiers de Lune-d’Argent. Mais c’était avant qu’Arthas, le chevalier de la mort, ne la massacre – elle et tout son peuple – et ne fasse d’elle la toute première banshee."
+   },
+   "lifeType": {
+    "html": "Vie",
+    "text": "Vie"
+   },
+   "name": {
+    "html": "Sylvanas",
+    "text": "Sylvanas"
+   },
+   "roles": [
+    {
+     "html": "Spécialiste",
+     "text": "Spécialiste"
+    }
+   ],
+   "searchText": {
+    "html": "Sylvanas Silvanas Sylvannas Windrunner Coursevent Reine Forsaken Réprouvé Réprouvés Undead Mort-vivant Mort vivant Elfe Horde WoW World of Warcraft War3 WC3 Warcraft3 3 III Reign of Chaos RoC Frozen Throne FT Cataclysm Warlords Draenor WoD Legion BFA Battle for Azeroth Push Pousser Siège Silence Displace Déplacer Dive Plongeon Plonger Escape Retraite Marksman Tir de précision",
+    "text": "Sylvanas Silvanas Sylvannas Windrunner Coursevent Reine Forsaken Réprouvé Réprouvés Undead Mort-vivant Mort vivant Elfe Horde WoW World of Warcraft War3 WC3 Warcraft3 3 III Reign of Chaos RoC Frozen Throne FT Cataclysm Warlords Draenor WoD Legion BFA Battle for Azeroth Push Pousser Siège Silence Displace Déplacer Dive Plongeon Plonger Escape Retraite Marksman Tir de précision"
+   },
+   "title": {
+    "html": "La reine banshee",
+    "text": "La reine banshee"
+   }
+  },
+  "Thrall": {
+   "description": {
+    "html": "Un héros offensif capable d’évoluer seul sur sa voie.",
+    "text": "Un héros offensif capable d’évoluer seul sur sa voie."
+   },
+   "difficulty": {
+    "html": "moyenne",
+    "text": "moyenne"
+   },
+   "energyType": {
+    "html": "Mana",
+    "text": "Mana"
+   },
+   "expandedRole": {
+    "html": "Guerrier offensif",
+    "text": "Guerrier offensif"
+   },
+   "infoText": {
+    "html": "Enfant, Thrall fut un esclave au service du cruel Aedelas Landenoire. Après avoir gagné sa liberté, il guida les orcs vers une terre qui serait la leur et œuvra pour retrouver leurs traditions ancestrales. Il fut et demeurera toujours le chef de guerre de la Horde.",
+    "text": "Enfant, Thrall fut un esclave au service du cruel Aedelas Landenoire. Après avoir gagné sa liberté, il guida les orcs vers une terre qui serait la leur et œuvra pour retrouver leurs traditions ancestrales. Il fut et demeurera toujours le chef de guerre de la Horde."
+   },
+   "lifeType": {
+    "html": "Vie",
+    "text": "Vie"
+   },
+   "name": {
+    "html": "Thrall",
+    "text": "Thrall"
+   },
+   "roles": [
+    {
+     "html": "Assassin",
+     "text": "Assassin"
+    }
+   ],
+   "searchText": {
+    "html": "Thrall Trall Thral Trahll Go'el Goel Go’el Warchief Chef de guerre Shaman Chaman Orc Ork Horde WoW World of Warcraft War3 WC3 Warcraft3 III 3 Reign of Chaos RoC Frozen Throne FT Burning Crusade BC Wrath Lich King WotLK Cataclysm Mists of Pandaria MoP Legion Hearthstone HS Terre Stun Étourdissement Étourdir Slow Ralentissement Ralentir Displace Déplacer Root Immobilisation Immobiliser CC Contrôle des foules Sustain Autonome Offlane Ligne solo",
+    "text": "Thrall Trall Thral Trahll Go'el Goel Go’el Warchief Chef de guerre Shaman Chaman Orc Ork Horde WoW World of Warcraft War3 WC3 Warcraft3 III 3 Reign of Chaos RoC Frozen Throne FT Burning Crusade BC Wrath Lich King WotLK Cataclysm Mists of Pandaria MoP Legion Hearthstone HS Terre Stun Étourdissement Étourdir Slow Ralentissement Ralentir Displace Déplacer Root Immobilisation Immobiliser CC Contrôle des foules Sustain Autonome Offlane Ligne solo"
+   },
+   "title": {
+    "html": "Chef de guerre de la Horde",
+    "text": "Chef de guerre de la Horde"
+   }
+  }
+ },
+ "locale": "frfr",
+ "missing": [],
+ "talents": {
+  "AbathurCombatStyleBombardStrain|AbathurLocustStrainBombardStrainTalent|Trait|Level13": {
+   "fullText": {
+    "html": "L’attaque de base des nuisibles devient une attaque de siège à longue portée et ils perdent désormais des points de vie 40&nbsp;% moins vite.",
+    "text": "L’attaque de base des nuisibles devient une attaque de siège à longue portée et ils perdent désormais des points de vie 40 % moins vite."
+   },
+   "name": {
+    "html": "Souche bombardier",
+    "text": "Souche bombardier"
+   },
+   "shortText": {
+    "html": "Les nuisibles gagnent une attaque à longue portée et durent plus longtemps.",
+    "text": "Les nuisibles gagnent une attaque à longue portée et durent plus longtemps."
+   }
+  },
+  "AbathurCombatStyleLocustBrood|AbathurLocustSwarm|Active|Level1": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 75 secondes",
+    "text": "Temps de recharge : 75 secondes"
+   },
+   "fullText": {
+    "html": "Donne naissance à 3 nuisibles à un endroit proche.",
+    "text": "Donne naissance à 3 nuisibles à un endroit proche."
+   },
+   "name": {
+    "html": "Couvée de nuisibles",
+    "text": "Couvée de nuisibles"
+   },
+   "shortText": {
+    "html": "Génère un groupe de nuisibles.",
+    "text": "Génère un groupe de nuisibles."
+   }
+  },
+  "AbathurCombatStyleSurvivalInstincts|AbathurLocustStrainSurvivalInstinctsTalent|Trait|Level16": {
+   "fullText": {
+    "html": "Réduit les dégâts subis par les nuisibles de la part des cibles non héroïques de 50&nbsp;% et augmente leurs dégâts de 60&nbsp;%.",
+    "text": "Réduit les dégâts subis par les nuisibles de la part des cibles non héroïques de 50 % et augmente leurs dégâts de 60 %."
+   },
+   "name": {
+    "html": "Instinct de survie",
+    "text": "Instinct de survie"
+   },
+   "shortText": {
+    "html": "Augmente les points de vie et les dégâts des nuisibles.",
+    "text": "Augmente les points de vie et les dégâts des nuisibles."
+   }
+  },
+  "AbathurHeroicAbilityEvolveMonstrosity|AbathurEvolveMonstrosityHotbar|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 90 secondes",
+    "text": "Temps de recharge : 90 secondes"
+   },
+   "fullText": {
+    "html": "Transforme un serviteur ou nuisible allié en monstruosité. Chaque serviteur adverse qui meurt à proximité augmente de 2&nbsp;% les points de vie et de 2&nbsp;% les dégâts des attaques de base de la monstruosité, cumulable jusqu’à 40&nbsp;fois. Carapace peut rendre des points de vie à la monstruosité qui dispose en outre de la capacité à s’enfouir pour ressurgir à un emplacement visible une fois toutes les 80&nbsp;secondes.<br><br>Utiliser Symbiote sur la monstruosité permet de la contrôler, en plus des avantages normaux du symbiote. Cette capacité peut être réactivée pour lancer automatiquement Symbiote sur la monstruosité.",
+    "text": "Transforme un serviteur ou nuisible allié en monstruosité. Chaque serviteur adverse qui meurt à proximité augmente de 2 % les points de vie et de 2 % les dégâts des attaques de base de la monstruosité, cumulable jusqu’à 40 fois. Carapace peut rendre des points de vie à la monstruosité qui dispose en outre de la capacité à s’enfouir pour ressurgir à un emplacement visible une fois toutes les 80 secondes. Utiliser Symbiote sur la monstruosité permet de la contrôler, en plus des avantages normaux du symbiote. Cette capacité peut être réactivée pour lancer automatiquement Symbiote sur la monstruosité."
+   },
+   "name": {
+    "html": "Évolution de monstruosité",
+    "text": "Évolution de monstruosité"
+   },
+   "shortText": {
+    "html": "Change un serviteur ou un nuisible en monstruosité.",
+    "text": "Change un serviteur ou un nuisible en monstruosité."
+   }
+  },
+  "AbathurHeroicAbilityUltimateEvolution|AbathurUltimateEvolution|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 70 secondes",
+    "text": "Temps de recharge : 70 secondes"
+   },
+   "fullText": {
+    "html": "Crée une copie du héros allié ciblé et en prend le contrôle pendant 20 secondes. Cette copie, perfectionnée par Abathur, voit la puissance de ses capacités augmentée de 20%, celle de ses attaques de 20%, et sa vitesse de déplacement de 10%. La copie ne peut toutefois pas utiliser la capacité héroïque de l’original.",
+    "text": "Crée une copie du héros allié ciblé et en prend le contrôle pendant 20 secondes. Cette copie, perfectionnée par Abathur, voit la puissance de ses capacités augmentée de 20%, celle de ses attaques de 20%, et sa vitesse de déplacement de 10%. La copie ne peut toutefois pas utiliser la capacité héroïque de l’original."
+   },
+   "name": {
+    "html": "Évolution ultime",
+    "text": "Évolution ultime"
+   },
+   "shortText": {
+    "html": "Clone un héros allié ciblé et en prend le contrôle.",
+    "text": "Clone un héros allié ciblé et en prend le contrôle."
+   }
+  },
+  "AbathurMasteryAdrenalineBoost|AbathurSymbioteAdrenalineBoostTalent|E|Level16": {
+   "fullText": {
+    "html": "Carapace du symbiote augmente la vitesse de déplacement de la cible de 40% pendant 3.5 secondes.",
+    "text": "Carapace du symbiote augmente la vitesse de déplacement de la cible de 40% pendant 3.5 secondes."
+   },
+   "name": {
+    "html": "Décharge d’adrénaline",
+    "text": "Décharge d’adrénaline"
+   },
+   "shortText": {
+    "html": "Carapace augmente la vitesse de déplacement.",
+    "text": "Carapace augmente la vitesse de déplacement."
+   }
+  },
+  "AbathurMasteryEnvenomedNestsToxicNest|AbathurToxicNestEnvenomedNestTalent|W|Level1": {
+   "fullText": {
+    "html": "Nid toxique inflige 75% de dégâts supplémentaires en 3 secondes. et réduit l’armure des héros ennemis touchés de 15 pendant 4 secondes.",
+    "text": "Nid toxique inflige 75% de dégâts supplémentaires en 3 secondes. et réduit l’armure des héros ennemis touchés de 15 pendant 4 secondes."
+   },
+   "name": {
+    "html": "Nid envenimé",
+    "text": "Nid envenimé"
+   },
+   "shortText": {
+    "html": "Nid toxique inflige plus de dégâts et réduit l’armure.",
+    "text": "Nid toxique inflige plus de dégâts et réduit l’armure."
+   }
+  },
+  "AbathurMasteryEnvenomedSpikes|AbathurSymbioteEnvenomedSpikesTalent|W|Level16": {
+   "fullText": {
+    "html": "Explosion d’aiguillons du symbiote réduit aussi la vitesse de déplacement des ennemis de 40% pendant 2 secondes.",
+    "text": "Explosion d’aiguillons du symbiote réduit aussi la vitesse de déplacement des ennemis de 40% pendant 2 secondes."
+   },
+   "name": {
+    "html": "Aiguillons envenimés",
+    "text": "Aiguillons envenimés"
+   },
+   "shortText": {
+    "html": "Explosion d’aiguillons ralentit les ennemis.",
+    "text": "Explosion d’aiguillons ralentit les ennemis."
+   }
+  },
+  "AbathurMasteryEvolutionComplete|AbathurMonstrosityEvolutionCompleteTalent|Heroic|Level20": {
+   "fullText": {
+    "html": "Augmente les dégâts des attaques de base de la monstruosité de 100%.",
+    "text": "Augmente les dégâts des attaques de base de la monstruosité de 100%."
+   },
+   "name": {
+    "html": "Évolution terminée",
+    "text": "Évolution terminée"
+   },
+   "shortText": {
+    "html": "Augmente les dégâts d’attaque de la monstruosité.",
+    "text": "Augmente les dégâts d’attaque de la monstruosité."
+   }
+  },
+  "AbathurMasteryLocustMaster|AbathurLocustMasterHotbar|Active|Level20": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 45 secondes",
+    "text": "Temps de recharge : 45 secondes"
+   },
+   "fullText": {
+    "html": "Crée un nid qui génère régulièrement des nuisibles. Un seul nid peut être actif à la fois.",
+    "text": "Crée un nid qui génère régulièrement des nuisibles. Un seul nid peut être actif à la fois."
+   },
+   "name": {
+    "html": "Nid de nuisibles",
+    "text": "Nid de nuisibles"
+   },
+   "shortText": {
+    "html": "Crée un nid qui génère des nuisibles.",
+    "text": "Crée un nid qui génère des nuisibles."
+   }
+  },
+  "AbathurMasteryNeedlespine|AbathurSymbioteNeedlespineTalent|Q|Level4": {
+   "fullText": {
+    "html": "Augmente les dégâts et la portée de Piqûre du symbiote de 20%.",
+    "text": "Augmente les dégâts et la portée de Piqûre du symbiote de 20%."
+   },
+   "name": {
+    "html": "Aiguillon perforant",
+    "text": "Aiguillon perforant"
+   },
+   "shortText": {
+    "html": "Augmente les dégâts et la portée de Piqûre.",
+    "text": "Augmente les dégâts et la portée de Piqûre."
+   }
+  },
+  "AbathurMasteryPressurizedGlands|AbathurSymbiotePressurizedGlandsTalent|W|Level1": {
+   "fullText": {
+    "html": "Augmente la portée de l’Explosion d’aiguillons du symbiote de 25% et en réduit le temps de recharge de 1 seconde.",
+    "text": "Augmente la portée de l’Explosion d’aiguillons du symbiote de 25% et en réduit le temps de recharge de 1 seconde."
+   },
+   "name": {
+    "html": "Glandes pressurisées",
+    "text": "Glandes pressurisées"
+   },
+   "shortText": {
+    "html": "Augmente la portée d’Explosion d’aiguillons et en réduit le temps de recharge.",
+    "text": "Augmente la portée d’Explosion d’aiguillons et en réduit le temps de recharge."
+   }
+  },
+  "AbathurMasteryProlificDispersal|AbathurToxicNestProlificDispersalTalent|W|Level4": {
+   "fullText": {
+    "html": "Augmente la durée de Nid toxique de 45 secondes, réduit son temps de recharge de 2 secondes, et lui confère 2 charges supplémentaires.",
+    "text": "Augmente la durée de Nid toxique de 45 secondes, réduit son temps de recharge de 2 secondes, et lui confère 2 charges supplémentaires."
+   },
+   "name": {
+    "html": "Dispersion prolifique",
+    "text": "Dispersion prolifique"
+   },
+   "shortText": {
+    "html": "Augmente les charges de Nid toxique et leur durée.",
+    "text": "Augmente les charges de Nid toxique et leur durée."
+   }
+  },
+  "AbathurMasterySpatialEfficiency|AbathurSymbioteSpatialEfficiencyTalent|Q|Level13": {
+   "fullText": {
+    "html": "Piqûre du symbiote gagne 1 charge supplémentaire et son temps de recharge est réduit de 0,5 seconde.",
+    "text": "Piqûre du symbiote gagne 1 charge supplémentaire et son temps de recharge est réduit de 0,5 seconde."
+   },
+   "name": {
+    "html": "Efficience volumétrique",
+    "text": "Efficience volumétrique"
+   },
+   "shortText": {
+    "html": "Piqûre gagne une charge.",
+    "text": "Piqûre gagne une charge."
+   }
+  },
+  "AbathurMasteryVileNestsToxicNest|AbathurToxicNestVileNestTalent|W|Level7": {
+   "fullText": {
+    "html": "Les nids ralentissent les ennemis touchés de 40% pendant 2.5 secondes.",
+    "text": "Les nids ralentissent les ennemis touchés de 40% pendant 2.5 secondes."
+   },
+   "name": {
+    "html": "Nid infâme",
+    "text": "Nid infâme"
+   },
+   "shortText": {
+    "html": "Nid toxique diminue la vitesse de déplacement.",
+    "text": "Nid toxique diminue la vitesse de déplacement."
+   }
+  },
+  "AbathurReinforcedCarapace|AbathurReinforcedCarapaceTalent|E|Level1": {
+   "fullText": {
+    "html": "Augmente le nombre de points de bouclier conférés par Carapace de 40&nbsp;%.",
+    "text": "Augmente le nombre de points de bouclier conférés par Carapace de 40 %."
+   },
+   "name": {
+    "html": "Carapace renforcée",
+    "text": "Carapace renforcée"
+   },
+   "shortText": {
+    "html": "Augmente le bouclier de Carapace.",
+    "text": "Augmente le bouclier de Carapace."
+   }
+  },
+  "AbathurSlapathur|AbathurSlapathur|E|Level4": {
+   "fullText": {
+    "html": "Les attaques de base d’Abathur infligent 350&nbsp;% de dégâts supplémentaires, étourdissent les adversaires non élites et neutralisent les bâtiments pendant 1.5&nbsp;s.<br><br>Le même héros ou bâtiment ne peut être étourdi ou neutralisé qu’une seule fois toutes les 6&nbsp;s.",
+    "text": "Les attaques de base d’Abathur infligent 350 % de dégâts supplémentaires, étourdissent les adversaires non élites et neutralisent les bâtiments pendant 1.5 s. Le même héros ou bâtiment ne peut être étourdi ou neutralisé qu’une seule fois toutes les 6 s."
+   },
+   "name": {
+    "html": "Slapathur",
+    "text": "Slapathur"
+   },
+   "shortText": {
+    "html": "Les attaques de base étourdissent et infligent des dégâts supplémentaires.",
+    "text": "Les attaques de base étourdissent et infligent des dégâts supplémentaires."
+   }
+  },
+  "AbathurSymbioteAdrenalOverload|AbathurSymbioteAdrenalOverloadTalent|Q|Level4": {
+   "fullText": {
+    "html": "Augmente la vitesse d’attaque de l’hôte héroïque du symbiote de 25%.",
+    "text": "Augmente la vitesse d’attaque de l’hôte héroïque du symbiote de 25%."
+   },
+   "name": {
+    "html": "Surcharge d’adrénaline",
+    "text": "Surcharge d’adrénaline"
+   },
+   "shortText": {
+    "html": "Augmente la vitesse d’attaque de l’hôte du symbiote.",
+    "text": "Augmente la vitesse d’attaque de l’hôte du symbiote."
+   }
+  },
+  "AbathurSymbioteCarapaceNetworkedCarapace|AbathurSymbioteCarapaceNetworkedCarapaceTalent|E|Level7": {
+   "fullText": {
+    "html": "L’utilisation de Carapace en applique une version de base à tous les héros, serviteurs et mercenaires alliés proches.",
+    "text": "L’utilisation de Carapace en applique une version de base à tous les héros, serviteurs et mercenaires alliés proches."
+   },
+   "name": {
+    "html": "Carapace en réseau",
+    "text": "Carapace en réseau"
+   },
+   "shortText": {
+    "html": "Carapace protège tous les alliés proches.",
+    "text": "Carapace protège tous les alliés proches."
+   }
+  },
+  "AbathurSymbioteHivemind|AbathurSymbioteHivemindTalent|Q|Level20": {
+   "fullText": {
+    "html": "Génère un symbiote supplémentaire sur un héros allié proche, qui reproduit les actions du premier mais dont les dégâts et boucliers sont diminués de moitié.",
+    "text": "Génère un symbiote supplémentaire sur un héros allié proche, qui reproduit les actions du premier mais dont les dégâts et boucliers sont diminués de moitié."
+   },
+   "name": {
+    "html": "Conscience collective",
+    "text": "Conscience collective"
+   },
+   "shortText": {
+    "html": "Crée deux symbiotes.",
+    "text": "Crée deux symbiotes."
+   }
+  },
+  "AbathurSymbioteSpikeBurstSomaTransference|AbathurSymbioteSpikeBurstSomaTransferenceTalent|W|Level13": {
+   "fullText": {
+    "html": "Rend 64~~0.04~~&nbsp;points de vie à l’hôte du symbiote pour chaque héros adverse touché par Explosion d’aiguillons.",
+    "text": "Rend 64~~0.04~~ points de vie à l’hôte du symbiote pour chaque héros adverse touché par Explosion d’aiguillons."
+   },
+   "name": {
+    "html": "Transfert somatique",
+    "text": "Transfert somatique"
+   },
+   "shortText": {
+    "html": "Rend des points de vie pour chaque héros adverse touché.",
+    "text": "Rend des points de vie pour chaque héros adverse touché."
+   }
+  },
+  "AbathurUltimateEvolutionEvolutionaryLink|AbathurUltimateEvolutionEvolutionaryLinkTalent|Heroic|Level20": {
+   "fullText": {
+    "html": "Augmente la durée d’Évolution ultime de 50&nbsp;%. Tant qu’Évolution ultime est active, la cible initiale du clone obtient un bouclier équivalent à 35&nbsp;% de son maximum de points de vie. Se réinitialise toutes les 5&nbsp;secondes.",
+    "text": "Augmente la durée d’Évolution ultime de 50 %. Tant qu’Évolution ultime est active, la cible initiale du clone obtient un bouclier équivalent à 35 % de son maximum de points de vie. Se réinitialise toutes les 5 secondes."
+   },
+   "name": {
+    "html": "Chaînon évolutif",
+    "text": "Chaînon évolutif"
+   },
+   "shortText": {
+    "html": "La cible d’Évolution ultime obtient un bouclier.",
+    "text": "La cible d’Évolution ultime obtient un bouclier."
+   }
+  },
+  "AbathurVolatileMutation|AbathurVolatileMutationTalent|Heroic|Level16": {
+   "fullText": {
+    "html": "Les clones créés par Évolution ultime et les monstruosités infligent 137~~0.04~~ points de dégâts toutes les 3 secondes aux ennemis proches, de même qu’à leur mort. Toucher des héros adverses rend à la monstruosité ou au clone un montant de points de vie égal à 100% des dégâts infligés.",
+    "text": "Les clones créés par Évolution ultime et les monstruosités infligent 137~~0.04~~ points de dégâts toutes les 3 secondes aux ennemis proches, de même qu’à leur mort. Toucher des héros adverses rend à la monstruosité ou au clone un montant de points de vie égal à 100% des dégâts infligés."
+   },
+   "name": {
+    "html": "Mutation volatile",
+    "text": "Mutation volatile"
+   },
+   "shortText": {
+    "html": "Les créatures héroïques invoquées ont une aura de dégâts.",
+    "text": "Les créatures héroïques invoquées ont une aura de dégâts."
+   }
+  },
+  "Amazon-AvoidanceRockstopper|AmazonAvoidanceRockstopper|Active|Level20": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 30 secondes",
+    "text": "Temps de recharge : 30 secondes"
+   },
+   "fullText": {
+    "html": "Charge Fluidité au maximum et augmente la valeur de son armure à 60 pendant 4&nbsp;secondes. <br><br>Perdre Fluidité supprime ce bonus.",
+    "text": "Charge Fluidité au maximum et augmente la valeur de son armure à 60 pendant 4 secondes. Perdre Fluidité supprime ce bonus."
+   },
+   "name": {
+    "html": "Bloc-Roc",
+    "text": "Bloc-Roc"
+   },
+   "shortText": {
+    "html": "Charge instantanément Fluidité et renforce son armure.",
+    "text": "Charge instantanément Fluidité et renforce son armure."
+   }
+  },
+  "AmazonBallLightning|AmazonBallLightning|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 60 secondes",
+    "text": "Temps de recharge : 60 secondes"
+   },
+   "energyText": {
+    "html": "<span>Mana&nbsp;: 60</span>",
+    "text": "Mana : 60"
+   },
+   "fullText": {
+    "html": "Lance une boule de foudre qui rebondit jusqu’à 6 fois entre Cassia, le héros adverse ciblé et les autres héros adverses proches et leur inflige 180~~0.04~~ points de dégâts chaque fois qu’elle les touche.",
+    "text": "Lance une boule de foudre qui rebondit jusqu’à 6 fois entre Cassia, le héros adverse ciblé et les autres héros adverses proches et leur inflige 180~~0.04~~ points de dégâts chaque fois qu’elle les touche."
+   },
+   "name": {
+    "html": "Boule de foudre",
+    "text": "Boule de foudre"
+   },
+   "shortText": {
+    "html": "Lance une boule de foudre qui rebondit.",
+    "text": "Lance une boule de foudre qui rebondit."
+   }
+  },
+  "AmazonChargedStrikes|AmazonAvoidanceChargedStrikes|Passive|Level1": {
+   "fullText": {
+    "html": "Augmente la vitesse d’attaque de 15%. Toutes les 3&nbsp;attaques de base, inflige 20% de dégâts supplémentaires et rebondit sur les héros adverses proches.",
+    "text": "Augmente la vitesse d’attaque de 15%. Toutes les 3 attaques de base, inflige 20% de dégâts supplémentaires et rebondit sur les héros adverses proches."
+   },
+   "name": {
+    "html": "Frappes survoltées",
+    "text": "Frappes survoltées"
+   },
+   "shortText": {
+    "html": "Augmente la vitesse d’attaque et les dégâts des rebonds.",
+    "text": "Augmente la vitesse d’attaque et les dégâts des rebonds."
+   }
+  },
+  "AmazonFendGlovesOfAlacrity|AmazonFendGlovesOfAlacrity|Trait|Level13": {
+   "fullText": {
+    "html": "Augmente la portée des attaques de base de 1&nbsp;mètre. Tant que Fluidité est chargée au maximum, la portée des attaques de base est augmentée de 1&nbsp;mètre supplémentaire.",
+    "text": "Augmente la portée des attaques de base de 1 mètre. Tant que Fluidité est chargée au maximum, la portée des attaques de base est augmentée de 1 mètre supplémentaire."
+   },
+   "name": {
+    "html": "Gants d’alacrité",
+    "text": "Gants d’alacrité"
+   },
+   "shortText": {
+    "html": "Augmente la portée des attaques de base.",
+    "text": "Augmente la portée des attaques de base."
+   }
+  },
+  "AmazonFendGroundingRod|AmazonFendGroundingRod|Q|Level7": {
+   "fullText": {
+    "html": "Ralentit les ennemis touchés par Javelot foudroyant ou Fulgurance de 20% pendant 2&nbsp;secondes.",
+    "text": "Ralentit les ennemis touchés par Javelot foudroyant ou Fulgurance de 20% pendant 2 secondes."
+   },
+   "name": {
+    "html": "Trait d’immobilisation",
+    "text": "Trait d’immobilisation"
+   },
+   "shortText": {
+    "html": "Javelot foudroyant et Fulgurance ralentissent les ennemis.",
+    "text": "Javelot foudroyant et Fulgurance ralentissent les ennemis."
+   }
+  },
+  "AmazonFendWarMatron|Amazon-FendWarMatron|E|Level13": {
+   "fullText": {
+    "html": "Cassia devient immunisée aux dégâts pendant la canalisation de Fulgurance et pendant 1&nbsp;seconde supplémentaire si la canalisation est terminée.",
+    "text": "Cassia devient immunisée aux dégâts pendant la canalisation de Fulgurance et pendant 1 seconde supplémentaire si la canalisation est terminée."
+   },
+   "name": {
+    "html": "Cheffe de guerre",
+    "text": "Cheffe de guerre"
+   },
+   "shortText": {
+    "html": "Fulgurance immunise contre les dégâts.",
+    "text": "Fulgurance immunise contre les dégâts."
+   }
+  },
+  "AmazonImpale|AmazonFendImpale|E|Level1": {
+   "fullText": {
+    "html": "Augmente la portée et le rayon de Fulgurance de 25%. Elle inflige 70% de dégâts supplémentaires aux ennemis disposant de moins de 50% de leur maximum de points de vie.",
+    "text": "Augmente la portée et le rayon de Fulgurance de 25%. Elle inflige 70% de dégâts supplémentaires aux ennemis disposant de moins de 50% de leur maximum de points de vie."
+   },
+   "name": {
+    "html": "Cruauté",
+    "text": "Cruauté"
+   },
+   "shortText": {
+    "html": "Augmente la portée et les dégâts de Fulgurance.",
+    "text": "Augmente la portée et les dégâts de Fulgurance."
+   }
+  },
+  "AmazonImprisoningLight|AmazonValkyrieImprisoningLight|Heroic|Level20": {
+   "fullText": {
+    "html": "Quand la valkyrie de Cassia empale un héros adverse, ce dernier est aveuglé pendant 5&nbsp;secondes, et elle libère une vague de lumière qui inflige 200~~0.04~~&nbsp;points de dégâts aux ennemis proches. Cette vague les réduit au silence et les immobilise pendant 3&nbsp;secondes.",
+    "text": "Quand la valkyrie de Cassia empale un héros adverse, ce dernier est aveuglé pendant 5 secondes, et elle libère une vague de lumière qui inflige 200~~0.04~~ points de dégâts aux ennemis proches. Cette vague les réduit au silence et les immobilise pendant 3 secondes."
+   },
+   "name": {
+    "html": "Prison de lumière",
+    "text": "Prison de lumière"
+   },
+   "shortText": {
+    "html": "Valkyrie immobilise et réduit au silence les ennemis.",
+    "text": "Valkyrie immobilise et réduit au silence les ennemis."
+   }
+  },
+  "AmazonInfiniteLightning|AmazonBallLightningInfiniteLightning|Heroic|Level20": {
+   "fullText": {
+    "html": "Boule de foudre rebondit indéfiniment. Chaque rebond réduit son temps de recharge de 4&nbsp;secondes.",
+    "text": "Boule de foudre rebondit indéfiniment. Chaque rebond réduit son temps de recharge de 4 secondes."
+   },
+   "name": {
+    "html": "Foudre infinie",
+    "text": "Foudre infinie"
+   },
+   "shortText": {
+    "html": "Boule de foudre rebondit indéfiniment.",
+    "text": "Boule de foudre rebondit indéfiniment."
+   }
+  },
+  "AmazonInnerLight|AmazonLightningFuryInnerLight|Active|Level4": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 70 secondes",
+    "text": "Temps de recharge : 70 secondes"
+   },
+   "fullText": {
+    "html": "Rend 25% du maximum de points de vie en 5&nbsp;secondes. Les héros adverses touchés par Javelot foudroyant réduisent le temps de recharge de cette capacité de 10&nbsp;secondes.",
+    "text": "Rend 25% du maximum de points de vie en 5 secondes. Les héros adverses touchés par Javelot foudroyant réduisent le temps de recharge de cette capacité de 10 secondes."
+   },
+   "name": {
+    "html": "Radiance",
+    "text": "Radiance"
+   },
+   "shortText": {
+    "html": "Rend des points de vie.",
+    "text": "Rend des points de vie."
+   }
+  },
+  "AmazonMartialLaw|AmazonMartialLaw|Passive|Level16": {
+   "fullText": {
+    "html": "Les attaques de base portées aux héros adverses leur infligent un montant de dégâts supplémentaires équivalent à 1&nbsp;% de leur maximum de points de vie. Passe à 3&nbsp;% s’ils sont étourdis, immobilisés, ralentis ou aveuglés.",
+    "text": "Les attaques de base portées aux héros adverses leur infligent un montant de dégâts supplémentaires équivalent à 1 % de leur maximum de points de vie. Passe à 3 % s’ils sont étourdis, immobilisés, ralentis ou aveuglés."
+   },
+   "name": {
+    "html": "Loi martiale",
+    "text": "Loi martiale"
+   },
+   "shortText": {
+    "html": "Les héros diminués subissent davantage de dégâts.",
+    "text": "Les héros diminués subissent davantage de dégâts."
+   }
+  },
+  "AmazonPlateoftheWhale|AmazonAvoidancePlateoftheWhale|Trait|Level4": {
+   "fullText": {
+    "html": "Rend 6~~0.04~~&nbsp;points de vie par seconde tant que Fluidité est active. Si elle est chargée au maximum, rend 12~~0.04~~&nbsp;points de vie supplémentaires par seconde.",
+    "text": "Rend 6~~0.04~~ points de vie par seconde tant que Fluidité est active. Si elle est chargée au maximum, rend 12~~0.04~~ points de vie supplémentaires par seconde."
+   },
+   "name": {
+    "html": "Armure de la baleine",
+    "text": "Armure de la baleine"
+   },
+   "shortText": {
+    "html": "Fluidité rend des points de vie.",
+    "text": "Fluidité rend des points de vie."
+   }
+  },
+  "AmazonPowerStrike|AmazonPowerStrike|Q|Level16": {
+   "fullText": {
+    "html": "Javelot foudroyant transperce les ennemis mais se scinde uniquement sur les héros. Les héros adverses touchés réduisent son temps de recharge de 1&nbsp;seconde et deviennent marqués pendant 15&nbsp;secondes. Quand 3&nbsp;marques sont atteintes, supprime les marques et lance une Lumière aveuglante à leurs pieds.",
+    "text": "Javelot foudroyant transperce les ennemis mais se scinde uniquement sur les héros. Les héros adverses touchés réduisent son temps de recharge de 1 seconde et deviennent marqués pendant 15 secondes. Quand 3 marques sont atteintes, supprime les marques et lance une Lumière aveuglante à leurs pieds."
+   },
+   "name": {
+    "html": "Coup foudroyant",
+    "text": "Coup foudroyant"
+   },
+   "shortText": {
+    "html": "Javelot foudroyant transperce les ennemis et lance Lumière aveuglante.",
+    "text": "Javelot foudroyant transperce les ennemis et lance Lumière aveuglante."
+   }
+  },
+  "AmazonRingoftheLeech|AmazonRingoftheLeech|Passive|Level4": {
+   "fullText": {
+    "html": "Les attaques de base contre votre cible principale rendent un montant de points de vie équivalent à 20% de leurs dégâts. Si un ennemi est aveuglé, cela affecte également Javelot foudroyant et Fulgurance.",
+    "text": "Les attaques de base contre votre cible principale rendent un montant de points de vie équivalent à 20% de leurs dégâts. Si un ennemi est aveuglé, cela affecte également Javelot foudroyant et Fulgurance."
+   },
+   "name": {
+    "html": "Anneau de la sangsue",
+    "text": "Anneau de la sangsue"
+   },
+   "shortText": {
+    "html": "Les attaques de base rendent des points de vie.",
+    "text": "Les attaques de base rendent des points de vie."
+   }
+  },
+  "AmazonSeraphsHymn|AmazonBlindingLightSeraphsHymn|W|Level7": {
+   "fullText": {
+    "html": "Les attaques de base contre votre héros adverse principal donnent 10&nbsp;points de mana et réduisent le temps de recharge de Lumière aveuglante de 2&nbsp;seconde.<br><br>Effet passif&nbsp;: augmente le bonus aux dégâts conféré de façon passive par Lumière aveuglante de 15% à 30%.",
+    "text": "Les attaques de base contre votre héros adverse principal donnent 10 points de mana et réduisent le temps de recharge de Lumière aveuglante de 2 seconde. Effet passif : augmente le bonus aux dégâts conféré de façon passive par Lumière aveuglante de 15% à 30%."
+   },
+   "name": {
+    "html": "Hymne séraphique",
+    "text": "Hymne séraphique"
+   },
+   "shortText": {
+    "html": "Renforce les attaques de base et Lumière aveuglante.",
+    "text": "Renforce les attaques de base et Lumière aveuglante."
+   }
+  },
+  "AmazonStaticElectricity|AmazonFendStaticElectricity|Q|Level16": {
+   "fullText": {
+    "html": "Confère 2&nbsp;charges de Javelot foudroyant supplémentaires. À l’impact, Fulgurance lance un éclair en direction de chaque héros adverse proche.",
+    "text": "Confère 2 charges de Javelot foudroyant supplémentaires. À l’impact, Fulgurance lance un éclair en direction de chaque héros adverse proche."
+   },
+   "name": {
+    "html": "Électricité statique",
+    "text": "Électricité statique"
+   },
+   "shortText": {
+    "html": "Fulgurance lance des éclairs de Javelot foudroyant.",
+    "text": "Fulgurance lance des éclairs de Javelot foudroyant."
+   }
+  },
+  "AmazonSurgeOfLight|AmazonAvoidanceSurgeOfLight|Trait|Level7": {
+   "fullText": {
+    "html": "Une fois 650~~0.04~~ points de dégâts subis alors que Fluidité est active, Cassia peut activer Fluidité pour infliger 220~~0.04~~ points de dégâts aux ennemis autour d’elle.",
+    "text": "Une fois 650~~0.04~~ points de dégâts subis alors que Fluidité est active, Cassia peut activer Fluidité pour infliger 220~~0.04~~ points de dégâts aux ennemis autour d’elle."
+   },
+   "name": {
+    "html": "Surtension",
+    "text": "Surtension"
+   },
+   "shortText": {
+    "html": "Activer Fluidité inflige des dégâts.",
+    "text": "Activer Fluidité inflige des dégâts."
+   }
+  },
+  "AmazonThunderstroke|AmazonLightningFuryThunderstroke|Q|Level1": {
+   "fullText": {
+    "html": "Augmente les dégâts de Javelot foudroyant de 20&nbsp;points.<br><br><img width=\"20\" height=\"22\">Quête&nbsp;: les dégâts de Javelot foudroyant augmentent de 1.5&nbsp;point pour chaque héros touché.",
+    "text": "Augmente les dégâts de Javelot foudroyant de 20 points. Quête : les dégâts de Javelot foudroyant augmentent de 1.5 point pour chaque héros touché."
+   },
+   "name": {
+    "html": "Coup de tonnerre",
+    "text": "Coup de tonnerre"
+   },
+   "shortText": {
+    "html": "Quête&nbsp;: augmente les dégâts de Javelot foudroyant.",
+    "text": "Quête : augmente les dégâts de Javelot foudroyant."
+   }
+  },
+  "AmazonTitansRevenge|AmazonTitansRevenge|Trait|Level20": {
+   "fullText": {
+    "html": "Les attaques de base de Cassia ne sont pas affectées par l’armure de ses cibles et tant que Fluidité est chargée au maximum, elles infligent 20% de dégâts supplémentaires.",
+    "text": "Les attaques de base de Cassia ne sont pas affectées par l’armure de ses cibles et tant que Fluidité est chargée au maximum, elles infligent 20% de dégâts supplémentaires."
+   },
+   "name": {
+    "html": "Vengeance du titan",
+    "text": "Vengeance du titan"
+   },
+   "shortText": {
+    "html": "Les dégâts des attaques de base ne sont pas affectés par l’armure.",
+    "text": "Les dégâts des attaques de base ne sont pas affectés par l’armure."
+   }
+  },
+  "AmazonValkyrie|AmazonValkyrie|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 60 secondes",
+    "text": "Temps de recharge : 60 secondes"
+   },
+   "energyText": {
+    "html": "<span>Mana&nbsp;: 60</span>",
+    "text": "Mana : 60"
+   },
+   "fullText": {
+    "html": "Cassia invoque une valkyrie qui se rue vers sa position après un délai de 0.75 seconde. La valkyrie entraîne le premier héros adverse touché jusqu’à Cassia, lui inflige 225~~0.04~~ points de dégâts et l’étourdit pendant 0.5 seconde. Elle repousse en outre tous les autres héros adverses rencontrés sur sa trajectoire.",
+    "text": "Cassia invoque une valkyrie qui se rue vers sa position après un délai de 0.75 seconde. La valkyrie entraîne le premier héros adverse touché jusqu’à Cassia, lui inflige 225~~0.04~~ points de dégâts et l’étourdit pendant 0.5 seconde. Elle repousse en outre tous les autres héros adverses rencontrés sur sa trajectoire."
+   },
+   "name": {
+    "html": "Valkyrie",
+    "text": "Valkyrie"
+   },
+   "shortText": {
+    "html": "Invoque une valkyrie qui empale les ennemis.",
+    "text": "Invoque une valkyrie qui empale les ennemis."
+   }
+  },
+  "AmazonWarTraveler|AmazonAvoidanceWarTraveler|Trait|Level13": {
+   "fullText": {
+    "html": "Augmente la vitesse de déplacement de 5%. Tant que Fluidité est chargée au maximum, augmente la vitesse de déplacement de 10% supplémentaires et rend l’invocation de la monture instantanée.",
+    "text": "Augmente la vitesse de déplacement de 5%. Tant que Fluidité est chargée au maximum, augmente la vitesse de déplacement de 10% supplémentaires et rend l’invocation de la monture instantanée."
+   },
+   "name": {
+    "html": "Bottes de bataille",
+    "text": "Bottes de bataille"
+   },
+   "shortText": {
+    "html": "Augmente la vitesse de déplacement, invocation de monture instantanée.",
+    "text": "Augmente la vitesse de déplacement, invocation de monture instantanée."
+   }
+  },
+  "FalstadHammerangBOOMerang|FalstadHammerangBOOMerangTalent|Q|Level7": {
+   "fullText": {
+    "html": "L’explosion de Marteau-boomerang inflige 100% de dégâts supplémentaires, et toucher des héros adverses réduit leur armure anti-sort de 15&nbsp;points pendant 3&nbsp;secondes.",
+    "text": "L’explosion de Marteau-boomerang inflige 100% de dégâts supplémentaires, et toucher des héros adverses réduit leur armure anti-sort de 15 points pendant 3 secondes."
+   },
+   "name": {
+    "html": "BOUMerang",
+    "text": "BOUMerang"
+   },
+   "shortText": {
+    "html": "Augmente les dégâts infligés par l’explosion de Marteau-boomerang.",
+    "text": "Augmente les dégâts infligés par l’explosion de Marteau-boomerang."
+   }
+  },
+  "FalstadHammerangGatheringStorm|FalstadGatheringStormTalent|Q|Level1": {
+   "fullText": {
+    "html": "<img width=\"20\" height=\"22\">Quête&nbsp;: toucher des héros adverses avec Marteau-boomerang. Rend 6&nbsp;points de mana par héros touché. En cas de mort, perd 8&nbsp;cumuls.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: après avoir porté des attaques à 30&nbsp;héros, Marteau-boomerang inflige 30&nbsp;% de dégâts supplémentaires de manière permanente.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: après avoir porté des attaques à 80&nbsp;héros, Marteau-boomerang inflige 50&nbsp;% de dégâts supplémentaires de manière permanente.<br><br><img width=\"20\" height=\"22\">Récompense mythique&nbsp;: après avoir porté des attaques à 150&nbsp;héros, Marteau-boomerang inflige 70&nbsp;% de dégâts supplémentaires de manière permanente.",
+    "text": "Quête : toucher des héros adverses avec Marteau-boomerang. Rend 6 points de mana par héros touché. En cas de mort, perd 8 cumuls. Récompense : après avoir porté des attaques à 30 héros, Marteau-boomerang inflige 30 % de dégâts supplémentaires de manière permanente. Récompense : après avoir porté des attaques à 80 héros, Marteau-boomerang inflige 50 % de dégâts supplémentaires de manière permanente. Récompense mythique : après avoir porté des attaques à 150 héros, Marteau-boomerang inflige 70 % de dégâts supplémentaires de manière permanente."
+   },
+   "name": {
+    "html": "Tempête grandissante",
+    "text": "Tempête grandissante"
+   },
+   "shortText": {
+    "html": "Quête&nbsp;: augmente les dégâts de Marteau-boomerang.",
+    "text": "Quête : augmente les dégâts de Marteau-boomerang."
+   }
+  },
+  "FalstadHeroicAbilityHinterlandBlast|FalstadHinterlandBlast|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 120 secondes",
+    "text": "Temps de recharge : 120 secondes"
+   },
+   "energyText": {
+    "html": "<span>Mana&nbsp;: 80</span>",
+    "text": "Mana : 80"
+   },
+   "fullText": {
+    "html": "Au bout de 1 seconde, inflige 475~~0.0475~~ points de dégâts aux ennemis sur une longue ligne. Chaque héros adverse touché réduit le temps de recharge de 30 secondes.",
+    "text": "Au bout de 1 seconde, inflige 475~~0.0475~~ points de dégâts aux ennemis sur une longue ligne. Chaque héros adverse touché réduit le temps de recharge de 30 secondes."
+   },
+   "name": {
+    "html": "Explosion des Hinterlands",
+    "text": "Explosion des Hinterlands"
+   },
+   "shortText": {
+    "html": "Rayon à longue portée.",
+    "text": "Rayon à longue portée."
+   }
+  },
+  "FalstadHeroicAbilityMightyGust|FalstadMightyGust|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 60 secondes",
+    "text": "Temps de recharge : 60 secondes"
+   },
+   "energyText": {
+    "html": "<span>Mana&nbsp;: 70</span>",
+    "text": "Mana : 70"
+   },
+   "fullText": {
+    "html": "Repousse les ennemis et les ralentit de 40&nbsp;%. Cet effet s’estompe progressivement en 4&nbsp;secondes.",
+    "text": "Repousse les ennemis et les ralentit de 40 %. Cet effet s’estompe progressivement en 4 secondes."
+   },
+   "name": {
+    "html": "Bourrasque violente",
+    "text": "Bourrasque violente"
+   },
+   "shortText": {
+    "html": "Repousse les ennemis et les ralentit.",
+    "text": "Repousse les ennemis et les ralentit."
+   }
+  },
+  "FalstadLightningRodDishonorableDischarge|FalstadLightningRodDishonorableDischarge|W|Level1": {
+   "fullText": {
+    "html": "<img width=\"20\" height=\"22\">Quête&nbsp;: chaque frappe de Paratonnerre qui touche un héros après la 3e&nbsp;frappe génère 1&nbsp;cumul. Si un héros meurt sous son effet, génère 2&nbsp;cumuls.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: après 20&nbsp;cumuls, les dégâts sont augmentés de 30&nbsp;%.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: après 45&nbsp;cumuls, le temps de recharge est réduit de 2&nbsp;secondes et les dégâts sont encore augmentés de 75&nbsp;%.<br><br><img width=\"20\" height=\"22\">Récompense mythique&nbsp;: après 75&nbsp;cumuls, le nombre de frappes est augmenté de 2 et la frappe finale étourdit la cible pendant 1.25&nbsp;secondes.",
+    "text": "Quête : chaque frappe de Paratonnerre qui touche un héros après la 3e frappe génère 1 cumul. Si un héros meurt sous son effet, génère 2 cumuls. Récompense : après 20 cumuls, les dégâts sont augmentés de 30 %. Récompense : après 45 cumuls, le temps de recharge est réduit de 2 secondes et les dégâts sont encore augmentés de 75 %. Récompense mythique : après 75 cumuls, le nombre de frappes est augmenté de 2 et la frappe finale étourdit la cible pendant 1.25 secondes."
+   },
+   "name": {
+    "html": "Conduite déshonorante",
+    "text": "Conduite déshonorante"
+   },
+   "shortText": {
+    "html": "Quête&nbsp;: augmente les dégâts de Paratonnerre.",
+    "text": "Quête : augmente les dégâts de Paratonnerre."
+   }
+  },
+  "FalstadMasteryAerieGustsTailwind|FalstadTailwindAerieGustsTalent|Trait|Level16": {
+   "fullText": {
+    "html": "Réduit le délai d’activation de Vent arrière de 5 à 3 secondes et porte le bonus à la vitesse de déplacement de 15% à 25%.",
+    "text": "Réduit le délai d’activation de Vent arrière de 5 à 3 secondes et porte le bonus à la vitesse de déplacement de 15% à 25%."
+   },
+   "name": {
+    "html": "Courant-jet",
+    "text": "Courant-jet"
+   },
+   "shortText": {
+    "html": "Réduit le délai d’activation et augmente le bonus à la vitesse de déplacement.",
+    "text": "Réduit le délai d’activation et augmente le bonus à la vitesse de déplacement."
+   }
+  },
+  "FalstadMasteryAfterburner|FalstadBarrelRollAfterburnerTalent|E|Level16": {
+   "fullText": {
+    "html": "Augmente la vitesse de déplacement de 60%. Ce bonus diminue pendant 3 secondes, puis disparaît.",
+    "text": "Augmente la vitesse de déplacement de 60%. Ce bonus diminue pendant 3 secondes, puis disparaît."
+   },
+   "name": {
+    "html": "Postcombustion",
+    "text": "Postcombustion"
+   },
+   "shortText": {
+    "html": "Augmente la vitesse de déplacement.",
+    "text": "Augmente la vitesse de déplacement."
+   }
+  },
+  "FalstadMasteryBarrelRollFlowRider|FalstadFlowRiderTalent|Trait|Level13": {
+   "fullText": {
+    "html": "Tant que Vent arrière est actif, les capacités de base se rechargent 100% plus vite.",
+    "text": "Tant que Vent arrière est actif, les capacités de base se rechargent 100% plus vite."
+   },
+   "name": {
+    "html": "Portance",
+    "text": "Portance"
+   },
+   "shortText": {
+    "html": "Vent arrière recharge les capacités de base plus vite.",
+    "text": "Vent arrière recharge les capacités de base plus vite."
+   }
+  },
+  "FalstadMasteryCalloftheWildhammerHinterlandBlast|FalstadHinterlandBlastCalloftheWildhammerTalent|Heroic|Level20": {
+   "fullText": {
+    "html": "Portée doublée et dégâts augmentés de 25%.",
+    "text": "Portée doublée et dégâts augmentés de 25%."
+   },
+   "name": {
+    "html": "Appel des Marteaux-Hardis",
+    "text": "Appel des Marteaux-Hardis"
+   },
+   "shortText": {
+    "html": "Augmente la portée et les dégâts.",
+    "text": "Augmente la portée et les dégâts."
+   }
+  },
+  "FalstadMasteryCripplingHammerHammerang|FalstadHammerangCripplingHammerTalent|Q|Level16": {
+   "fullText": {
+    "html": "Porte le ralentissement causé par Marteau-boomerang de 25% à 50%. L’explosion du marteau ralentit également.",
+    "text": "Porte le ralentissement causé par Marteau-boomerang de 25% à 50%. L’explosion du marteau ralentit également."
+   },
+   "name": {
+    "html": "Marteau estropieur",
+    "text": "Marteau estropieur"
+   },
+   "shortText": {
+    "html": "Augmente le ralentissement de Marteau-boomerang, son explosion ralentit.",
+    "text": "Augmente le ralentissement de Marteau-boomerang, son explosion ralentit."
+   }
+  },
+  "FalstadMasteryFlightEpicMount|FalstadEpicMountTalent|Z|Level20": {
+   "fullText": {
+    "html": "Réduit le temps de recharge de Vol de 50 secondes, son temps d’incantation de 0,5 seconde et augmente sa vitesse de 50%.",
+    "text": "Réduit le temps de recharge de Vol de 50 secondes, son temps d’incantation de 0,5 seconde et augmente sa vitesse de 50%."
+   },
+   "name": {
+    "html": "Monture épique",
+    "text": "Monture épique"
+   },
+   "shortText": {
+    "html": "Réduit le temps de recharge et d’incantation de Vol.",
+    "text": "Réduit le temps de recharge et d’incantation de Vol."
+   }
+  },
+  "FalstadMasteryHammerangSecretWeapon|FalstadSecretWeaponTalent|Q|Level7": {
+   "fullText": {
+    "html": "Augmente la portée de Marteau-boomerang de 30% et les attaques de base infligent 75% de dégâts supplémentaires tant que Marteau-boomerang est en vol.",
+    "text": "Augmente la portée de Marteau-boomerang de 30% et les attaques de base infligent 75% de dégâts supplémentaires tant que Marteau-boomerang est en vol."
+   },
+   "name": {
+    "html": "Arme secrète",
+    "text": "Arme secrète"
+   },
+   "shortText": {
+    "html": "Augmente la portée de Marteau-boomerang et les dégâts des attaques de base.",
+    "text": "Augmente la portée de Marteau-boomerang et les dégâts des attaques de base."
+   }
+  },
+  "FalstadMasteryLightningRodChargedUp|FalstadChargedUpTalent|W|Level13": {
+   "fullText": {
+    "html": "Augmente la portée de Paratonnerre de 25%. Les héros tués annulent le temps de recharge de Paratonnerre.",
+    "text": "Augmente la portée de Paratonnerre de 25%. Les héros tués annulent le temps de recharge de Paratonnerre."
+   },
+   "name": {
+    "html": "Chargé à bloc",
+    "text": "Chargé à bloc"
+   },
+   "shortText": {
+    "html": "Augmente la portée de Paratonnerre et annule le temps de recharge lors d’une élimination.",
+    "text": "Augmente la portée de Paratonnerre et annule le temps de recharge lors d’une élimination."
+   }
+  },
+  "FalstadMasteryLightningRodStaticShield|FalstadStaticShieldTalent|W|Level4": {
+   "fullText": {
+    "html": "Les frappes de Paratonnerre confèrent à Falstad un bouclier égal à 4% de son maximum de points de vie, jusqu’à un maximum de 28%, pendant 4&nbsp;secondes.",
+    "text": "Les frappes de Paratonnerre confèrent à Falstad un bouclier égal à 4% de son maximum de points de vie, jusqu’à un maximum de 28%, pendant 4 secondes."
+   },
+   "name": {
+    "html": "Bouclier statique",
+    "text": "Bouclier statique"
+   },
+   "shortText": {
+    "html": "Les frappes de Paratonnerre confèrent un bouclier.",
+    "text": "Les frappes de Paratonnerre confèrent un bouclier."
+   }
+  },
+  "FalstadMasteryLightningRodThunderstrikes|FalstadThunderstrikesTalent|W|Level7": {
+   "fullText": {
+    "html": "Paratonnerre inflige 25% de dégâts en plus à chaque frappe.",
+    "text": "Paratonnerre inflige 25% de dégâts en plus à chaque frappe."
+   },
+   "name": {
+    "html": "Frappe du tonnerre",
+    "text": "Frappe du tonnerre"
+   },
+   "shortText": {
+    "html": "Augmente les dégâts à chaque frappe.",
+    "text": "Augmente les dégâts à chaque frappe."
+   }
+  },
+  "FalstadMasteryMightyGustWindTunnel|FalstadWindTunnelTalent|Heroic|Level20": {
+   "fullText": {
+    "html": "Bourrasque violente crée un tunnel de vent pendant 4 secondes. Les ennemis pris dans ce tunnel sont périodiquement repoussés.",
+    "text": "Bourrasque violente crée un tunnel de vent pendant 4 secondes. Les ennemis pris dans ce tunnel sont périodiquement repoussés."
+   },
+   "name": {
+    "html": "Tunnel de vent",
+    "text": "Tunnel de vent"
+   },
+   "shortText": {
+    "html": "Repousse constamment les ennemis.",
+    "text": "Repousse constamment les ennemis."
+   }
+  },
+  "FalstadMasteryUpdraftBarrelRoll|FalstadBarrelRollUpdraftTalent|E|Level4": {
+   "fullText": {
+    "html": "Augmente la portée de Tonneau de 40% et le bouclier qu’il confère de 70%. Ce bouclier n’est plus limité dans le temps.",
+    "text": "Augmente la portée de Tonneau de 40% et le bouclier qu’il confère de 70%. Ce bouclier n’est plus limité dans le temps."
+   },
+   "name": {
+    "html": "Courant ascendant",
+    "text": "Courant ascendant"
+   },
+   "shortText": {
+    "html": "Augmente la portée et le bouclier de Tonneau.",
+    "text": "Augmente la portée et le bouclier de Tonneau."
+   }
+  },
+  "FalstadTailwindFrequentFlyer|FalstadTailwindFrequentFlyer|Active|Level1": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 60 secondes",
+    "text": "Temps de recharge : 60 secondes"
+   },
+   "fullText": {
+    "html": "À l’activation, Vols réguliers augmente la vitesse d’attaque de 25&nbsp;% et confère Vent arrière pendant 4&nbsp;secondes.<br><br><img width=\"20\" height=\"22\">Quête&nbsp;: tuer des serviteurs confère 1&nbsp;cumul. Les héros tués confèrent 5&nbsp;cumuls.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: après 60&nbsp;cumuls, recevez 20&nbsp;points de dégâts d’attaque.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: après 150&nbsp;cumuls, recevez 50&nbsp;points de dégâts d’attaque supplémentaires.<br><br><img width=\"20\" height=\"22\">Récompense mythique&nbsp;: après 300&nbsp;cumuls, recevez 125&nbsp;points de dégâts d’attaque supplémentaires.",
+    "text": "À l’activation, Vols réguliers augmente la vitesse d’attaque de 25 % et confère Vent arrière pendant 4 secondes. Quête : tuer des serviteurs confère 1 cumul. Les héros tués confèrent 5 cumuls. Récompense : après 60 cumuls, recevez 20 points de dégâts d’attaque. Récompense : après 150 cumuls, recevez 50 points de dégâts d’attaque supplémentaires. Récompense mythique : après 300 cumuls, recevez 125 points de dégâts d’attaque supplémentaires."
+   },
+   "name": {
+    "html": "Vols réguliers",
+    "text": "Vols réguliers"
+   },
+   "shortText": {
+    "html": "À l’activation, augmente la vitesse d’attaque et confère Vent arrière.<br>Quête&nbsp;: tuer des adversaires augmente les dégâts des attaques de base.",
+    "text": "À l’activation, augmente la vitesse d’attaque et confère Vent arrière. Quête : tuer des adversaires augmente les dégâts des attaques de base."
+   }
+  },
+  "FalstadTailwindSustainedWinds|FalstadTailwindSustainedWinds|Trait|Level13": {
+   "fullText": {
+    "html": "Les attaques de base portées aux héros adverses leur infligent un montant de dégâts supplémentaires équivalent à 1.5% de leur maximum de points de vie. Porte ce montant à 2% tant que Vent arrière est actif.",
+    "text": "Les attaques de base portées aux héros adverses leur infligent un montant de dégâts supplémentaires équivalent à 1.5% de leur maximum de points de vie. Porte ce montant à 2% tant que Vent arrière est actif."
+   },
+   "name": {
+    "html": "Vents soutenus",
+    "text": "Vents soutenus"
+   },
+   "shortText": {
+    "html": "Augmente les dégâts des attaques de base portées aux héros.",
+    "text": "Augmente les dégâts des attaques de base portées aux héros."
+   }
+  },
+  "FalstadTalentHammerGains|FalstadHammerGainsTalent|Passive|Level4": {
+   "fullText": {
+    "html": "Les attaques de base rendent un montant de points de vie égal à 20&nbsp;% des dégâts infligés à la cible principale.",
+    "text": "Les attaques de base rendent un montant de points de vie égal à 20 % des dégâts infligés à la cible principale."
+   },
+   "name": {
+    "html": "Marteau bienfaisant",
+    "text": "Marteau bienfaisant"
+   },
+   "shortText": {
+    "html": "Les attaques de base rendent des points de vie.",
+    "text": "Les attaques de base rendent des points de vie."
+   }
+  },
+  "GenericTalentCalldownMULE|GenericCalldownMule|Active|Level7": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 60 secondes",
+    "text": "Temps de recharge : 60 secondes"
+   },
+   "fullText": {
+    "html": "Activation&nbsp;: envoie un MULE qui répare les bâtiments, un à un, près du point ciblé pendant 40 secondes. Rend 90 points de vie toutes les 1 seconde.",
+    "text": "Activation : envoie un MULE qui répare les bâtiments, un à un, près du point ciblé pendant 40 secondes. Rend 90 points de vie toutes les 1 seconde."
+   },
+   "name": {
+    "html": "Envoi&nbsp;: MULE",
+    "text": "Envoi : MULE"
+   },
+   "shortText": {
+    "html": "Répare les bâtiments.",
+    "text": "Répare les bâtiments."
+   }
+  },
+  "GenericTalentFlashoftheStorms|GenericBoltoftheStormTalent|Active|Level20": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 70 secondes",
+    "text": "Temps de recharge : 70 secondes"
+   },
+   "fullText": {
+    "html": "Activation&nbsp;: téléporte à un endroit proche.",
+    "text": "Activation : téléporte à un endroit proche."
+   },
+   "name": {
+    "html": "Éclair du Nexus",
+    "text": "Éclair du Nexus"
+   },
+   "shortText": {
+    "html": "Téléporte sur une courte distance.",
+    "text": "Téléporte sur une courte distance."
+   }
+  },
+  "GenericTalentMercenaryLord|GenericMercenaryLordTalent|Passive|Level4": {
+   "fullText": {
+    "html": "Les mercenaires alliés proches, à l’exception des boss, infligent 50% de dégâts supplémentaires. Confère 50 points d’armure contre les serviteurs et mercenaires, ce qui réduit les dégâts qu’ils infligent de 50%.",
+    "text": "Les mercenaires alliés proches, à l’exception des boss, infligent 50% de dégâts supplémentaires. Confère 50 points d’armure contre les serviteurs et mercenaires, ce qui réduit les dégâts qu’ils infligent de 50%."
+   },
+   "name": {
+    "html": "Seigneur mercenaire",
+    "text": "Seigneur mercenaire"
+   },
+   "shortText": {
+    "html": "Renforce les mercenaires proches.",
+    "text": "Renforce les mercenaires proches."
+   }
+  },
+  "GenericTalentNexusBlades|NexusBladesTalent|Passive|Level20": {
+   "fullText": {
+    "html": "Augmente de 20% les dégâts des attaques de base et diminue la vitesse de déplacement des ennemis de 20% pendant 1 seconde.",
+    "text": "Augmente de 20% les dégâts des attaques de base et diminue la vitesse de déplacement des ennemis de 20% pendant 1 seconde."
+   },
+   "name": {
+    "html": "Lames du Nexus",
+    "text": "Lames du Nexus"
+   },
+   "shortText": {
+    "html": "Les attaques de base infligent plus de dégâts et ralentissent",
+    "text": "Les attaques de base infligent plus de dégâts et ralentissent"
+   }
+  },
+  "GenericTalentNexusFrenzy|NexusFrenzyTalent|Passive|Level20": {
+   "fullText": {
+    "html": "Augmente la vitesse d’attaque de 20% et la portée de 1.1 mètre,mètres.",
+    "text": "Augmente la vitesse d’attaque de 20% et la portée de 1.1 mètre,mètres."
+   },
+   "name": {
+    "html": "Frénésie du Nexus",
+    "text": "Frénésie du Nexus"
+   },
+   "shortText": {
+    "html": "Augmente la vitesse d’attaque et la portée.",
+    "text": "Augmente la vitesse d’attaque et la portée."
+   }
+  },
+  "GuldanChaoticEnergy|GuldanChaoticEnergy|W|Level1": {
+   "fullText": {
+    "html": "Augmente la portée de Drain de vie de 25&nbsp;% et augmente les points de vie rendus par les globes de régénération de 50&nbsp;%.<br><br><img width=\"20\" height=\"22\">Quête&nbsp;: récolter 15&nbsp;globes de régénération.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: le coût en mana des capacités de base est réduit de 20&nbsp;points de façon permanente.",
+    "text": "Augmente la portée de Drain de vie de 25 % et augmente les points de vie rendus par les globes de régénération de 50 %. Quête : récolter 15 globes de régénération. Récompense : le coût en mana des capacités de base est réduit de 20 points de façon permanente."
+   },
+   "name": {
+    "html": "Énergie chaotique",
+    "text": "Énergie chaotique"
+   },
+   "shortText": {
+    "html": "Quête&nbsp;: ramasser des globes de régénération réduit les coûts en mana.",
+    "text": "Quête : ramasser des globes de régénération réduit les coûts en mana."
+   }
+  },
+  "GuldanConsumeSoul|GuldanConsumeSoul|Active|Level4": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 25 secondes",
+    "text": "Temps de recharge : 25 secondes"
+   },
+   "fullText": {
+    "html": "Tue instantanément un serviteur adverse et rend 365~~0.04~~&nbsp;points de vie.<br><br>Cumule jusqu’à 3&nbsp;charges.",
+    "text": "Tue instantanément un serviteur adverse et rend 365~~0.04~~ points de vie. Cumule jusqu’à 3 charges."
+   },
+   "name": {
+    "html": "Absorption d’âme",
+    "text": "Absorption d’âme"
+   },
+   "shortText": {
+    "html": "Rend des points de vie en tuant instantanément un serviteur adverse.",
+    "text": "Rend des points de vie en tuant instantanément un serviteur adverse."
+   }
+  },
+  "GuldanCorruptionCurseOfExhaustion|GuldanCorruptionCurseOfExhaustion|W|Level7": {
+   "fullText": {
+    "html": "Drain de vie inflige 50% de dégâts supplémentaires et réduit la vitesse de déplacement de la cible de 40%.",
+    "text": "Drain de vie inflige 50% de dégâts supplémentaires et réduit la vitesse de déplacement de la cible de 40%."
+   },
+   "name": {
+    "html": "Épuisement maléfique",
+    "text": "Épuisement maléfique"
+   },
+   "shortText": {
+    "html": "Drain de vie inflige davantage de dégâts et ralentit.",
+    "text": "Drain de vie inflige davantage de dégâts et ralentit."
+   }
+  },
+  "GuldanCorruptionEchoedCorruption|GuldanCorruptionEchoedCorruption|E|Level1": {
+   "fullText": {
+    "html": "<img width=\"20\" height=\"22\">Quête&nbsp;: toucher des héros adverses avec Corruption.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: une fois 40&nbsp;héros touchés, Corruption gagne une nouvelle fonctionnalité. Après la troisième attaque, Corruption se déclenche 3&nbsp;fois dans la direction opposée.<br><br><img width=\"20\" height=\"22\">Récompense mythique&nbsp;: après 85&nbsp;frappes, Corruption rend un montant de points de vie égal à 100% des dégâts infligés.",
+    "text": "Quête : toucher des héros adverses avec Corruption. Récompense : une fois 40 héros touchés, Corruption gagne une nouvelle fonctionnalité. Après la troisième attaque, Corruption se déclenche 3 fois dans la direction opposée. Récompense mythique : après 85 frappes, Corruption rend un montant de points de vie égal à 100% des dégâts infligés."
+   },
+   "name": {
+    "html": "Échos de corruption",
+    "text": "Échos de corruption"
+   },
+   "shortText": {
+    "html": "Quête&nbsp;: toucher des héros adverses pour améliorer la Corruption.",
+    "text": "Quête : toucher des héros adverses pour améliorer la Corruption."
+   }
+  },
+  "GuldanCorruptionRuinousAffliction|GuldanCorruptionRuinousAffliction|E|Level16": {
+   "fullText": {
+    "html": "Corruption inflige 70~~0.04~~ points de dégâts supplémentaires à l’impact. Si l’ennemi est touché par chaque impact, les dégâts du troisième sont portés à 242~~0.04~~ points.",
+    "text": "Corruption inflige 70~~0.04~~ points de dégâts supplémentaires à l’impact. Si l’ennemi est touché par chaque impact, les dégâts du troisième sont portés à 242~~0.04~~ points."
+   },
+   "name": {
+    "html": "Affliction funeste",
+    "text": "Affliction funeste"
+   },
+   "shortText": {
+    "html": "Corruption inflige des dégâts supplémentaires.",
+    "text": "Corruption inflige des dégâts supplémentaires."
+   }
+  },
+  "GuldanDarkBargain|GuldanDarkBargain|Passive|Level13": {
+   "fullText": {
+    "html": "Augmente le maximum de points de vie de Gul’dan de 40% de façon permanente, mais également son temps de réapparition de 10&nbsp;secondes.",
+    "text": "Augmente le maximum de points de vie de Gul’dan de 40% de façon permanente, mais également son temps de réapparition de 10 secondes."
+   },
+   "name": {
+    "html": "Pacte funeste",
+    "text": "Pacte funeste"
+   },
+   "shortText": {
+    "html": "Augmente la vie maximale et la durée de réapparition.",
+    "text": "Augmente la vie maximale et la durée de réapparition."
+   }
+  },
+  "GuldanDemonicCircle|GuldanDemonicCircle|Active|Level20": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;:60 secondes",
+    "text": "Temps de recharge :60 secondes"
+   },
+   "fullText": {
+    "html": "Invoque un cercle démoniaque à l’emplacement de Gul’dan. À l’activation, Gul’dan se téléporte vers le cercle.",
+    "text": "Invoque un cercle démoniaque à l’emplacement de Gul’dan. À l’activation, Gul’dan se téléporte vers le cercle."
+   },
+   "name": {
+    "html": "Cercle démoniaque",
+    "text": "Cercle démoniaque"
+   },
+   "shortText": {
+    "html": "Invoque un cercle démoniaque vers lequel Gul’dan peut se téléporter.",
+    "text": "Invoque un cercle démoniaque vers lequel Gul’dan peut se téléporter."
+   }
+  },
+  "GuldanDrainLifeHarvestLife|GuldanDrainLifeHarvestLife|W|Level13": {
+   "fullText": {
+    "html": "Drain de vie rend 75% de points de vie supplémentaires quand il est utilisé sur les héros.",
+    "text": "Drain de vie rend 75% de points de vie supplémentaires quand il est utilisé sur les héros."
+   },
+   "name": {
+    "html": "Moisson de vie",
+    "text": "Moisson de vie"
+   },
+   "shortText": {
+    "html": "Augmente les soins de Drain de vie.",
+    "text": "Augmente les soins de Drain de vie."
+   }
+  },
+  "GuldanDrainLifeHealthFunnel|GuldanDrainLifeHealthFunnel|W|Level4": {
+   "fullText": {
+    "html": "Le temps de recharge de Drain de vie s’écoule 100% plus vite tant qu’il est canalisé. Si un ennemi meurt alors qu’il est victime de Drain de vie, le temps de recharge de la capacité est annulé.",
+    "text": "Le temps de recharge de Drain de vie s’écoule 100% plus vite tant qu’il est canalisé. Si un ennemi meurt alors qu’il est victime de Drain de vie, le temps de recharge de la capacité est annulé."
+   },
+   "name": {
+    "html": "Soif de mort",
+    "text": "Soif de mort"
+   },
+   "shortText": {
+    "html": "Réduit le temps de recharge de Drain de vie.",
+    "text": "Réduit le temps de recharge de Drain de vie."
+   }
+  },
+  "GuldanFelFlameBoundByShadow|GuldanFelFlameBoundByShadow|Q|Level7": {
+   "fullText": {
+    "html": "Réduit le temps de recharge de Corruption de 1.75&nbsp;seconde pour chaque héros adverse touché par Gangreflamme.",
+    "text": "Réduit le temps de recharge de Corruption de 1.75 seconde pour chaque héros adverse touché par Gangreflamme."
+   },
+   "name": {
+    "html": "Lien des ombres",
+    "text": "Lien des ombres"
+   },
+   "shortText": {
+    "html": "Toucher des cibles avec Gangreflamme réduit le temps de recharge de Corruption.",
+    "text": "Toucher des cibles avec Gangreflamme réduit le temps de recharge de Corruption."
+   }
+  },
+  "GuldanFelFlameFelArmor|GuldanFelFlameFelArmor|Q|Level13": {
+   "fullText": {
+    "html": "Toucher un héros adverse avec Gangreflamme confère 50 points d’armure anti-sort pendant 2.5 secondes, ce qui diminue les dégâts de capacité subis de 50%.",
+    "text": "Toucher un héros adverse avec Gangreflamme confère 50 points d’armure anti-sort pendant 2.5 secondes, ce qui diminue les dégâts de capacité subis de 50%."
+   },
+   "name": {
+    "html": "Gangrarmure",
+    "text": "Gangrarmure"
+   },
+   "shortText": {
+    "html": "Gangreflamme confère de l’armure anti-sort.",
+    "text": "Gangreflamme confère de l’armure anti-sort."
+   }
+  },
+  "GuldanFelFlamePursuitOfFlame|GuldanFelFlameTalentPursuitOfFlame|Q|Level1": {
+   "fullText": {
+    "html": "<img width=\"20\" height=\"22\">Quête&nbsp;: toucher 30&nbsp;héros adverses avec Gangreflamme sans mourir.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: augmente de manière permanente le rayon de Gangreflamme de 33&nbsp;%.",
+    "text": "Quête : toucher 30 héros adverses avec Gangreflamme sans mourir. Récompense : augmente de manière permanente le rayon de Gangreflamme de 33 %."
+   },
+   "name": {
+    "html": "Brasier infernal",
+    "text": "Brasier infernal"
+   },
+   "shortText": {
+    "html": "Quête&nbsp;: toucher 30 héros avec Gangreflamme augmente son rayon.",
+    "text": "Quête : toucher 30 héros avec Gangreflamme augmente son rayon."
+   }
+  },
+  "GuldanFelFlameRampantHellfire|GuldanFelFlameRampantHellfire|Q|Level16": {
+   "fullText": {
+    "html": "Toucher un héros adverse avec Gangreflamme augmente les dégâts de la capacité de 12% pendant 5 secondes. Cumulable jusqu’à 5 fois.",
+    "text": "Toucher un héros adverse avec Gangreflamme augmente les dégâts de la capacité de 12% pendant 5 secondes. Cumulable jusqu’à 5 fois."
+   },
+   "name": {
+    "html": "Flammes infernales",
+    "text": "Flammes infernales"
+   },
+   "shortText": {
+    "html": "Augmente les dégâts de Gangreflamme.",
+    "text": "Augmente les dégâts de Gangreflamme."
+   }
+  },
+  "GuldanHealthstone|GuldanHealthstone|Active|Level13": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 45 secondes",
+    "text": "Temps de recharge : 45 secondes"
+   },
+   "fullText": {
+    "html": "Rend à Gul’dan 25% de son maximum de points de vie à l’activation.",
+    "text": "Rend à Gul’dan 25% de son maximum de points de vie à l’activation."
+   },
+   "name": {
+    "html": "Pierre de soins",
+    "text": "Pierre de soins"
+   },
+   "shortText": {
+    "html": "Rend des points de vie à l’activation.",
+    "text": "Rend des points de vie à l’activation."
+   }
+  },
+  "GuldanHorrifyHaunt|GuldanHorrifyHaunt|Heroic|Level20": {
+   "fullText": {
+    "html": "Augmente la durée d’Épouvante de 1 seconde et réduit l’armure des ennemis apeurés de 20 points, ce qui augmente les dégâts qu’ils subissent de 20%.",
+    "text": "Augmente la durée d’Épouvante de 1 seconde et réduit l’armure des ennemis apeurés de 20 points, ce qui augmente les dégâts qu’ils subissent de 20%."
+   },
+   "name": {
+    "html": "Tourment",
+    "text": "Tourment"
+   },
+   "shortText": {
+    "html": "Augmente la durée d’Épouvante et réduit l’armure des ennemis.",
+    "text": "Augmente la durée d’Épouvante et réduit l’armure des ennemis."
+   }
+  },
+  "GuldanHorrify|GuldanHorrify|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 80 secondes",
+    "text": "Temps de recharge : 80 secondes"
+   },
+   "energyText": {
+    "html": "<span>Mana&nbsp;: 90</span>",
+    "text": "Mana : 90"
+   },
+   "fullText": {
+    "html": "Au bout de 0.5 seconde, inflige 120~~0.04~~ points de dégâts aux héros adverses présents dans la zone et les apeure pendant 2 secondes. Tant qu’ils sont apeurés, les héros sont réduits au silence et fuient le centre d’Épouvante.",
+    "text": "Au bout de 0.5 seconde, inflige 120~~0.04~~ points de dégâts aux héros adverses présents dans la zone et les apeure pendant 2 secondes. Tant qu’ils sont apeurés, les héros sont réduits au silence et fuient le centre d’Épouvante."
+   },
+   "name": {
+    "html": "Épouvante",
+    "text": "Épouvante"
+   },
+   "shortText": {
+    "html": "Inflige des dégâts et apeure les héros.",
+    "text": "Inflige des dégâts et apeure les héros."
+   }
+  },
+  "GuldanLifeTapDarknessWithin|GuldanLifeTapDarknessWithin|Trait|Level16": {
+   "fullText": {
+    "html": "Infliger 600~~0.04~~ points de dégâts à des héros adverses annule le coût en points de vie de la prochaine utilisation de Connexion et augmente la puissance de capacité de Gul’dan de 25% pendant 5 secondes.",
+    "text": "Infliger 600~~0.04~~ points de dégâts à des héros adverses annule le coût en points de vie de la prochaine utilisation de Connexion et augmente la puissance de capacité de Gul’dan de 25% pendant 5 secondes."
+   },
+   "name": {
+    "html": "Ténèbres intérieures",
+    "text": "Ténèbres intérieures"
+   },
+   "shortText": {
+    "html": "L’utilisation de Connexion augmente les dégâts infligés.",
+    "text": "L’utilisation de Connexion augmente les dégâts infligés."
+   }
+  },
+  "GuldanLifeTapHungerforPower|GuldanLifeTapHungerforPower|Passive|Level7": {
+   "fullText": {
+    "html": "Augmente la puissance de capacité de 15% mais réduit les soins alliés reçus de 25%.",
+    "text": "Augmente la puissance de capacité de 15% mais réduit les soins alliés reçus de 25%."
+   },
+   "name": {
+    "html": "Soif de pouvoir",
+    "text": "Soif de pouvoir"
+   },
+   "shortText": {
+    "html": "Augmente la puissance de capacité mais diminue les soins reçus.",
+    "text": "Augmente la puissance de capacité mais diminue les soins reçus."
+   }
+  },
+  "GuldanLifeTapImprovedLifeTap|GuldanLifeTapImprovedLifeTap|Trait|Level4": {
+   "fullText": {
+    "html": "Augmente la quantité de mana rendue par Connexion à 40&nbsp;%.",
+    "text": "Augmente la quantité de mana rendue par Connexion à 40 %."
+   },
+   "name": {
+    "html": "Sombre connexion",
+    "text": "Sombre connexion"
+   },
+   "shortText": {
+    "html": "Connexion rend davantage de mana.",
+    "text": "Connexion rend davantage de mana."
+   }
+  },
+  "GuldanRainOfDestructionDeepImpact|GuldanRainOfDestructionDeepImpact|Heroic|Level20": {
+   "fullText": {
+    "html": "Pluie de destruction diminue la vitesse de déplacement des adversaires de 90&nbsp;% pendant 0.5&nbsp;secondes.",
+    "text": "Pluie de destruction diminue la vitesse de déplacement des adversaires de 90 % pendant 0.5 secondes."
+   },
+   "name": {
+    "html": "Déluge",
+    "text": "Déluge"
+   },
+   "shortText": {
+    "html": "Pluie de destruction réduit la vitesse de déplacement ennemie.",
+    "text": "Pluie de destruction réduit la vitesse de déplacement ennemie."
+   }
+  },
+  "GuldanRainOfDestruction|GuldanRainOfDestruction|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 70 secondes",
+    "text": "Temps de recharge : 70 secondes"
+   },
+   "energyText": {
+    "html": "<span>Mana&nbsp;: 80</span>",
+    "text": "Mana : 80"
+   },
+   "fullText": {
+    "html": "Après 1.5 seconde, canalise une pluie de météores qui s’abat sur une zone pendant 7 secondes. Chaque météore inflige 165~~0.04~~ points de dégâts dans une zone restreinte.",
+    "text": "Après 1.5 seconde, canalise une pluie de météores qui s’abat sur une zone pendant 7 secondes. Chaque météore inflige 165~~0.04~~ points de dégâts dans une zone restreinte."
+   },
+   "name": {
+    "html": "Pluie de destruction",
+    "text": "Pluie de destruction"
+   },
+   "shortText": {
+    "html": "Invoque une pluie de météores qui s’abat sur une zone.",
+    "text": "Invoque une pluie de météores qui s’abat sur une zone."
+   }
+  },
+  "HeroGenericExecutionerPassive|GenericExecutionerTalent|Passive|Level16": {
+   "fullText": {
+    "html": "Attaquer un héros ralenti, immobilisé ou étourdi augmente les dégâts des attaques de base de 30&nbsp;% pendant 3&nbsp;secondes.",
+    "text": "Attaquer un héros ralenti, immobilisé ou étourdi augmente les dégâts des attaques de base de 30 % pendant 3 secondes."
+   },
+   "name": {
+    "html": "Exécuteur",
+    "text": "Exécuteur"
+   },
+   "shortText": {
+    "html": "Augmente les dégâts infligés aux héros diminués.",
+    "text": "Augmente les dégâts infligés aux héros diminués."
+   }
+  },
+  "KerriganAssimilationAssimilationBlades|KerriganAssimilationBlades|Passive|Level20": {
+   "fullText": {
+    "html": "Infliger des dégâts à un ennemi augmente les dégâts des attaques de base de 2% pendant 5 secondes, jusqu’à un maximum de 40%.",
+    "text": "Infliger des dégâts à un ennemi augmente les dégâts des attaques de base de 2% pendant 5 secondes, jusqu’à un maximum de 40%."
+   },
+   "name": {
+    "html": "Lames d’assimilation",
+    "text": "Lames d’assimilation"
+   },
+   "shortText": {
+    "html": "Infliger des dégâts aux ennemis augmente les dégâts des attaques.",
+    "text": "Infliger des dégâts aux ennemis augmente les dégâts des attaques."
+   }
+  },
+  "KerriganAssimilationMastery|KerriganAssimilationMasteryTalent|Trait|Level1": {
+   "fullText": {
+    "html": "Tant qu’Assimilation est active, les globes de régénération confèrent 50~~0.04~~ points de bouclier d’Assimilation par seconde et les régénérations de points de vie et de mana sont augmentées de 150%.",
+    "text": "Tant qu’Assimilation est active, les globes de régénération confèrent 50~~0.04~~ points de bouclier d’Assimilation par seconde et les régénérations de points de vie et de mana sont augmentées de 150%."
+   },
+   "name": {
+    "html": "Reine de l’assimilation",
+    "text": "Reine de l’assimilation"
+   },
+   "shortText": {
+    "html": "Les globes confèrent un bouclier et Assimilation augmente la régénération.",
+    "text": "Les globes confèrent un bouclier et Assimilation augmente la régénération."
+   }
+  },
+  "KerriganAssimilationVolatilePower|KerriganAssimilationVolatilePower|Trait|Level13": {
+   "fullText": {
+    "html": "Augmente le bouclier d’Assimilation conféré par les dégâts infligés de 10%, mais réduit la durée d’Assimilation de 3 secondes.",
+    "text": "Augmente le bouclier d’Assimilation conféré par les dégâts infligés de 10%, mais réduit la durée d’Assimilation de 3 secondes."
+   },
+   "name": {
+    "html": "Puissance volatile",
+    "text": "Puissance volatile"
+   },
+   "shortText": {
+    "html": "Augmente le bouclier d’Assimilation mais réduit sa durée.",
+    "text": "Augmente le bouclier d’Assimilation mais réduit sa durée."
+   }
+  },
+  "KerriganBladedMomentum|KerriganBladedMomentum|Passive|Level7": {
+   "fullText": {
+    "html": "Les attaques de base contre les héros adverses réduisent les temps de recharge des capacités de base de 0.75 seconde.",
+    "text": "Les attaques de base contre les héros adverses réduisent les temps de recharge des capacités de base de 0.75 seconde."
+   },
+   "name": {
+    "html": "Élan des lames",
+    "text": "Élan des lames"
+   },
+   "shortText": {
+    "html": "Attaquer des héros réduit les temps de recharge des capacités.",
+    "text": "Attaquer des héros réduit les temps de recharge des capacités."
+   }
+  },
+  "KerriganChrysalis|KerriganChrysalis|Active|Level13": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;:90&nbsp;secondes",
+    "text": "Temps de recharge :90 secondes"
+   },
+   "fullText": {
+    "html": "Place Kerrigan dans une chrysalide disposant de 650~~0.04~~ points de vie et qui dure 5 secondes. Dans la chrysalide, Kerrigan récupère 4% de ses points de vie maximum par seconde.<br><br>Les ennemis peuvent détruire la chrysalide pour mettre fin à ses effets.",
+    "text": "Place Kerrigan dans une chrysalide disposant de 650~~0.04~~ points de vie et qui dure 5 secondes. Dans la chrysalide, Kerrigan récupère 4% de ses points de vie maximum par seconde. Les ennemis peuvent détruire la chrysalide pour mettre fin à ses effets."
+   },
+   "name": {
+    "html": "Chrysalide",
+    "text": "Chrysalide"
+   },
+   "shortText": {
+    "html": "Place en stase et rend des points de vie à l’activation.",
+    "text": "Place en stase et rend des points de vie à l’activation."
+   }
+  },
+  "KerriganFuryOfTheSwarm|KerriganAssimilationFuryOfTheSwarmTalent|Passive|Level1": {
+   "fullText": {
+    "html": "À l’utilisation de Ravage, la prochaine attaque de base portée par Kerrigan dans les 3&nbsp;secondes se propage et inflige 100% de ses dégâts autour de la cible.",
+    "text": "À l’utilisation de Ravage, la prochaine attaque de base portée par Kerrigan dans les 3 secondes se propage et inflige 100% de ses dégâts autour de la cible."
+   },
+   "name": {
+    "html": "Fureur de l’Essaim",
+    "text": "Fureur de l’Essaim"
+   },
+   "shortText": {
+    "html": "Ravage permet aux attaques de base d’infliger des dégâts de zone.",
+    "text": "Ravage permet aux attaques de base d’infliger des dégâts de zone."
+   }
+  },
+  "KerriganHeroicAbilityMaelstrom|KerriganMaelstrom|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 90 secondes",
+    "text": "Temps de recharge : 90 secondes"
+   },
+   "energyText": {
+    "html": "<span>Mana&nbsp;: 80</span>",
+    "text": "Mana : 80"
+   },
+   "fullText": {
+    "html": "Inflige 74~~0.04~~ points de dégâts par seconde aux ennemis proches. Dure 7 secondes.",
+    "text": "Inflige 74~~0.04~~ points de dégâts par seconde aux ennemis proches. Dure 7 secondes."
+   },
+   "name": {
+    "html": "Maelström",
+    "text": "Maelström"
+   },
+   "shortText": {
+    "html": "Inflige continuellement des dégâts aux ennemis proches.",
+    "text": "Inflige continuellement des dégâts aux ennemis proches."
+   }
+  },
+  "KerriganHeroicAbilitySummonUltralisk|KerriganSummonUltralisk|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 80 secondes",
+    "text": "Temps de recharge : 80 secondes"
+   },
+   "energyText": {
+    "html": "<span>Mana&nbsp;: 75</span>",
+    "text": "Mana : 75"
+   },
+   "fullText": {
+    "html": "Après 0.5 seconde, invoque un ultralisk qui charge dans la direction ciblée en infligeant 225~~0.04~~ points de dégâts au premier héros adverse rencontré en plus de l’étourdir pendant 0.5 seconde.<br><br>Les attaques de base de l’ultralisk infligent 50% de leurs dégâts dans une zone autour de la cible. Peut être réactivé pour assigner une nouvelle cible à l’ultralisk.",
+    "text": "Après 0.5 seconde, invoque un ultralisk qui charge dans la direction ciblée en infligeant 225~~0.04~~ points de dégâts au premier héros adverse rencontré en plus de l’étourdir pendant 0.5 seconde. Les attaques de base de l’ultralisk infligent 50% de leurs dégâts dans une zone autour de la cible. Peut être réactivé pour assigner une nouvelle cible à l’ultralisk."
+   },
+   "name": {
+    "html": "Ultralisk",
+    "text": "Ultralisk"
+   },
+   "shortText": {
+    "html": "Invoque un ultralisk contrôlable.",
+    "text": "Invoque un ultralisk contrôlable."
+   }
+  },
+  "KerriganImpalingBladesKineticFulmination|KerriganImpalingBladesKineticFulmination|W|Level4": {
+   "fullText": {
+    "html": "Infliger des dégâts à un ennemi augmente les dégâts de la prochaine utilisation de Lames perforantes dans les 10 secondes de 10%, jusqu’à un maximum de 100%.",
+    "text": "Infliger des dégâts à un ennemi augmente les dégâts de la prochaine utilisation de Lames perforantes dans les 10 secondes de 10%, jusqu’à un maximum de 100%."
+   },
+   "name": {
+    "html": "Paroxysme cinétique",
+    "text": "Paroxysme cinétique"
+   },
+   "shortText": {
+    "html": "Les dégâts infligés augmentent ceux de Lames perforantes.",
+    "text": "Les dégâts infligés augmentent ceux de Lames perforantes."
+   }
+  },
+  "KerriganImpalingBladesPainfulSpikes|KerriganImpalingBladesPainfulSpikes|W|Level16": {
+   "fullText": {
+    "html": "Les ennemis touchés par Lames perforantes subissent 60~~0.04~~ points de dégâts supplémentaires de la part des 6 prochaines attaques que Kerrigan leur porte dans les 5 secondes.",
+    "text": "Les ennemis touchés par Lames perforantes subissent 60~~0.04~~ points de dégâts supplémentaires de la part des 6 prochaines attaques que Kerrigan leur porte dans les 5 secondes."
+   },
+   "name": {
+    "html": "Piques de douleur",
+    "text": "Piques de douleur"
+   },
+   "shortText": {
+    "html": "Lames perforantes confère un bonus de dégâts.",
+    "text": "Lames perforantes confère un bonus de dégâts."
+   }
+  },
+  "KerriganOmegastormMaelstrom|KerriganMaelstromOmegastormTalent|Heroic|Level20": {
+   "fullText": {
+    "html": "Augmente la durée du Maelström de 0.4 seconde chaque fois qu’il inflige des dégâts à un héros.",
+    "text": "Augmente la durée du Maelström de 0.4 seconde chaque fois qu’il inflige des dégâts à un héros."
+   },
+   "name": {
+    "html": "Tempête oméga",
+    "text": "Tempête oméga"
+   },
+   "shortText": {
+    "html": "Infliger des dégâts aux ennemis augmente la durée du Maelström.",
+    "text": "Infliger des dégâts aux ennemis augmente la durée du Maelström."
+   }
+  },
+  "KerriganPrimalGraspPsionicBarrier|KerriganPrimalGraspPsionicBarrier|E|Level13": {
+   "fullText": {
+    "html": "Chaque héros adverse touché par Poigne primordiale confère 20&nbsp;points d’armure anti-sort et augmente la vitesse de déplacement de 4% (jusqu’à un maximum de 20%) pendant 4&nbsp;secondes.",
+    "text": "Chaque héros adverse touché par Poigne primordiale confère 20 points d’armure anti-sort et augmente la vitesse de déplacement de 4% (jusqu’à un maximum de 20%) pendant 4 secondes."
+   },
+   "name": {
+    "html": "Barrière psionique",
+    "text": "Barrière psionique"
+   },
+   "shortText": {
+    "html": "Poigne primordiale confère de l’armure anti-sort et de la vitesse de déplacement.",
+    "text": "Poigne primordiale confère de l’armure anti-sort et de la vitesse de déplacement."
+   }
+  },
+  "KerriganPrimalGraspPsionicPulse|KerriganPrimalGraspPsionicPulse|E|Level4": {
+   "fullText": {
+    "html": "Poigne primordiale explose une seconde fois 2 secondes après la première explosion.",
+    "text": "Poigne primordiale explose une seconde fois 2 secondes après la première explosion."
+   },
+   "name": {
+    "html": "Impulsion psi",
+    "text": "Impulsion psi"
+   },
+   "shortText": {
+    "html": "Poigne primordiale explose deux fois.",
+    "text": "Poigne primordiale explose deux fois."
+   }
+  },
+  "KerriganPsionicShift|KerriganPsionicShift|Active|Level20": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 70 secondes",
+    "text": "Temps de recharge : 70 secondes"
+   },
+   "fullText": {
+    "html": "Téléporte à un endroit proche et inflige 50~~0.04~~ points de dégâts aux ennemis à proximité. Ces dégâts génèrent un bouclier d’Assimilation augmenté de 300%.",
+    "text": "Téléporte à un endroit proche et inflige 50~~0.04~~ points de dégâts aux ennemis à proximité. Ces dégâts génèrent un bouclier d’Assimilation augmenté de 300%."
+   },
+   "name": {
+    "html": "Translation psionique",
+    "text": "Translation psionique"
+   },
+   "shortText": {
+    "html": "Téléporte sur une courte distance et inflige des dégâts.",
+    "text": "Téléporte sur une courte distance et inflige des dégâts."
+   }
+  },
+  "KerriganRavageBoundlessFury|KerriganRavageBoundlessFury|Q|Level7": {
+   "fullText": {
+    "html": "Toucher un héros adverse avec Ravage confère une charge de Ravage. Ne peut se produire qu’une fois toutes les 12 secondes sur le même héros.",
+    "text": "Toucher un héros adverse avec Ravage confère une charge de Ravage. Ne peut se produire qu’une fois toutes les 12 secondes sur le même héros."
+   },
+   "name": {
+    "html": "Fureur sans bornes",
+    "text": "Fureur sans bornes"
+   },
+   "shortText": {
+    "html": "Ravager peut conférer une charge de Ravage.",
+    "text": "Ravager peut conférer une charge de Ravage."
+   }
+  },
+  "KerriganRavageMountingPotency|KerriganRavageMountingPotency|Q|Level16": {
+   "fullText": {
+    "html": "Ravage augmente la puissance de capacité de 5% pendant 5 secondes, jusqu’à un maximum de 40%.",
+    "text": "Ravage augmente la puissance de capacité de 5% pendant 5 secondes, jusqu’à un maximum de 40%."
+   },
+   "name": {
+    "html": "Puissance perpétuelle",
+    "text": "Puissance perpétuelle"
+   },
+   "shortText": {
+    "html": "Ravage confère de la puissance de capacité.",
+    "text": "Ravage confère de la puissance de capacité."
+   }
+  },
+  "KerriganRavageQueenOfBlades|KerriganRavageQueenOfBlades|Q|Level7": {
+   "fullText": {
+    "html": "Réduit le temps de recharge de Ravage de 4&nbsp;secondes et augmente ses dégâts contre les serviteurs et les mercenaires de 100%.",
+    "text": "Réduit le temps de recharge de Ravage de 4 secondes et augmente ses dégâts contre les serviteurs et les mercenaires de 100%."
+   },
+   "name": {
+    "html": "Reine des Lames",
+    "text": "Reine des Lames"
+   },
+   "shortText": {
+    "html": "Ravage inflige des dégâts supplémentaires aux serviteurs et aux mercenaires.",
+    "text": "Ravage inflige des dégâts supplémentaires aux serviteurs et aux mercenaires."
+   }
+  },
+  "KerriganRavageRavagingFerocity|KerriganRavageRavagingFerocity|Q|Level4": {
+   "fullText": {
+    "html": "Ravage augmente la vitesse d’attaque de Kerrigan de 25% pendant 3&nbsp;secondes.",
+    "text": "Ravage augmente la vitesse d’attaque de Kerrigan de 25% pendant 3 secondes."
+   },
+   "name": {
+    "html": "Férocité ravageuse",
+    "text": "Férocité ravageuse"
+   },
+   "shortText": {
+    "html": "Ravage augmente la vitesse d’attaque.",
+    "text": "Ravage augmente la vitesse d’attaque."
+   }
+  },
+  "KerriganRavageSiphoningImpact|KerriganRavageSiphoningImpact|Q|Level1": {
+   "fullText": {
+    "html": "Toucher un héros adverse avec Ravage confère 100~~0.04~~ points de bouclier d’Assimilation.",
+    "text": "Toucher un héros adverse avec Ravage confère 100~~0.04~~ points de bouclier d’Assimilation."
+   },
+   "name": {
+    "html": "Impact drainant",
+    "text": "Impact drainant"
+   },
+   "shortText": {
+    "html": "Ravage confère un bouclier d’Assimilation.",
+    "text": "Ravage confère un bouclier d’Assimilation."
+   }
+  },
+  "KerriganTorrasqueSummonUltralisk|KerriganSummonUltraliskTorrasqueTalent|Heroic|Level20": {
+   "fullText": {
+    "html": "Augmente les points de vie et les dégâts des attaques de base de l’ultralisk de 20&nbsp;%. L’ultralisk se change en œuf quand il meurt. S’il n’est pas détruit dans les 4&nbsp;secondes, un nouvel ultralisk en sort.",
+    "text": "Augmente les points de vie et les dégâts des attaques de base de l’ultralisk de 20 %. L’ultralisk se change en œuf quand il meurt. S’il n’est pas détruit dans les 4 secondes, un nouvel ultralisk en sort."
+   },
+   "name": {
+    "html": "Torrasque",
+    "text": "Torrasque"
+   },
+   "shortText": {
+    "html": "L’ultralisk ressuscite une fois après avoir été tué.",
+    "text": "L’ultralisk ressuscite une fois après avoir été tué."
+   }
+  },
+  "KerriganUnbridledEnergy|KerriganUnbridledEnergy|Heroic|Level16": {
+   "fullText": {
+    "html": "Infliger des dégâts de capacité héroïque à un héros augmente la puissance de capacité de 35% pendant 4 secondes.",
+    "text": "Infliger des dégâts de capacité héroïque à un héros augmente la puissance de capacité de 35% pendant 4 secondes."
+   },
+   "name": {
+    "html": "Énergie débridée",
+    "text": "Énergie débridée"
+   },
+   "shortText": {
+    "html": "Les dégâts de capacité héroïque confèrent de la puissance de capacité.",
+    "text": "Les dégâts de capacité héroïque confèrent de la puissance de capacité."
+   }
+  },
+  "LostVikingsGoGoGo64KBMarathon|LostVikingsGoGoGo64KBMarathonTalent|Z|Level16": {
+   "fullText": {
+    "html": "À l’activation, Hop, hop, hop&nbsp;! augmente la vitesse de déplacement de 40% supplémentaires et libère les Vikings des effets d’immobilisation et de ralentissement.",
+    "text": "À l’activation, Hop, hop, hop ! augmente la vitesse de déplacement de 40% supplémentaires et libère les Vikings des effets d’immobilisation et de ralentissement."
+   },
+   "name": {
+    "html": "Marathon 64&nbsp;ko",
+    "text": "Marathon 64 ko"
+   },
+   "shortText": {
+    "html": "Accélère la course et dissipe les ralentissements et immobilisations",
+    "text": "Accélère la course et dissipe les ralentissements et immobilisations"
+   }
+  },
+  "LostVikingsHeroicAbilityLongboatRaid|LostVikingsLongboatRaid|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 90 secondes",
+    "text": "Temps de recharge : 90 secondes"
+   },
+   "fullText": {
+    "html": "Les Vikings montent à bord d’un drakkar insensible aux effets de contrôle qui inflige 128~~0.04~~ points de dégâts par seconde en tirant sur les ennemis proches et qui dispose d’un mortier pouvant infliger 228~~0.04~~ points de dégâts dans une zone. Le navire dispose de points de vie supplémentaires pour chaque Viking à son bord. Si le drakkar est détruit, tous les Vikings sont étourdis pendant 1 seconde. Dure 15 secondes.<br><br>Requiert la proximité de tous les Vikings en vie.",
+    "text": "Les Vikings montent à bord d’un drakkar insensible aux effets de contrôle qui inflige 128~~0.04~~ points de dégâts par seconde en tirant sur les ennemis proches et qui dispose d’un mortier pouvant infliger 228~~0.04~~ points de dégâts dans une zone. Le navire dispose de points de vie supplémentaires pour chaque Viking à son bord. Si le drakkar est détruit, tous les Vikings sont étourdis pendant 1 seconde. Dure 15 secondes. Requiert la proximité de tous les Vikings en vie."
+   },
+   "name": {
+    "html": "Tous au drakkar&nbsp;!",
+    "text": "Tous au drakkar !"
+   },
+   "shortText": {
+    "html": "Fait monter dans un drakkar pour attaquer les ennemis.",
+    "text": "Fait monter dans un drakkar pour attaquer les ennemis."
+   }
+  },
+  "LostVikingsHeroicAbilityPlayAgain|LostVikingsPlayAgain|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 100 secondes",
+    "text": "Temps de recharge : 100 secondes"
+   },
+   "fullText": {
+    "html": "Invoque et ranime les Vikings perdus avec la totalité de leurs points de vie à l’emplacement ciblé après 2 secondes de concentration d’un Viking. <br><br>Un seul Viking peut tenter d’invoquer les autres à la fois.",
+    "text": "Invoque et ranime les Vikings perdus avec la totalité de leurs points de vie à l’emplacement ciblé après 2 secondes de concentration d’un Viking. Un seul Viking peut tenter d’invoquer les autres à la fois."
+   },
+   "name": {
+    "html": "Jouer encore&nbsp;!",
+    "text": "Jouer encore !"
+   },
+   "shortText": {
+    "html": "Ranime et invoque les Vikings",
+    "text": "Ranime et invoque les Vikings"
+   }
+  },
+  "LostVikingsMasteryBaleogTheFierce|LostVikingsBaleogTheFierceTalent|Passive|Level7": {
+   "fullText": {
+    "html": "Augmente la portée des attaques de Baleog de 2.5. À proximité d’Olaf et Erik, il est inspiré par la puissance du travail d’équipe et sa vitesse d’attaque est augmentée de 50&nbsp;%.",
+    "text": "Augmente la portée des attaques de Baleog de 2.5. À proximité d’Olaf et Erik, il est inspiré par la puissance du travail d’équipe et sa vitesse d’attaque est augmentée de 50 %."
+   },
+   "name": {
+    "html": "Baleog le Féroce",
+    "text": "Baleog le Féroce"
+   },
+   "shortText": {
+    "html": "Augmente la vitesse d’attaque et la portée de Baleog.",
+    "text": "Augmente la vitesse d’attaque et la portée de Baleog."
+   }
+  },
+  "LostVikingsMasteryCheckpointReached|LostVikingsCheckpointReachedTalent|Heroic|Level20": {
+   "fullText": {
+    "html": "10 secondes après l’utilisation de Jouer encore !, les Vikings morts sont ressuscités, invoqués de nouveau et récupèrent la totalité de leurs points de vie.",
+    "text": "10 secondes après l’utilisation de Jouer encore !, les Vikings morts sont ressuscités, invoqués de nouveau et récupèrent la totalité de leurs points de vie."
+   },
+   "name": {
+    "html": "Point de sauvegarde atteint",
+    "text": "Point de sauvegarde atteint"
+   },
+   "shortText": {
+    "html": "Résurrection et soins supplémentaires.",
+    "text": "Résurrection et soins supplémentaires."
+   }
+  },
+  "LostVikingsMasteryErikTheSwift|LostVikingsErikTheSwiftTalent|Passive|Level4": {
+   "fullText": {
+    "html": "Augmente de façon permanente la vitesse de déplacement de base d’Erik de 10% et lui rend 34~~0.04~~ points de vie par seconde tant qu’il se déplace.",
+    "text": "Augmente de façon permanente la vitesse de déplacement de base d’Erik de 10% et lui rend 34~~0.04~~ points de vie par seconde tant qu’il se déplace."
+   },
+   "name": {
+    "html": "Erik le Rapide",
+    "text": "Erik le Rapide"
+   },
+   "shortText": {
+    "html": "Augmente la vitesse de déplacement d’Erik et lui rend des points de vie tant qu’il court.",
+    "text": "Augmente la vitesse de déplacement d’Erik et lui rend des points de vie tant qu’il court."
+   }
+  },
+  "LostVikingsMasteryExplosiveAttacks|LostVikingsExplosiveAttacksTalent|Passive|Level1": {
+   "fullText": {
+    "html": "Les dégâts de zone des attaques de base de Baleog aux cibles non héroïques ne sont plus réduits de 50&nbsp;%.",
+    "text": "Les dégâts de zone des attaques de base de Baleog aux cibles non héroïques ne sont plus réduits de 50 %."
+   },
+   "name": {
+    "html": "Attaques explosives",
+    "text": "Attaques explosives"
+   },
+   "shortText": {
+    "html": "Augmente les dégâts de zone infligés par Baleog aux ennemis non héroïques.",
+    "text": "Augmente les dégâts de zone infligés par Baleog aux ennemis non héroïques."
+   }
+  },
+  "LostVikingsMasteryHunkaBurningOlaf|LostVikingsHunkaBurningOlafTalent|Passive|Level13": {
+   "fullText": {
+    "html": "Olaf inflige 34~~0.04~~ points de dégâts par seconde aux ennemis proches.",
+    "text": "Olaf inflige 34~~0.04~~ points de dégâts par seconde aux ennemis proches."
+   },
+   "name": {
+    "html": "Chaud patate",
+    "text": "Chaud patate"
+   },
+   "shortText": {
+    "html": "Olaf inflige des dégâts aux ennemis proches.",
+    "text": "Olaf inflige des dégâts aux ennemis proches."
+   }
+  },
+  "LostVikingsMasteryImpatienceIsAVirtue|LostVikingsImpatienceIsAVirtueTalent|Passive|Level16": {
+   "fullText": {
+    "html": "Réduit les temps de recharge de toutes les capacités des Vikings de 0.3125&nbsp;secondes pour chaque attaque de base qui touche un ennemi.",
+    "text": "Réduit les temps de recharge de toutes les capacités des Vikings de 0.3125 secondes pour chaque attaque de base qui touche un ennemi."
+   },
+   "name": {
+    "html": "L’impatience est une vertu",
+    "text": "L’impatience est une vertu"
+   },
+   "shortText": {
+    "html": "Réduit les temps de recharge des capacités des Vikings pour chacune de leurs attaques de base.",
+    "text": "Réduit les temps de recharge des capacités des Vikings pour chacune de leurs attaques de base."
+   }
+  },
+  "LostVikingsMasteryItsASabotage|LostVikingsItsASabotageTalent|Passive|Level4": {
+   "fullText": {
+    "html": "Les attaques de base d’Erik portées aux bâtiments les enflamment pendant 3 secondes, ce qui leur inflige 225~~0.04~~ points de dégâts.",
+    "text": "Les attaques de base d’Erik portées aux bâtiments les enflamment pendant 3 secondes, ce qui leur inflige 225~~0.04~~ points de dégâts."
+   },
+   "name": {
+    "html": "C’est du sabotage&nbsp;!",
+    "text": "C’est du sabotage !"
+   },
+   "shortText": {
+    "html": "Renforce les attaques d’Erik portées aux bâtiments. ",
+    "text": "Renforce les attaques d’Erik portées aux bâtiments."
+   }
+  },
+  "LostVikingsMasteryJump|LostVikingsJump|W|Level13": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 30 secondes",
+    "text": "Temps de recharge : 30 secondes"
+   },
+   "fullText": {
+    "html": "Rend les trois Vikings invulnérables et leur permet de sauter par-dessus les ennemis pendant 1.5 seconde.",
+    "text": "Rend les trois Vikings invulnérables et leur permet de sauter par-dessus les ennemis pendant 1.5 seconde."
+   },
+   "name": {
+    "html": "Saut groupé&nbsp;!",
+    "text": "Saut groupé !"
+   },
+   "shortText": {
+    "html": "Rend momentanément invulnérable",
+    "text": "Rend momentanément invulnérable"
+   }
+  },
+  "LostVikingsMasteryLargeAndInCharge|LostVikingsLargeAndInChargeTalent|Passive|Level16": {
+   "fullText": {
+    "html": "Quand Olaf charge sur les ennemis, ils sont étourdis pendant 1 seconde.",
+    "text": "Quand Olaf charge sur les ennemis, ils sont étourdis pendant 1 seconde."
+   },
+   "name": {
+    "html": "En chair et en charge",
+    "text": "En chair et en charge"
+   },
+   "shortText": {
+    "html": "Charger sur les ennemis les étourdit",
+    "text": "Charger sur les ennemis les étourdit"
+   }
+  },
+  "LostVikingsMasteryNordicAttackSquad|LostVikingsNordicAttackSquad|Passive|Level13": {
+   "fullText": {
+    "html": "Lorsque Olaf, Baleog, et Erik sont proches des deux autres Vikings, leurs attaques de base infligent aux héros adverses un montant de dégâts équivalent à 1,25% de leur maximum de points de vie.",
+    "text": "Lorsque Olaf, Baleog, et Erik sont proches des deux autres Vikings, leurs attaques de base infligent aux héros adverses un montant de dégâts équivalent à 1,25% de leur maximum de points de vie."
+   },
+   "name": {
+    "html": "Gang de Vikings",
+    "text": "Gang de Vikings"
+   },
+   "shortText": {
+    "html": "Les Vikings infligent des dégâts supplémentaires quand ils sont ensemble.",
+    "text": "Les Vikings infligent des dégâts supplémentaires quand ils sont ensemble."
+   }
+  },
+  "LostVikingsMasteryNorseForce|LostVikingsNorseForce|Q|Level7": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 15 secondes",
+    "text": "Temps de recharge : 15 secondes"
+   },
+   "fullText": {
+    "html": "Confère entre 140~~0.04~~ et 308~~0.04~~ points de bouclier à chaque Viking. Plus le nombre de Vikings en vie est élevé, plus le bouclier compte de points. Dure 4 secondes.",
+    "text": "Confère entre 140~~0.04~~ et 308~~0.04~~ points de bouclier à chaque Viking. Plus le nombre de Vikings en vie est élevé, plus le bouclier compte de points. Dure 4 secondes."
+   },
+   "name": {
+    "html": "Norrois de cœur&nbsp;!",
+    "text": "Norrois de cœur !"
+   },
+   "shortText": {
+    "html": "Confère un bouclier à tous les Vikings.",
+    "text": "Confère un bouclier à tous les Vikings."
+   }
+  },
+  "LostVikingsMasteryOlafTheStout|LostVikingsOlafTheStoutTalent|Passive|Level1": {
+   "fullText": {
+    "html": "Effet passif&nbsp;: Olaf gagne 20% de points de vie maximum supplémentaires.<br><br>Toutes les 5&nbsp;secondes, Olaf obtient 75&nbsp;points d’armure physique contre la prochaine attaque de base d’un héros, ce qui réduit les dégâts qu’elle lui inflige de 75%.<br><br>Cumule jusqu’à 2&nbsp;charges.",
+    "text": "Effet passif : Olaf gagne 20% de points de vie maximum supplémentaires. Toutes les 5 secondes, Olaf obtient 75 points d’armure physique contre la prochaine attaque de base d’un héros, ce qui réduit les dégâts qu’elle lui inflige de 75%. Cumule jusqu’à 2 charges."
+   },
+   "name": {
+    "html": "Olaf le Coriace",
+    "text": "Olaf le Coriace"
+   },
+   "shortText": {
+    "html": "Olaf gagne des points de vie supplémentaires et de l’armure physique.",
+    "text": "Olaf gagne des points de vie supplémentaires et de l’armure physique."
+   }
+  },
+  "LostVikingsMasteryPainDontHurt|LostVikingsPainDontHurtTalent|Passive|Level4": {
+   "fullText": {
+    "html": "Rend un montant de points de vie équivalent à 20% des dégâts infligés par les attaques de base et les dégâts de zone. L’effet de soin est doublé contre les héros.",
+    "text": "Rend un montant de points de vie équivalent à 20% des dégâts infligés par les attaques de base et les dégâts de zone. L’effet de soin est doublé contre les héros."
+   },
+   "name": {
+    "html": "Douleur exquise",
+    "text": "Douleur exquise"
+   },
+   "shortText": {
+    "html": "Permet à Baleog de récupérer des points de vie en attaquant.",
+    "text": "Permet à Baleog de récupérer des points de vie en attaquant."
+   }
+  },
+  "LostVikingsMasterySpinToWin|LostVikingsSpinToWin|Q|Level7": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 10 secondes",
+    "text": "Temps de recharge : 10 secondes"
+   },
+   "fullText": {
+    "html": "À l’activation, chaque Viking inflige 85~~0.04~~&nbsp;points de dégâts aux ennemis proches. Inflige 100% de dégâts supplémentaires aux héros adverses.",
+    "text": "À l’activation, chaque Viking inflige 85~~0.04~~ points de dégâts aux ennemis proches. Inflige 100% de dégâts supplémentaires aux héros adverses."
+   },
+   "name": {
+    "html": "Tourner, c’est gagné&nbsp;!",
+    "text": "Tourner, c’est gagné !"
+   },
+   "shortText": {
+    "html": "Inflige des dégâts autour de chacun des Vikings.",
+    "text": "Inflige des dégâts autour de chacun des Vikings."
+   }
+  },
+  "LostVikingsMasterySpyGames|LostVikingsSpyGamesTalent|Passive|Level1": {
+   "fullText": {
+    "html": "Camoufle Erik après 3&nbsp;secondes d’immobilité, et augmente son rayon de visibilité de 75%. Le camouflage persiste 3&nbsp;secondes en cas de mouvement et une fois dissipé, les dégâts des attaques de base d’Erik augmentent de 75% pendant 6&nbsp;secondes.",
+    "text": "Camoufle Erik après 3 secondes d’immobilité, et augmente son rayon de visibilité de 75%. Le camouflage persiste 3 secondes en cas de mouvement et une fois dissipé, les dégâts des attaques de base d’Erik augmentent de 75% pendant 6 secondes."
+   },
+   "name": {
+    "html": "Jeu d’espions",
+    "text": "Jeu d’espions"
+   },
+   "shortText": {
+    "html": "Camoufle Erik et augmente sa vision s’il reste immobile.",
+    "text": "Camoufle Erik et augmente sa vision s’il reste immobile."
+   }
+  },
+  "LostVikingsMasteryTheSequel|LostVikingsTheSequelTalent|Trait|Level20": {
+   "fullText": {
+    "html": "Réduit le temps de résurrection des Vikings de 50%.",
+    "text": "Réduit le temps de résurrection des Vikings de 50%."
+   },
+   "name": {
+    "html": "Le Retour de la Vengeance&nbsp;!",
+    "text": "Le Retour de la Vengeance !"
+   },
+   "shortText": {
+    "html": "Réduit le temps de résurrection de tous les Vikings.",
+    "text": "Réduit le temps de résurrection de tous les Vikings."
+   }
+  },
+  "LostVikingsMasteryVikingBribery|LostVikingsVikingBribery|E|Level1": {
+   "fullText": {
+    "html": "Les serviteurs ou mercenaires adverses tués près des Vikings perdus confèrent des charges de Graissage de patte. Utiliser 40&nbsp;charges permet d’acheter des mercenaires au lieu d’avoir à les vaincre. Ne fonctionne pas sur les mercenaires élite. Maximum de charges&nbsp;: 200.",
+    "text": "Les serviteurs ou mercenaires adverses tués près des Vikings perdus confèrent des charges de Graissage de patte. Utiliser 40 charges permet d’acheter des mercenaires au lieu d’avoir à les vaincre. Ne fonctionne pas sur les mercenaires élite. Maximum de charges : 200."
+   },
+   "name": {
+    "html": "Graissage de patte",
+    "text": "Graissage de patte"
+   },
+   "shortText": {
+    "html": "Tuer des serviteurs permet de recruter des mercenaires.",
+    "text": "Tuer des serviteurs permet de recruter des mercenaires."
+   }
+  },
+  "LostVikingsMasteryWereOnABoat|LostVikingsWereOnABoatTalent|Heroic|Level20": {
+   "fullText": {
+    "html": "Permet au drakkar d’attaquer deux cibles simultanément et augmente la portée de son mortier de 100%. Réduit le temps de recharge de Tous au drakkar&nbsp;! de 30&nbsp;secondes.",
+    "text": "Permet au drakkar d’attaquer deux cibles simultanément et augmente la portée de son mortier de 100%. Réduit le temps de recharge de Tous au drakkar ! de 30 secondes."
+   },
+   "name": {
+    "html": "Ragnarok’n’roll&nbsp;!",
+    "text": "Ragnarok’n’roll !"
+   },
+   "shortText": {
+    "html": "Augmente la puissance du drakkar.",
+    "text": "Augmente la puissance du drakkar."
+   }
+  },
+  "LostVikingsTalentFuryoftheStorm|LostVikingsFuryoftheStormTalent|Passive|Level20": {
+   "fullText": {
+    "html": "Toutes les 5&nbsp;secondes, la prochaine attaque de base inflige 41~~0.04~~&nbsp;points de dégâts supplémentaires à la cible et 105~~0.04~~&nbsp;points de dégâts à tous les serviteurs, mercenaires et monstres proches. Chaque Viking dispose de son propre temps de recharge.",
+    "text": "Toutes les 5 secondes, la prochaine attaque de base inflige 41~~0.04~~ points de dégâts supplémentaires à la cible et 105~~0.04~~ points de dégâts à tous les serviteurs, mercenaires et monstres proches. Chaque Viking dispose de son propre temps de recharge."
+   },
+   "name": {
+    "html": "Fureur du Nexus",
+    "text": "Fureur du Nexus"
+   },
+   "shortText": {
+    "html": "Répercute les attaques de base sur les cibles non héroïques.",
+    "text": "Répercute les attaques de base sur les cibles non héroïques."
+   }
+  },
+  "LucioAmpItUpRejuvenescencia|LucioAmpItUpRejuvenescencia|E|Level16": {
+   "fullText": {
+    "html": "Tant que Volume max. est actif, le beat de soins de Crossfade rend à ses cibles un montant de soins supplémentaire égal à 2.5% de son maximum de points de vie à chaque seconde.",
+    "text": "Tant que Volume max. est actif, le beat de soins de Crossfade rend à ses cibles un montant de soins supplémentaire égal à 2.5% de son maximum de points de vie à chaque seconde."
+   },
+   "name": {
+    "html": "Rejuvenescência",
+    "text": "Rejuvenescência"
+   },
+   "shortText": {
+    "html": "Beat de soins rend un pourcentage de points de vie.",
+    "text": "Beat de soins rend un pourcentage de points de vie."
+   }
+  },
+  "LucioAmpItUpUpTheFrequency|LucioAmpItUpUpTheFrequency|E|Level16": {
+   "fullText": {
+    "html": "Toucher des héros adverses avec des attaques de base réduit le temps de recharge de Volume max. de 0.3 seconde.<br><br>Effet passif&nbsp;: Wall Ride augmente la portée des attaques de base de 2,2 mètres.",
+    "text": "Toucher des héros adverses avec des attaques de base réduit le temps de recharge de Volume max. de 0.3 seconde. Effet passif : Wall Ride augmente la portée des attaques de base de 2,2 mètres."
+   },
+   "name": {
+    "html": "Haute fréquence",
+    "text": "Haute fréquence"
+   },
+   "shortText": {
+    "html": "Les attaques de base réduisent le temps de recharge de Volume max.",
+    "text": "Les attaques de base réduisent le temps de recharge de Volume max."
+   }
+  },
+  "LucioAmpItUpUpToEleven|LucioAmpItUpUpToEleven|E|Level16": {
+   "fullText": {
+    "html": "Toucher un héros adverse avec Onde sonore ou Saute-muraille augmente la durée de Volume max.<br><br>Onde sonore augmente la durée de 0.5&nbsp;secondes et Saute-muraille de 1&nbsp;seconde. Si Volume max n’est pas actif, ces bonus seront conférés lors de sa prochaine activation, jusqu’à un maximum de 3&nbsp;secondes.<br><br>Effet passif&nbsp;: augmente la durée de Volume max. de 1&nbsp;seconde.",
+    "text": "Toucher un héros adverse avec Onde sonore ou Saute-muraille augmente la durée de Volume max. Onde sonore augmente la durée de 0.5 secondes et Saute-muraille de 1 seconde. Si Volume max n’est pas actif, ces bonus seront conférés lors de sa prochaine activation, jusqu’à un maximum de 3 secondes. Effet passif : augmente la durée de Volume max. de 1 seconde."
+   },
+   "name": {
+    "html": "Au-delà du max.",
+    "text": "Au-delà du max."
+   },
+   "shortText": {
+    "html": "Augmente la durée de Volume max.",
+    "text": "Augmente la durée de Volume max."
+   }
+  },
+  "LucioBoombox|LucioBoomboxBoombox|Active|Level7": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 20 secondes",
+    "text": "Temps de recharge : 20 secondes"
+   },
+   "fullText": {
+    "html": "Pose une enceinte qui diffuse le beat actif de Crossfade de Lúcio. Son volume s’ajuste avec Volume max. Confère également 5&nbsp;points d’armure aux héros alliés proches de l’enceinte.<br><br>Les beats de Crossfade lancés par Lúcio et l’enceinte nomade ne sont pas cumulables.",
+    "text": "Pose une enceinte qui diffuse le beat actif de Crossfade de Lúcio. Son volume s’ajuste avec Volume max. Confère également 5 points d’armure aux héros alliés proches de l’enceinte. Les beats de Crossfade lancés par Lúcio et l’enceinte nomade ne sont pas cumulables."
+   },
+   "name": {
+    "html": "Enceinte nomade",
+    "text": "Enceinte nomade"
+   },
+   "shortText": {
+    "html": "Pose une enceinte nomade qui diffuse Crossfade.",
+    "text": "Pose une enceinte nomade qui diffuse Crossfade."
+   }
+  },
+  "LucioCrossfadeAllTogetherTalent|LucioCrossfadeAllTogether|W|Level13": {
+   "fullText": {
+    "html": "Chaque allié dans la zone d’effet de Crossfade augmente la vitesse de déplacement de Lúcio de 5%. Cumulable avec d’autres bonus à la vitesse de déplacement.",
+    "text": "Chaque allié dans la zone d’effet de Crossfade augmente la vitesse de déplacement de Lúcio de 5%. Cumulable avec d’autres bonus à la vitesse de déplacement."
+   },
+   "name": {
+    "html": "Fan club",
+    "text": "Fan club"
+   },
+   "shortText": {
+    "html": "Les alliés proches augmentent la vitesse de déplacement de Lúcio.",
+    "text": "Les alliés proches augmentent la vitesse de déplacement de Lúcio."
+   }
+  },
+  "LucioCrossfadeMixingFire|LucioHighFiveMixingFire|Heroic|Level20": {
+   "fullText": {
+    "html": "Lúcio peut utiliser Tope là sur un héros adverse, ce qui lui inflige 160~~0.04~~&nbsp;points de dégâts et réduit tous les points de vie qui lui sont rendus de 50% pendant 3&nbsp;secondes.<br><br>Effet passif&nbsp;: réduit le coût et le temps de recharge de Tope là de 30%.",
+    "text": "Lúcio peut utiliser Tope là sur un héros adverse, ce qui lui inflige 160~~0.04~~ points de dégâts et réduit tous les points de vie qui lui sont rendus de 50% pendant 3 secondes. Effet passif : réduit le coût et le temps de recharge de Tope là de 30%."
+   },
+   "name": {
+    "html": "Mix offensif",
+    "text": "Mix offensif"
+   },
+   "shortText": {
+    "html": "Tope là inflige des dégâts aux ennemis et réduit les points de vie qu’on leur rend.",
+    "text": "Tope là inflige des dégâts aux ennemis et réduit les points de vie qu’on leur rend."
+   }
+  },
+  "LucioCrossfadePartyMixQuest|LucioCrossfadePartyMix|W|Level1": {
+   "fullText": {
+    "html": "<img width=\"20\" height=\"22\">Quête&nbsp;: diffuser les beats de Crossfade de Lúcio aux alliés proches. La vitesse du compteur dépend du nombre de héros alliés présents dans la zone d’effet de Crossfade.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: pour chaque tranche de 1&nbsp;minute de diffusion, augmente de manière permanente le maximum de mana de Lúcio de 10&nbsp;points. <br><img width=\"20\" height=\"22\">Récompense&nbsp;: une fois les beats diffusés pendant 8&nbsp;minutes ou plus, augmente de manière permanente le rayon de Crossfade de 20%.",
+    "text": "Quête : diffuser les beats de Crossfade de Lúcio aux alliés proches. La vitesse du compteur dépend du nombre de héros alliés présents dans la zone d’effet de Crossfade. Récompense : pour chaque tranche de 1 minute de diffusion, augmente de manière permanente le maximum de mana de Lúcio de 10 points. Récompense : une fois les beats diffusés pendant 8 minutes ou plus, augmente de manière permanente le rayon de Crossfade de 20%."
+   },
+   "name": {
+    "html": "Festival",
+    "text": "Festival"
+   },
+   "shortText": {
+    "html": "Quête&nbsp;: augmenter le rayon de Crossfade et le maximum de mana.",
+    "text": "Quête : augmenter le rayon de Crossfade et le maximum de mana."
+   }
+  },
+  "LucioHighFive|LucioHighFive|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;:25&nbsp;secondes par allié.",
+    "text": "Temps de recharge :25 secondes par allié."
+   },
+   "energyText": {
+    "html": "<span>Mana&nbsp;: 30</span>",
+    "text": "Mana : 30"
+   },
+   "fullText": {
+    "html": "Se précipite auprès d’un héros allié et lui rend 230~~0.04~~&nbsp;points de vie, rend également 80~~0.04~~&nbsp;points de vie à Lúcio, et tous deux deviennent insensibles aux effets de contrôle pendant 1&nbsp;seconde.",
+    "text": "Se précipite auprès d’un héros allié et lui rend 230~~0.04~~ points de vie, rend également 80~~0.04~~ points de vie à Lúcio, et tous deux deviennent insensibles aux effets de contrôle pendant 1 seconde."
+   },
+   "name": {
+    "html": "Tope là",
+    "text": "Tope là"
+   },
+   "shortText": {
+    "html": "Rend les alliés insensibles aux effets de contrôle et leur rend des points de vie.",
+    "text": "Rend les alliés insensibles aux effets de contrôle et leur rend des points de vie."
+   }
+  },
+  "LucioItemSummerAnthem|LucioItemSummerAnthem|Active|Level20": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 60 secondes",
+    "text": "Temps de recharge : 60 secondes"
+   },
+   "fullText": {
+    "html": "Activer rend Lúcio et ses alliés bénéficiant de Crossfade impossibles à tuer pendant 1.5&nbsp;secondes.",
+    "text": "Activer rend Lúcio et ses alliés bénéficiant de Crossfade impossibles à tuer pendant 1.5 secondes."
+   },
+   "name": {
+    "html": "Tube de l’été",
+    "text": "Tube de l’été"
+   },
+   "shortText": {
+    "html": "Activer Crossfade rend impossible à tuer.",
+    "text": "Activer Crossfade rend impossible à tuer."
+   }
+  },
+  "LucioPassiveHouseParty|LucioPassiveHouseParty|W|Level20": {
+   "fullText": {
+    "html": "Chaque héros bénéficiant de Crossfade augmente de 8% les points de vie que la capacité rend à Lúcio.",
+    "text": "Chaque héros bénéficiant de Crossfade augmente de 8% les points de vie que la capacité rend à Lúcio."
+   },
+   "name": {
+    "html": "Méga-teuf",
+    "text": "Méga-teuf"
+   },
+   "shortText": {
+    "html": "Les alliés proches augmentent les points de vie rendus.",
+    "text": "Les alliés proches augmentent les points de vie rendus."
+   }
+  },
+  "LucioPassiveSmoothMoves|LucioPassiveSmoothMoves|Z|Level1": {
+   "fullText": {
+    "html": "Tant que Wall Ride est actif, les attaques de base rendent un montant de points de vie équivalent à 30% des dégâts infligés, ainsi que 0.5 point de mana.<br><br>Effet passif&nbsp;: augmente la durée de Wall Ride de 1 seconde.",
+    "text": "Tant que Wall Ride est actif, les attaques de base rendent un montant de points de vie équivalent à 30% des dégâts infligés, ainsi que 0.5 point de mana. Effet passif : augmente la durée de Wall Ride de 1 seconde."
+   },
+   "name": {
+    "html": "Beauté du geste",
+    "text": "Beauté du geste"
+   },
+   "shortText": {
+    "html": "Les attaques de base portées tant que Wall Ride est actif rendent des points de vie.",
+    "text": "Les attaques de base portées tant que Wall Ride est actif rendent des points de vie."
+   }
+  },
+  "LucioPushOffHeavyCasters|LucioPushOffHeavyCasters|Trait|Level13": {
+   "fullText": {
+    "html": "Saute-muraille ne ralentit plus le premier héros touché, mais l’étourdit pendant 0.5&nbsp;secondes.",
+    "text": "Saute-muraille ne ralentit plus le premier héros touché, mais l’étourdit pendant 0.5 secondes."
+   },
+   "name": {
+    "html": "Patins de combat",
+    "text": "Patins de combat"
+   },
+   "shortText": {
+    "html": "Saute-muraille étourdit le premier héros touché.",
+    "text": "Saute-muraille étourdit le premier héros touché."
+   }
+  },
+  "LucioPushOffSupersonic|LucioPushOffSupersonic|Trait|Level4": {
+   "fullText": {
+    "html": "Tant que Wall Ride est actif, le temps de recharge de Saute-muraille s’écoule 100% plus vite.",
+    "text": "Tant que Wall Ride est actif, le temps de recharge de Saute-muraille s’écoule 100% plus vite."
+   },
+   "name": {
+    "html": "Double tempo",
+    "text": "Double tempo"
+   },
+   "shortText": {
+    "html": "Wall Ride réduit le temps de recharge de Saute-muraille.",
+    "text": "Wall Ride réduit le temps de recharge de Saute-muraille."
+   }
+  },
+  "LucioReverseAmp|LucioReverseAmp|W|Level7": {
+   "fullText": {
+    "html": "Bombarde les héros adverses avec la piste active de Crossfade. Tant que Volume max. est actif, Beat de soins inflige 50~~0.04~~ points de dégâts par seconde et Beat de vitesse les ralentit de 20%.<br><br>Cette capacité ne bénéficie pas des talents associés à Crossfade.",
+    "text": "Bombarde les héros adverses avec la piste active de Crossfade. Tant que Volume max. est actif, Beat de soins inflige 50~~0.04~~ points de dégâts par seconde et Beat de vitesse les ralentit de 20%. Cette capacité ne bénéficie pas des talents associés à Crossfade."
+   },
+   "name": {
+    "html": "Mauvaises ondes",
+    "text": "Mauvaises ondes"
+   },
+   "shortText": {
+    "html": "Volume max. bombarde les héros adverses avec Crossfade.",
+    "text": "Volume max. bombarde les héros adverses avec Crossfade."
+   }
+  },
+  "LucioSoundBarrierBossaNova|LucioSoundBarrierBossaNova|Heroic|Level20": {
+   "fullText": {
+    "html": "Réduit le temps de recharge de Mur de son à 30 secondes, mais le bouclier disparaît en 4 secondes.",
+    "text": "Réduit le temps de recharge de Mur de son à 30 secondes, mais le bouclier disparaît en 4 secondes."
+   },
+   "name": {
+    "html": "Bossa Nova",
+    "text": "Bossa Nova"
+   },
+   "shortText": {
+    "html": "Réduit le temps de recharge de Mur de son, mais aussi sa durée.",
+    "text": "Réduit le temps de recharge de Mur de son, mais aussi sa durée."
+   }
+  },
+  "LucioSoundBarrier|LucioSoundBarrier|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;:80 secondes",
+    "text": "Temps de recharge :80 secondes"
+   },
+   "energyText": {
+    "html": "<span>Mana&nbsp;: 100</span>",
+    "text": "Mana : 100"
+   },
+   "fullText": {
+    "html": "Après 1 seconde, Lúcio et les héros alliés proches obtiennent 1296~~0.04~~ points de bouclier qui disparaissent rapidement en 6 secondes.",
+    "text": "Après 1 seconde, Lúcio et les héros alliés proches obtiennent 1296~~0.04~~ points de bouclier qui disparaissent rapidement en 6 secondes."
+   },
+   "name": {
+    "html": "Mur de son",
+    "text": "Mur de son"
+   },
+   "shortText": {
+    "html": "Confère un bouclier aux alliés proches.",
+    "text": "Confère un bouclier aux alliés proches."
+   }
+  },
+  "LucioSoundwaveGoodVibrations|LucioSoundwaveGoodVibrations|Q|Level7": {
+   "fullText": {
+    "html": "Toucher un ennemi avec Onde sonore confère à Lúcio 38~~0.04~~ points de bouclier pendant 8 secondes. Ce montant est multiplié par 3 pour les héros adverses.",
+    "text": "Toucher un ennemi avec Onde sonore confère à Lúcio 38~~0.04~~ points de bouclier pendant 8 secondes. Ce montant est multiplié par 3 pour les héros adverses."
+   },
+   "name": {
+    "html": "Ondes positives",
+    "text": "Ondes positives"
+   },
+   "shortText": {
+    "html": "Onde sonore confère un bouclier.",
+    "text": "Onde sonore confère un bouclier."
+   }
+  },
+  "LucioSoundwaveOffTheWall|LucioSoundwaveOffTheWall|Q|Level4": {
+   "fullText": {
+    "html": "Toucher un ennemi avec Onde sonore pendant que Wall Ride est actif réduit son temps de recharge de 5&nbsp;secondes et rend 15&nbsp;points de mana.",
+    "text": "Toucher un ennemi avec Onde sonore pendant que Wall Ride est actif réduit son temps de recharge de 5 secondes et rend 15 points de mana."
+   },
+   "name": {
+    "html": "Mur d’amplis",
+    "text": "Mur d’amplis"
+   },
+   "shortText": {
+    "html": "Toucher des ennemis avec Onde sonore pendant Wall Ride réduit son temps de recharge.",
+    "text": "Toucher des ennemis avec Onde sonore pendant Wall Ride réduit son temps de recharge."
+   }
+  },
+  "LucioSoundwaveSubwoofer|LucioSoundwaveSubwoofer|Q|Level4": {
+   "fullText": {
+    "html": "Les adversaires dans la première moitié de la portée d’Onde sonore sont repoussés 75&nbsp;% plus loin.<br><br><img width=\"20\" height=\"22\">Quête&nbsp;: toucher 3&nbsp;héros adverses en une seule onde sonore.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: augmente l’arc d’Onde sonore de 50&nbsp;% et sa portée de 20&nbsp;%.",
+    "text": "Les adversaires dans la première moitié de la portée d’Onde sonore sont repoussés 75 % plus loin. Quête : toucher 3 héros adverses en une seule onde sonore. Récompense : augmente l’arc d’Onde sonore de 50 % et sa portée de 20 %."
+   },
+   "name": {
+    "html": "Subwoofer",
+    "text": "Subwoofer"
+   },
+   "shortText": {
+    "html": "Quête&nbsp;: renforce Onde sonore.",
+    "text": "Quête : renforce Onde sonore."
+   }
+  },
+  "LucioWallRideAccelerando|LucioWallRideAccelerando|Z|Level1": {
+   "fullText": {
+    "html": "Le bonus à la vitesse de déplacement conféré par Wall Ride augmente progressivement pendant 6 secondes jusqu’à atteindre 40% tant que Lúcio en maintient l’effet.",
+    "text": "Le bonus à la vitesse de déplacement conféré par Wall Ride augmente progressivement pendant 6 secondes jusqu’à atteindre 40% tant que Lúcio en maintient l’effet."
+   },
+   "name": {
+    "html": "Accelerando",
+    "text": "Accelerando"
+   },
+   "shortText": {
+    "html": "Wall Ride augmente graduellement la vitesse de déplacement.",
+    "text": "Wall Ride augmente graduellement la vitesse de déplacement."
+   }
+  },
+  "LucioWallRideSlip|LucioWallRideSlip|Z|Level13": {
+   "fullText": {
+    "html": "Tant que Wall Ride est actif, frôler un héros adverse porte son bonus à la vitesse de déplacement à 40% et confère 15&nbsp;points d’armure pendant 1&nbsp;seconde.",
+    "text": "Tant que Wall Ride est actif, frôler un héros adverse porte son bonus à la vitesse de déplacement à 40% et confère 15 points d’armure pendant 1 seconde."
+   },
+   "name": {
+    "html": "Pro du Ride",
+    "text": "Pro du Ride"
+   },
+   "shortText": {
+    "html": "Wall Ride augmente l’armure et la vitesse de déplacement.",
+    "text": "Wall Ride augmente l’armure et la vitesse de déplacement."
+   }
+  },
+  "SylvanasDarkLadysCall|SylvanasDarkLadysCallMindControlTalent|Heroic|Level20": {
+   "fullText": {
+    "html": "La vision des héros touchés par Contrôle mental est fortement réduite pendant 5 secondes. Réduit le temps de recharge de Contrôle mental de 25 secondes.",
+    "text": "La vision des héros touchés par Contrôle mental est fortement réduite pendant 5 secondes. Réduit le temps de recharge de Contrôle mental de 25 secondes."
+   },
+   "name": {
+    "html": "L’appel de la Dame noire",
+    "text": "L’appel de la Dame noire"
+   },
+   "shortText": {
+    "html": "Contrôle mental réduit la vision des ennemis.",
+    "text": "Contrôle mental réduit la vision des ennemis."
+   }
+  },
+  "SylvanasHauntingArrows|SylvanasBlackArrowsHauntingArrowsTalent|Trait|Level4": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 90 secondes",
+    "text": "Temps de recharge : 90 secondes"
+   },
+   "fullText": {
+    "html": "À l’activation, les Flèches noires permettent à toutes les attaques et capacités de base d’étourdir les serviteurs et les bâtiments pendant 3&nbsp;secondes. Dure 10&nbsp;secondes. Les attaques de base portées aux bâtiments réduisent le temps de recharge de 3&nbsp;secondes.",
+    "text": "À l’activation, les Flèches noires permettent à toutes les attaques et capacités de base d’étourdir les serviteurs et les bâtiments pendant 3 secondes. Dure 10 secondes. Les attaques de base portées aux bâtiments réduisent le temps de recharge de 3 secondes."
+   },
+   "name": {
+    "html": "Flèches hantées",
+    "text": "Flèches hantées"
+   },
+   "shortText": {
+    "html": "Activez Flèches noires pour neutraliser les adversaires.",
+    "text": "Activez Flèches noires pour neutraliser les adversaires."
+   }
+  },
+  "SylvanasHeroicAbilityWailingArrow|SylvanasWailingArrow|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 90 secondes",
+    "text": "Temps de recharge : 90 secondes"
+   },
+   "energyText": {
+    "html": "<span>Mana&nbsp;: 100</span>",
+    "text": "Mana : 100"
+   },
+   "fullText": {
+    "html": "Décoche une flèche qui peut être réactivée pour infliger 228~~0.04~~ points de dégâts de zone et réduire au silence les ennemis touchés pendant 2.5 secondes. La flèche explose automatiquement quand elle atteint sa portée maximale.",
+    "text": "Décoche une flèche qui peut être réactivée pour infliger 228~~0.04~~ points de dégâts de zone et réduire au silence les ennemis touchés pendant 2.5 secondes. La flèche explose automatiquement quand elle atteint sa portée maximale."
+   },
+   "name": {
+    "html": "Flèche gémissante",
+    "text": "Flèche gémissante"
+   },
+   "shortText": {
+    "html": "Décoche une flèche qui inflige des dégâts et réduit au silence.",
+    "text": "Décoche une flèche qui inflige des dégâts et réduit au silence."
+   }
+  },
+  "SylvanasMindControl|SylvanasMindControlMissile|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;:40&nbsp;secondes",
+    "text": "Temps de recharge :40 secondes"
+   },
+   "energyText": {
+    "html": "<span>Mana&nbsp;: 50</span>",
+    "text": "Mana : 50"
+   },
+   "fullText": {
+    "html": "Après 0.25&nbsp;secondes, tire un projectile qui prend le Contrôle mental du premier héros adverse sur sa trajectoire. Celui-ci est réduit au silence, ralenti de 30%, se voit appliquer 3&nbsp;charges de Flèches noires, et est contraint à marcher vers Sylvanas pendant 1.75&nbsp;secondes.",
+    "text": "Après 0.25 secondes, tire un projectile qui prend le Contrôle mental du premier héros adverse sur sa trajectoire. Celui-ci est réduit au silence, ralenti de 30%, se voit appliquer 3 charges de Flèches noires, et est contraint à marcher vers Sylvanas pendant 1.75 secondes."
+   },
+   "name": {
+    "html": "Contrôle mental",
+    "text": "Contrôle mental"
+   },
+   "shortText": {
+    "html": "Force un héros adverse à venir vers Sylvanas.",
+    "text": "Force un héros adverse à venir vers Sylvanas."
+   }
+  },
+  "SylvanasTalentColdEmbrace|SylvanasShadowDaggerColdEmbraceTalent|W|Level13": {
+   "fullText": {
+    "html": "Dague de l’ombre réduit l’armure de la cible initiale de 25 points, et celle des ennemis auxquels elle se propage de 10 points pendant 2.5 secondes.",
+    "text": "Dague de l’ombre réduit l’armure de la cible initiale de 25 points, et celle des ennemis auxquels elle se propage de 10 points pendant 2.5 secondes."
+   },
+   "name": {
+    "html": "Étreinte glaciale",
+    "text": "Étreinte glaciale"
+   },
+   "shortText": {
+    "html": "Dague de l’ombre réduit l’armure.",
+    "text": "Dague de l’ombre réduit l’armure."
+   }
+  },
+  "SylvanasTalentFesteringWounds|SylvanasBlackArrowsFesteringWounds|E|Level7": {
+   "fullText": {
+    "html": "Augmente les dégâts de Vague de hantise de 15%. Vague de hantise applique 3&nbsp;charges de Flèches noires.",
+    "text": "Augmente les dégâts de Vague de hantise de 15%. Vague de hantise applique 3 charges de Flèches noires."
+   },
+   "name": {
+    "html": "Purulence",
+    "text": "Purulence"
+   },
+   "shortText": {
+    "html": "Vague de hantise applique Flèches noires.",
+    "text": "Vague de hantise applique Flèches noires."
+   }
+  },
+  "SylvanasTalentLifeDrain|SylvanasBlackArrowsLifeDrainTalent|Trait|Level16": {
+   "fullText": {
+    "html": "Sylvanas récupère un montant de points de vie équivalent à 15% de tous les dégâts qu’elle inflige aux adversaires porteurs de 3&nbsp;charges de Flèches noires. Ces soins sont doublés contre les héros.",
+    "text": "Sylvanas récupère un montant de points de vie équivalent à 15% de tous les dégâts qu’elle inflige aux adversaires porteurs de 3 charges de Flèches noires. Ces soins sont doublés contre les héros."
+   },
+   "name": {
+    "html": "Drain de vie",
+    "text": "Drain de vie"
+   },
+   "shortText": {
+    "html": "Les dégâts infligés rendent des points de vie à Sylvanas.",
+    "text": "Les dégâts infligés rendent des points de vie à Sylvanas."
+   }
+  },
+  "SylvanasTalentLostSoul|SylvanasShadowDaggerLostSoulTalent|W|Level7": {
+   "fullText": {
+    "html": "Les attaques de base portées aux héros et aux structures cumulant 3&nbsp;cumuls de Flèches noires réduisent le temps de recharge de Dague de l’ombre de 0.75&nbsp;secondes. L’effet est doublé pour les attaques portées aux héros.",
+    "text": "Les attaques de base portées aux héros et aux structures cumulant 3 cumuls de Flèches noires réduisent le temps de recharge de Dague de l’ombre de 0.75 secondes. L’effet est doublé pour les attaques portées aux héros."
+   },
+   "name": {
+    "html": "Âme perdue",
+    "text": "Âme perdue"
+   },
+   "shortText": {
+    "html": "Les attaques de base réduisent le temps de recharge de Dague de l’ombre.",
+    "text": "Les attaques de base réduisent le temps de recharge de Dague de l’ombre."
+   }
+  },
+  "SylvanasTalentMercenaryQueen|SylvanasMercenaryQueenTalent|Trait|Level4": {
+   "fullText": {
+    "html": "Les mercenaires non élite alliés à proximité de Sylvanas infligent 60% de dégâts supplémentaires. <br><br>Les attaques de base de Sylvanas étourdissent les mercenaires et leur infligent instantanément 3&nbsp;cumuls de Flèches noires. Sylvanas inflige 30% de dégâts supplémentaires aux mercenaires porteurs de 3&nbsp;cumuls de Flèches noires.",
+    "text": "Les mercenaires non élite alliés à proximité de Sylvanas infligent 60% de dégâts supplémentaires. Les attaques de base de Sylvanas étourdissent les mercenaires et leur infligent instantanément 3 cumuls de Flèches noires. Sylvanas inflige 30% de dégâts supplémentaires aux mercenaires porteurs de 3 cumuls de Flèches noires."
+   },
+   "name": {
+    "html": "Reine mercenaire",
+    "text": "Reine mercenaire"
+   },
+   "shortText": {
+    "html": "Étourdit les unités neutres, renforce les mercenaires alliés.",
+    "text": "Étourdit les unités neutres, renforce les mercenaires alliés."
+   }
+  },
+  "SylvanasTalentMightOfTheBansheeQueen|SylvanasMightOfTheBansheeQueenWitheringFireTalent|Q|Level1": {
+   "fullText": {
+    "html": "Toucher un héros adverse avec Tir d’affliction augmente la vitesse d’attaque et la puissance de capacité de 5% pendant 6 secondes. Cet effet peut se cumuler jusqu’à 5 fois.",
+    "text": "Toucher un héros adverse avec Tir d’affliction augmente la vitesse d’attaque et la puissance de capacité de 5% pendant 6 secondes. Cet effet peut se cumuler jusqu’à 5 fois."
+   },
+   "name": {
+    "html": "Puissance de la reine banshee",
+    "text": "Puissance de la reine banshee"
+   },
+   "shortText": {
+    "html": "Tir d’affliction augmente la vitesse d’attaque et la puissance de capacité.",
+    "text": "Tir d’affliction augmente la vitesse d’attaque et la puissance de capacité."
+   }
+  },
+  "SylvanasTalentOverwhelmingAffliction|SylvanasBlackArrowsOverwhelmingAfflictionTalent|Trait|Level1": {
+   "fullText": {
+    "html": "Les héros adverses porteurs de 3&nbsp;charges de Flèches noires sont ralentis de 15%. Les attaques de base portées aux adversaires ralentis leur inflige un montant de dégâts équivalent à 1% de leur maximum de points de vie.",
+    "text": "Les héros adverses porteurs de 3 charges de Flèches noires sont ralentis de 15%. Les attaques de base portées aux adversaires ralentis leur inflige un montant de dégâts équivalent à 1% de leur maximum de points de vie."
+   },
+   "name": {
+    "html": "Affliction accablante",
+    "text": "Affliction accablante"
+   },
+   "shortText": {
+    "html": "Flèches noires ralentit les héros et inflige des dégâts supplémentaires",
+    "text": "Flèches noires ralentit les héros et inflige des dégâts supplémentaires"
+   }
+  },
+  "SylvanasTalentRemorseless|SylvanasRemorselessTalent|Trait|Level13": {
+   "fullText": {
+    "html": "Les attaques de base que Sylvanas porte aux héros adverses cumulant 3&nbsp;charges de Flèches noires déclenchent un tir de Tir d’affliction, dans sa version de base. Ce tir applique Flèches noires.<br><br>Augmente la portée des attaques de base de Sylvanas de 1&nbsp;mètre(s).",
+    "text": "Les attaques de base que Sylvanas porte aux héros adverses cumulant 3 charges de Flèches noires déclenchent un tir de Tir d’affliction, dans sa version de base. Ce tir applique Flèches noires. Augmente la portée des attaques de base de Sylvanas de 1 mètre(s)."
+   },
+   "name": {
+    "html": "Impitoyable",
+    "text": "Impitoyable"
+   },
+   "shortText": {
+    "html": "Les attaques de base lancent Tir d’affliction.",
+    "text": "Les attaques de base lancent Tir d’affliction."
+   }
+  },
+  "SylvanasTalentUnstablePoison|SylvanasBlackArrowsUnstablePoisonTalent|W|Level4": {
+   "fullText": {
+    "html": "Les serviteurs qui meurent en étant affectés par Dague de l’ombre, Flèches noires ou Malédiction de la banshee explosent en infligeant 150~~0.04~~ points de dégâts aux serviteurs, mercenaires et créatures invoquées ennemis proches.",
+    "text": "Les serviteurs qui meurent en étant affectés par Dague de l’ombre, Flèches noires ou Malédiction de la banshee explosent en infligeant 150~~0.04~~ points de dégâts aux serviteurs, mercenaires et créatures invoquées ennemis proches."
+   },
+   "name": {
+    "html": "Poison instable",
+    "text": "Poison instable"
+   },
+   "shortText": {
+    "html": "Les serviteurs ennemis peuvent exploser quand ils meurent.",
+    "text": "Les serviteurs ennemis peuvent exploser quand ils meurent."
+   }
+  },
+  "SylvanasTalentWillOfTheForsaken|SylvanasWillOfTheForsaken|Active|Level16": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 60 secondes",
+    "text": "Temps de recharge : 60 secondes"
+   },
+   "fullText": {
+    "html": "Rend insensible aux effets de contrôle et augmente la vitesse de déplacement de 40% pendant 3 secondes.",
+    "text": "Rend insensible aux effets de contrôle et augmente la vitesse de déplacement de 40% pendant 3 secondes."
+   },
+   "name": {
+    "html": "Volonté des Réprouvés",
+    "text": "Volonté des Réprouvés"
+   },
+   "shortText": {
+    "html": "Rend insensible aux effets de contrôle et augmente la vitesse de déplacement.",
+    "text": "Rend insensible aux effets de contrôle et augmente la vitesse de déplacement."
+   }
+  },
+  "SylvanasTalentWindrunnerHauntingWave|SylvanasHauntingWaveWindrunnerTalent|E|Level13": {
+   "fullText": {
+    "html": "Vague de hantise peut être utilisée gratuitement une seconde fois dans les 4 secondes qui suivent la téléportation. Se téléporter avec Vague de hantise annule le temps de recharge de Tir d’affliction.",
+    "text": "Vague de hantise peut être utilisée gratuitement une seconde fois dans les 4 secondes qui suivent la téléportation. Se téléporter avec Vague de hantise annule le temps de recharge de Tir d’affliction."
+   },
+   "name": {
+    "html": "Coursevent",
+    "text": "Coursevent"
+   },
+   "shortText": {
+    "html": "Vague de hantise peut être utilisée deux fois et annule le temps de recharge de Tir d’affliction.",
+    "text": "Vague de hantise peut être utilisée deux fois et annule le temps de recharge de Tir d’affliction."
+   }
+  },
+  "SylvanasTalentWitheringBarrage|SylvanasWitheringFireWitheringBarrage|Q|Level20": {
+   "fullText": {
+    "html": "Tir d’affliction applique Flèches noires. Toucher des héros adverses avec Tir d’affliction réduit son temps de recharge de 0.75&nbsp;secondes.",
+    "text": "Tir d’affliction applique Flèches noires. Toucher des héros adverses avec Tir d’affliction réduit son temps de recharge de 0.75 secondes."
+   },
+   "name": {
+    "html": "Barrage d’affliction",
+    "text": "Barrage d’affliction"
+   },
+   "shortText": {
+    "html": "Tir d’affliction applique Flèches noires.",
+    "text": "Tir d’affliction applique Flèches noires."
+   }
+  },
+  "SylvanasTalentWitheringFireBarbedShot|SylvanasWitheringFireBarbedShotTalent|Q|Level7": {
+   "fullText": {
+    "html": "Toucher le même ennemi à 5 reprises avec Tir d’affliction permet au cinquième tir d’infliger 400% de dégâts supplémentaires.",
+    "text": "Toucher le même ennemi à 5 reprises avec Tir d’affliction permet au cinquième tir d’infliger 400% de dégâts supplémentaires."
+   },
+   "name": {
+    "html": "Tir barbelé",
+    "text": "Tir barbelé"
+   },
+   "shortText": {
+    "html": "Tir d’affliction inflige des dégâts supplémentaires",
+    "text": "Tir d’affliction inflige des dégâts supplémentaires"
+   }
+  },
+  "SylvanasTalentWitheringFireEvasiveFire|SylvanasWitheringFireEvasiveFireTalent|Q|Level16": {
+   "fullText": {
+    "html": "Augmente la vitesse de déplacement de 6% pendant 2 secondes chaque fois que Tir d’affliction atteint un ennemi, jusqu’à un maximum de 30%. Les attaques de base réinitialisent cette durée.",
+    "text": "Augmente la vitesse de déplacement de 6% pendant 2 secondes chaque fois que Tir d’affliction atteint un ennemi, jusqu’à un maximum de 30%. Les attaques de base réinitialisent cette durée."
+   },
+   "name": {
+    "html": "Tir d’évitement",
+    "text": "Tir d’évitement"
+   },
+   "shortText": {
+    "html": "Augmente la vitesse de déplacement.",
+    "text": "Augmente la vitesse de déplacement."
+   }
+  },
+  "SylvanasUnrelentingTorment|SylvanasUnrelentingTorment|W|Level1": {
+   "fullText": {
+    "html": "Augmente les dégâts de Dague de l’ombre de 20&nbsp;% et augmente sa durée de 1&nbsp;seconde.",
+    "text": "Augmente les dégâts de Dague de l’ombre de 20 % et augmente sa durée de 1 seconde."
+   },
+   "name": {
+    "html": "Tourment acharné",
+    "text": "Tourment acharné"
+   },
+   "shortText": {
+    "html": "Augmente la durée et les dégâts de Dague de l’ombre.",
+    "text": "Augmente la durée et les dégâts de Dague de l’ombre."
+   }
+  },
+  "SylvanasWailingArrowDeafeningBlast|SylvanasWailingArrowDeafeningBlastTalent|Heroic|Level20": {
+   "fullText": {
+    "html": "Augmente de 50% les dégâts aux ennemis situés au centre de l’explosion de Flèche gémissante et les réduit au silence deux fois plus longtemps.",
+    "text": "Augmente de 50% les dégâts aux ennemis situés au centre de l’explosion de Flèche gémissante et les réduit au silence deux fois plus longtemps."
+   },
+   "name": {
+    "html": "Déflagration assourdissante",
+    "text": "Déflagration assourdissante"
+   },
+   "shortText": {
+    "html": "Double l’efficacité au centre de l’explosion de Flèche gémissante.",
+    "text": "Double l’efficacité au centre de l’explosion de Flèche gémissante."
+   }
+  },
+  "ThrallAncestralWrath|ThrallAncestralWrath|Active|Level7": {
+   "fullText": {
+    "html": "Consomme 8 charges de Rage ancestrale pour infliger en 3 secondes un montant de dégâts équivalent à 15% du maximum de points de vie du héros adverse ciblé et rendre à Thrall un montant de points de vie équivalent à 150% des dégâts infligés.<br><br>Chaque déclenchement de Résilience loup-de-givre confère 1 charge de Rage ancestrale.",
+    "text": "Consomme 8 charges de Rage ancestrale pour infliger en 3 secondes un montant de dégâts équivalent à 15% du maximum de points de vie du héros adverse ciblé et rendre à Thrall un montant de points de vie équivalent à 150% des dégâts infligés. Chaque déclenchement de Résilience loup-de-givre confère 1 charge de Rage ancestrale."
+   },
+   "name": {
+    "html": "Rage ancestrale",
+    "text": "Rage ancestrale"
+   },
+   "shortText": {
+    "html": "Inflige des dégâts à un héros et rend des points de vie.",
+    "text": "Inflige des dégâts à un héros et rend des points de vie."
+   }
+  },
+  "ThrallCrashLightning|ThrallCrashLightning|Q|Level1": {
+   "fullText": {
+    "html": "<img width=\"20\" height=\"22\">Quête&nbsp;: toucher 2&nbsp;héros au minimum avec une seule Chaîne d’éclairs. En cas de mort, perd 4&nbsp;cumuls. Les récompenses gagnées ne peuvent pas être perdues.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: après avoir porté 15&nbsp;attaques à plusieurs héros, les rebonds de Chaîne d’éclairs infligent 270&nbsp;points de dégâts supplémentaires après la frappe initiale.<br><br><img width=\"20\" height=\"22\">Récompense mythique&nbsp;: après avoir porté 30&nbsp;attaques à plusieurs héros, les rebonds de Chaîne d’éclairs infligent 325&nbsp;points de dégâts supplémentaires en privilégiant les héros adverses.",
+    "text": "Quête : toucher 2 héros au minimum avec une seule Chaîne d’éclairs. En cas de mort, perd 4 cumuls. Les récompenses gagnées ne peuvent pas être perdues. Récompense : après avoir porté 15 attaques à plusieurs héros, les rebonds de Chaîne d’éclairs infligent 270 points de dégâts supplémentaires après la frappe initiale. Récompense mythique : après avoir porté 30 attaques à plusieurs héros, les rebonds de Chaîne d’éclairs infligent 325 points de dégâts supplémentaires en privilégiant les héros adverses."
+   },
+   "name": {
+    "html": "Impact foudroyant",
+    "text": "Impact foudroyant"
+   },
+   "shortText": {
+    "html": "Quête&nbsp;: toucher de multiples héros renforce Chaîne d’éclairs.",
+    "text": "Quête : toucher de multiples héros renforce Chaîne d’éclairs."
+   }
+  },
+  "ThrallEchooftheElements|ThrallEchooftheElements|Q|Level1": {
+   "fullText": {
+    "html": "<img width=\"20\" height=\"22\">Quête&nbsp;: tuer des serviteurs ou des héros moins de 2&nbsp;secondes après les avoir touchés avec Chaîne d’éclairs.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: une fois 20&nbsp;adversaires tués, ramène le coût en mana de Chaîne d’éclairs de 40 à 20&nbsp;points.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: une fois 50&nbsp;adversaires tués, Chaîne d’éclairs gagne une charge supplémentaire.<br><br><img width=\"20\" height=\"22\">Récompense mythique&nbsp;: une fois 125&nbsp;adversaires tués, chaque rebond de Chaîne d’éclairs frappe 1&nbsp;cible supplémentaire et peut frapper la même cible à plusieurs reprises.",
+    "text": "Quête : tuer des serviteurs ou des héros moins de 2 secondes après les avoir touchés avec Chaîne d’éclairs. Récompense : une fois 20 adversaires tués, ramène le coût en mana de Chaîne d’éclairs de 40 à 20 points. Récompense : une fois 50 adversaires tués, Chaîne d’éclairs gagne une charge supplémentaire. Récompense mythique : une fois 125 adversaires tués, chaque rebond de Chaîne d’éclairs frappe 1 cible supplémentaire et peut frapper la même cible à plusieurs reprises."
+   },
+   "name": {
+    "html": "Écho des éléments",
+    "text": "Écho des éléments"
+   },
+   "shortText": {
+    "html": "Quête&nbsp;: tuer des adversaires confère une charge de rebond de Chaîne d’éclairs.",
+    "text": "Quête : tuer des adversaires confère une charge de rebond de Chaîne d’éclairs."
+   }
+  },
+  "ThrallElementalAssault|ThrallElementalAssault|Passive|Level7": {
+   "fullText": {
+    "html": "Après avoir utilisé une capacité, et pendant 4&nbsp;secondes, augmente de 45&nbsp;% les dégâts de la prochaine attaque de base de Thrall.",
+    "text": "Après avoir utilisé une capacité, et pendant 4 secondes, augmente de 45 % les dégâts de la prochaine attaque de base de Thrall."
+   },
+   "name": {
+    "html": "Assaut élémentaire",
+    "text": "Assaut élémentaire"
+   },
+   "shortText": {
+    "html": "Les capacités augmentent les dégâts des attaques de base.",
+    "text": "Les capacités augmentent les dégâts des attaques de base."
+   }
+  },
+  "ThrallElementalMomentum|ThrallElementalMomentum|Passive|Level20": {
+   "fullText": {
+    "html": "Les attaques de base réduisent les temps de recharge des capacités de base et héroïques de Thrall de 0.25&nbsp;secondes, et du triple si elles sont portées à des héros.",
+    "text": "Les attaques de base réduisent les temps de recharge des capacités de base et héroïques de Thrall de 0.25 secondes, et du triple si elles sont portées à des héros."
+   },
+   "name": {
+    "html": "Élan élémentaire",
+    "text": "Élan élémentaire"
+   },
+   "shortText": {
+    "html": "Les attaques de base réduisent le temps de recharge des capacités.",
+    "text": "Les attaques de base réduisent le temps de recharge des capacités."
+   }
+  },
+  "ThrallFeralResilience|ThrallFeralResilience|W|Level4": {
+   "fullText": {
+    "html": "Les héros touchés par Esprit farouche confèrent 4 charges de Résilience loup-de-givre et 2 charges de Résilience farouche, octroyant 75 points d’armure physique contre la prochaine attaque de base d’un héros.<br><br>Les charges sont consommées au lancement suivant d’Esprit farouche.",
+    "text": "Les héros touchés par Esprit farouche confèrent 4 charges de Résilience loup-de-givre et 2 charges de Résilience farouche, octroyant 75 points d’armure physique contre la prochaine attaque de base d’un héros. Les charges sont consommées au lancement suivant d’Esprit farouche."
+   },
+   "name": {
+    "html": "Résilience farouche",
+    "text": "Résilience farouche"
+   },
+   "shortText": {
+    "html": "Esprit farouche confère de l’armure physique et de la résilience loup-de-givre.",
+    "text": "Esprit farouche confère de l’armure physique et de la résilience loup-de-givre."
+   }
+  },
+  "ThrallFrostwolfPack|ThrallFrostwolfPack|W|Level4": {
+   "fullText": {
+    "html": "<img width=\"20\" height=\"22\">Quête&nbsp;: toucher 6 héros avec Esprit farouche. La progression est perdue si Thrall est tué ou échoue à toucher un héros.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: réduit de 50% le temps de recharge et le coût en mana d’Esprit farouche.",
+    "text": "Quête : toucher 6 héros avec Esprit farouche. La progression est perdue si Thrall est tué ou échoue à toucher un héros. Récompense : réduit de 50% le temps de recharge et le coût en mana d’Esprit farouche."
+   },
+   "name": {
+    "html": "Meute de Loups-de-givre",
+    "text": "Meute de Loups-de-givre"
+   },
+   "shortText": {
+    "html": "Quête&nbsp;: réduit le temps de recharge et le coût en mana d’Esprit farouche.",
+    "text": "Quête : réduit le temps de recharge et le coût en mana d’Esprit farouche."
+   }
+  },
+  "ThrallHeroicAbilityEarthquake|ThrallEarthquake|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 100 secondes",
+    "text": "Temps de recharge : 100 secondes"
+   },
+   "energyText": {
+    "html": "<span>Mana&nbsp;: 90</span>",
+    "text": "Mana : 90"
+   },
+   "fullText": {
+    "html": "Après un délai de 0.5 seconde, provoque un violent séisme qui ébranle la terre toutes les 4 secondes. Chaque secousse dure 2 secondes, ralentit de 50% tous les ennemis dans la zone et inflige 50~~0.04~~ points de dégâts aux héros adverses. Déclenche 3 secousses.",
+    "text": "Après un délai de 0.5 seconde, provoque un violent séisme qui ébranle la terre toutes les 4 secondes. Chaque secousse dure 2 secondes, ralentit de 50% tous les ennemis dans la zone et inflige 50~~0.04~~ points de dégâts aux héros adverses. Déclenche 3 secousses."
+   },
+   "name": {
+    "html": "Séisme",
+    "text": "Séisme"
+   },
+   "shortText": {
+    "html": "Ralentit les ennemis dans une large zone.",
+    "text": "Ralentit les ennemis dans une large zone."
+   }
+  },
+  "ThrallHeroicAbilitySundering|Sundering|Heroic|Level10": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 70 secondes",
+    "text": "Temps de recharge : 70 secondes"
+   },
+   "energyText": {
+    "html": "<span>Mana&nbsp;: 75</span>",
+    "text": "Mana : 75"
+   },
+   "fullText": {
+    "html": "Au bout de 0.5 seconde, fend le sol sur une longue ligne, ce qui inflige 290~~0.04~~ points de dégâts, repousse les ennemis sur les côtés et les étourdit pendant 1 seconde.",
+    "text": "Au bout de 0.5 seconde, fend le sol sur une longue ligne, ce qui inflige 290~~0.04~~ points de dégâts, repousse les ennemis sur les côtés et les étourdit pendant 1 seconde."
+   },
+   "name": {
+    "html": "Fracture",
+    "text": "Fracture"
+   },
+   "shortText": {
+    "html": "Inflige des dégâts aux ennemis le long d’une ligne, en plus de les repousser et de les étourdir.",
+    "text": "Inflige des dégâts aux ennemis le long d’une ligne, en plus de les repousser et de les étourdir."
+   }
+  },
+  "ThrallMaelstromWeapon|ThrallMaelstromWeapon|E|Level1": {
+   "fullText": {
+    "html": "<img width=\"20\" height=\"22\">Quête&nbsp;: porter des attaques de base à des héros tant que le bonus à la vitesse de déplacement conféré par Furie-des-vents est actif.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: après avoir porté des attaques à 25&nbsp;héros, le bonus à la vitesse de déplacement de Furie-des-vents est augmenté de 40&nbsp;% et les attaques de base de Thrall infligent 40&nbsp;points de dégâts supplémentaires.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: après avoir porté des attaques à 55&nbsp;héros, Thrall gagne 15&nbsp;% de vitesse de déplacement supplémentaire de manière permanente, et ses attaques de base infligent 75&nbsp;points de dégâts supplémentaires.<br><br><img width=\"20\" height=\"22\">Récompense mythique&nbsp;: après avoir porté des attaques à 100&nbsp;héros, les soins prodigués par Résilience loup-de-givre sont augmentés de 200&nbsp;%.",
+    "text": "Quête : porter des attaques de base à des héros tant que le bonus à la vitesse de déplacement conféré par Furie-des-vents est actif. Récompense : après avoir porté des attaques à 25 héros, le bonus à la vitesse de déplacement de Furie-des-vents est augmenté de 40 % et les attaques de base de Thrall infligent 40 points de dégâts supplémentaires. Récompense : après avoir porté des attaques à 55 héros, Thrall gagne 15 % de vitesse de déplacement supplémentaire de manière permanente, et ses attaques de base infligent 75 points de dégâts supplémentaires. Récompense mythique : après avoir porté des attaques à 100 héros, les soins prodigués par Résilience loup-de-givre sont augmentés de 200 %."
+   },
+   "name": {
+    "html": "Arme du Maelström",
+    "text": "Arme du Maelström"
+   },
+   "shortText": {
+    "html": "Quête&nbsp;: les attaques avec Furie-des-vents augmentent la vitesse de déplacement.",
+    "text": "Quête : les attaques avec Furie-des-vents augmentent la vitesse de déplacement."
+   }
+  },
+  "ThrallMasteryEarthenShields|ThrallEarthenShieldsTalent|Heroic|Level20": {
+   "fullText": {
+    "html": "Les alliés dans la zone du séisme obtiennent un bouclier d’un montant égal à 15% du maximum de leurs points de vie pour chaque secousse. Ce bouclier dure 4 secondes.",
+    "text": "Les alliés dans la zone du séisme obtiennent un bouclier d’un montant égal à 15% du maximum de leurs points de vie pour chaque secousse. Ce bouclier dure 4 secondes."
+   },
+   "name": {
+    "html": "Boucliers terrestres",
+    "text": "Boucliers terrestres"
+   },
+   "shortText": {
+    "html": "Confère un bouclier aux alliés dans la zone.",
+    "text": "Confère un bouclier aux alliés dans la zone."
+   }
+  },
+  "ThrallMasteryFrostwolfsGrace|ThrallFrostwolfResilienceSurgeOfHealing|Trait|Level13": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 15 secondes",
+    "text": "Temps de recharge : 15 secondes"
+   },
+   "fullText": {
+    "html": "Possibilité d’activer Résilience loup-de-givre pour récupérer instantanément des points de vie. Le montant des soins peut être augmenté jusqu’à un maximum de 100% en fonction des points de vie manquants de Thrall.",
+    "text": "Possibilité d’activer Résilience loup-de-givre pour récupérer instantanément des points de vie. Le montant des soins peut être augmenté jusqu’à un maximum de 100% en fonction des points de vie manquants de Thrall."
+   },
+   "name": {
+    "html": "Grâce des Loups-de-Givre",
+    "text": "Grâce des Loups-de-Givre"
+   },
+   "shortText": {
+    "html": "Déclenche Résilience loup-de-givre pour récupérer des points de vie.",
+    "text": "Déclenche Résilience loup-de-givre pour récupérer des points de vie."
+   }
+  },
+  "ThrallMasteryGraceOfAir|ThrallGraceOfAirTalent|E|Level13": {
+   "fullText": {
+    "html": "Double les charges de Résilience loup-de-givre conférées par les attaques de Furie-des-vents.",
+    "text": "Double les charges de Résilience loup-de-givre conférées par les attaques de Furie-des-vents."
+   },
+   "name": {
+    "html": "Grâce aérienne",
+    "text": "Grâce aérienne"
+   },
+   "shortText": {
+    "html": "Double les charges de Résilience loup-de-givre conférées par Furie-des-vents.",
+    "text": "Double les charges de Résilience loup-de-givre conférées par Furie-des-vents."
+   }
+  },
+  "ThrallMasteryManaTide|ThrallManaTideTalent|Trait|Level4": {
+   "fullText": {
+    "html": "Résilience loup-de-givre rend 15 points de mana et réduit de  0.5 seconde les temps de recharge des capacités de base.",
+    "text": "Résilience loup-de-givre rend 15 points de mana et réduit de 0.5 seconde les temps de recharge des capacités de base."
+   },
+   "name": {
+    "html": "Vague de mana",
+    "text": "Vague de mana"
+   },
+   "shortText": {
+    "html": "Résilience loup-de-givre rend du mana et réduit les temps de recharge.",
+    "text": "Résilience loup-de-givre rend du mana et réduit les temps de recharge."
+   }
+  },
+  "ThrallMasteryRollingThunder|ThrallRollingThunderTalent|Q|Level7": {
+   "fullText": {
+    "html": "Effet passif&nbsp;: Chaîne d’éclairs peut rebondir une fois de plus.<br><br>La prochaine attaque de base portée à un adversaire moins de 8&nbsp;secondes après l’avoir touché avec Chaîne d’éclairs confère à Thrall un cumul de Résilience loup-de-givre. Si la cible est un héros adverse, lui inflige également un montant de dégâts équivalent à 3% de son maximum de points de vie et soigne Thrall pour le même montant.<br>",
+    "text": "Effet passif : Chaîne d’éclairs peut rebondir une fois de plus. La prochaine attaque de base portée à un adversaire moins de 8 secondes après l’avoir touché avec Chaîne d’éclairs confère à Thrall un cumul de Résilience loup-de-givre. Si la cible est un héros adverse, lui inflige également un montant de dégâts équivalent à 3% de son maximum de points de vie et soigne Thrall pour le même montant."
+   },
+   "name": {
+    "html": "Tonnerre grondant",
+    "text": "Tonnerre grondant"
+   },
+   "shortText": {
+    "html": "Chaîne d’éclairs renforce les attaques de base, rebond supplémentaire.",
+    "text": "Chaîne d’éclairs renforce les attaques de base, rebond supplémentaire."
+   }
+  },
+  "ThrallMasteryTempestFury|ThrallTempestFuryTalent|E|Level16": {
+   "fullText": {
+    "html": "La frappe finale de Furie-des-vents touche 3&nbsp;fois, infligeant un montant de dégâts équivalent à 75% des dégâts normaux. Ces frappes ne comptent pas vers l’accomplissement des quêtes.",
+    "text": "La frappe finale de Furie-des-vents touche 3 fois, infligeant un montant de dégâts équivalent à 75% des dégâts normaux. Ces frappes ne comptent pas vers l’accomplissement des quêtes."
+   },
+   "name": {
+    "html": "Furie-des-tempêtes",
+    "text": "Furie-des-tempêtes"
+   },
+   "shortText": {
+    "html": "La frappe finale de Furie-des-vents touche 3 fois.",
+    "text": "La frappe finale de Furie-des-vents touche 3 fois."
+   }
+  },
+  "ThrallMasteryWorldbreaker|ThrallWorldbreakerTalent|Heroic|Level20": {
+   "fullText": {
+    "html": "Réduit de 40 secondes le temps de recharge de Fracture. Après impact, la faille infranchissable qui est créée bloque le passage des unités pendant 3 secondes.",
+    "text": "Réduit de 40 secondes le temps de recharge de Fracture. Après impact, la faille infranchissable qui est créée bloque le passage des unités pendant 3 secondes."
+   },
+   "name": {
+    "html": "Brise-monde",
+    "text": "Brise-monde"
+   },
+   "shortText": {
+    "html": "Fracture crée une faille infranchissable.",
+    "text": "Fracture crée une faille infranchissable."
+   }
+  },
+  "ThrallSpiritShield|ThrallSpiritShield|Active|Level13": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;:45 secondes",
+    "text": "Temps de recharge :45 secondes"
+   },
+   "fullText": {
+    "html": "Toutes les 45 secondes, confère 70 points d’armure anti-sort contre la prochaine capacité adverse, ainsi que contre celles qui lui succèdent dans un délai de 4 secondes. Résilience loup-de-givre réduit le temps de recharge de 10 secondes.<br><br>Le déclenchement automatique de ce talent peut être désactivé.",
+    "text": "Toutes les 45 secondes, confère 70 points d’armure anti-sort contre la prochaine capacité adverse, ainsi que contre celles qui lui succèdent dans un délai de 4 secondes. Résilience loup-de-givre réduit le temps de recharge de 10 secondes. Le déclenchement automatique de ce talent peut être désactivé."
+   },
+   "name": {
+    "html": "Bouclier spirituel",
+    "text": "Bouclier spirituel"
+   },
+   "shortText": {
+    "html": "Confère régulièrement de l’armure anti-sort.",
+    "text": "Confère régulièrement de l’armure anti-sort."
+   }
+  },
+  "ThrallThunderstorm|ThrallThunderstorm|Q|Level16": {
+   "fullText": {
+    "html": "Chaîne d’éclairs ralentit la cible principale de 8&nbsp;% pendant 2&nbsp;secondes en cas d’utilisation contre des héros.<br><br><img width=\"20\" height=\"22\">Quête&nbsp;: cibler directement un héros avec Chaîne d’éclairs augmente ce ralentissement de 8&nbsp;%, jusqu’à un maximum de 40&nbsp;%&nbsp;supplémentaires.<br><br><img width=\"20\" height=\"22\">Récompense&nbsp;: lorsque le bonus au ralentissement atteint 40&nbsp;%, les dégâts de Chaîne d’éclairs augmentent de 30&nbsp;%.<br><br>Le bonus au ralentissement est réinitialisé en cas de mort ou si un même héros est ciblé deux fois de suite.",
+    "text": "Chaîne d’éclairs ralentit la cible principale de 8 % pendant 2 secondes en cas d’utilisation contre des héros. Quête : cibler directement un héros avec Chaîne d’éclairs augmente ce ralentissement de 8 %, jusqu’à un maximum de 40 % supplémentaires. Récompense : lorsque le bonus au ralentissement atteint 40 %, les dégâts de Chaîne d’éclairs augmentent de 30 %. Le bonus au ralentissement est réinitialisé en cas de mort ou si un même héros est ciblé deux fois de suite."
+   },
+   "name": {
+    "html": "Orage",
+    "text": "Orage"
+   },
+   "shortText": {
+    "html": "Quête&nbsp;: toucher des héros confère un effet de ralentissement à Chaîne d’éclairs.",
+    "text": "Quête : toucher des héros confère un effet de ralentissement à Chaîne d’éclairs."
+   }
+  },
+  "ThrallWindRush|ThrallWindRush|Active|Level20": {
+   "cooldownText": {
+    "html": "Temps de recharge&nbsp;: 90 secondes",
+    "text": "Temps de recharge : 90 secondes"
+   },
+   "fullText": {
+    "html": "Téléporte instantanément à l’endroit ciblé et confère Furie-des-vents.",
+    "text": "Téléporte instantanément à l’endroit ciblé et confère Furie-des-vents."
+   },
+   "name": {
+    "html": "Bouffée de vent",
+    "text": "Bouffée de vent"
+   },
+   "shortText": {
+    "html": "Téléporte et confère Furie-des-vents.",
+    "text": "Téléporte et confère Furie-des-vents."
+   }
+  }
+ },
+ "version": "2.57.0.98348"
+}

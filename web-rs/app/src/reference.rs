@@ -2,6 +2,7 @@
 
 use leptos::{prelude::*, task::spawn_local};
 use storm_web_core::{
+    i18n,
     net::{self, REFERENCE_PATH},
     standalone::{error_message, ReferencePhase, ReferenceStatus, RevisionWatch, StatusRequests},
 };
@@ -52,6 +53,43 @@ pub fn provide_reference(standalone: Standalone) {
         if present.get() {
             poll_reference(standalone, sync);
         }
+    });
+
+    // Report the active UI locale once after the first status read so standalone downloads only
+    // `enus` plus this language. Until the next activation bumps `revision`, labels show English.
+    let locale_reported = RwSignal::new(false);
+    Effect::new(move |_| {
+        if locale_reported.get_untracked() {
+            return;
+        }
+        let server_locale = sync.status.with(|s| s.as_ref().map(|s| s.locale.clone()));
+        let Some(server_locale) = server_locale else {
+            return;
+        };
+        locale_reported.set(true);
+        let active = i18n::active();
+        if server_locale.is_empty()
+            || !i18n::RELEASE_LOCALES.contains(&active)
+            || server_locale == active.code()
+        {
+            return;
+        }
+        let code = active.code().to_string();
+        spawn_local(async move {
+            let body = serde_json::json!({ "locale": code }).to_string();
+            if let Ok((200, text)) = net::write(
+                "PUT",
+                "/api/standalone/reference/locale",
+                Some(body),
+                Some(""),
+            )
+            .await
+            {
+                if let Ok(next) = serde_json::from_str::<ReferenceStatus>(&text) {
+                    sync.status.try_set(Some(next));
+                }
+            }
+        });
     });
 }
 
@@ -146,6 +184,27 @@ pub fn ReferenceControls() -> impl IntoView {
                     None => " No cached version yet.".into(),
                 }))}
             </div>
+            {move || sync.status.with(|s| s.as_ref().filter(|s| !s.locales.is_empty()).map(|s| {
+                let items: Vec<String> = s.locales.iter().map(|loc| {
+                    let name = i18n::RELEASE_LOCALES
+                        .iter()
+                        .find(|l| l.code() == loc.code)
+                        .map(|l| i18n::locale_name(*l))
+                        .unwrap_or_else(|| loc.code.clone());
+                    let count = loc.missing.to_string();
+                    let missing = i18n::t_plural(
+                        "reference.missing_translations",
+                        i64::try_from(loc.missing).unwrap_or(i64::MAX),
+                        &[("count", &count)],
+                    );
+                    format!("{name} — {missing}")
+                }).collect();
+                view! {
+                    <div class="sa-note" style="margin-top: 6px">
+                        {items.into_iter().map(|line| view! { <div>{line}</div> }).collect::<Vec<_>>()}
+                    </div>
+                }
+            }))}
             <div class="sa-row" style="margin-top: 8px">
                 <label>
                     <input type="checkbox" prop:checked=enabled disabled=move || busy.get()

@@ -342,6 +342,7 @@
   "error.unauthorized": "The upload token is missing or not valid.",
   "error.unknown_build": "Unknown build.",
   "error.unknown_game": "No game with this number.",
+  "error.unknown_locale": "This language is not supported.",
   "error.unknown_map": "Unknown map.",
   "error.unknown_match": "Unknown match.",
   "error.unknown_player": "Unknown player.",
@@ -351,5 +352,7 @@
   "error.unsupported_mime": "Use a PNG, JPEG or WebP image.",
   "error.winner_already_set": "This game already has a winner.",
   "error.worker_stopped": "The import has stopped. Restart the app.",
-  "error.xlsx": "The spreadsheet export failed."
+  "error.xlsx": "The spreadsheet export failed.",
+  "reference.missing_translations.one": "{count} missing translation",
+  "reference.missing_translations.other": "{count} missing translations"
 }

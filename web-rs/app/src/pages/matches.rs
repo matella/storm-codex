@@ -23,8 +23,8 @@ use crate::{
     matchui::{ModeTag, SearchSelect},
     pages::compare::Picker,
     ui::{
-        archive_generation, fetch, fetch_reference, map_art, use_account_options, Link, Portrait,
-        Tone,
+        archive_generation, fetch, fetch_reference, map_art, use_account_options, use_dim,
+        use_maps, Link, Portrait, Tone,
     },
 };
 
@@ -50,6 +50,8 @@ pub(super) fn archive_return_path() -> String {
 #[component]
 pub fn Matches() -> impl IntoView {
     let accounts = use_account_options();
+    let dim = use_dim();
+    let map_labels = use_maps();
     let nav = StoredValue::new_local(use_navigate());
     let loc = use_location();
 
@@ -210,25 +212,34 @@ pub fn Matches() -> impl IntoView {
     let maps = fetch::<Vec<MapStat>>(|| "/api/maps".to_string());
     let heroes = fetch_reference::<Vec<HeroStat>>(|| "/api/heroes".to_string());
     let map_options = Signal::derive(move || {
-        let mut v: Vec<String> = maps
-            .get()
-            .and_then(Result::ok)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|m| m.map)
-            .collect();
-        v.sort_by_key(|s| s.to_lowercase());
+        let mut v: Vec<(String, String)> = map_labels.with(|ml| {
+            maps.get()
+                .and_then(Result::ok)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|m| {
+                    let label = ml.label(&m.map);
+                    (m.map, label)
+                })
+                .collect()
+        });
+        v.sort_by_key(|(_, l)| l.to_lowercase());
         v
     });
     let hero_options = Signal::derive(move || {
-        let mut v: Vec<String> = heroes
-            .get()
-            .and_then(Result::ok)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|h| h.hero)
-            .collect();
-        v.sort_by_key(|s| s.to_lowercase());
+        let mut v: Vec<(String, String)> = dim.with(|d| {
+            heroes
+                .get()
+                .and_then(Result::ok)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|h| {
+                    let label = d.label(&h.hero);
+                    (h.hero, label)
+                })
+                .collect()
+        });
+        v.sort_by_key(|(_, l)| l.to_lowercase());
         v
     });
     let active = move || !search().trim_start_matches('?').is_empty();
@@ -241,7 +252,7 @@ pub fn Matches() -> impl IntoView {
             .and_then(|p| p.name.clone())
             .unwrap_or_else(|| toon.to_string())
     };
-    let chips = move || filter.with(|f| f.chips(toon_name));
+    let chips = move || filter.with(|f| f.chips(toon_name, |h| dim.with(|d| d.label(h))));
     // the stat row edits one stat at a time; it follows the URL, and keeps a stat picked without bounds yet
     let stat = RwSignal::new(filter.with_untracked(|f| f.bound_stat()));
     Effect::new(move |_| {
@@ -429,13 +440,17 @@ pub fn Matches() -> impl IntoView {
                         let style = if has_map_art(&map) { map_art(&map) } else { String::new() };
                         let id = m.id;
                         let tone = match win { Some(true) => Tone::Pick, Some(false) => Tone::Loss, None => Tone::Plain };
-                        let what = hero.clone().unwrap_or_else(|| format!("{} team wins", match m.winner { Some(0) => "Blue", Some(1) => "Red", _ => "?" }));
+                        let hero_lbl = hero.clone();
+                        let winner = m.winner;
                         view! {
                             <Link to=format!("/match/{id}") class=cls.to_string() style=style>
                                 <span class="when">{net::fmt_time(m.played_at.as_deref())}</span>
                                 <span><ModeTag mode=m.mode short=true /></span>
                                 {match hero { Some(h) => view! { <Portrait hero=h size=40 tone=tone /> }.into_any(), None => view! { <span></span> }.into_any() }}
-                                <span class="what"><span class="map">{if map.is_empty() { "—".to_string() } else { map }}</span><span class="hero">{what}</span></span>
+                                <span class="what">
+                                    <span class="map">{move || if map.is_empty() { "—".to_string() } else { map_labels.with(|ml| ml.label(&map)) }}</span>
+                                    <span class="hero">{move || hero_lbl.as_deref().map(|h| dim.with(|d| d.label(h))).unwrap_or_else(|| format!("{} team wins", match winner { Some(0) => "Blue", Some(1) => "Red", _ => "?" }))}</span>
+                                </span>
                                 <span style="display: flex; gap: 6px">
                                     {win.map(|w| view! { <span class=format!("ds-tag {}", if w { "win" } else { "loss" })>{if w { "WIN" } else { "LOSS" }}</span> })}
                                     {aw.filter(|a| a.mvp).map(|_| view! { <span class="ds-tag mvp">"👑 MVP"</span> })}

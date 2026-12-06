@@ -17,12 +17,13 @@ use storm_web_core::{
 
 use crate::{
     layout::LiveBus,
-    ui::{map_art, use_interval, use_talents, Avatar},
+    ui::{map_art, use_dim, use_interval, use_maps, use_talents, Avatar},
 };
 
-fn player_name(p: &LivePlayer) -> String {
+fn player_name(p: &LivePlayer, dim: &storm_web_core::heroes::Dim) -> String {
     p.hero
-        .clone()
+        .as_deref()
+        .map(|h| dim.label(h))
         .unwrap_or_else(|| format!("Player {}", p.player_id))
 }
 
@@ -134,20 +135,24 @@ fn LiveBoard(
     set_scope: impl Fn(Scope) + Copy + Send + Sync + 'static,
     set_me: impl Fn(Option<i64>) + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
+    let dim = use_dim();
+    let map_labels = use_maps();
     let talents = use_talents();
     let talent_name = move |id: &str| {
         talents
-            .with(|m| m.get(id).map(|t| t.name.clone()))
+            .with(|m| m.get(id).map(|t| t.label().to_string()))
             .unwrap_or_else(|| decamelize(id))
     };
     let hero_of = {
         let players = v.players.clone();
         move |id: i64| {
-            players
-                .iter()
-                .find(|p| p.player_id == id)
-                .map(player_name)
-                .unwrap_or_else(|| format!("Player {id}"))
+            dim.with(|d| {
+                players
+                    .iter()
+                    .find(|p| p.player_id == id)
+                    .map(|p| player_name(p, d))
+                    .unwrap_or_else(|| format!("Player {id}"))
+            })
         }
     };
     let (team0, team1) = split_teams(&v.players);
@@ -247,12 +252,13 @@ fn LiveBoard(
                                 }
                             }).collect_view().into_any()
                         };
+                        let p_lbl = p.clone();
                         view! {
                             <div class=format!("ds-lv-prow{}", if mine { " me" } else { "" })>
                                 <Avatar hero=p.hero.clone() size=34 />
                                 <div class="ds-lv-pmain">
                                     <div class="ds-lv-pname">
-                                        {player_name(&p)}
+                                        {move || dim.with(|d| player_name(&p_lbl, d))}
                                         {mine.then(|| view! { <span class="ds-tag you">"you"</span> })}
                                     </div>
                                     <div class="ds-talents">{talent_view}</div>
@@ -285,11 +291,12 @@ fn LiveBoard(
                 }
             }).collect_view().into_any()
         };
+        let p_lbl = p.clone();
         view! {
             <div class="ds-lv-ab">
                 <div class="ds-lv-ab-hd">
                     <Avatar hero=p.hero.clone() size=22 />
-                    <strong>{player_name(&p)}</strong>
+                    <strong>{move || dim.with(|d| player_name(&p_lbl, d))}</strong>
                     {(Some(p.player_id) == me).then(|| view! { <span class="ds-tag you">"you"</span> })}
                     <small>{format!("{total} presses")}</small>
                 </div>
@@ -306,7 +313,7 @@ fn LiveBoard(
                 <div class="ds-lv-meta">
                     <div class="ds-lv-line">
                         {status_tag}
-                        {v.map.clone().filter(|m| !m.is_empty()).map(|m| view! { <span class="ds-lv-map">{m}</span> })}
+                        {v.map.clone().filter(|m| !m.is_empty()).map(|m| view! { <span class="ds-lv-map">{move || map_labels.with(|ml| ml.label(&m))}</span> })}
                     </div>
                     <div class="ds-lv-line ds-lv-lag">{lag_line}</div>
                     {stale_warn}
@@ -336,8 +343,11 @@ fn LiveBoard(
                     <span class="ds-label">"I am"</span>
                     <select class="ds-input" on:change=move |e| set_me(event_target_value(&e).parse::<i64>().ok())>
                         <option value="" selected=me.is_none()>{if me.is_none() { "not detected — pick" } else { "auto" }}</option>
-                        {all_players.iter().map(|p| view! {
-                            <option value=p.player_id.to_string() selected=Some(p.player_id) == me>{format!("{} · {}", team_name(Some(p.team)), player_name(p))}</option>
+                        {all_players.iter().map(|p| {
+                            let p_lbl = p.clone();
+                            view! {
+                                <option value=p.player_id.to_string() selected=Some(p.player_id) == me>{move || format!("{} · {}", team_name(Some(p_lbl.team)), dim.with(|d| player_name(&p_lbl, d)))}</option>
+                            }
                         }).collect_view()}
                     </select>
                     {me_source.map(|s| view! { <small>{match s.as_str() { "explicit" => "picked", "lobby" => "from lobby", _ => "only human player" }}</small> })}

@@ -103,6 +103,13 @@ pub enum ReferencePhase {
     Error,
 }
 
+/// One ingested dataset locale and its untranslated-string count (`GET /api/standalone/reference`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct LocaleCount {
+    pub code: String,
+    pub missing: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 pub struct ReferenceStatus {
     pub enabled: bool,
@@ -112,6 +119,12 @@ pub struct ReferenceStatus {
     /// The active dataset's artwork is complete on this PC (absent from older servers).
     #[serde(default)]
     pub artwork: bool,
+    /// UI locale code requested for standalone sync (empty from older servers).
+    #[serde(default)]
+    pub locale: String,
+    /// Locales ingested in the active generation with missing-translation counts.
+    #[serde(default)]
+    pub locales: Vec<LocaleCount>,
 }
 
 impl ReferenceStatus {
@@ -555,6 +568,35 @@ mod tests {
             r#"{"enabled":true,"phase":"ready","version":"data-123","revision":7}"#,
         )
         .is_err());
+    }
+
+    #[test]
+    fn reference_status_reads_locales_and_defaults() {
+        let old: ReferenceStatus = serde_json::from_str(
+            r#"{"enabled":true,"phase":"ready","version":"data-1","revision":"r1","artwork":true}"#,
+        )
+        .unwrap();
+        assert_eq!(old.locale, "");
+        assert!(old.locales.is_empty());
+
+        let current: ReferenceStatus = serde_json::from_str(
+            r#"{"enabled":true,"phase":"ready","version":"data-1","revision":"r1","artwork":true,"locale":"fr","locales":[{"code":"en","missing":0},{"code":"fr","missing":3}]}"#,
+        )
+        .unwrap();
+        assert_eq!(current.locale, "fr");
+        assert_eq!(
+            current.locales,
+            vec![
+                LocaleCount {
+                    code: "en".into(),
+                    missing: 0
+                },
+                LocaleCount {
+                    code: "fr".into(),
+                    missing: 3
+                }
+            ]
+        );
     }
 
     #[test]

@@ -77,7 +77,7 @@ const STATUS_SQL: &str = "CASE
 /// Role per hero (name slug → modern `expandedRole` role, fallback on the historical role).
 async fn load_roles(db: &sqlx::PgPool) -> HashMap<String, String> {
     let rows: Vec<(String, String, Option<String>)> =
-        sqlx::query_as("SELECT id, name, COALESCE(data->>'expandedRole', role) FROM dim_heroes")
+        sqlx::query_as("SELECT id, name, COALESCE(data->>'expandedRole', role) FROM dim_heroes WHERE locale = 'enus'")
             .fetch_all(db)
             .await
             .unwrap_or_default();

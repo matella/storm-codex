@@ -401,7 +401,11 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   after standalone detection, the layout reads `GET /api/standalone/reference` immediately and every 3 s across routes,
   with at most one status request in flight. No reference request on the box; a 404 from the reference endpoint itself
   hides the controls and stops polling on older standalone servers. This PC shows waiting, syncing, ready or failed, with
-  the cached version (if any) independent of whether downloads are enabled. **Automatically download game reference data**
+  the cached version (if any) independent of whether downloads are enabled, plus one line per ingested dataset
+  locale showing its endonym and missing-translation count (`reference.missing_translations` via `t_plural`).
+  Once the first status poll arrives, the layout sends one `PUT /api/standalone/reference/locale` when the server's
+  requested locale differs from the active shipped UI locale; until the next activation bumps `revision`, labels
+  fall back to English. **Automatically download game reference data**
   saves `{enabled}` by `PUT /api/standalone/reference`; **Retry reference sync** sends `POST /api/standalone/reference/refresh`
   (202 means queued; disabled is 409). Writes are serialized within the tab and an older poll cannot overwrite a write.
   Cached data remains usable if checking fails or downloads are turned off. When no dataset is cached, empty Patch Notes
@@ -556,6 +560,20 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   `include_str!` and is always present as the fallback. Other locales are fetched as JSON at startup. A key missing (or
   empty) in the active catalog falls back to English per key, then to the key itself. Placeholders are named
   (`{count}`), and plurals are sibling keys (`matches.one` / `matches.other`), not ICU syntax.
+- **Game vocabulary** (`core/src/heroes.rs`, `herodetail.rs`, `maps.rs`, `castctl.rs`, `patchnotes.rs`, `dashboard.rs`, `i18n::dim_url`). Every
+  `/api/dim/{heroes,talents,maps}` fetch in `app`, `sources` and `overlay` goes through `dim_url`, which appends
+  `?lang=<code>` whenever the active locale is a shipped language other than English. `Dim::label`, `DimTalent::label`
+  and `MapLabels::label` return `displayName` and fall back to the English key when absent or empty; `DimMap::safe_slug`
+  rejects path-traversal characters. `Portrait`, `Avatar`, `HeroPortrait` and `Splash` use `Dim::label` for `title`, `alt`
+  and Unicode-aware initials while keeping image URLs and rings keyed by the English name. Across the app pages, cast
+  control room, 2D replay viewer and OBS `sources`/`overlay` bundles, every displayed hero, talent and battleground name
+  renders through `Dim::label`, `DimTalent::label` and `MapLabels::label`, while URLs, API queries, filter keys, `<option value>`
+  attributes, asset lookups and comparisons stay on the English key. `SearchSelect` (`matchui.rs`) and `records.rs` map
+  `(english_key, display_label)` options through `maps::display_option_label` and `maps::resolve_option_key` so users pick
+  and type localized names while URLs and API queries keep English keys; `patchnotes::filter_heroes_labeled` and the Draft
+  picker match both the English key and the localized label. `CAST_MAPS` keeps the 14 curated English map keys so the cast
+  rail and draft console still work with reference sync disabled. Note: `sources` and `overlay` do not yet read `?lang=`
+  (planned in plan 4, D-L4), so `dim_url` fetches English there until that wiring lands.
 - **Navigation labels** (`core/src/route.rs`). `TABS`, `NAV`, `NAV_STATS` and `NAV_TOOLS` are `const` tables, but
   `t()` returns a `String` resolved at runtime, so a table cannot hold a translation: it holds the **catalog key**, written
   `t_key("nav.matches")` (`i18n::t_key`, a `const fn`). It returns an **opaque `i18n::Key`** (private field, no `Display`,
@@ -564,7 +582,8 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   `nav.live` on screen. A label used as an identity or DOM string (an `id`, `aria-controls`) uses `Key::dom_slug()`
   (`nav.stats` -> `stats`, ASCII, language-independent: the group menu id is `ds-navgroup-stats` in every language),
   never translated text. `NavEntry` and the tables carry `Key` (paths and structure unchanged). `page_title` returns a `Key`
-  as well and `layout.rs` resolves it for `document.title`. The i18n lint treats `t_key("..")` like `t("..")`: the literal is
+  as well and `layout.rs` resolves it for `document.title`. The i18n lint treats `t_key("..")` like `t("..")` and
+  `t_plural("..", ..)` as a plural base requiring both `<base>.one` and `<base>.other` in `en.json`: the literal is
   not reported as prose and the key is checked against `en.json`. Keys follow `nav.<slug>` (`nav.patches`,
   `nav.scouting_report`); English values are the former labels verbatim. A native test
   (`every_nav_and_title_key_is_in_the_english_catalog`, using the test-only `Key::as_str`) fails on a key missing from

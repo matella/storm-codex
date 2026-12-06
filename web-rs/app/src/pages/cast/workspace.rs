@@ -18,10 +18,11 @@ use super::{
     api::{self, Runner},
     HeroPortrait,
 };
-use crate::ui::use_interval;
+use crate::ui::{use_dim, use_interval, use_maps};
 
 #[component]
 fn GameRow(n: u32, s: Memo<CastSeries>, run: Runner) -> impl IntoView {
+    let map_labels = use_maps();
     let busy = RwSignal::new(false);
     let swap = RwSignal::new(false);
     let note = RwSignal::new(None::<&'static str>);
@@ -71,7 +72,7 @@ fn GameRow(n: u32, s: Memo<CastSeries>, run: Runner) -> impl IntoView {
     let has_summary = move || game().is_some_and(|g| g.summary.is_some());
     view! {
         <div class="cr-game">
-            <b>{format!("Game {n}")}</b>" "<span>{move || game().map(|g| g.map).unwrap_or_default()}</span>" "
+            <b>{format!("Game {n}")}</b>" "<span>{move || game().map(|g| map_labels.with(|ml| ml.label(&g.map))).unwrap_or_default()}</span>" "
             <span class="cr-note">{line}</span>
             <label class="cr-note" title="The series' Blue team played as the replay's second team">
                 <input type="checkbox" prop:checked=move || swap.get() aria-label=format!("Game {n} swap sides")
@@ -95,6 +96,7 @@ fn GameRow(n: u32, s: Memo<CastSeries>, run: Runner) -> impl IntoView {
 /// Series scene: game whose data is shown, current slide (‹ k / n ›), auto/manual scrolling, replays.
 #[component]
 pub fn SeriesWorkspace(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
+    let map_labels = use_maps();
     // tick of the auto rotation, computed from the server anchor: OBS and the preview share the same slide
     let now = RwSignal::new(net::now_ms());
     use_interval(250, move || now.set(net::now_ms()));
@@ -118,7 +120,8 @@ pub fn SeriesWorkspace(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                         </option>
                         {move || s.with(|x| x.games.clone()).into_iter().map(|g| {
                             let num = g.number;
-                            view! { <option value=num.to_string() selected=move || sl_game() == Some(num)>{format!("Game {num} · {}", g.map)}</option> }
+                            let map = map_labels.with(|ml| ml.label(&g.map));
+                            view! { <option value=num.to_string() selected=move || sl_game() == Some(num)>{format!("Game {num} · {}", map)}</option> }
                         }).collect_view()}
                     </select>
                 </label>
@@ -200,6 +203,7 @@ fn SideRows(
     lineup: Memo<Option<Result<CastLineup, String>>>,
     linked_any: Memo<bool>,
 ) -> impl IntoView {
+    let dim = use_dim();
     let sid = if side == Side::Blue { "blue" } else { "red" };
     let team = move || {
         s.with(|x| {
@@ -230,10 +234,16 @@ fn SideRows(
                     let hint = mode_a_hint(linked, hs.len(), loading, error);
                     let inner = match mode {
                         Mode::A => match hint {
-                            None => hs.into_iter().map(|h| view! { <HeroPortrait hero=h.hero.clone() title=format!("{} · {} games", h.hero, h.games) /> }).collect_view().into_any(),
+                            None => hs.into_iter().map(|h| {
+                                let label = dim.with(|d| d.label(&h.hero));
+                                view! { <HeroPortrait hero=h.hero title=format!("{} · {} games", label, h.games) /> }
+                            }).collect_view().into_any(),
                             Some(h) => view! { <em>{h}</em> }.into_any(),
                         },
-                        Mode::B if !pl.is_empty() => pl.into_iter().map(|h| view! { <HeroPortrait hero=h.hero.clone() title=format!("G{} {}", h.game, h.hero) /> }).collect_view().into_any(),
+                        Mode::B if !pl.is_empty() => pl.into_iter().map(|h| {
+                            let label = dim.with(|d| d.label(&h.hero));
+                            view! { <HeroPortrait hero=h.hero title=format!("G{} {label}", h.game) /> }
+                        }).collect_view().into_any(),
                         Mode::B => view! { <em>"awaiting game data"</em> }.into_any(),
                     };
                     view! {

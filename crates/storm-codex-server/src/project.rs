@@ -126,7 +126,7 @@ pub(crate) async fn reference_lut(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
 ) -> Result<HashMap<String, String>, sqlx::Error> {
     Ok(sqlx::query_as::<_, (String, String)>(
-        "SELECT tree_id, hero_id FROM dim_talents WHERE tree_id IS NOT NULL ORDER BY tree_id, hero_id",
+        "SELECT tree_id, hero_id FROM dim_talents WHERE locale = 'enus' AND tree_id IS NOT NULL ORDER BY tree_id, hero_id",
     )
     .fetch_all(&mut **tx)
     .await?
@@ -149,7 +149,7 @@ pub(crate) async fn talent_lookup(
         return HashMap::new();
     }
     sqlx::query_as::<_, (String, String)>(
-        "SELECT tree_id, hero_id FROM dim_talents WHERE tree_id = ANY($1) ORDER BY tree_id, hero_id",
+        "SELECT tree_id, hero_id FROM dim_talents WHERE locale = 'enus' AND tree_id = ANY($1) ORDER BY tree_id, hero_id",
     )
     .bind(&talent_ids)
     .fetch_all(conn)

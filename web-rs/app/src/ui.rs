@@ -7,6 +7,8 @@ use storm_web_core::{
     aggregates::{AggFilter, MODES},
     herodetail::DimTalent,
     heroes::{Dim, DimHero},
+    i18n::dim_url,
+    maps::{DimMap, MapLabels},
     net,
     route::app_href,
 };
@@ -15,8 +17,9 @@ use storm_web_core::{
 pub fn provide_dim() {
     let dim = RwSignal::new(Dim::default());
     provide_context(dim);
-    let data =
-        fetch_reference::<std::collections::HashMap<String, DimHero>>(|| "/api/dim/heroes".into());
+    let data = fetch_reference::<std::collections::HashMap<String, DimHero>>(|| {
+        dim_url("/api/dim/heroes")
+    });
     Effect::new(move |_| {
         if let Some(Ok(m)) = data.get() {
             dim.set(Dim::new(m));
@@ -26,6 +29,23 @@ pub fn provide_dim() {
 
 pub fn use_dim() -> RwSignal<Dim> {
     expect_context::<RwSignal<Dim>>()
+}
+
+/// Shares battleground display names (`GET /api/dim/maps`) and keeps the last good map while refreshing.
+pub fn provide_maps() {
+    let maps = RwSignal::new(MapLabels::default());
+    provide_context(maps);
+    let data =
+        fetch_reference::<std::collections::HashMap<String, DimMap>>(|| dim_url("/api/dim/maps"));
+    Effect::new(move |_| {
+        if let Some(Ok(m)) = data.get() {
+            maps.set(MapLabels::new(m));
+        }
+    });
+}
+
+pub fn use_maps() -> RwSignal<MapLabels> {
+    expect_context::<RwSignal<MapLabels>>()
 }
 
 /// Talent reference data (`GET /api/dim/talents`, about 240 kB): loaded lazily, then shared across pages.
@@ -49,7 +69,7 @@ pub fn provide_talents() {
         }
         async move {
             if started {
-                net::get_json("/api/dim/talents").await.ok()
+                net::get_json(&dim_url("/api/dim/talents")).await.ok()
             } else {
                 None
             }
@@ -301,7 +321,7 @@ pub fn initials(h: &str) -> String {
     let words: Vec<String> = h
         .chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || c == ' ' {
+            if c.is_alphanumeric() || c.is_whitespace() {
                 c
             } else {
                 '\0'
@@ -362,17 +382,16 @@ pub fn Portrait(
     let h2 = hero.clone();
     let ring = move || dim.with(|d| d.ring(Some(&h2)));
     let style = move || format!("--s: {size}px; --ring: {}", ring());
-    let ini = initials(&hero);
-    let (title, alt) = (hero.clone(), if captioned { String::new() } else { hero });
+    let label = Signal::derive(move || dim.with(|d| d.label(&hero)));
     let loading = if eager { "eager" } else { "lazy" };
     let fetchpriority = if eager { "high" } else { "auto" };
     view! {
-        <span class=format!("ds-pt ds-pt-{}{}{class}", tone.class(), if class.is_empty() { "" } else { " " }) style=style title=title>
+        <span class=format!("ds-pt ds-pt-{}{}{class}", tone.class(), if class.is_empty() { "" } else { " " }) style=style title=move || label.get()>
             {move || match icon() {
                 Some(src) if !broken.with(|b| b.as_ref() == Some(&src)) => view! {
-                    <img src=src.clone() alt=alt.clone() loading=loading fetchpriority=fetchpriority on:error=move |_| broken.set(Some(src.clone())) />
+                    <img src=src.clone() alt=move || if captioned { String::new() } else { label.get() } loading=loading fetchpriority=fetchpriority on:error=move |_| broken.set(Some(src.clone())) />
                 }.into_any(),
-                _ => view! { <span class="ds-ini">{ini.clone()}</span> }.into_any(),
+                _ => view! { <span class="ds-ini">{move || initials(&label.get())}</span> }.into_any(),
             }}
             {(tone == Tone::Ban).then(|| view! { <i class="ds-slash"></i> })}
         </span>
@@ -397,18 +416,20 @@ pub fn Avatar(hero: Option<String>, #[prop(default = 24)] size: u32) -> impl Int
                 .map(|p| revision.with(|r| portrait_src(p, r.as_deref())))
         })
     };
-    let title = hero.clone().unwrap_or_default();
-    let ini = initials(hero.as_deref().unwrap_or(""));
-    let alt = title.clone();
+    let label = Signal::derive(move || {
+        hero.as_deref()
+            .map(|h| dim.with(|d| d.label(h)))
+            .unwrap_or_default()
+    });
     view! {
         {move || match icon() {
             Some(src) if !broken.with(|b| b.as_ref() == Some(&src)) => view! {
-                <img src=src.clone() alt=alt.clone() title=hero.clone() loading="lazy" on:error=move |_| broken.set(Some(src.clone()))
+                <img src=src.clone() alt=move || label.get() title=move || label.get() loading="lazy" on:error=move |_| broken.set(Some(src.clone()))
                     style=move || format!("width: {size}px; height: {size}px; border-radius: 50%; object-fit: cover; border: {}; background: #181a22; flex-shrink: 0", border.get()) />
             }.into_any(),
             _ => view! {
-                <span class="av" title=title.clone()
-                    style=move || format!("width: {size}px; height: {size}px; border: {}; color: {}; background: #181a22; font-size: {}px", border.get(), ring.get(), size as f64 * 0.34)>{ini.clone()}</span>
+                <span class="av" title=move || label.get()
+                    style=move || format!("width: {size}px; height: {size}px; border: {}; color: {}; background: #181a22; font-size: {}px", border.get(), ring.get(), size as f64 * 0.34)>{move || initials(&label.get())}</span>
             }.into_any(),
         }}
     }

@@ -9,6 +9,8 @@ pub struct DimHero {
     pub universe: Option<String>,
     #[serde(default)]
     pub role: Option<String>,
+    #[serde(default, rename = "displayName")]
+    pub display_name: Option<String>,
 }
 
 /// Tolerant join key between parser hero names and reference names (`Li-Ming` / `LiMing`, `The Lost Vikings`
@@ -107,6 +109,15 @@ impl Dim {
             .and_then(|d| d.icon.as_deref())
             .filter(|i| !i.is_empty())
     }
+
+    /// Localized hero name, falling back to the English key when unknown or absent.
+    pub fn label(&self, hero: &str) -> String {
+        self.get(hero)
+            .and_then(|d| d.display_name.as_deref())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(hero)
+            .to_string()
+    }
 }
 
 #[cfg(test)]
@@ -122,6 +133,7 @@ mod tests {
                 icon: Some("/i/liming.png".into()),
                 universe: Some("Warcraft".into()),
                 role: Some("Ranged Assassin".into()),
+                display_name: None,
             },
         );
         m.insert(
@@ -130,6 +142,7 @@ mod tests {
                 icon: Some("".into()),
                 universe: Some("Nexus".into()),
                 role: None,
+                display_name: None,
             },
         );
         let d = Dim::new(m);
@@ -144,5 +157,20 @@ mod tests {
         assert_eq!(d.ring_var(Some("Unknown")), "var(--u-nexus)");
         assert_eq!(d.role("Li-Ming"), Some("Ranged Assassin"));
         assert_eq!(d.role("The Lost Vikings"), None);
+    }
+
+    #[test]
+    fn dim_label_falls_back_to_key() {
+        let raw = r#"{
+            "The Lost Vikings": {"icon": "/images/heroes/thelostvikings.png", "universe": "Nexus", "role": "Support", "displayName": "Les Vikings perdus"},
+            "Gul'dan": {"icon": "/images/heroes/guldan.png", "universe": "Warcraft", "role": "Assassin", "displayName": ""},
+            "Abathur": {"icon": "/images/heroes/abathur.png", "universe": "StarCraft", "role": "Support"}
+        }"#;
+        let parsed: std::collections::HashMap<String, DimHero> = serde_json::from_str(raw).unwrap();
+        let dim = Dim::new(parsed);
+        assert_eq!(dim.label("The Lost Vikings"), "Les Vikings perdus");
+        assert_eq!(dim.label("Gul'dan"), "Gul'dan");
+        assert_eq!(dim.label("Abathur"), "Abathur");
+        assert_eq!(dim.label("Unknown Hero"), "Unknown Hero");
     }
 }

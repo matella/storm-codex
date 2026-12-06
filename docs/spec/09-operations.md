@@ -62,9 +62,10 @@ app" below. `pages.yml` deploys the download page: see "Download page (GitHub Pa
   **new** migration. Modifying a migration added in the same PR is still allowed.
 - `rust`: strict clippy (`-D warnings`) + `cargo test --workspace` against a **Postgres 17
   service** (DB-gated integration tests actually run; the `refdata` tests create and drop their own
-  throwaway databases on it). Before the tests it downloads the five data files of the HotsPatchNotes
-  dataset release pinned in `desktop/referential-pin.txt` into `REFDATA_DATASET_DIR`, so the
-  full-release `refdata` tests (counts, corpus talent-hero diff) run too. The supervisor's real-Postgres tests need
+  throwaway databases on it). Before the tests it downloads six data files (`manifest.json`, `game.json`,
+  `enus.json`, `frfr.json`, `patches.json`, `assets.json`) of the HotsPatchNotes dataset release pinned
+  in `desktop/referential-pin.txt` into `REFDATA_DATASET_DIR`, so the full-release `refdata` tests
+  (counts, French hero/map labels, corpus talent-hero diff) run too. The supervisor's real-Postgres tests need
   Postgres **binaries** (`PG_BIN_DIR`), not a server: here they skip or stay ignored; the `desktop`
   job runs them.
 - `desktop` (windows-latest): the desktop shell (`desktop/`, own `Cargo.lock`) —
@@ -749,7 +750,9 @@ fresh migrated cluster → import.
 The approved `docs/specs/2026-11-19-standalone-reference-download.md` supersedes the installer
 snapshot requirement. From 0.1.2, the desktop release build neither downloads the reference
 dataset nor trims an archive for the installer. Runtime sync is separate from this packaging
-change and from the signed application updater.
+change and from the signed application updater. Per `docs/specs/2026-12-03-i18n-more-languages-design.md`
+(D-L7), standalone downloads only `enus` plus the active UI locale (~3 MB per chosen locale; a language
+switch reuses verified local artwork instead of re-downloading `dataset.tar.gz`), never unchosen locales.
 
 - **CI pin.** `desktop/referential-pin.txt` is kept for `ci.yml` full-release adapter tests, not used
   by `release-desktop.yml`. To refresh the fixture pin, update the dataset URL and SHA-256 together.

@@ -19,7 +19,10 @@ use storm_web_core::{
 
 use crate::{
     patchui::PatchEntries,
-    ui::{fetch_reference, map_art, use_dim, use_talents, AggFilterBar, Link, Portrait, SecHead},
+    ui::{
+        fetch_reference, map_art, use_dim, use_maps, use_talents, AggFilterBar, Link, Portrait,
+        SecHead,
+    },
 };
 
 /// Talent build (`TierNChoice` → tree id) as steps in level order. Names come from the reference data once loaded.
@@ -40,7 +43,7 @@ fn BuildSteps(
                 view! {
                     <div class="ds-bstep" title=tid>
                         <span>"LV "{move || lookup().map_or("?".to_string(), |i| i.tier.to_string())}</span>
-                        <strong>{move || lookup2().map_or(fallback.clone(), |i| i.name)}</strong>
+                        <strong>{move || lookup2().map_or(fallback.clone(), |i| i.label().to_string())}</strong>
                     </div>
                 }
             }).collect_view()}
@@ -77,6 +80,7 @@ pub fn Hero() -> impl IntoView {
     let loc = use_location();
     let nav = StoredValue::new_local(use_navigate());
     let dim = use_dim();
+    let map_labels = use_maps();
     let talents = use_talents();
 
     // the filter lives in the URL (carried from the lists), both ways
@@ -150,7 +154,7 @@ pub fn Hero() -> impl IntoView {
                 {move || view! { <Portrait hero=name.get() size=180 class="xl" /> }}
                 <div class="ds-hhead-txt">
                     <div class="ds-kicker">{kicker}</div>
-                    <h1 class="ds-title" style="cursor: default">{move || name.get()}</h1>
+                    <h1 class="ds-title" style="cursor: default">{move || dim.with(|d| d.label(&name.get()))}</h1>
                     <div class="ds-statline" style="margin-top: 16px">
                         <div class="ds-stat"><span class="ds-label">"Win rate"</span>
                             <strong>{move || match data.get() { None => "…".to_string(), Some(_) => loaded().map_or(0, |d| pct(d.wins, d.games)).to_string() }}<span>"%"</span></strong>
@@ -162,8 +166,13 @@ pub fn Hero() -> impl IntoView {
                             let d = loaded()?;
                             let maps = maps_by_games(&d.by_map);
                             let b = best_map(&maps)?;
+                            let best_label = b
+                                .map
+                                .as_deref()
+                                .map(|m| map_labels.with(|ml| ml.label(m)))
+                                .unwrap_or_default();
                             Some(view! {
-                                <div class="ds-stat"><span class="ds-label">"Best map · 5+ games"</span><strong style="font-size: 24px">{b.map.clone().unwrap_or_default()}</strong>
+                                <div class="ds-stat"><span class="ds-label">"Best map · 5+ games"</span><strong style="font-size: 24px">{best_label}</strong>
                                     <small>{format!("{}/{} · {}%", b.wins, b.games, pct(b.wins, b.games))}</small></div>
                             })
                         }}
@@ -177,7 +186,7 @@ pub fn Hero() -> impl IntoView {
                 <crate::loading::LoadingBlock label=storm_web_core::i18n::t("loading.heroes") shape=crate::loading::Shape::Cards />
             })}
             {move || (data.get().is_some() && !has_games()).then(|| view! {
-                <div class="ds-empty" style="margin-top: 20px">{format!("No game on {} for this filter.", name.get())}</div>
+                <div class="ds-empty" style="margin-top: 20px">{format!("No game on {} for this filter.", dim.with(|d| d.label(&name.get())))}</div>
             })}
 
             {move || {
@@ -194,11 +203,12 @@ pub fn Hero() -> impl IntoView {
                                 let map = x.map.clone().unwrap_or_default();
                                 let art = has_map_art(&map);
                                 let t = tone(p);
+                                let map_label = map_labels.with(|ml| ml.label(&map));
                                 view! {
                                     <Link to=format!("/matches?hero={}&map={}", uri_component(&hero), uri_component(x.map.as_deref().unwrap_or("null")))
                                         class=if art { "ds-mapt" } else { "ds-mapt noart" }
                                         style=if art { map_art(&map) } else { String::new() }>
-                                        <strong>{map}</strong>
+                                        <strong>{map_label}</strong>
                                         <div class="ds-mapt-f"><span class=format!("wr {t}")>{p}<i>"%"</i></span><em>{format!("{}/{}", x.wins, x.games)}</em></div>
                                         <i class=format!("ds-bar {}", bar_class(t))><b style=format!("width: {p}%")></b></i>
                                     </Link>

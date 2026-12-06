@@ -343,6 +343,7 @@
   "error.unauthorized": "Токен загрузки отсутствует или недействителен.",
   "error.unknown_build": "Неизвестная сборка.",
   "error.unknown_game": "Нет игры с таким номером.",
+  "error.unknown_locale": "Этот язык не поддерживается.",
   "error.unknown_map": "Неизвестная карта.",
   "error.unknown_match": "Неизвестный матч.",
   "error.unknown_player": "Неизвестный игрок.",
@@ -352,5 +353,8 @@
   "error.unsupported_mime": "Используйте изображение PNG, JPEG или WebP.",
   "error.winner_already_set": "У этой игры уже есть победитель.",
   "error.worker_stopped": "Импорт остановлен. Перезапустите приложение.",
-  "error.xlsx": "Не удалось экспортировать таблицу."
+  "error.xlsx": "Не удалось экспортировать таблицу.",
+  "reference.missing_translations.one": "{count} отсутствующий перевод",
+  "reference.missing_translations.few": "{count} отсутствующих перевода",
+  "reference.missing_translations.many": "{count} отсутствующих переводов"
 }
