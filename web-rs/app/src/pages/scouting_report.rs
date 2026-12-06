@@ -20,7 +20,9 @@ use storm_web_core::{
     session::to_fixed1,
 };
 
-use crate::ui::{fetch, fetch_reference, map_art, use_dim, Link, Portrait, SecHead, Tone};
+use crate::ui::{
+    fetch, fetch_reference, map_art, use_dim, use_maps, Link, Portrait, SecHead, Tone,
+};
 
 type Names = Arc<HashMap<String, String>>;
 
@@ -95,6 +97,7 @@ fn EvLine(
 
 #[component]
 fn CallCard(h: HeroCall, tone: Tone, names: Names, map: Option<String>) -> impl IntoView {
+    let dim = use_dim();
     let tag = match tone {
         Tone::Ban => {
             let t = match h.phase.as_deref() {
@@ -110,11 +113,12 @@ fn CallCard(h: HeroCall, tone: Tone, names: Names, map: Option<String>) -> impl 
         }),
         _ => None,
     };
+    let hero_lbl = h.hero.clone();
     view! {
         <div class="ds-call">
             <Portrait hero=h.hero.clone() size=64 tone=tone />
             <div>
-                <div class="ds-call-hd"><strong>{h.hero.clone()}</strong>{tag}</div>
+                <div class="ds-call-hd"><strong>{move || dim.with(|d| d.label(&hero_lbl))}</strong>{tag}</div>
                 <p>{humanize(&h.why, &names)}</p>
                 <EvLine ev=h.evidence.clone() unsupported=h.unsupported names=names.clone() map=map />
             </div>
@@ -164,13 +168,17 @@ fn none_dash() -> AnyView {
 
 #[component]
 fn Chips(list: Vec<Count>, #[prop(default = Tone::Plain)] tone: Tone) -> impl IntoView {
+    let dim = use_dim();
     if list.is_empty() {
         return none_dash();
     }
     list.into_iter()
         .take(6)
-        .map(|c| view! {
-            <span class="ds-chip" title=c.id.clone()><Portrait hero=c.key.clone() size=26 tone=tone /><span>{c.key.clone()}</span><b>{format!("{}×", c.count.k)}</b></span>
+        .map(|c| {
+            let hero_lbl = c.key.clone();
+            view! {
+                <span class="ds-chip" title=c.id.clone()><Portrait hero=c.key size=26 tone=tone /><span>{move || dim.with(|d| d.label(&hero_lbl))}</span><b>{format!("{}×", c.count.k)}</b></span>
+            }
         })
         .collect_view()
         .into_any()
@@ -189,6 +197,7 @@ fn TextChips(list: Vec<Count>) -> impl IntoView {
 
 #[component]
 fn PickChips(list: Vec<HeroRow>, names: Names) -> impl IntoView {
+    let dim = use_dim();
     if list.is_empty() {
         return none_dash();
     }
@@ -203,10 +212,11 @@ fn PickChips(list: Vec<HeroRow>, names: Names) -> impl IntoView {
             }
             let who_view =
                 (!who.is_empty()).then(|| view! { <em>{format!(" {}", who.join(", "))}</em> });
+            let hero_lbl = h.hero.clone();
             view! {
                 <span class="ds-chip" title=h.id.clone()>
-                    <Portrait hero=h.hero.clone() size=26 />
-                    <span>{h.hero.clone()}{who_view}</span>
+                    <Portrait hero=h.hero size=26 />
+                    <span>{move || dim.with(|d| d.label(&hero_lbl))}{who_view}</span>
                     <b>{format!("{}×", h.picks.k)}</b>
                 </span>
             }
@@ -402,11 +412,13 @@ fn Identity(r: Report, facts: Facts, names: Names, num: u32) -> impl IntoView {
 
 #[component]
 fn MapChoice(a: Analysis, names: Names, num: u32) -> impl IntoView {
+    let map_labels = use_maps();
     let tile = |m: MapCall, kind: &'static str| {
+        let map_lbl = m.map.clone();
         view! {
             <a class=format!("ds-mtile {kind}") href=format!("#{}", map_anchor(&m.map)) style=map_art(&m.map)>
                 <span class="badge">{if kind == "go" { "PICK" } else { "AVOID" }}</span>
-                <strong>{m.map.clone()}</strong>
+                <strong>{move || map_labels.with(|ml| ml.label(&map_lbl))}</strong>
                 <p>{humanize(&m.why, &names)}</p>
                 <EvLine ev=m.evidence.clone() unsupported=m.unsupported names=names.clone() map=Some(m.map.clone()) />
             </a>
@@ -434,6 +446,7 @@ fn MapBoard(
     i: usize,
     has_analysis: bool,
 ) -> impl IntoView {
+    let map_labels = use_maps();
     let games: Vec<bool> = facts
         .games
         .iter()
@@ -490,12 +503,13 @@ fn MapBoard(
             </div>
         }
     });
+    let map_lbl = map.clone();
     view! {
         <article class="ds-mboard" id=map_anchor(&map)>
             <div class="ds-mboard-hd" style=map_art(&map)>
                 <div>
                     <span class="ds-idx">{format!("MAP {:02}", i + 1)}</span>
-                    <h3>{map.clone()}</h3>
+                    <h3>{move || map_labels.with(|ml| ml.label(&map_lbl))}</h3>
                     <div class="ds-mboard-rec">{rec}{ci}</div>
                 </div>
                 {meter}
@@ -550,6 +564,7 @@ fn ChatLine(toon: String) -> impl IntoView {
 
 #[component]
 fn Players(facts: Facts, num: u32) -> impl IntoView {
+    let dim = use_dim();
     if facts.players.is_empty() {
         return None;
     }
@@ -567,12 +582,15 @@ fn Players(facts: Facts, num: u32) -> impl IntoView {
                                 {p.heroes.first().map(|h| view! { <Portrait hero=h.hero.clone() size=72 /> })}
                                 <div><strong>{p.name.clone()}</strong><span>{format!("{roles}{}", if p.core { "" } else { " · substitute" })}</span><em>{format!("{} wins", fmt_rate(Some(p.record)))}</em></div>
                             </div>
-                            {p.heroes.iter().map(|h| view! {
-                                <div class="ds-pool-row" title=h.id.clone()>
-                                    <Portrait hero=h.hero.clone() size=24 /><span>{h.hero.clone()}</span>
-                                    <i class="ds-bar"><b style=format!("width: {}%", ((h.picks.k * 100) as f64 / max as f64 + 0.5).floor() as i64)></b></i>
-                                    <em>{format!("{}g · {}%", h.picks.k, pct(Some(h.record)).map_or("null".to_string(), |v| v.to_string()))}</em>
-                                </div>
+                            {p.heroes.iter().map(|h| {
+                                let hero_lbl = h.hero.clone();
+                                view! {
+                                    <div class="ds-pool-row" title=h.id.clone()>
+                                        <Portrait hero=h.hero.clone() size=24 /><span>{move || dim.with(|d| d.label(&hero_lbl))}</span>
+                                        <i class="ds-bar"><b style=format!("width: {}%", ((h.picks.k * 100) as f64 / max as f64 + 0.5).floor() as i64)></b></i>
+                                        <em>{format!("{}g · {}%", h.picks.k, pct(Some(h.record)).map_or("null".to_string(), |v| v.to_string()))}</em>
+                                    </div>
+                                }
                             }).collect_view()}
                             <div class="ds-pstats">
                                 "K/D/A "<b>{format!("{}/{}/{}", to_fixed1(s.kills), to_fixed1(s.deaths), to_fixed1(s.assists))}</b>" · KP "<b>{format!("{}%", fixed0(s.kill_participation_pct))}</b>" · dmg "
@@ -589,6 +607,7 @@ fn Players(facts: Facts, num: u32) -> impl IntoView {
 
 #[component]
 fn Faced(facts: Facts, num: u32) -> impl IntoView {
+    let dim = use_dim();
     let mut list = facts.draft.faced.clone();
     list.sort_by(|x, y| {
         let (px, py) = (
@@ -609,7 +628,8 @@ fn Faced(facts: Facts, num: u32) -> impl IntoView {
                 {list.into_iter().map(|h| {
                     let p = pct(Some(h.record)).unwrap_or(0);
                     let class = format!("ds-fc {}", if p == 0 { "hot" } else if p == 100 { "cold" } else { "" });
-                    view! { <div class=class title=h.id.clone()><Portrait hero=h.hero.clone() size=44 /><span>{h.hero.clone()}</span><em>{format!("{}/{}", h.record.k, h.record.n)}</em></div> }
+                    let hero_lbl = h.hero.clone();
+                    view! { <div class=class title=h.id.clone()><Portrait hero=h.hero size=44 /><span>{move || dim.with(|d| d.label(&hero_lbl))}</span><em>{format!("{}/{}", h.record.k, h.record.n)}</em></div> }
                 }).collect_view()}
             </div>
         </section>
@@ -731,13 +751,15 @@ fn GameLine(
         Some(false) => " · opponent had first pick",
         None => "",
     };
+    let map_labels = use_maps();
+    let map_lbl = g.map.clone();
     let (g_auto, g_del) = (g.clone(), g.clone());
     let manual = g.target_source.as_deref() == Some("manual");
     view! {
         <div class=format!("ds-gl {}", match won { Some(true) => "w", Some(false) => "l", None => "" })>
             <div class="ds-gl-meta">
                 <strong>{match won { None => "?", Some(true) => "WIN", Some(false) => "LOSS" }}</strong>
-                <span>{g.map.clone().unwrap_or_else(|| "?".to_string())}</span>
+                <span>{move || map_lbl.as_deref().map_or_else(|| "?".to_string(), |m| map_labels.with(|ml| ml.label(m)))}</span>
                 <em>{format!("{} · {}{first_pick}", day(g.played_at.as_deref()), fmt_len(g.length_s))}</em>
             </div>
             {side(0)}
@@ -858,8 +880,13 @@ fn Games(
             on_changed.try_run(());
         });
     });
+    let map_labels = use_maps();
     let delete = Callback::new(move |g: ScoutGame| {
-        let what = g.map.clone().unwrap_or_else(|| "this game".to_string());
+        let what = g
+            .map
+            .as_deref()
+            .map(|m| map_labels.with_untracked(|ml| ml.label(m)))
+            .unwrap_or_else(|| "this game".to_string());
         if !net::confirm(&format!(
             "Remove {what} ({}) from the report?",
             day(g.played_at.as_deref())
@@ -1296,6 +1323,7 @@ pub fn ScoutingReport() -> impl IntoView {
     let facts_version = Memo::new(move |_| r.get().facts_version);
     let exporting = RwSignal::new(false);
     let dim = use_dim();
+    let map_labels = use_maps();
     let export_html = move || {
         if exporting.get_untracked() {
             return;
@@ -1363,7 +1391,7 @@ pub fn ScoutingReport() -> impl IntoView {
                     <nav class="ds-nav">
                         {move || has_games().then(|| view! { <a href="#identity">"Identity"</a> })}
                         {move || has_choice().then(|| view! { <a href="#map-choice">"Map choice"</a> })}
-                        {move || rows.get().into_iter().map(|x| view! { <a class="map" href=format!("#{}", map_anchor(&x.map))>{x.map.clone()}</a> }).collect_view()}
+                        {move || rows.get().into_iter().map(|x| view! { <a class="map" href=format!("#{}", map_anchor(&x.map))>{map_labels.with(|ml| ml.label(&x.map))}</a> }).collect_view()}
                         {move || has_general().then(|| view! { <a href="#general">"Any map"</a> })}
                         {move || has_games().then(|| view! { <a href="#players">"Players"</a> })}
                         {move || has_games().then(|| view! { <a href="#faced">"Faced"</a> })}

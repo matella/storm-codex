@@ -3,16 +3,21 @@
 
 use leptos::{prelude::*, task::spawn_local};
 use std::time::Duration;
-use storm_web_core::{heroes::Dim, model::*, net, scenes::*};
+use storm_web_core::{heroes::Dim, maps::MapLabels, model::*, net, scenes::*};
 
 /// Hero portrait that fills its container (splash), initials when there is no image.
 #[component]
 pub fn Splash(hero: String) -> impl IntoView {
     let dim = expect_context::<RwSignal<Dim>>();
-    move || match dim.with(|d| d.icon(&hero).map(str::to_string)) {
-        Some(src) => view! { <div class="por" style=format!("background-image:url({src})")></div> }
-            .into_any(),
-        None => view! { <div class="por none">{draft_initials(&hero)}</div> }.into_any(),
+    move || {
+        let (icon, label) = dim.with(|d| (d.icon(&hero).map(str::to_string), d.label(&hero)));
+        match icon {
+            Some(src) => {
+                view! { <div class="por" style=format!("background-image:url({src})")></div> }
+                    .into_any()
+            }
+            None => view! { <div class="por none">{draft_initials(&label)}</div> }.into_any(),
+        }
     }
 }
 
@@ -32,6 +37,8 @@ pub fn DraftScene() -> impl IntoView {
 
 #[component]
 fn Timeline(draft: RwSignal<Option<DraftState>>) -> impl IntoView {
+    let dim = expect_context::<RwSignal<Dim>>();
+    let map_labels = expect_context::<RwSignal<MapLabels>>();
     let now = expect_context::<ReadSignal<u64>>();
     // invariant: `DraftScene` mounts the timeline only once the draft is loaded
     #[allow(clippy::expect_used)]
@@ -83,7 +90,10 @@ fn Timeline(draft: RwSignal<Option<DraftState>>) -> impl IntoView {
                     let team = if side == Side::Blue { &d.blue } else { &d.red };
                     let player = team.players.get(m.ordinal).cloned().unwrap_or_default();
                     let active = m.index == d.cursor;
-                    let label = hero.clone().unwrap_or_else(|| if active { "…".into() } else { "—".into() });
+                    let label = hero
+                        .as_deref()
+                        .map(|h| dim.with(|x| x.label(h)))
+                        .unwrap_or_else(|| if active { "…".into() } else { "—".into() });
                     let cls = format!("pk {} {}", if hero.is_some() { "" } else { "empty" }, if active { "active" } else { "" });
                     view! {
                         <div class=cls>
@@ -119,7 +129,7 @@ fn Timeline(draft: RwSignal<Option<DraftState>>) -> impl IntoView {
     };
     view! {
         <div class="tl-head">
-            <div class="map">{move || d.with(|d| format!("{}{}", d.map, if d.bo > 1 { format!(" — Bo{}", d.bo) } else { String::new() }))}</div>
+            <div class="map">{move || d.with(|d| format!("{}{}", map_labels.with(|ml| ml.label(&d.map)), if d.bo > 1 { format!(" — Bo{}", d.bo) } else { String::new() }))}</div>
             <div class="teams">
                 <span class="b">{move || (active_side() == Some(Side::Blue)).then(|| view! { <span class="dot"></span> })}{move || d.with(|d| d.blue.name.clone())}</span>
                 <span class="s">{move || d.with(|d| format!("{} — {}", d.score.0, d.score.1))}</span>

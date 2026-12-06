@@ -16,7 +16,10 @@ use storm_web_core::{
     route::{app_path, query_value, uri_component},
 };
 
-use crate::{matchui::ModeTag, ui::Link};
+use crate::{
+    matchui::ModeTag,
+    ui::{use_maps, Link},
+};
 
 /// One page of results. The server caps `limit` at 200; 100 keeps the page light while still
 /// showing every hit of a normal search, and `X-Total-Count` says when there are more.
@@ -82,14 +85,15 @@ fn Hit(h: ChatHit, q: String) -> impl IntoView {
 
 #[component]
 fn Game(g: MatchGroup, q: String) -> impl IntoView {
-    let title = g.map.clone().unwrap_or_else(|| "Unknown map".to_string());
+    let map_labels = use_maps();
+    let map_key = g.map.clone();
     let when = net::fmt_time(g.played_at.as_deref());
     let n = g.hits.len();
     view! {
         <div class="ds-panel flush" style="margin-top: 14px">
             <div class="ds-panel-hd">
                 <ModeTag mode=g.mode short=true />
-                <Link to=format!("/match/{}", g.match_id)><strong>{title}</strong></Link>
+                <Link to=format!("/match/{}", g.match_id)><strong>{move || map_key.as_deref().map_or_else(|| "Unknown map".to_string(), |m| map_labels.with(|ml| ml.label(m)))}</strong></Link>
                 <span class="ds-label" style="margin: 0">{when}</span>
                 <span class="ds-pill on">{format!("{n} hit{}", if n == 1 { "" } else { "s" })}</span>
             </div>

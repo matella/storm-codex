@@ -30,7 +30,7 @@ use crate::{
     matchui::{AwardTag, ModeTag},
     pages::match_insights::{MatchInsightsSections, Who},
     ui::{
-        fetch_reference, map_art, portrait_src, use_dim, use_operator, use_owner_toons,
+        fetch_reference, map_art, portrait_src, use_dim, use_maps, use_operator, use_owner_toons,
         use_talents, Link, Portrait, SecHead, Tone,
     },
 };
@@ -105,6 +105,7 @@ fn ScoreTable(
     /// Called with a toon handle when its badge is pressed.
     pick: Callback<String>,
 ) -> impl IntoView {
+    let dim = use_dim();
     let refs: Vec<&Value> = players.iter().collect();
     let rows = score_rows(&refs, team);
     let red = team == 1;
@@ -163,12 +164,13 @@ fn ScoreTable(
                                 title=format!("{said} chat message{} from {badge_name} — opens the chat on this player", if said > 1 { "s" } else { "" })
                                 on:click=move |_| pick.run(badge_toon.clone())>{format!("\u{1f4ac} {said}")}</button>
                         });
+                        let hero_lbl = r.hero.clone();
                         view! {
                             <tr class=if me { "me" } else { "" }>
                                 <td>
                                     <Link to=format!("/player/{}", uri_component(&r.toon)) class="ds-who">
                                         <Portrait hero=r.hero.clone() size=36 tone=tone_of(team) />
-                                        <div><strong>{r.hero.clone()}</strong><em>{r.name.clone()}</em></div>
+                                        <div><strong>{move || dim.with(|d| d.label(&hero_lbl))}</strong><em>{r.name.clone()}</em></div>
                                         <AwardTag raw=r.award.clone() />
                                     </Link>
                                     {badge}
@@ -485,6 +487,7 @@ fn ChatLog(
 
 #[component]
 fn BmTable(players: Arc<Vec<Value>>, m: Arc<Value>, n: u32) -> impl IntoView {
+    let dim = use_dim();
     let messages = get(&m, "messages");
     let tally = |p: &Value| {
         let toon = text(get(p, "ToonHandle")).unwrap_or("");
@@ -506,9 +509,10 @@ fn BmTable(players: Arc<Vec<Value>>, m: Arc<Value>, n: u32) -> impl IntoView {
         let (taunts, dances, sprays, voice, pings) = tally(p);
         let team = if is_num(get(p, "team"), 1.0) { 1 } else { 0 };
         let hero = text(get(p, "hero")).unwrap_or("").to_string();
+        let hero_lbl = hero.clone();
         view! {
             <tr>
-                <td><span class="ds-who" style="min-width: 0"><Portrait hero=hero.clone() size=24 tone=tone_of(team) /><span>{hero}</span></span></td>
+                <td><span class="ds-who" style="min-width: 0"><Portrait hero=hero size=24 tone=tone_of(team) /><span>{move || dim.with(|d| d.label(&hero_lbl))}</span></span></td>
                 <td class="ds-num">{taunts}</td><td class="ds-num">{dances}</td><td class="ds-num">{sprays}</td>
                 <td class="ds-num">{voice}</td><td class="ds-num">{pings}</td>
             </tr>
@@ -766,6 +770,7 @@ fn header_and_tabs(
     talents: RwSignal<HashMap<String, DimTalent>>,
     attrs: LocalResource<Result<HashMap<String, String>, String>>,
 ) -> impl IntoView {
+    let map_labels = use_maps();
     let m = &ctx.m;
     let winner = get(m, "winner");
     let won = ctx.my_team.is_some_and(|t| is_num(winner, t as f64));
@@ -816,7 +821,7 @@ fn header_and_tabs(
         <div class="ds-page">
             <header class="ds-mhead" style=header_style>
                 <div class="ds-kicker"><ModeTag mode=get(m, "mode").as_i64() />" "{net::fmt_time(text(get(m, "date")))}" · "{fmt_dur(Some(num(get(m, "length"))))}" · build "{build}</div>
-                <h1 class="ds-title" style="cursor: default">{map}</h1>
+                <h1 class="ds-title" style="cursor: default">{move || map_labels.with(|ml| ml.label(&map))}</h1>
                 {verdict}
                 <div class="ds-score">
                     <div><span class="ds-label">"Takedowns"</span><strong class=cls(order[0])>{tk(order[0])}</strong><span>"–"</span><strong class=cls(order[1])>{tk(order[1])}</strong></div>
@@ -855,6 +860,8 @@ fn score_tab(
     attrs: LocalResource<Result<HashMap<String, String>, String>>,
     on_seek: Callback<f64>,
 ) -> impl IntoView {
+    let dim = use_dim();
+    let map_labels = use_maps();
     let m = &ctx.m;
     let order = ctx.order();
     let winner = get(m, "winner");
@@ -947,9 +954,10 @@ fn score_tab(
                 let p = in_team.iter().find(|x| text(get(x, "hero")) == Some(h.as_str())).copied();
                 let toon = p.and_then(|p| text(get(p, "ToonHandle"))).map(str::to_string);
                 let you = toon.is_some() && toon == ctx.me_toon;
+                let h_lbl = h.clone();
                 let inner = view! {
                     <Portrait hero=h.clone() size=52 tone=tone_of(t as i64) />
-                    <div><strong>{h.clone()}</strong><em>{p.and_then(|p| text(get(p, "name"))).unwrap_or("").to_string()}</em></div>
+                    <div><strong>{move || dim.with(|d| d.label(&h_lbl))}</strong><em>{p.and_then(|p| text(get(p, "name"))).unwrap_or("").to_string()}</em></div>
                     {you.then(|| view! { <span class="ds-tag you">"YOU"</span> })}
                 };
                 match toon {
@@ -1042,7 +1050,9 @@ fn score_tab(
     // Context line of the chat exports: the transcript lines carry a clock, not a game.
     let chat_header = format!(
         "{} \u{2014} {} \u{2014} {}",
-        text(get(m, "map")).unwrap_or("Unknown map"),
+        text(get(m, "map"))
+            .map(|k| map_labels.with_untracked(|ml| ml.label(k)))
+            .unwrap_or_else(|| "Unknown map".to_string()),
         net::fmt_time(text(get(m, "date"))),
         fmt_dur(Some(length))
     );

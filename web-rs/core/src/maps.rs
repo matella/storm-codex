@@ -54,6 +54,37 @@ impl MapLabels {
     }
 }
 
+/// Resolves text typed into a `(key, label)` typeahead back to its English key.
+/// Matches an exact label or key first (then case-insensitively), passing partial text through unchanged.
+pub fn resolve_option_key(typed: &str, options: &[(String, String)]) -> String {
+    if typed.is_empty() {
+        return String::new();
+    }
+    if let Some((k, _)) = options.iter().find(|(k, l)| l == typed || k == typed) {
+        return k.clone();
+    }
+    let low = typed.to_lowercase();
+    if let Some((k, _)) = options
+        .iter()
+        .find(|(k, l)| l.to_lowercase() == low || k.to_lowercase() == low)
+    {
+        return k.clone();
+    }
+    typed.to_string()
+}
+
+/// Localized label to display in a `(key, label)` typeahead for the stored English key.
+pub fn display_option_label(key: &str, options: &[(String, String)]) -> String {
+    if key.is_empty() {
+        return String::new();
+    }
+    options
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, l)| l.clone())
+        .unwrap_or_else(|| key.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,5 +121,34 @@ mod tests {
             display_name: None,
         };
         assert_eq!(ok.safe_slug(), Some("alterac-pass"));
+    }
+
+    #[test]
+    fn option_helpers_round_trip_localized_label_and_english_key() {
+        let opts = vec![
+            (
+                "The Lost Vikings".to_string(),
+                "Les Vikings perdus".to_string(),
+            ),
+            ("Cursed Hollow".to_string(), "Val Maudit".to_string()),
+        ];
+        assert_eq!(resolve_option_key("", &opts), "");
+        assert_eq!(
+            resolve_option_key("Les Vikings perdus", &opts),
+            "The Lost Vikings"
+        );
+        assert_eq!(resolve_option_key("val maudit", &opts), "Cursed Hollow");
+        assert_eq!(
+            resolve_option_key("the lost vikings", &opts),
+            "The Lost Vikings"
+        );
+        assert_eq!(resolve_option_key("Les Vik", &opts), "Les Vik");
+
+        assert_eq!(display_option_label("", &opts), "");
+        assert_eq!(
+            display_option_label("The Lost Vikings", &opts),
+            "Les Vikings perdus"
+        );
+        assert_eq!(display_option_label("Les Vik", &opts), "Les Vik");
     }
 }

@@ -5,7 +5,7 @@
 
 use leptos::{prelude::*, task::spawn_local};
 use std::time::Duration;
-use storm_web_core::{heroes::Dim, logic::*, model::*, net, scenes::*};
+use storm_web_core::{heroes::Dim, logic::*, maps::MapLabels, model::*, net, scenes::*};
 
 use crate::draft::DraftScene;
 
@@ -168,12 +168,18 @@ fn HeroPortrait(
     #[prop(optional, into)] title: Option<String>,
 ) -> impl IntoView {
     let dim = expect_context::<RwSignal<Dim>>();
-    let title = title.unwrap_or_else(|| hero.clone());
     move || {
-        match dim.with(|d| d.icon(&hero).map(str::to_string)) {
-        Some(src) => view! { <img class=format!("hp-i {class}") src=src alt=hero.clone() title=title.clone() /> }.into_any(),
-        None => view! { <i class=format!("hp-i ph {class}") title=title.clone()>{team_initials(&hero)}</i> }.into_any(),
-    }
+        let (icon, label) = dim.with(|d| (d.icon(&hero).map(str::to_string), d.label(&hero)));
+        let t = title.clone().unwrap_or_else(|| label.clone());
+        match icon {
+            Some(src) => {
+                view! { <img class=format!("hp-i {class}") src=src alt=label title=t /> }.into_any()
+            }
+            None => {
+                view! { <i class=format!("hp-i ph {class}") title=t>{team_initials(&label)}</i> }
+                    .into_any()
+            }
+        }
     }
 }
 
@@ -258,12 +264,13 @@ fn MapStrip(s: Signal<CastSeries>) -> impl IntoView {
         </div>
         <div class=rows_class style=move || format!("--n:{}", layout().0) data-rows=move || layout().1>
             <For each=cards key=|(name, v)| (name.clone(), v.clone()) children=|(name, v)| {
+                let map_labels = expect_context::<RwSignal<MapLabels>>();
                 let art = format!("background-image:url({})", map_image(&name));
                 let class = format!("mc {}{}", v.tone.class(), if v.struck { " struck" } else { "" });
                 view! {
                     <article class=class>
                         <div class="art" style=art></div>
-                        <div class="tx"><b>{name}</b>{(!v.label.is_empty()).then(|| view! { <i class="lb">{v.label}</i> })}</div>
+                        <div class="tx"><b>{move || map_labels.with(|ml| ml.label(&name))}</b>{(!v.label.is_empty()).then(|| view! { <i class="lb">{v.label}</i> })}</div>
                     </article>
                 }
             } />
@@ -312,6 +319,8 @@ fn PostGame(s: Signal<CastSeries>, tab: usize) -> impl IntoView {
             let kda = |side| format!("{} / {} / {}", sum(side, |p| p.kills as f64), sum(side, |p| p.deaths as f64), sum(side, |p| p.assists as f64));
             let has_players = !sm.players.is_empty();
             let has_bans = sm.bans.0.len() + sm.bans.1.len() > 0;
+            let dim = expect_context::<RwSignal<Dim>>();
+            let map_labels = expect_context::<RwSignal<MapLabels>>();
             let bans = |v: &Vec<String>| v.iter().map(|h| view! { <HeroPortrait hero=h.clone() class="bn" /> }).collect_view();
             let bars = (0..sm.players.iter().filter(|p| p.side == Some(Side::Blue)).count().max(sm.players.iter().filter(|p| p.side == Some(Side::Red)).count()))
                 .map(|i| {
@@ -322,10 +331,10 @@ fn PostGame(s: Signal<CastSeries>, tab: usize) -> impl IntoView {
                         <div class="pg-dm">
                             <div class="bl">{b.map(|b| view! {
                                 <em>{fmt(b)}</em><span class="tr"><i style=w(b)></i></span>
-                                <HeroPortrait hero=b.hero.clone() title=format!("{} · {}", b.name, b.hero) />
+                                <HeroPortrait hero=b.hero.clone() title=format!("{} · {}", b.name, dim.with(|d| d.label(&b.hero))) />
                             })}</div>
                             <div class="rd">{r.map(|r| view! {
-                                <HeroPortrait hero=r.hero.clone() title=format!("{} · {}", r.name, r.hero) />
+                                <HeroPortrait hero=r.hero.clone() title=format!("{} · {}", r.name, dim.with(|d| d.label(&r.hero))) />
                                 <span class="tr"><i style=w(r)></i></span><em>{fmt(r)}</em>
                             })}</div>
                         </div>
@@ -359,7 +368,7 @@ fn PostGame(s: Signal<CastSeries>, tab: usize) -> impl IntoView {
                         {pg_side(s, Side::Blue, sm.winner == Side::Blue, sm.takedowns.0)}
                         <div class="pg-ctr">
                             <div class="t">{fmt_clock(sm.duration_secs)}</div>
-                            <div class="m">{format!("GAME {} · {}", g.number, g.map.to_uppercase())}</div>
+                            <div class="m">{format!("GAME {} · {}", g.number, map_labels.with(|ml| ml.label(&g.map)).to_uppercase())}</div>
                         </div>
                         {pg_side(s, Side::Red, sm.winner == Side::Red, sm.takedowns.1)}
                     </div>
@@ -453,6 +462,7 @@ fn Lineups(s: Signal<CastSeries>) -> impl IntoView {
 }
 
 fn mode_a(s: &CastSeries, side: Side, lineup: Option<CastLineup>) -> impl IntoView {
+    let dim = expect_context::<RwSignal<Dim>>();
     let t = if side == Side::Blue { &s.blue } else { &s.red };
     let recent = lineup
         .map(|l| if side == Side::Blue { l.blue } else { l.red })
@@ -466,7 +476,7 @@ fn mode_a(s: &CastSeries, side: Side, lineup: Option<CastLineup>) -> impl IntoVi
                     {(!p.tagline.trim().is_empty()).then(|| view! { <span class="lu-st">{p.tagline.clone()}</span> })}
                 </div>
                 {(!hs.is_empty()).then(|| view! {
-                    <div class="lu-hp">{hs.iter().map(|h| view! { <HeroPortrait hero=h.hero.clone() title=format!("{} · {}", h.hero, h.games) /> }).collect_view()}</div>
+                    <div class="lu-hp">{hs.iter().map(|h| view! { <HeroPortrait hero=h.hero.clone() title=format!("{} · {}", dim.with(|d| d.label(&h.hero)), h.games) /> }).collect_view()}</div>
                 })}
                 {(t.captain == Some(i)).then(|| view! { <span class="lu-cap">"CAPTAIN"</span> })}
             </div>
@@ -481,6 +491,7 @@ fn mode_a(s: &CastSeries, side: Side, lineup: Option<CastLineup>) -> impl IntoVi
 }
 
 fn mode_b(s: &CastSeries, side: Side) -> impl IntoView {
+    let dim = expect_context::<RwSignal<Dim>>();
     let t = if side == Side::Blue { &s.blue } else { &s.red };
     let played = series_player_heroes(s, side);
     let last_with = played.iter().flatten().map(|h| h.game).max().unwrap_or(0);
@@ -495,7 +506,16 @@ fn mode_b(s: &CastSeries, side: Side) -> impl IntoView {
         .join(" · ");
     let players = t.players.iter().enumerate().map(|(i, p)| {
         let hs = played.get(i).cloned().unwrap_or_default();
-        let sub = if hs.is_empty() { "awaiting game data".to_string() } else { hs.iter().map(|h| format!("G{} {}", h.game, h.hero)).collect::<Vec<_>>().join(" · ") };
+        let sub = if hs.is_empty() {
+            "awaiting game data".to_string()
+        } else {
+            dim.with(|d| {
+                hs.iter()
+                    .map(|h| format!("G{} {}", h.game, d.label(&h.hero)))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            })
+        };
         let fearless = s.format == "fearless";
         view! {
             <div class="lu-pl">
@@ -505,7 +525,7 @@ fn mode_b(s: &CastSeries, side: Side) -> impl IntoView {
                         // Fearless: a hero from an earlier game is locked (dimmed); the last game's stays highlighted
                         let locked = fearless && h.game < last_with;
                         view! { <HeroPortrait hero=h.hero.clone() class=if locked { "lk" } else { "cur" }
-                            title=format!("G{} {}{}", h.game, h.hero, if locked { " (locked)" } else { "" }) /> }
+                            title=format!("G{} {}{}", h.game, dim.with(|d| d.label(&h.hero)), if locked { " (locked)" } else { "" }) /> }
                     }).collect_view()}</div>
                 })}
                 {(t.captain == Some(i)).then(|| view! { <span class="lu-cap">"CAPTAIN"</span> })}

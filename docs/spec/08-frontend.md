@@ -540,15 +540,20 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   `include_str!` and is always present as the fallback. Other locales are fetched as JSON at startup. A key missing (or
   empty) in the active catalog falls back to English per key, then to the key itself. Placeholders are named
   (`{count}`), and plurals are sibling keys (`matches.one` / `matches.other`), not ICU syntax.
-- **Game vocabulary** (`core/src/heroes.rs`, `herodetail.rs`, `maps.rs`, `castctl.rs`, `i18n::dim_url`). Every
+- **Game vocabulary** (`core/src/heroes.rs`, `herodetail.rs`, `maps.rs`, `castctl.rs`, `patchnotes.rs`, `dashboard.rs`, `i18n::dim_url`). Every
   `/api/dim/{heroes,talents,maps}` fetch in `app`, `sources` and `overlay` goes through `dim_url`, which appends
   `?lang=<code>` whenever the active locale is a shipped language other than English. `Dim::label`, `DimTalent::label`
   and `MapLabels::label` return `displayName` and fall back to the English key when absent or empty; `DimMap::safe_slug`
-  rejects path-traversal characters. `Portrait` and `Avatar` use `Dim::label` for `title`, `alt` and Unicode-aware
-  initials while keeping image URLs and rings keyed by the English name. `CAST_MAPS` keeps the 14 curated English map
-  keys so the cast rail and draft console still work with reference sync disabled; the rail and draft select render
-  `MapLabels::label` while storing and sending the English key. Talent views (`hero.rs`, `match_detail.rs`, `live.rs`,
-  `replay.rs`) render `DimTalent::label`.
+  rejects path-traversal characters. `Portrait`, `Avatar`, `HeroPortrait` and `Splash` use `Dim::label` for `title`, `alt`
+  and Unicode-aware initials while keeping image URLs and rings keyed by the English name. Across the app pages, cast
+  control room, 2D replay viewer and OBS `sources`/`overlay` bundles, every displayed hero, talent and battleground name
+  renders through `Dim::label`, `DimTalent::label` and `MapLabels::label`, while URLs, API queries, filter keys, `<option value>`
+  attributes, asset lookups and comparisons stay on the English key. `SearchSelect` (`matchui.rs`) and `records.rs` map
+  `(english_key, display_label)` options through `maps::display_option_label` and `maps::resolve_option_key` so users pick
+  and type localized names while URLs and API queries keep English keys; `patchnotes::filter_heroes_labeled` and the Draft
+  picker match both the English key and the localized label. `CAST_MAPS` keeps the 14 curated English map keys so the cast
+  rail and draft console still work with reference sync disabled. Note: `sources` and `overlay` do not yet read `?lang=`
+  (planned in plan 4, D-L4), so `dim_url` fetches English there until that wiring lands.
 - **Navigation labels** (`core/src/route.rs`). `TABS`, `NAV`, `NAV_STATS` and `NAV_TOOLS` are `const` tables, but
   `t()` returns a `String` resolved at runtime, so a table cannot hold a translation: it holds the **catalog key**, written
   `t_key("nav.matches")` (`i18n::t_key`, a `const fn`). It returns an **opaque `i18n::Key`** (private field, no `Display`,

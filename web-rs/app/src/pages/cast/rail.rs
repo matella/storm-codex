@@ -375,6 +375,7 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
         })
     };
 
+    let map_labels = crate::ui::use_maps();
     let importable = move || {
         items.with(|v| {
             v.iter()
@@ -414,7 +415,7 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                         let td = sm.get("takedowns").and_then(Value::as_array);
                         let g = |i: usize| td.and_then(|a| a.get(i)).and_then(Value::as_i64).unwrap_or(0);
                         format!("{} · {} · {} won · {}–{}", when(sum_str(it, "played_at")),
-                            sum_str(it, "map").unwrap_or_else(|| "unknown map".to_string()),
+                            sum_str(it, "map").map(|m| map_labels.with(|ml| ml.label(&m))).unwrap_or_else(|| "unknown map".to_string()),
                             sm.get("winner").and_then(Value::as_str).unwrap_or(""), g(0), g(1))
                     });
                     let (n1, n2) = (name.clone(), name.clone());
@@ -428,7 +429,10 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                                     <select class="ds-input" aria-label=format!("Game for {n1}") disabled=move || busy.get()
                                         on:change=move |e| { let v = event_target_value(&e); patch(key, &|x| { x.map = if v.is_empty() { None } else { Some(v.clone()) }; reready(x); }); }>
                                         <option value="" selected=sel.is_none()>"skip"</option>
-                                        {options.iter().map(|m| view! { <option value=m.clone() selected=sel.as_deref() == Some(m.as_str())>{m.clone()}</option> }).collect_view()}
+                                        {options.iter().map(|m| {
+                                            let label = map_labels.with(|ml| ml.label(m));
+                                            view! { <option value=m.clone() selected=sel.as_deref() == Some(m.as_str())>{label}</option> }
+                                        }).collect_view()}
                                     </select>
                                 </label>
                                 <label class="cr-note" title="The series' Blue team played as the replay's second team">

@@ -137,9 +137,22 @@ pub const PAGE: usize = 60;
 
 /// Heroes whose name contains `q` (case-insensitive); all of them when `q` is empty.
 pub fn filter_heroes<'a>(rows: &'a [HeroChangeSummary], q: &str) -> Vec<&'a HeroChangeSummary> {
+    filter_heroes_labeled(rows, q, str::to_string)
+}
+
+/// Heroes whose English key or localized label contains `q` (case-insensitive); all of them when `q` is empty.
+pub fn filter_heroes_labeled<'a>(
+    rows: &'a [HeroChangeSummary],
+    q: &str,
+    label: impl Fn(&str) -> String,
+) -> Vec<&'a HeroChangeSummary> {
     let q = q.to_lowercase();
     rows.iter()
-        .filter(|h| q.is_empty() || h.hero_name.to_lowercase().contains(&q))
+        .filter(|h| {
+            q.is_empty()
+                || h.hero_name.to_lowercase().contains(&q)
+                || label(&h.hero_name).to_lowercase().contains(&q)
+        })
         .collect()
 }
 
@@ -195,8 +208,20 @@ mod tests {
             hero_name: n.into(),
             ..Default::default()
         };
-        let rows = [h("Abathur"), h("Li-Ming")];
-        assert_eq!(filter_heroes(&rows, "").len(), 2);
+        let rows = [h("Abathur"), h("Li-Ming"), h("The Lost Vikings")];
+        assert_eq!(filter_heroes(&rows, "").len(), 3);
         assert_eq!(filter_heroes(&rows, "ING")[0].hero_name, "Li-Ming");
+        let label = |k: &str| match k {
+            "The Lost Vikings" => "Les Vikings perdus".to_string(),
+            other => other.to_string(),
+        };
+        assert_eq!(
+            filter_heroes_labeled(&rows, "perdus", label)[0].hero_name,
+            "The Lost Vikings"
+        );
+        assert_eq!(
+            filter_heroes_labeled(&rows, "lost", label)[0].hero_name,
+            "The Lost Vikings"
+        );
     }
 }

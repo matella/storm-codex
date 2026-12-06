@@ -6,14 +6,17 @@ use leptos::prelude::*;
 use storm_web_core::{
     aggregates::{MapStat, MODES},
     insights::{records_query, short_num, Records},
+    maps::resolve_option_key,
     net,
     route::uri_component,
 };
 
-use crate::ui::{fetch_operator_stats, pill_class, Link, Portrait, SecHead};
+use crate::ui::{fetch_operator_stats, pill_class, use_dim, use_maps, Link, Portrait, SecHead};
 
 #[component]
 pub fn RecordsPage() -> impl IntoView {
+    let dim = use_dim();
+    let map_labels = use_maps();
     let mode = RwSignal::new(None::<i64>);
     let mine = RwSignal::new(false);
     let map = RwSignal::new(String::new());
@@ -41,13 +44,25 @@ pub fn RecordsPage() -> impl IntoView {
                     <select class="ds-input" aria-label="Battleground" on:change=move |e| map.set(event_target_value(&e))>
                         <option value="" selected=move || map.get().is_empty()>"All maps"</option>
                         {move || maps.get().and_then(Result::ok).unwrap_or_default().into_iter().map(|m| {
-                            let (v, l, sel) = (m.map.clone(), m.map.clone(), m.map.clone());
+                            let l = map_labels.with(|ml| ml.label(&m.map));
+                            let (v, sel) = (m.map.clone(), m.map);
                             view! { <option value=v selected=move || map.get() == sel>{l}</option> }
                         }).collect_view()}
                     </select>
                     <input class="ds-input" placeholder="hero, then Enter" prop:value=move || hero_txt.get()
                         on:input=move |e| hero_txt.set(event_target_value(&e))
-                        on:keydown=move |e| if e.key() == "Enter" { hero.set(hero_txt.get_untracked().trim().to_string()) } />
+                        on:keydown=move |e| if e.key() == "Enter" {
+                            let typed = hero_txt.get_untracked();
+                            let trimmed = typed.trim();
+                            let resolved = dim.with_untracked(|d| {
+                                let opts: Vec<(String, String)> = d.names().into_iter().map(|k| {
+                                    let l = d.label(&k);
+                                    (k, l)
+                                }).collect();
+                                resolve_option_key(trimmed, &opts)
+                            });
+                            hero.set(resolved);
+                        } />
                 </div>
             </header>
             {move || match data.get() {
@@ -65,9 +80,9 @@ pub fn RecordsPage() -> impl IntoView {
                                 <td><Link to=format!("/player/{}", uri_component(&row.toon))>{who}</Link></td>
                                 <td><span class="ds-who" style="min-width: 0">
                                     {row.hero.clone().map(|h| view! { <Portrait hero=h size=24 /> })}
-                                    <span>{row.hero.clone().unwrap_or_default()}</span>
+                                    <span>{row.hero.as_deref().map(|h| dim.with(|d| d.label(h))).unwrap_or_default()}</span>
                                 </span></td>
-                                <td><Link to=to>{format!("{} · {}", row.map.clone().unwrap_or_default(), net::fmt_time(row.played_at.as_deref()))}</Link></td>
+                                <td><Link to=to>{format!("{} · {}", row.map.as_deref().map(|m| map_labels.with(|ml| ml.label(m))).unwrap_or_default(), net::fmt_time(row.played_at.as_deref()))}</Link></td>
                             </tr>
                         }
                     }).collect_view();

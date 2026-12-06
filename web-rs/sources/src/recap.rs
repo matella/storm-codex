@@ -5,6 +5,7 @@
 use crate::frame::{latest_review, provide_dim, Avatar, OverlayFrame};
 use leptos::prelude::*;
 use storm_web_core::{
+    heroes::Dim,
     review::{streak_label, Review, ReviewGame, Row},
     route::Anchor,
     session::award_label,
@@ -35,6 +36,7 @@ pub fn recap_content(review: ReadSignal<Option<Review>>) -> impl IntoView {
 }
 
 fn recap_card(r: Review) -> impl IntoView {
+    let dim = expect_context::<RwSignal<Dim>>();
     let best_hero: Option<Row> = r.heroes.first().cloned();
     let standout: Option<ReviewGame> = r
         .best
@@ -48,10 +50,11 @@ fn recap_card(r: Review) -> impl IntoView {
     };
     let best_hero_row = best_hero.map(|h| {
         let losses = h.games - h.wins;
+        let hero_key = h.name.clone();
         view! {
             <div style="display:flex;align-items:center;gap:8px;margin-top:10px">
-                <Avatar hero=Some(h.name.clone()) size=26.0 />
-                <span style="flex:1;font-size:13px">{h.name}</span>
+                <Avatar hero=Some(h.name) size=26.0 />
+                <span style="flex:1;font-size:13px">{move || dim.with(|d| d.label(&hero_key))}</span>
                 <span class="mono" style="font-size:12.5px">
                     <span style="color:var(--win)">{h.wins}</span>"–"<span style="color:var(--loss)">{losses}</span>
                 </span>

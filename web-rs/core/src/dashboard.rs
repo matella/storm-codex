@@ -273,11 +273,15 @@ impl MatchFilter {
     }
 
     /// Active filters of the "More filters" panel as removable chips: (URL parameter, label). `name` turns a toon
-    /// into a display name.
-    pub fn chips(&self, name: impl Fn(&str) -> String) -> Vec<(String, String)> {
+    /// into a display name, and `hero` turns an English hero key into a localized label.
+    pub fn chips(
+        &self,
+        name: impl Fn(&str) -> String,
+        hero: impl Fn(&str) -> String,
+    ) -> Vec<(String, String)> {
         let mut out = Vec::new();
         if !self.hero.is_empty() {
-            out.push(("hero".into(), format!("Any player: {}", self.hero)));
+            out.push(("hero".into(), format!("Any player: {}", hero(&self.hero))));
         }
         if !self.with.is_empty() {
             out.push(("with".into(), format!("With {}", name(&self.with))));
@@ -566,18 +570,27 @@ mod tests {
             f.api_query(None, None, &[("limit", "200"), ("offset", "200")]),
             "map=Braxis+Holdout&hero=Valla&my_hero=Jaina&with=1-Hero-1-2&max_len=15&min_deaths=9&limit=200&offset=200"
         );
-        let chips = f.chips(|t| {
-            if t == "1-Hero-1-2" {
-                "Friend".into()
-            } else {
-                t.into()
-            }
-        });
+        let chips = f.chips(
+            |t| {
+                if t == "1-Hero-1-2" {
+                    "Friend".into()
+                } else {
+                    t.into()
+                }
+            },
+            |h| {
+                if h == "Valla" {
+                    "Valla (FR)".into()
+                } else {
+                    h.into()
+                }
+            },
+        );
         let labels: Vec<&str> = chips.iter().map(|(_, l)| l.as_str()).collect();
         assert_eq!(
             labels,
             [
-                "Any player: Valla",
+                "Any player: Valla (FR)",
                 "With Friend",
                 "Deaths ≥ 9",
                 "Length ≤ 15 min"

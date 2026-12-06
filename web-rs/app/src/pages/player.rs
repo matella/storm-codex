@@ -22,7 +22,7 @@ use storm_web_core::{
 use crate::{
     matchui::ModeTag,
     pages::player_identity::PlayerIdentity,
-    ui::{fetch, fetch_reference, map_art, use_dim, Link, Portrait, SecHead, Tone},
+    ui::{fetch, fetch_reference, map_art, use_dim, use_maps, Link, Portrait, SecHead, Tone},
 };
 
 /// Chat habits of an account: measures only, never the text. Nothing when the account is not in the corpus.
@@ -73,15 +73,18 @@ fn best_worst(
 #[component]
 fn PlayerInsightsTab(toon: Signal<String>) -> impl IntoView {
     use storm_web_core::insights::{pct as ipct, PlayerInsights, Ranked};
+    let dim = use_dim();
+    let map_labels = use_maps();
     let data = fetch_reference::<PlayerInsights>(move || {
         format!("/api/players/{}/insights", uri_component(&toon.get()))
     });
-    let ranked = |list: Vec<Ranked>, link: fn(&str) -> String| {
+    let ranked = |list: Vec<Ranked>, link: fn(&str) -> String, label: &dyn Fn(&str) -> String| {
         list.into_iter()
             .map(|r| {
                 let to = link(&r.name);
+                let shown = label(&r.name);
                 view! {
-                    <div class="ds-kv"><span><Link to=to>{r.name.clone()}</Link></span>
+                    <div class="ds-kv"><span><Link to=to>{shown}</Link></span>
                         <span class=format!("ds-num wr {}", tone(r.pct as i64))>{format!("{}% · {}g", r.pct, r.games)}</span></div>
                 }
             })
@@ -128,18 +131,18 @@ fn PlayerInsightsTab(toon: Signal<String>) -> impl IntoView {
                 <SecHead num=3 title="Maps" sub="10 games or more" />
                 <div class="ds-panel flush">
                     <div class="ds-kv"><span class="ds-label">"Best"</span><span></span></div>
-                    {ranked(best_maps, map_link)}
+                    {ranked(best_maps, map_link, &|m| map_labels.with(|ml| ml.label(m)))}
                     <div class="ds-kv"><span class="ds-label">"Worst"</span><span></span></div>
-                    {ranked(worst_maps, map_link)}
+                    {ranked(worst_maps, map_link, &|m| map_labels.with(|ml| ml.label(m)))}
                 </div>
             </section>
             <section class="ds-sec">
                 <SecHead num=4 title="Heroes" sub="play more of the first, less of the second · 10 games or more" />
                 <div class="ds-panel flush">
                     <div class="ds-kv"><span class="ds-label">"Best"</span><span></span></div>
-                    {ranked(best_heroes, hero_link)}
+                    {ranked(best_heroes, hero_link, &|h| dim.with(|d| d.label(h)))}
                     <div class="ds-kv"><span class="ds-label">"Worst"</span><span></span></div>
-                    {ranked(worst_heroes, hero_link)}
+                    {ranked(worst_heroes, hero_link, &|h| dim.with(|d| d.label(h)))}
                 </div>
             </section>
         }.into_any()
@@ -153,6 +156,7 @@ pub fn Player() -> impl IntoView {
     let loc = use_location();
     let nav = StoredValue::new_local(use_navigate());
     let dim = use_dim();
+    let map_labels = use_maps();
     let data = fetch_reference::<PlayerSummary>(move || {
         format!("/api/players/{}", uri_component(&toon.get()))
     });
@@ -213,7 +217,7 @@ pub fn Player() -> impl IntoView {
                                     <div class="ds-stat"><span class="ds-label">"Win rate"</span><strong>{wr}<span>"%"</span></strong><small>{format!("{}–{} · {} games", d.wins, d.matches - d.wins, d.matches)}</small></div>
                                     <div class="ds-stat"><span class="ds-label">"Avg K / D / T"</span><strong>{num_or_dash(d.avg_kills)}<span>"/"</span>{num_or_dash(d.avg_deaths)}<span>"/"</span>{num_or_dash(d.avg_takedowns)}</strong><small>{format!("KDA ratio {ratio}")}</small></div>
                                     <div class="ds-stat"><span class="ds-label">"Avg APM"</span><strong>{num_or_dash(d.avg_apm)}</strong><small>{if d.apm_games > 0 { format!("{} games measured", d.apm_games) } else { "re-process pending".into() }}</small></div>
-                                    <div class="ds-stat"><span class="ds-label">"Heroes"</span><strong>{d.heroes.len()}</strong><small>{main.clone().map(|m| format!("main: {m}")).unwrap_or_default()}</small></div>
+                                    <div class="ds-stat"><span class="ds-label">"Heroes"</span><strong>{d.heroes.len()}</strong><small>{main.as_deref().map(|m| { let m = dim.with(|dm| dm.label(m)); format!("main: {m}") }).unwrap_or_default()}</small></div>
                                 </div>
                             </div>
                         </header>
@@ -253,7 +257,7 @@ pub fn Player() -> impl IntoView {
                                                 view! {
                                                     <Link to=format!("/hero/{}", uri_component(&h.hero)) class="ds-poolrow">
                                                         <Portrait hero=h.hero.clone() size=34 />
-                                                        <span>{h.hero.clone()}</span>
+                                                        <span>{dim.with(|dm| dm.label(&h.hero))}</span>
                                                         <i class="ds-bar"><b style=format!("width: {}%", ((h.games * 100) as f64 / max_g as f64).round())></b></i>
                                                         <span class=format!("wr {}", tone(p))>{format!("{p}% · {}g", h.games)}</span>
                                                         <em>{format!("{}/{}/{}", num_or_blank(h.avg_kills), num_or_blank(h.avg_deaths), num_or_blank(h.avg_takedowns))}</em>
@@ -279,8 +283,8 @@ pub fn Player() -> impl IntoView {
                                                     <span class="when">{net::fmt_time(g.played_at.as_deref())}</span>
                                                     <span><ModeTag mode=g.mode short=true /></span>
                                                     {match g.hero.clone() { Some(h) => view! { <Portrait hero=h size=40 tone=if won { Tone::Pick } else { Tone::Loss } /> }.into_any(), None => view! { <span></span> }.into_any() }}
-                                                    <span class="what"><span class="map">{if map.is_empty() { "—".to_string() } else { map }}</span>
-                                                        <span class="hero">{g.hero.clone()}" · "<span class="ds-kda">{g.kills}<i>"/"</i>{g.deaths}<i>"/"</i>{a}</span></span></span>
+                                                    <span class="what"><span class="map">{if map.is_empty() { "—".to_string() } else { map_labels.with(|ml| ml.label(&map)) }}</span>
+                                                        <span class="hero">{g.hero.as_deref().map(|h| dim.with(|dm| dm.label(h)))}" · "<span class="ds-kda">{g.kills}<i>"/"</i>{g.deaths}<i>"/"</i>{a}</span></span></span>
                                                     <span style="display: flex; gap: 6px">
                                                         {g.apm.map(|apm| view! { <span class="ds-tag" title="actions per minute">{format!("{apm} APM")}</span> })}
                                                         <span class=format!("ds-tag {}", if won { "win" } else { "loss" })>{if won { "WIN" } else { "LOSS" }}</span>

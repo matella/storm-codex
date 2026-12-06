@@ -5,6 +5,7 @@
 use crate::frame::{latest_review, provide_dim, Avatar, OverlayFrame};
 use leptos::prelude::*;
 use storm_web_core::{
+    heroes::Dim,
     review::{Review, Row},
     route::Anchor,
 };
@@ -42,12 +43,14 @@ pub fn stream_pool_content(review: ReadSignal<Option<Review>>) -> impl IntoView 
 }
 
 fn pool_card(rows: Vec<Row>) -> impl IntoView {
+    let dim = expect_context::<RwSignal<Dim>>();
     let rows = rows.into_iter().map(|h| {
         let losses = h.games - h.wins;
+        let hero_key = h.name.clone();
         view! {
             <div style="display:flex;align-items:center;gap:9px;padding:5px 0">
-                <Avatar hero=Some(h.name.clone()) size=26.0 />
-                <span style="flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{h.name}</span>
+                <Avatar hero=Some(h.name) size=26.0 />
+                <span style="flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{move || dim.with(|d| d.label(&hero_key))}</span>
                 <span class="mono" style="font-size:11.5px;color:var(--text-2)">{format!("{}g", h.games)}</span>
                 <span class="mono" style="font-size:12.5px">
                     <span style="color:var(--win)">{h.wins}</span>"–"<span style="color:var(--loss)">{losses}</span>

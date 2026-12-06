@@ -26,8 +26,8 @@ use crate::{
     layout::LiveBus,
     matchui::{AwardTag, GameCard, Pips},
     ui::{
-        fetch_operator_stats, fetch_reference, map_art, operator_stats_url, use_operator,
-        use_owner_toons, Link, Portrait, SecHead, Tone,
+        fetch_operator_stats, fetch_reference, map_art, operator_stats_url, use_dim, use_maps,
+        use_operator, use_owner_toons, Link, Portrait, SecHead, Tone,
     },
 };
 
@@ -378,16 +378,25 @@ fn SessionBody(r: Review, account: Option<String>) -> impl IntoView {
     } else {
         i18n::t("nav.session")
     };
+    let dim = use_dim();
+    let map_labels = use_maps();
     let last_award = last.award.clone();
     let cover_style = format!(
         "margin-top: 18px; {}",
         last.map.as_deref().map(map_art).unwrap_or_default()
     );
-    let last_where = format!(
-        "{} · {}",
-        last.map.clone().unwrap_or_default(),
-        mode_name(last.mode)
-    );
+    let last_map = last.map.clone();
+    let last_mode = mode_name(last.mode);
+    let last_hero = last.hero.clone();
+    let last_where = move || {
+        format!(
+            "{} · {last_mode}",
+            last_map
+                .as_deref()
+                .map(|m| map_labels.with(|ml| ml.label(m)))
+                .unwrap_or_default(),
+        )
+    };
     let sub_cover = format!(
         "{} — {}, {} played",
         verdict(wins, n),
@@ -426,7 +435,7 @@ fn SessionBody(r: Review, account: Option<String>) -> impl IntoView {
                     {last.hero.clone().map(|h| view! { <Portrait hero=h size=132 tone=if last.win { Tone::Pick } else { Tone::Loss } /> })}
                     <div>
                         <span class="ds-label">{i18n::t("nexus.latest_replay")}</span>
-                        <strong>{last.hero.clone().unwrap_or_else(|| "?".into())}</strong>
+                        <strong>{move || last_hero.as_deref().map_or_else(|| "?".into(), |h| dim.with(|d| d.label(h)))}</strong>
                         <em>{last_where}</em>
                         <span style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
                             <span class=format!("ds-tag {}", if last.win { "win" } else { "loss" })>{if last.win { "WIN" } else { "LOSS" }}</span>
@@ -443,7 +452,7 @@ fn SessionBody(r: Review, account: Option<String>) -> impl IntoView {
                 <div class="ds-stat"><span class="ds-label">"K / D / A"</span><strong>{tk}<span>"/"</span>{td}<span>"/"</span>{ta}</strong>
                     <small>{format!("{} KDA ratio", to_fixed1(f64::from(tk + ta) / f64::from(td.max(1))))}</small></div>
                 <div class="ds-stat"><span class="ds-label">"MVP"</span><strong>{mvps}</strong><small>{format!("of {}", games_label(n))}</small></div>
-                <div class="ds-stat"><span class="ds-label">"Heroes"</span><strong>{heroes.len()}</strong><small>{heroes.join(" · ")}</small></div>
+                <div class="ds-stat"><span class="ds-label">"Heroes"</span><strong>{heroes.len()}</strong><small>{move || dim.with(|d| heroes.iter().map(|h| d.label(h)).collect::<Vec<_>>().join(" · "))}</small></div>
             </div>
             {rename}
         </header>
@@ -476,7 +485,11 @@ fn tone(stat: &str, delta: f64) -> &'static str {
     }
 }
 
-fn rows_panel(label: &'static str, rows: Vec<Row>) -> impl IntoView {
+fn rows_panel(
+    label: &'static str,
+    rows: Vec<Row>,
+    display: impl Fn(&str) -> String + Copy + Send + Sync + 'static,
+) -> impl IntoView {
     view! {
         <div class="ds-panel">
             <span class="ds-label">{label}</span>
@@ -485,9 +498,10 @@ fn rows_panel(label: &'static str, rows: Vec<Row>) -> impl IntoView {
                     Some(p) => format!("usual {p}% · {}g", x.base_games),
                     None => "no baseline".to_string(),
                 };
+                let key = x.name;
                 view! {
                     <div class="ds-revrow">
-                        <span>{x.name.clone()}</span>
+                        <span>{move || display(&key)}</span>
                         <strong>{format!("{}–{}", x.wins, x.games.saturating_sub(x.wins))}</strong>
                         <em>{base}{x.small_sample.then_some(" · small sample")}</em>
                     </div>
@@ -501,6 +515,8 @@ fn rows_panel(label: &'static str, rows: Vec<Row>) -> impl IntoView {
 /// worst game.
 #[component]
 fn ReviewSection(r: Review) -> impl IntoView {
+    let dim = use_dim();
+    let map_labels = use_maps();
     let b = r.baseline.clone();
     let session_rate = rate(r.record.wins, r.games.len() as u32).unwrap_or(0);
     let base_rate = rate(b.wins, b.games);
@@ -540,8 +556,8 @@ fn ReviewSection(r: Review) -> impl IntoView {
                 </div>
             </div>
             <div class="ds-grid2" style="margin-top: 14px">
-                {rows_panel("Heroes · session vs usual", r.heroes.clone())}
-                {rows_panel("Maps · session vs usual", r.maps.clone())}
+                {rows_panel("Heroes · session vs usual", r.heroes.clone(), move |k| dim.with(|d| d.label(k)))}
+                {rows_panel("Maps · session vs usual", r.maps.clone(), move |k| map_labels.with(|ml| ml.label(k)))}
             </div>
             {has_picks.then(|| view! {
                 <div class="ds-gcards" style="margin-top: 14px">
@@ -565,6 +581,7 @@ fn ReviewSection(r: Review) -> impl IntoView {
 /// "Your form" over the last 500 games in the archive (unchanged by the session review).
 #[component]
 fn YourForm() -> impl IntoView {
+    let dim = use_dim();
     let operator = use_operator();
     let toons = use_owner_toons();
     let bus = expect_context::<LiveBus>();
@@ -614,7 +631,7 @@ fn YourForm() -> impl IntoView {
                         {heroes6.into_iter().map(|h| view! {
                             <Link to=format!("/hero/{}", uri_component(&h.key)) class="ds-hrow">
                                 <Portrait hero=h.key.clone() size=34 />
-                                <span>{h.key.clone()}</span>
+                                <span>{dim.with(|d| d.label(&h.key))}</span>
                                 <i class="ds-bar"><b style=format!("width: {}%", ((h.games * 100) as f64 / max_hero as f64).round())></b></i>
                                 <em>{format!("{}g · {}%", h.games, pct_of(h.wins, h.games))}</em>
                             </Link>

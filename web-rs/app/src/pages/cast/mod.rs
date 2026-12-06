@@ -40,14 +40,16 @@ pub fn HeroPortrait(
 ) -> impl IntoView {
     let dim = use_dim();
     let h = hero.clone();
-    let icon = move || dim.with(|d| d.icon(&h).map(str::to_string));
-    let title = title.unwrap_or_else(|| hero.clone());
-    let ini = team_initials(&hero);
-    move || match icon() {
-        Some(src) => {
-            view! { <img class="hp-i " src=src alt=hero.clone() title=title.clone() /> }.into_any()
+    move || {
+        let (icon, label) = dim.with(|d| (d.icon(&h).map(str::to_string), d.label(&h)));
+        let t = title.clone().unwrap_or_else(|| label.clone());
+        match icon {
+            Some(src) => view! { <img class="hp-i " src=src alt=label title=t /> }.into_any(),
+            None => {
+                let ini = team_initials(&label);
+                view! { <i class="hp-i ph " title=t>{ini}</i> }.into_any()
+            }
         }
-        None => view! { <i class="hp-i ph " title=title.clone()>{ini.clone()}</i> }.into_any(),
     }
 }
 
