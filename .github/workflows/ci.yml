@@ -158,6 +158,11 @@ jobs:
           web-rs/app/src web-rs/core/src web-rs/sources/src web-rs/overlay/src
           --manifest web-rs/i18n/manifest.json
           --allowlist web-rs/i18n-allowlist.txt
+      - name: OBS catalogs (generated subsets in sync with catalogs)
+        run: |
+          python3 scripts/prose-scan.py --mode emit-obs-catalogs --manifest web-rs/i18n/manifest.json --out web-rs/i18n-obs
+          changed="$(git status --porcelain web-rs/i18n-obs)"
+          if [ -n "$changed" ]; then echo "$changed"; echo "OBS catalog drift: rerun prose-scan.py --mode emit-obs-catalogs and commit"; exit 1; fi
       - name: fonts (checksums and pins verified, fonts.css is generated)
         run: |
           sh scripts/vendor-fonts.sh

@@ -83,7 +83,10 @@ app" below. `pages.yml` deploys the download page: see "Download page (GitHub Pa
   the builds: `cargo fmt --all -- --check`; the **i18n lint** (`scripts/prose-scan.py --mode lint`, ten checks, driven by
   `web-rs/i18n/manifest.json`: unwrapped prose, catalog keys and placeholders per tier, per-locale plural categories,
   hardcoded locale tags, stale allowlist entries, manifest and catalog files in sync, with a coverage line per
-  best-effort catalog; the list is in `08-frontend.md` § Internationalisation); the **fonts
+  best-effort catalog; the list is in `08-frontend.md` § Internationalisation); the **OBS catalogs check**
+  (`scripts/prose-scan.py --mode emit-obs-catalogs --manifest web-rs/i18n/manifest.json --out web-rs/i18n-obs`,
+  failing if `git status --porcelain web-rs/i18n-obs` reports any drift so the committed OBS subsets stay in sync with
+  the main catalogs and Dockerfile/desktop builds need no Python); the **fonts
   check** (`scripts/vendor-fonts.sh` verifies every woff2 against `fonts/SHA256SUMS` and its pin in
   `fonts/SOURCES` and regenerates `fonts.css`, then the step fails if `git status --porcelain web-rs/app` reports any
   change or new file — `git diff` would miss an untracked file, such as a deleted face the script re-downloads — no

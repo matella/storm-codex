@@ -10,4 +10,5 @@ workspace = true
 
 [dependencies]
 leptos = { version = "0.8.23", features = ["csr"] }
-storm-web-core = { path = "../core" }
+storm-web-core = { path = "../core", default-features = false }
+wasm-bindgen-futures = "0.4"

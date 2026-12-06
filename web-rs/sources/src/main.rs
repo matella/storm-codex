@@ -16,25 +16,35 @@ mod sessions;
 mod stream_pool;
 
 use storm_web_core::{
-    net,
+    i18n, net,
     route::{page_of, Page},
 };
 
 fn main() {
     // every source is transparent so OBS shows what is under it
     net::set_body_transparent();
-    match page_of(&net::pathname()) {
-        Some(Page::Ticker) => sessions::mount_ticker(),
-        Some(Page::Widget) => sessions::mount_widget(),
-        Some(Page::Queue) => sessions::mount_queue(),
-        Some(Page::Recap) => recap::mount_recap(),
-        Some(Page::StreamPool) => stream_pool::mount_stream_pool(),
-        Some(Page::PatchBanner) => patch_banner::mount_patch_banner(),
-        Some(Page::RecordFlash) => recordflash::mount(),
-        Some(Page::Nemesis) => nemesis::mount(),
-        Some(Page::Goal) => goal::mount(),
-        Some(Page::CustomOverlay) => leptos::mount::mount_to_body(composition::render),
-        // not one of this bundle's sources (the cast and draft overlays are in the overlay bundle)
-        _ => {}
-    }
+    i18n::install_english(include_str!("../../i18n-obs/sources/en.json"));
+    wasm_bindgen_futures::spawn_local(async move {
+        let locale = i18n::resolve_locale(
+            &net::search(),
+            net::storage_get(i18n::LANG_KEY).as_deref(),
+            i18n::shipped(),
+        );
+        let in_force = i18n::load_bundle_catalog(locale, "/v2/sources/i18n").await;
+        net::set_document_lang(in_force.bcp47());
+        match page_of(&net::pathname()) {
+            Some(Page::Ticker) => sessions::mount_ticker(),
+            Some(Page::Widget) => sessions::mount_widget(),
+            Some(Page::Queue) => sessions::mount_queue(),
+            Some(Page::Recap) => recap::mount_recap(),
+            Some(Page::StreamPool) => stream_pool::mount_stream_pool(),
+            Some(Page::PatchBanner) => patch_banner::mount_patch_banner(),
+            Some(Page::RecordFlash) => recordflash::mount(),
+            Some(Page::Nemesis) => nemesis::mount(),
+            Some(Page::Goal) => goal::mount(),
+            Some(Page::CustomOverlay) => leptos::mount::mount_to_body(composition::render),
+            // not one of this bundle's sources (the cast and draft overlays are in the overlay bundle)
+            _ => {}
+        }
+    });
 }

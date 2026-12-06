@@ -200,6 +200,16 @@ pub fn set_body_transparent() {
     }
 }
 
+/// Sets `<html lang>` on the document root (no-op outside a browser).
+pub fn set_document_lang(bcp47: &str) {
+    if let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.document_element())
+    {
+        let _ = el.set_attribute("lang", bcp47);
+    }
+}
+
 /// An event of the `/ws` channel with the few fields the toasts show (`map` of a parsed match, `name` of a patch).
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct LiveEvent {
