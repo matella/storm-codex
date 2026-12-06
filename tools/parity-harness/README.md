@@ -33,3 +33,9 @@ heroprotocol's `postinstall` used `download-github-repo`, which downloads
 overrides it with `vendor/download-github-repo`, a drop-in that fetches `Blizzard/heroprotocol`
 at a pinned commit with `git` (no archive extraction, no extra dependencies). To pick up new
 game builds, bump the commit in `vendor/download-github-repo/index.js` and reinstall.
+
+The `heroprotocol` override pins `fs-extra` to 11.4.1 for protocol generation. The old
+0.26.7 release pulled in `rimraf` 2 and `glob` 7. The generator uses `mkdirp` and Node's
+file I/O callbacks, which the pinned version supports. When changing this pin, run a clean
+`npm ci` and compare generated protocol files and replay dumps against the previous lockfile.
+The generated files include a build timestamp in their header.

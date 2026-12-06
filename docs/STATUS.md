@@ -2366,3 +2366,11 @@ The browser regression uses a real development server seeded with public replay
 fixtures. It covers slow reads, pagination, refresh, failure and retry, empty results,
 Replay 2D, French copy, reduced motion and the opt-in OBS source. The dedicated
 first-run wizard remains coordinated with the internationalisation roadmap.
+
+## Replay comparison tool dependency (2026-12-05)
+
+Dependabot found `glob` 7 through the protocol generator's `fs-extra` 0.26.7 and `rimraf` 2.
+The parity harness now pins the generator's `fs-extra` to 11.4.1. A clean `npm ci` and
+`npm audit` passed, with zero advisories. All 390 generated protocol tables matched the
+previous lockfile after excluding their generation timestamp. On six public replays, the
+reference parser produced one byte-identical match dump and the same five rejection statuses.
