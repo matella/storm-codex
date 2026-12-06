@@ -3,6 +3,8 @@
 
 use serde::Deserialize;
 
+use crate::i18n::{self, t_key, Key};
+
 /// A piece of a name, `hit` when it is the part that matched the search.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Segment {
@@ -206,8 +208,19 @@ pub fn recent_names(h: &[NameSpan], n: usize) -> (Vec<NameSpan>, usize) {
     )
 }
 
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+const MONTHS: [Key; 12] = [
+    t_key("month.jan"),
+    t_key("month.feb"),
+    t_key("month.mar"),
+    t_key("month.apr"),
+    t_key("month.may"),
+    t_key("month.jun"),
+    t_key("month.jul"),
+    t_key("month.aug"),
+    t_key("month.sep"),
+    t_key("month.oct"),
+    t_key("month.nov"),
+    t_key("month.dec"),
 ];
 
 fn year_month(iso: &str) -> Option<(i32, usize)> {
@@ -219,17 +232,22 @@ fn year_month(iso: &str) -> Option<(i32, usize)> {
 /// `seenRange`: `Jan 2025`, `Jan–Aug 2025`, `Nov 2024–Aug 2025` or `date unknown` (months in UTC).
 pub fn seen_range(s: &NameSpan) -> String {
     let (Some(first), Some(last)) = (s.first_seen.as_deref(), s.last_seen.as_deref()) else {
-        return "date unknown".to_string();
+        return i18n::t("player.date_unknown");
     };
     let (Some((ya, ma)), Some((yb, mb))) = (year_month(first), year_month(last)) else {
-        return "date unknown".to_string();
+        return i18n::t("player.date_unknown");
     };
+    let mon_a = i18n::tk(MONTHS[ma]);
     if ya == yb && ma == mb {
-        format!("{} {ya}", MONTHS[ma])
+        format!("{mon_a} {ya}")
     } else if ya == yb {
-        format!("{}–{} {ya}", MONTHS[ma], MONTHS[mb])
+        let mon_b = i18n::tk(MONTHS[mb]);
+        // i18n-ignore
+        format!("{mon_a}–{mon_b} {ya}")
     } else {
-        format!("{} {ya}–{} {yb}", MONTHS[ma], MONTHS[mb])
+        let mon_b = i18n::tk(MONTHS[mb]);
+        // i18n-ignore
+        format!("{mon_a} {ya}–{mon_b} {yb}")
     }
 }
 
@@ -240,6 +258,7 @@ pub fn likely_alias(i: &Identity) -> Option<LinkedName> {
     }
     i.suggestions
         .iter()
+        // i18n-ignore
         .find(|s| s.level == "high")
         .map(|s| LinkedName {
             toon: s.toon.clone(),

@@ -5,7 +5,7 @@ use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use storm_web_core::{
     aggregates::{bar_class, has_map_art, map_pct, map_rate, tone, AggFilter, MapStat},
-    net,
+    i18n, net,
     route::uri_component,
     session::fmt_dur,
 };
@@ -23,10 +23,10 @@ fn EarlyLeadsBlock(filter: RwSignal<AggFilter>) -> impl IntoView {
     move || {
         let d = match data.get()? {
             Ok(d) => d,
-            Err(e) => return Some(view! { <section class="ds-sec"><div class="ds-empty">{format!("Could not load the early leads ({e}).")}</div></section> }.into_any()),
+            Err(e) => return Some(view! { <section class="ds-sec"><div class="ds-empty">{i18n::t_args("maps.early_leads_error", &[("error", &e)])}</div></section> }.into_any()),
         };
         if d.games == 0 {
-            return Some(view! { <section class="ds-sec"><div class="ds-empty">"No game for the early leads."</div></section> }.into_any());
+            return Some(view! { <section class="ds-sec"><div class="ds-empty">{i18n::t("maps.early_leads_empty")}</div></section> }.into_any());
         }
         let keys: Vec<(String, String)> = d
             .leads
@@ -36,9 +36,10 @@ fn EarlyLeadsBlock(filter: RwSignal<AggFilter>) -> impl IntoView {
         let rows = d.leads.iter().map(|l| {
             let p = pct(l.wins, l.games);
             let mine = (l.my_games > 0).then(|| format!("{}% ({}–{})", pct(l.my_wins, l.my_games), l.my_wins, l.my_games - l.my_wins));
+            let lead_lower = l.label.to_lowercase();
             view! {
                 <tr>
-                    <td>{format!("The team that got {}", l.label.to_lowercase())}</td>
+                    <td>{i18n::t_args("maps.early_leads_team_got", &[("lead", &lead_lower)])}</td>
                     <td class="ds-num">{l.games}</td>
                     <td class=format!("ds-num wr {}", tone(p as i64))><b>{format!("{p}%")}</b></td>
                     <td class="ds-num">{mine.unwrap_or_else(|| "—".into())}</td>
@@ -58,18 +59,19 @@ fn EarlyLeadsBlock(filter: RwSignal<AggFilter>) -> impl IntoView {
             .iter()
             .map(|(_, l)| view! { <th>{l.clone()}</th> })
             .collect_view();
+        let games_count = d.games.to_string();
         Some(view! {
             <section class="ds-sec">
-                <SecHead num=1 title="Early leads" sub=format!("how often getting there first won · {} games", d.games) />
+                <SecHead num=1 title=i18n::t("maps.early_leads_title") sub=i18n::t_args("maps.early_leads_sub", &[("count", &games_count)]) />
                 <div class="ds-panel flush scroll">
                     <table class="ds-table">
-                        <thead><tr><th>"Lead"</th><th>"Games"</th><th>"Won"</th><th>"When your team got it"</th></tr></thead>
+                        <thead><tr><th>{i18n::t("maps.col_lead")}</th><th>{i18n::t("common.games")}</th><th>{i18n::t("maps.col_won")}</th><th>{i18n::t("maps.col_your_team")}</th></tr></thead>
                         <tbody>{rows}</tbody>
                     </table>
                 </div>
                 <div class="ds-panel flush scroll" style="margin-top: 12px">
                     <table class="ds-table">
-                        <thead><tr><th>"Map"</th><th>"Games"</th>{heads}</tr></thead>
+                        <thead><tr><th>{i18n::t("maps.col_map")}</th><th>{i18n::t("common.games")}</th>{heads}</tr></thead>
                         <tbody>{map_rows}</tbody>
                     </table>
                 </div>
@@ -89,38 +91,41 @@ pub fn Maps() -> impl IntoView {
         <div class="ds-page">
             <crate::ui::AtlasNav />
             <header class="ds-cover" style="margin-top: 18px">
-                <div class="ds-kicker">"Maps"</div>
-                <h1 class="ds-title" style="cursor: default">"Battlegrounds"</h1>
+                <div class="ds-kicker">{i18n::t("nav.maps")}</div>
+                <h1 class="ds-title" style="cursor: default">{i18n::t("maps.title")}</h1>
                 <div class="ds-subtitle" style="cursor: default">
                     {move || match data.get() {
                         Some(Ok(d)) => {
                             let (g, w) = d.iter().fold((0, 0), |(g, w), m| (g + m.my_games, w + m.my_wins));
+                            let count = d.len().to_string();
                             view! {
-                                {format!("{} maps", d.len())}
+                                {i18n::t_plural("maps.count", i64::try_from(d.len()).unwrap_or(i64::MAX), &[("count", &count)])}
                                 {(g > 0).then(|| view! {
-                                    " · you "<b style="color: var(--win)">{w}</b>"–"<b style="color: var(--loss-soft)">{g - w}</b>{format!(" ({}%)", map_pct(w, g))}
+                                    {i18n::t("maps.you_prefix")}<b style="color: var(--win)">{w}</b>"–"<b style="color: var(--loss-soft)">{g - w}</b>{format!(" ({}%)", map_pct(w, g))}
                                 })}
                             }.into_any()
                         }
-                        _ => "loading…".into_any(),
+                        _ => i18n::t("common.loading").into_any(),
                     }}
-                    " — click a map to see its games."
+                    {i18n::t("maps.subtitle_note")}
                 </div>
-                <AggFilterBar value=filter mine_label="My games" />
+                <AggFilterBar value=filter mine_label=i18n::t("common.my_games") />
             </header>
 
             <section class="ds-sec" style="margin-top: 26px">
                 {move || match data.get() {
-                    None => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.maps") shape=Shape::Cards /> }.into_any(),
+                    None => view! { <LoadingBlock label=i18n::t("loading.maps") shape=Shape::Cards /> }.into_any(),
                     Some(Err(_)) => ().into_any(),
                     Some(Ok(d)) => view! {
-                        {d.is_empty().then(|| view! { <div class="ds-empty">"No map for this filter."</div> })}
+                        {d.is_empty().then(|| view! { <div class="ds-empty">{i18n::t("maps.empty")}</div> })}
                         <div class="ds-mapts">
                             {d.into_iter().map(|m| {
                                 let (mine, p) = map_rate(&m);
                                 let t = if mine { tone(p) } else { "" };
                                 let art = has_map_art(&m.map);
                                 let map_label = map_labels.with(|ml| ml.label(&m.map));
+                                let wins = m.my_wins.to_string();
+                                let losses = (m.my_games - m.my_wins).to_string();
                                 view! {
                                     <Link to=format!("/matches?map={}", uri_component(&m.map))
                                         class=if art { "ds-mapt" } else { "ds-mapt noart" }
@@ -128,13 +133,13 @@ pub fn Maps() -> impl IntoView {
                                         <strong>{map_label}</strong>
                                         <div class="ds-mapt-f">
                                             <span class=format!("wr {t}")>{if mine { p.to_string() } else { "—".to_string() }}{mine.then(|| view! { <i>"%"</i> })}</span>
-                                            <em>{if mine { format!("you {}–{}", m.my_wins, m.my_games - m.my_wins) } else { "you haven't played it".to_string() }}</em>
+                                            <em>{if mine { i18n::t_args("maps.you_record", &[("wins", &wins), ("losses", &losses)]) } else { i18n::t("maps.not_played") }}</em>
                                         </div>
                                         {mine.then(|| view! { <i class=bar_class(t)><b style=format!("width: {p}%")></b></i> })}
                                         <div class="meta">
-                                            <span><b>{m.games}</b>" games"</span>
-                                            <span>"blue wins "<b>{format!("{}%", map_pct(m.blue_wins, m.games))}</b></span>
-                                            <span>"avg "<b>{fmt_dur(m.avg_length)}</b></span>
+                                            <span><b>{m.games}</b>{i18n::t("maps.games_suffix")}</span>
+                                            <span>{i18n::t("maps.blue_wins")}<b>{format!("{}%", map_pct(m.blue_wins, m.games))}</b></span>
+                                            <span>{i18n::t("maps.avg_prefix")}<b>{fmt_dur(m.avg_length)}</b></span>
                                         </div>
                                     </Link>
                                 }

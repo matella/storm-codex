@@ -119,5 +119,20 @@
   "obs.session": "Session",
   "obs.kda_ratio": "Ratio KDA",
   "obs.avg_prefix": "moy. ",
-  "obs.per_game_suffix": " par partie"
+  "obs.per_game_suffix": " par partie",
+  "mode.all": "Tous",
+  "mode.storm_league": "Ligue des tempêtes",
+  "mode.hero_league": "Ligue héroïque",
+  "mode.qm_short": "PR",
+  "mode.aram": "ARAM",
+  "mode.custom": "Personnalisée",
+  "leagues.unassigned": "Non assignées",
+  "patch.heroes_count.one": "{count} héros",
+  "patch.heroes_count.other": "{count} héros",
+  "patch.maps_count.one": "{count} carte",
+  "patch.maps_count.other": "{count} cartes",
+  "insights.camp_traded": "Échangé contre un objectif",
+  "insights.camp_before_obj": "Avant un objectif",
+  "insights.camp_after_fight": "Après un combat gagné",
+  "insights.camp_quiet": "Moment calme"
 }

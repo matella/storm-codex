@@ -5,6 +5,7 @@ pub mod paging;
 
 use crate::{
     aggregates::form_encode,
+    i18n::{self, t_key, Key},
     route::{query_pairs, query_value},
     session::{match_operator, MatchPlayer, MatchSummary},
 };
@@ -128,57 +129,92 @@ pub fn pct_of(wins: u32, games: u32) -> u32 {
 pub fn mode_name(mode: Option<i64>) -> String {
     let short = crate::session::mode_badge(mode).0;
     match short {
-        "SL" => "Storm League",
-        "HL" => "Hero League",
-        "TL" => "Team League",
-        "UD" => "Unranked",
-        "QM" => "Quick Match",
-        "ARAM" => "ARAM",
-        "CUSTOM" => "Custom",
-        other => other,
+        // i18n-ignore
+        "SL" => i18n::t("mode.storm_league"),
+        // i18n-ignore
+        "HL" => i18n::t("mode.hero_league"),
+        // i18n-ignore
+        "TL" => i18n::t("mode.team_league"),
+        // i18n-ignore
+        "UD" => i18n::t("mode.unranked"),
+        // i18n-ignore
+        "QM" => i18n::t("mode.quick_match"),
+        // i18n-ignore
+        "ARAM" => i18n::t("mode.aram"),
+        // i18n-ignore
+        "CUSTOM" => i18n::t("mode.custom"),
+        other => other.to_string(),
     }
-    .to_string()
 }
 
 /// Colour family of a mode name: `sl`, `aram` or `qm`.
 pub fn mode_fam(label: &str) -> &'static str {
-    match label {
-        "ARAM" => "aram",
-        "Storm League" | "Hero League" | "Team League" | "Unranked" => "sl",
-        _ => "qm",
+    // Match both translated and canonical English labels so CSS tone works in every locale.
+    // i18n-ignore
+    if label == "ARAM" || label == i18n::t("mode.aram") {
+        // i18n-ignore
+        return "aram";
+    }
+    if matches!(
+        label,
+        // i18n-ignore
+        "Storm League" | "Hero League" | "Team League" | "Unranked"
+    ) || label == i18n::t("mode.storm_league")
+        || label == i18n::t("mode.hero_league")
+        || label == i18n::t("mode.team_league")
+        || label == i18n::t("mode.unranked")
+    {
+        // i18n-ignore
+        "sl"
+    } else {
+        // i18n-ignore
+        "qm"
     }
 }
 
 /// One-line verdict of the evening.
-pub fn verdict(wins: usize, games: usize) -> &'static str {
+pub fn verdict(wins: usize, games: usize) -> String {
     if wins == games {
-        "Perfect night"
+        i18n::t("session.verdict_perfect")
     } else if wins == 0 {
-        "Rough night"
+        i18n::t("session.verdict_rough")
     } else if wins > games - wins {
-        "Winning night"
+        i18n::t("session.verdict_winning")
     } else if wins == games - wins {
-        "Even night"
+        i18n::t("session.verdict_even")
     } else {
-        "Tough night"
+        i18n::t("session.verdict_tough")
     }
 }
 
 /// `1 game` / `3 games`.
 pub fn games_label(n: usize) -> String {
-    format!("{n} game{}", if n > 1 { "s" } else { "" })
+    let count = n.to_string();
+    i18n::t_plural(
+        "common.games_count",
+        i64::try_from(n).unwrap_or(i64::MAX),
+        &[("count", &count)],
+    )
 }
 
 /// Stats that the archive can bound on the perspective row (`min_<key>` / `max_<key>` of `GET /api/matches`).
-pub const SEARCH_STATS: [(&str, &str); 8] = [
-    ("deaths", "Deaths"),
-    ("kills", "Kills"),
-    ("assists", "Assists"),
-    ("takedowns", "Takedowns"),
-    ("hero_damage", "Hero damage"),
-    ("healing", "Healing"),
-    ("xp", "XP"),
-    ("apm", "APM"),
+pub const SEARCH_STATS: [(&str, Key); 8] = [
+    // i18n-ignore
+    ("deaths", t_key("stat.deaths")),
+    // i18n-ignore
+    ("kills", t_key("stat.kills")),
+    // i18n-ignore
+    ("assists", t_key("stat.assists")),
+    // i18n-ignore
+    ("takedowns", t_key("stat.takedowns")),
+    // i18n-ignore
+    ("hero_damage", t_key("stat.hero_damage")),
+    // i18n-ignore
+    ("healing", t_key("stat.healing")),
+    // i18n-ignore
+    ("xp", t_key("stat.xp")),
+    // i18n-ignore
+    ("apm", t_key("stat.apm")),
 ];
 
 /// Filters of the Matches archive, kept in the URL (so they survive the browser's back button). The URL uses the
@@ -210,6 +246,7 @@ pub struct MatchFilter {
 
 /// `min_<stat>` / `max_<stat>` → (is minimum, stat key), for the stats of [`SEARCH_STATS`].
 pub fn bound_key(key: &str) -> Option<(bool, &'static str)> {
+    // i18n-ignore
     let (min, stat) = match (key.strip_prefix("min_"), key.strip_prefix("max_")) {
         (Some(s), _) => (true, s),
         (None, Some(s)) => (false, s),
@@ -221,32 +258,45 @@ pub fn bound_key(key: &str) -> Option<(bool, &'static str)> {
         .map(|(k, _)| (min, *k))
 }
 
-fn stat_label(stat: &str) -> &'static str {
+fn stat_label(stat: &str) -> String {
     SEARCH_STATS
         .iter()
         .find(|(k, _)| *k == stat)
-        .map_or("", |(_, l)| *l)
+        .map_or_else(String::new, |(_, l)| i18n::tk(*l))
 }
 
 impl MatchFilter {
     pub fn from_search(search: &str) -> MatchFilter {
         let get = |k: &str| query_value(search, k).unwrap_or_default();
         MatchFilter {
+            // i18n-ignore
             mode: Some(get("mode"))
                 .filter(|m| !m.is_empty())
                 .and_then(|m| m.parse::<f64>().ok())
                 .map(|n| n as i64),
+            // i18n-ignore
             map: get("map"),
+            // i18n-ignore
             hero: get("hero"),
+            // i18n-ignore
             my_hero: get("my_hero"),
+            // i18n-ignore
             account: get("account"),
+            // i18n-ignore
             result: get("result"),
+            // i18n-ignore
             mvp: get("mvp") == "true",
+            // i18n-ignore
             from: get("from"),
+            // i18n-ignore
             to: get("to"),
+            // i18n-ignore
             with: get("with"),
+            // i18n-ignore
             against: get("against"),
+            // i18n-ignore
             min_len: get("min_len"),
+            // i18n-ignore
             max_len: get("max_len"),
             bounds: query_pairs(search)
                 .into_iter()
@@ -269,6 +319,7 @@ impl MatchFilter {
         self.bounds
             .iter()
             .find_map(|(k, _)| bound_key(k).map(|(_, s)| s))
+            // i18n-ignore
             .unwrap_or("deaths")
     }
 
@@ -281,13 +332,28 @@ impl MatchFilter {
     ) -> Vec<(String, String)> {
         let mut out = Vec::new();
         if !self.hero.is_empty() {
-            out.push(("hero".into(), format!("Any player: {}", hero(&self.hero))));
+            let h = hero(&self.hero);
+            out.push((
+                // i18n-ignore
+                "hero".into(),
+                i18n::t_args("matches.chip_any_player", &[("hero", &h)]),
+            ));
         }
         if !self.with.is_empty() {
-            out.push(("with".into(), format!("With {}", name(&self.with))));
+            let p = name(&self.with);
+            out.push((
+                // i18n-ignore
+                "with".into(),
+                i18n::t_args("matches.chip_with", &[("player", &p)]),
+            ));
         }
         if !self.against.is_empty() {
-            out.push(("against".into(), format!("Against {}", name(&self.against))));
+            let p = name(&self.against);
+            out.push((
+                // i18n-ignore
+                "against".into(),
+                i18n::t_args("matches.chip_against", &[("player", &p)]),
+            ));
         }
         for (k, v) in &self.bounds {
             if let Some((min, stat)) = bound_key(k) {
@@ -296,10 +362,18 @@ impl MatchFilter {
             }
         }
         if !self.min_len.is_empty() {
-            out.push(("min_len".into(), format!("Length ≥ {} min", self.min_len)));
+            out.push((
+                // i18n-ignore
+                "min_len".into(),
+                i18n::t_args("matches.chip_len_min", &[("min", &self.min_len)]),
+            ));
         }
         if !self.max_len.is_empty() {
-            out.push(("max_len".into(), format!("Length ≤ {} min", self.max_len)));
+            out.push((
+                // i18n-ignore
+                "max_len".into(),
+                i18n::t_args("matches.chip_len_max", &[("min", &self.max_len)]),
+            ));
         }
         out
     }
@@ -314,34 +388,47 @@ impl MatchFilter {
     ) -> String {
         let mut p: Vec<String> = Vec::new();
         if !self.map.is_empty() {
+            // i18n-ignore
             p.push(format!("map={}", form_encode(&self.map)));
         }
         if let Some(m) = self.mode {
+            // i18n-ignore
             p.push(format!("mode={m}"));
         }
         if !self.hero.is_empty() {
+            // i18n-ignore
             p.push(format!("hero={}", form_encode(&self.hero)));
         }
         if !self.account.is_empty() {
+            // i18n-ignore
             p.push(format!("account={}", form_encode(&self.account)));
         }
         if !self.result.is_empty() {
+            // i18n-ignore
             p.push(format!("result={}", form_encode(&self.result)));
         }
         if self.mvp {
+            // i18n-ignore
             p.push("mvp=true".into());
         }
         if let Some(d) = from_iso {
+            // i18n-ignore
             p.push(format!("from={}", form_encode(d)));
         }
         if let Some(d) = to_iso {
+            // i18n-ignore
             p.push(format!("to={}", form_encode(d)));
         }
         let search = [
+            // i18n-ignore
             ("my_hero", &self.my_hero),
+            // i18n-ignore
             ("with", &self.with),
+            // i18n-ignore
             ("against", &self.against),
+            // i18n-ignore
             ("min_len", &self.min_len),
+            // i18n-ignore
             ("max_len", &self.max_len),
         ];
         for (k, v) in search
@@ -349,10 +436,12 @@ impl MatchFilter {
             .chain(self.bounds.iter().map(|(k, v)| (k.as_str(), v)))
         {
             if !v.is_empty() {
+                // i18n-ignore
                 p.push(format!("{k}={}", form_encode(v)));
             }
         }
         for (k, v) in extra {
+            // i18n-ignore
             p.push(format!("{k}={}", form_encode(v)));
         }
         p.join("&")

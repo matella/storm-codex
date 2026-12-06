@@ -76,8 +76,8 @@ pub fn Session() -> impl IntoView {
                 let account = account.get();
                 match (chosen.get(), latest_id.get()) {
                     (Some(id), _) | (None, Some(Ok(Some(id)))) => view! { <SessionView id=id account=account /> }.into_any(),
-                    (None, None) => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.session") shape=Shape::Cards /> }.into_any(),
-                    (None, Some(Ok(None))) if account.is_some() => view! { <div class="ds-empty">"No sessions for this account."</div> }.into_any(),
+                    (None, None) => view! { <LoadingBlock label=i18n::t("loading.session") shape=Shape::Cards /> }.into_any(),
+                    (None, Some(Ok(None))) if account.is_some() => view! { <div class="ds-empty">{i18n::t("session.none_for_account")}</div> }.into_any(),
                     (None, Some(Ok(None))) => view! { <NoSession /> }.into_any(),
                     (None, Some(Err(_))) => view! { <SessionLoadError /> }.into_any(),
                 }
@@ -90,6 +90,7 @@ pub fn Session() -> impl IntoView {
 fn account_api(mut url: String, account: Option<&str>) -> String {
     if let Some(account) = account {
         url.push(if url.contains('?') { '&' } else { '?' });
+        // i18n-ignore
         url.push_str(&format!("account={}", uri_component(account)));
     }
     url
@@ -100,7 +101,7 @@ struct Editor {
     revision: RwSignal<u32>,
     windows: LocalResource<Result<SessionList, String>>,
     busy: RwSignal<bool>,
-    error: RwSignal<Option<&'static str>>,
+    error: RwSignal<Option<String>>,
 }
 
 impl Editor {
@@ -117,22 +118,17 @@ impl Editor {
                     self.revision.try_update(|n| *n = n.wrapping_add(1));
                     None
                 }
-                Ok((401, _)) => {
-                    Some("Session change refused. Set the admin token in Admin and try again.")
-                }
+                Ok((401, _)) => Some(i18n::t("session.err_refused")),
                 Ok((409, _)) => {
                     self.revision.try_update(|n| *n = n.wrapping_add(1));
-                    Some("A session is already open. Reloaded the session list.")
+                    Some(i18n::t("session.err_already_open"))
                 }
+                // i18n-ignore
                 Ok((400, body)) if body.contains("session_name") => {
-                    Some("Use at most 80 characters for the session name.")
+                    Some(i18n::t("error.session_name"))
                 }
-                Ok((404, _)) => {
-                    Some("The session or eligible match was not found. Reload and try again.")
-                }
-                _ => {
-                    Some("Unable to save the session change. Check your connection and try again.")
-                }
+                Ok((404, _)) => Some(i18n::t("session.err_not_found")),
+                _ => Some(i18n::t("session.err_save_failed")),
             };
             self.error.try_set(error);
             self.busy.try_set(false);
@@ -153,18 +149,20 @@ fn SessionControls() -> impl IntoView {
         <div class="ds-cover-foot" style="margin-top: 18px; align-items: center">
             {move || match open.get() {
                 Some(Ok(Some(s))) => {
-                    let label = format!("{} · Open", s.meta.label());
+                    let label = i18n::t_args("session.open_badge", &[("label", &s.meta.label())]);
                     view! {
                         <Link class="ds-btn" to=session_link(s.id, None)>{label}</Link>
                         <button type="button" class="ds-btn" disabled=move || editor.busy.get()
-                            on:click=move |_| editor.write("POST", format!("/api/sessions/{}/end", s.id), None)>"End session"</button>
+                            // i18n-ignore
+                            on:click=move |_| editor.write("POST", format!("/api/sessions/{}/end", s.id), None)>{i18n::t("session.end_button")}</button>
                     }.into_any()
                 }
                 Some(Ok(None)) => view! {
                     <button type="button" class="ds-btn primary" disabled=move || editor.busy.get()
-                        on:click=move |_| editor.write("POST", "/api/sessions".into(), None)>"Start session"</button>
+                        // i18n-ignore
+                        on:click=move |_| editor.write("POST", "/api/sessions".into(), None)>{i18n::t("session.start_button")}</button>
                 }.into_any(),
-                Some(Err(_)) => view! { <span role="alert">"Unable to load manual sessions."</span> }.into_any(),
+                Some(Err(_)) => view! { <span role="alert">{i18n::t("session.manual_load_error")}</span> }.into_any(),
                 None => ().into_any(),
             }}
         </div>
@@ -179,18 +177,18 @@ fn NoSession() -> impl IntoView {
     move || {
         let configured = !operator.with(Vec::is_empty) || !toons.with(Vec::is_empty);
         let sub = if configured {
-            "None of your accounts appears in the archive yet — upload replays with the uploader."
+            i18n::t("session.none_configured")
         } else {
-            "Tell Storm Codex which accounts are yours in Admin → operator names."
+            i18n::t("session.none_unconfigured")
         };
         view! {
             <header class="ds-cover" style="margin-top: 18px">
-                <div class="ds-kicker">"Session"</div>
-                <h1 class="ds-title" style="cursor: default">"No session yet"</h1>
+                <div class="ds-kicker">{i18n::t("nav.session")}</div>
+                <h1 class="ds-title" style="cursor: default">{i18n::t("session.none_title")}</h1>
                 <div class="ds-subtitle" style="cursor: default">{sub}</div>
                 <div class="ds-cover-foot">
-                    <Link class="ds-btn primary" to="/admin">"Open Admin"</Link>
-                    <Link class="ds-btn" to="/matches">"Browse matches"</Link>
+                    <Link class="ds-btn primary" to="/admin">{i18n::t("session.open_admin")}</Link>
+                    <Link class="ds-btn" to="/matches">{i18n::t("session.browse_matches")}</Link>
                 </div>
             </header>
         }
@@ -201,9 +199,9 @@ fn NoSession() -> impl IntoView {
 fn SessionLoadError() -> impl IntoView {
     view! {
         <header class="ds-cover" style="margin-top: 18px" role="alert">
-            <div class="ds-kicker">"Session"</div>
-            <h1 class="ds-title" style="cursor: default">"Unable to load session"</h1>
-            <div class="ds-subtitle" style="cursor: default">"Check your connection to Storm Codex and try again."</div>
+            <div class="ds-kicker">{i18n::t("nav.session")}</div>
+            <h1 class="ds-title" style="cursor: default">{i18n::t("session.load_error_title")}</h1>
+            <div class="ds-subtitle" style="cursor: default">{i18n::t("session.load_error_sub")}</div>
         </header>
     }
 }
@@ -223,7 +221,7 @@ fn SessionView(id: i64, account: Option<String>) -> impl IntoView {
     });
     move || {
         let Some(res) = review.get() else {
-            return view! { <LoadingBlock label=storm_web_core::i18n::t("loading.session") shape=Shape::Cards /> }
+            return view! { <LoadingBlock label=i18n::t("loading.session") shape=Shape::Cards /> }
                 .into_any();
         };
         let latest = account_api("/".into(), account.as_deref());
@@ -232,10 +230,10 @@ fn SessionView(id: i64, account: Option<String>) -> impl IntoView {
             Err(_) => view! { <SessionLoadError /> }.into_any(),
             Ok(None) => view! {
                 <header class="ds-cover" style="margin-top: 18px">
-                    <div class="ds-kicker">"Session"</div>
-                    <h1 class="ds-title" style="cursor: default">"Session not found"</h1>
-                    <div class="ds-subtitle" style="cursor: default">"This session is not available in this view."</div>
-                    <div class="ds-cover-foot"><Link class="ds-btn primary" to=latest>"Latest session"</Link></div>
+                    <div class="ds-kicker">{i18n::t("nav.session")}</div>
+                    <h1 class="ds-title" style="cursor: default">{i18n::t("session.not_found_title")}</h1>
+                    <div class="ds-subtitle" style="cursor: default">{i18n::t("session.not_found_sub")}</div>
+                    <div class="ds-cover-foot"><Link class="ds-btn primary" to=latest>{i18n::t("session.latest_button")}</Link></div>
                 </header>
             }
             .into_any(),
@@ -256,9 +254,9 @@ fn SessionNav(
 ) -> impl IntoView {
     view! {
         <div class="ds-kicker">
-            {prev.map(|id| view! { <Link class="ds-sess-nav" to=session_link(id, account.as_deref())>"‹ Previous session"</Link> })}
+            {prev.map(|id| view! { <Link class="ds-sess-nav" to=session_link(id, account.as_deref())>{i18n::t("session.prev_session")}</Link> })}
             {label}
-            {next.map(|id| view! { <Link class="ds-sess-nav" to=session_link(id, account.as_deref())>"Next session ›"</Link> })}
+            {next.map(|id| view! { <Link class="ds-sess-nav" to=session_link(id, account.as_deref())>{i18n::t("session.next_session")}</Link> })}
         </div>
     }
 }
@@ -267,17 +265,19 @@ fn SessionNav(
 fn RenameSession(id: i64, name: Option<String>) -> impl IntoView {
     let editor = expect_context::<Editor>();
     let name = RwSignal::new(name.unwrap_or_default());
+    // i18n-ignore
     let field = format!("session-name-{id}");
     view! {
         <form class="ds-cover-foot" style="align-items: end" on:submit=move |event| {
             event.prevent_default();
+            // i18n-ignore
             editor.write("PATCH", format!("/api/sessions/{id}"), Some(json!({ "name": name.get_untracked() })));
         }>
-            <div><label class="ds-label" for=field.clone()>"Session name"</label>
-                <input id=field class="ds-input" type="text" placeholder="Manual session" prop:value=move || name.get()
+            <div><label class="ds-label" for=field.clone()>{i18n::t("session.name_label")}</label>
+                <input id=field class="ds-input" type="text" placeholder=i18n::t("session.manual_default") prop:value=move || name.get()
                     on:input=move |e| name.set(event_target_value(&e)) />
             </div>
-            <button type="submit" class="ds-btn" disabled=move || editor.busy.get()>"Rename session"</button>
+            <button type="submit" class="ds-btn" disabled=move || editor.busy.get()>{i18n::t("session.rename_button")}</button>
         </form>
     }
 }
@@ -286,34 +286,40 @@ fn RenameSession(id: i64, name: Option<String>) -> impl IntoView {
 fn MatchAssignment(match_id: i64, session_id: i64) -> impl IntoView {
     let editor = expect_context::<Editor>();
     let target = RwSignal::new(String::new());
+    // i18n-ignore
     let field = format!("group-match-{match_id}");
+    let match_id_s = match_id.to_string();
     view! {
         {move || editor.windows.get().and_then(Result::ok).filter(|l| !l.sessions.is_empty()).map(|l| view! {
             <form class="ds-cover-foot" style="align-items: end" on:submit=move |event| {
                 event.prevent_default();
                 let body = match target.get_untracked().as_str() {
+                    // i18n-ignore
                     "automatic" => json!({"kind": "automatic"}),
+                    // i18n-ignore
                     "window" => json!({"kind": "window"}),
                     id => match id.parse::<i64>() {
+                        // i18n-ignore
                         Ok(id) => json!({"kind": "manual", "session_id": id}),
                         Err(_) => return,
                     },
                 };
+                // i18n-ignore
                 editor.write("PUT", format!("/api/sessions/assignments/{match_id}"), Some(body));
             }>
-                <div><label class="ds-label" for=field.clone()>{format!("Group match #{match_id}")}</label>
+                <div><label class="ds-label" for=field.clone()>{i18n::t_args("session.group_match", &[("id", match_id_s.as_str())])}</label>
                     <select id=field.clone() class="ds-input" prop:value=move || target.get() on:change=move |e| target.set(event_target_value(&e))>
-                        <option value="">"Choose grouping…"</option>
-                        <option value="automatic">"Automatic grouping"</option>
-                        <option value="window">"Use session time window"</option>
+                        <option value="">{i18n::t("session.choose_grouping")}</option>
+                        <option value="automatic">{i18n::t("session.grouping_automatic")}</option>
+                        <option value="window">{i18n::t("session.grouping_window")}</option>
                         {l.sessions.into_iter().map(|s| {
-                            let label = format!("{} · {} · #{}{}", s.meta.label(), s.meta.opened_at.as_deref().map(net::long_date).unwrap_or_default(), s.id,
-                                if s.id == session_id { " (current)" } else { "" });
+                            let cur = if s.id == session_id { i18n::t("session.current_suffix") } else { String::new() };
+                            let label = format!("{} · {} · #{}{}", s.meta.label(), s.meta.opened_at.as_deref().map(net::long_date).unwrap_or_default(), s.id, cur);
                             view! { <option value=s.id.to_string()>{label}</option> }
                         }).collect_view()}
                     </select>
                 </div>
-                <button type="submit" class="ds-btn small" disabled=move || editor.busy.get() || target.with(String::is_empty)>"Save grouping"</button>
+                <button type="submit" class="ds-btn small" disabled=move || editor.busy.get() || target.with(String::is_empty)>{i18n::t("session.save_grouping")}</button>
             </form>
         })}
     }
@@ -327,17 +333,17 @@ fn SessionBody(r: Review, account: Option<String>) -> impl IntoView {
         .then(|| view! { <RenameSession id=r.id name=r.meta.name.clone() /> });
     let session_id = r.id;
     if r.games.is_empty() {
-        let title = manual_title.unwrap_or_else(|| "Session".into());
+        let title = manual_title.unwrap_or_else(|| i18n::t("nav.session"));
         let label = if r.meta.open {
-            "Manual session · Open"
+            i18n::t("session.manual_open_kicker")
         } else {
-            "Manual session · Ended"
+            i18n::t("session.manual_ended_kicker")
         };
         return view! {
             <header class="ds-cover" style="margin-top: 18px">
-                <SessionNav prev=r.prev next=r.next label=label.into() account=account />
+                <SessionNav prev=r.prev next=r.next label=label account=account />
                 <h1 class="ds-title" style="cursor: default">{title}</h1>
-                <div class="ds-subtitle">"No games in this session yet."</div>
+                <div class="ds-subtitle">{i18n::t("session.empty_games")}</div>
                 {rename}
             </header>
         }
@@ -352,6 +358,7 @@ fn SessionBody(r: Review, account: Option<String>) -> impl IntoView {
     let mvps = r
         .games
         .iter()
+        // i18n-ignore
         .filter(|g| g.award.as_deref().unwrap_or("").contains("MVP"))
         .count();
     let mut heroes: Vec<String> = Vec::new();
@@ -397,28 +404,36 @@ fn SessionBody(r: Review, account: Option<String>) -> impl IntoView {
                 .unwrap_or_default(),
         )
     };
-    let sub_cover = format!(
-        "{} — {}, {} played",
-        verdict(wins, n),
-        games_label(n),
-        fmt_dur(Some(r.played_s))
+    let verdict_s = verdict(wins, n);
+    let games_s = games_label(n);
+    let played_s = fmt_dur(Some(r.played_s));
+    let sub_cover = i18n::t_args(
+        "session.sub_cover",
+        &[
+            ("verdict", verdict_s.as_str()),
+            ("games", games_s.as_str()),
+            ("duration", played_s.as_str()),
+        ],
     );
     let pips: Vec<bool> = r.games.iter().map(|g| g.win).collect();
     let cards: Vec<ReviewGame> = r.games.iter().rev().cloned().collect();
+    let kind_label = if r.meta.open {
+        i18n::t("session.manual_open")
+    } else if r.meta.manual {
+        i18n::t("session.manual_ended")
+    } else {
+        i18n::t("nav.session")
+    };
     let label = format!(
         "{} · {} · {} → {}",
-        if r.meta.open {
-            "Manual session (Open)"
-        } else if r.meta.manual {
-            "Manual session (Ended)"
-        } else {
-            "Session"
-        },
+        kind_label,
         net::long_date(&first_at),
         net::hhmm(&first_at),
         net::hhmm(&last_at)
     );
     let title = manual_title.unwrap_or(title);
+    let kda_ratio = to_fixed1(f64::from(tk + ta) / f64::from(td.max(1)));
+    let games_n_lbl = games_label(n);
     view! {
         <header class="ds-cover nexus-session" style=cover_style>
             <SessionNav prev=r.prev next=r.next label=label account=account />
@@ -438,7 +453,7 @@ fn SessionBody(r: Review, account: Option<String>) -> impl IntoView {
                         <strong>{move || last_hero.as_deref().map_or_else(|| "?".into(), |h| dim.with(|d| d.label(h)))}</strong>
                         <em>{last_where}</em>
                         <span style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
-                            <span class=format!("ds-tag {}", if last.win { "win" } else { "loss" })>{if last.win { "WIN" } else { "LOSS" }}</span>
+                            <span class=format!("ds-tag {}", if last.win { "win" } else { "loss" })>{if last.win { i18n::t("result.win") } else { i18n::t("result.loss") }}</span>
                             <AwardTag raw=last_award />
                             <span class="ds-btn primary small">{i18n::t("nexus.open_match")}</span>
                         </span>
@@ -448,11 +463,11 @@ fn SessionBody(r: Review, account: Option<String>) -> impl IntoView {
                 </div>
             </div>
             <div class="ds-statline">
-                <div class="ds-stat"><span class="ds-label">"Win rate"</span><strong>{pct_of(wins as u32, n as u32)}<span>"%"</span></strong><small>{format!("{wins}/{n}")}</small></div>
-                <div class="ds-stat"><span class="ds-label">"K / D / A"</span><strong>{tk}<span>"/"</span>{td}<span>"/"</span>{ta}</strong>
-                    <small>{format!("{} KDA ratio", to_fixed1(f64::from(tk + ta) / f64::from(td.max(1))))}</small></div>
-                <div class="ds-stat"><span class="ds-label">"MVP"</span><strong>{mvps}</strong><small>{format!("of {}", games_label(n))}</small></div>
-                <div class="ds-stat"><span class="ds-label">"Heroes"</span><strong>{heroes.len()}</strong><small>{move || dim.with(|d| heroes.iter().map(|h| d.label(h)).collect::<Vec<_>>().join(" · "))}</small></div>
+                <div class="ds-stat"><span class="ds-label">{i18n::t("common.win_rate")}</span><strong>{pct_of(wins as u32, n as u32)}<span>"%"</span></strong><small>{format!("{wins}/{n}")}</small></div>
+                <div class="ds-stat"><span class="ds-label">{i18n::t("session.kda_header")}</span><strong>{tk}<span>"/"</span>{td}<span>"/"</span>{ta}</strong>
+                    <small>{i18n::t_args("session.kda_ratio", &[("ratio", kda_ratio.as_str())])}</small></div>
+                <div class="ds-stat"><span class="ds-label">{i18n::t("award.mvp")}</span><strong>{mvps}</strong><small>{i18n::t_args("session.of_games", &[("games", games_n_lbl.as_str())])}</small></div>
+                <div class="ds-stat"><span class="ds-label">{i18n::t("nav.heroes")}</span><strong>{heroes.len()}</strong><small>{move || dim.with(|d| heroes.iter().map(|h| d.label(h)).collect::<Vec<_>>().join(" · "))}</small></div>
             </div>
             {rename}
         </header>
@@ -460,7 +475,7 @@ fn SessionBody(r: Review, account: Option<String>) -> impl IntoView {
         <ReviewSection r=r />
 
         <section class="ds-sec">
-            <SecHead num=2 title=if is_today { "Tonight's games" } else { "Session games" } sub="newest first" />
+            <SecHead num=2 title=if is_today { i18n::t("session.tonights_games") } else { i18n::t("session.session_games") } sub=i18n::t("session.newest_first") />
             <div class="ds-gcards">
                 {cards.into_iter().map(|g| {
                     let (m, me) = g.card();
@@ -479,14 +494,17 @@ fn SessionBody(r: Review, account: Option<String>) -> impl IntoView {
 
 fn tone(stat: &str, delta: f64) -> &'static str {
     match better(stat, delta) {
+        // i18n-ignore
         Some(true) => "ds-delta up",
+        // i18n-ignore
         Some(false) => "ds-delta down",
+        // i18n-ignore
         None => "ds-delta",
     }
 }
 
 fn rows_panel(
-    label: &'static str,
+    label: String,
     rows: Vec<Row>,
     display: impl Fn(&str) -> String + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
@@ -495,15 +513,19 @@ fn rows_panel(
             <span class="ds-label">{label}</span>
             {rows.into_iter().map(|x| {
                 let base = match rate(x.base_wins, x.base_games) {
-                    Some(p) => format!("usual {p}% · {}g", x.base_games),
-                    None => "no baseline".to_string(),
+                    Some(p) => {
+                        let ps = p.to_string();
+                        let gs = x.base_games.to_string();
+                        i18n::t_args("session.usual_games", &[("pct", ps.as_str()), ("games", gs.as_str())])
+                    }
+                    None => i18n::t("session.no_baseline"),
                 };
                 let key = x.name;
                 view! {
                     <div class="ds-revrow">
                         <span>{move || display(&key)}</span>
                         <strong>{format!("{}–{}", x.wins, x.games.saturating_sub(x.wins))}</strong>
-                        <em>{base}{x.small_sample.then_some(" · small sample")}</em>
+                        <em>{base}{x.small_sample.then(|| i18n::t("session.small_sample_suffix"))}</em>
                     </div>
                 }
             }).collect_view()}
@@ -521,34 +543,52 @@ fn ReviewSection(r: Review) -> impl IntoView {
     let session_rate = rate(r.record.wins, r.games.len() as u32).unwrap_or(0);
     let base_rate = rate(b.wins, b.games);
     let modes: Vec<String> = b.modes.iter().map(|m| mode_name(*m)).collect();
-    let sub = format!(
-        "vs your previous 90 days · {} · {}",
-        modes.join(" · "),
-        games_label(b.games as usize)
+    let modes_joined = modes.join(" · ");
+    let base_games_lbl = games_label(b.games as usize);
+    let sub = i18n::t_args(
+        "session.review_sub",
+        &[
+            ("modes", modes_joined.as_str()),
+            ("games", base_games_lbl.as_str()),
+        ],
     );
     let deltas = mean_deltas(&r.games);
     let pick =
         |id: Option<i64>| id.and_then(|id| r.games.iter().find(|g| g.match_id == id).cloned());
-    let picks = [("Best game", pick(r.best)), ("Worst game", pick(r.worst))];
+    let picks = [
+        (i18n::t("session.best_game"), pick(r.best)),
+        (i18n::t("session.worst_game"), pick(r.worst)),
+    ];
     let has_picks = picks.iter().any(|(_, g)| g.is_some());
     let s = r.streaks.clone();
+    let best_win_s = s.best_win.to_string();
+    let worst_loss_s = s.worst_loss.to_string();
+    let played_span_s = fmt_span(r.played_s);
     view! {
         <section class="ds-sec">
-            <SecHead num=1 title="Review" sub=sub />
-            {b.small_sample.then(|| view! { <div class="ds-empty">{format!("Small sample: {} games. Read these as hints.", b.games)}</div> })}
+            <SecHead num=1 title=i18n::t("session.review_title") sub=sub />
+            {b.small_sample.then(|| view! { <div class="ds-empty">{i18n::t_plural("common.small_sample_hint", i64::from(b.games), &[])}</div> })}
             <div class="ds-statline">
-                <div class="ds-stat"><span class="ds-label">"Win rate vs usual"</span>
+                <div class="ds-stat"><span class="ds-label">{i18n::t("session.win_rate_vs_usual")}</span>
                     <strong>{session_rate}<span>"%"</span></strong>
-                    <small>{match base_rate { Some(p) => format!("usual {p}% · {}/{}", b.wins, b.games), None => "no baseline".into() }}</small></div>
-                <div class="ds-stat"><span class="ds-label">"Streak at the end"</span>
+                    <small>{match base_rate {
+                        Some(p) => {
+                            let ps = p.to_string();
+                            let ws = b.wins.to_string();
+                            let gs = b.games.to_string();
+                            i18n::t_args("session.usual_record", &[("pct", ps.as_str()), ("wins", ws.as_str()), ("games", gs.as_str())])
+                        }
+                        None => i18n::t("session.no_baseline"),
+                    }}</small></div>
+                <div class="ds-stat"><span class="ds-label">{i18n::t("session.streak_end")}</span>
                     <strong>{streak_label(s.current)}</strong>
-                    <small>{format!("longest W{} · L{}", s.best_win, s.worst_loss)}</small></div>
-                <div class="ds-stat"><span class="ds-label">"Duration"</span>
+                    <small>{i18n::t_args("session.longest_streaks", &[("win", best_win_s.as_str()), ("loss", worst_loss_s.as_str())])}</small></div>
+                <div class="ds-stat"><span class="ds-label">{i18n::t("session.duration")}</span>
                     <strong>{fmt_span(r.span_s)}</strong>
-                    <small>{format!("{} in game", fmt_span(r.played_s))}</small></div>
+                    <small>{i18n::t_args("session.in_game_span", &[("span", played_span_s.as_str())])}</small></div>
             </div>
             <div class="ds-panel">
-                <span class="ds-label">"Per game vs your average · same hero with 5+ games, else overall"</span>
+                <span class="ds-label">{i18n::t("session.deltas_label")}</span>
                 <div class="ds-deltas">
                     {deltas.into_iter().map(|(k, label, v)| view! {
                         <div><em>{label}</em><strong class=tone(k, v)>{fmt_delta(v)}</strong></div>
@@ -556,15 +596,20 @@ fn ReviewSection(r: Review) -> impl IntoView {
                 </div>
             </div>
             <div class="ds-grid2" style="margin-top: 14px">
-                {rows_panel("Heroes · session vs usual", r.heroes.clone(), move |k| dim.with(|d| d.label(k)))}
-                {rows_panel("Maps · session vs usual", r.maps.clone(), move |k| map_labels.with(|ml| ml.label(k)))}
+                {rows_panel(i18n::t("session.heroes_vs_usual"), r.heroes.clone(), move |k| dim.with(|d| d.label(k)))}
+                {rows_panel(i18n::t("session.maps_vs_usual"), r.maps.clone(), move |k| map_labels.with(|ml| ml.label(k)))}
             </div>
             {has_picks.then(|| view! {
                 <div class="ds-gcards" style="margin-top: 14px">
                     {picks.into_iter().filter_map(|(label, g)| {
                         let g = g?;
                         let (m, me) = g.card();
-                        let head = format!("{label} · {}/{} stats above usual", g.above(), g.deltas.len());
+                        let above_s = g.above().to_string();
+                        let total_s = g.deltas.len().to_string();
+                        let head = i18n::t_args(
+                            "session.stats_above_usual",
+                            &[("label", label.as_str()), ("above", above_s.as_str()), ("total", total_s.as_str())],
+                        );
                         Some(view! {
                             <div>
                                 <span class="ds-label">{head}</span>
@@ -603,18 +648,22 @@ fn YourForm() -> impl IntoView {
         let max_hero = heroes6.first().map_or(1, |h| h.games);
         let modes = by_mode(&games, mode_name);
         let games_n = games.len();
+        let games_n_s = games_n.to_string();
+        let last_n_s = form.len().min(30).to_string();
+        let form_wins_s = form_wins.to_string();
+        let form_len_s = form.len().to_string();
         Some(view! {
             <section class="ds-sec">
-                <SecHead num=3 title="Your form" sub=format!("last {games_n} games in the archive") />
+                <SecHead num=3 title=i18n::t("session.your_form") sub=i18n::t_args("session.last_archive_games", &[("count", games_n_s.as_str())]) />
                 <div class="ds-grid2">
                     <div class="ds-panel">
-                        <span class="ds-label">{format!("Last {} results · newest left", form.len().min(30))}</span>
+                        <span class="ds-label">{i18n::t_args("session.last_results", &[("count", last_n_s.as_str())])}</span>
                         <Pips games=form.iter().take(30).copied().collect() />
                         <div class="ds-formstats">
-                            <div><strong>{pct_of(form_wins as u32, form.len() as u32)}<span>"%"</span></strong><em>{format!("win rate · {form_wins}/{}", form.len())}</em></div>
-                            <div><strong>{form.iter().take(10).filter(|w| **w).count()}<span>{format!("/{}", form.len().min(10))}</span></strong><em>"last ten"</em></div>
+                            <div><strong>{pct_of(form_wins as u32, form.len() as u32)}<span>"%"</span></strong><em>{i18n::t_args("session.form_win_rate", &[("wins", form_wins_s.as_str()), ("total", form_len_s.as_str())])}</em></div>
+                            <div><strong>{form.iter().take(10).filter(|w| **w).count()}<span>{format!("/{}", form.len().min(10))}</span></strong><em>{i18n::t("session.last_ten")}</em></div>
                         </div>
-                        <span class="ds-label" style="margin-top: 22px">"By mode"</span>
+                        <span class="ds-label" style="margin-top: 22px">{i18n::t("session.by_mode")}</span>
                         {modes.into_iter().map(|t| {
                             let p = pct_of(t.wins, t.games);
                             view! {
@@ -627,14 +676,18 @@ fn YourForm() -> impl IntoView {
                         }).collect_view()}
                     </div>
                     <div class="ds-panel">
-                        <span class="ds-label">"Most played"</span>
-                        {heroes6.into_iter().map(|h| view! {
-                            <Link to=format!("/hero/{}", uri_component(&h.key)) class="ds-hrow">
-                                <Portrait hero=h.key.clone() size=34 />
-                                <span>{dim.with(|d| d.label(&h.key))}</span>
-                                <i class="ds-bar"><b style=format!("width: {}%", ((h.games * 100) as f64 / max_hero as f64).round())></b></i>
-                                <em>{format!("{}g · {}%", h.games, pct_of(h.wins, h.games))}</em>
-                            </Link>
+                        <span class="ds-label">{i18n::t("common.most_played")}</span>
+                        {heroes6.into_iter().map(|h| {
+                            let gs = h.games.to_string();
+                            let ps = pct_of(h.wins, h.games).to_string();
+                            view! {
+                                <Link to=format!("/hero/{}", uri_component(&h.key)) class="ds-hrow">
+                                    <Portrait hero=h.key.clone() size=34 />
+                                    <span>{dim.with(|d| d.label(&h.key))}</span>
+                                    <i class="ds-bar"><b style=format!("width: {}%", ((h.games * 100) as f64 / max_hero as f64).round())></b></i>
+                                    <em>{i18n::t_args("common.games_short_pct", &[("games", gs.as_str()), ("pct", ps.as_str())])}</em>
+                                </Link>
+                            }
                         }).collect_view()}
                     </div>
                 </div>

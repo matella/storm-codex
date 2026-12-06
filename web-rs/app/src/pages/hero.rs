@@ -11,7 +11,8 @@ use leptos_router::{
 use storm_web_core::{
     aggregates::{agg_to_search, bar_class, has_map_art, search_to_agg, tone, AggFilter},
     herodetail::{best_map, build_picks, decamelize, maps_by_games, DimTalent, HeroDetail},
-    net,
+    heroes::role_label,
+    i18n, net,
     patchnotes::HeroPatchSection,
     players::{kda_ratio, num_or_dash, pct},
     route::{app_path, uri_component},
@@ -42,7 +43,7 @@ fn BuildSteps(
                 let fallback = decamelize(&tid);
                 view! {
                     <div class="ds-bstep" title=tid>
-                        <span>"LV "{move || lookup().map_or("?".to_string(), |i| i.tier.to_string())}</span>
+                        <span>{i18n::t("hero.level_prefix")}{move || lookup().map_or("?".to_string(), |i| i.tier.to_string())}</span>
                         <strong>{move || lookup2().map_or(fallback.clone(), |i| i.label().to_string())}</strong>
                     </div>
                 }
@@ -59,14 +60,15 @@ fn HeroPatches(hero: Signal<String>, num: Signal<u32>) -> impl IntoView {
     });
     move || {
         let list = data.get()?.ok().filter(|l| !l.is_empty())?;
-        let sub = format!(
-            "{} change{} · from HotsPatchNotes",
-            list.len(),
-            if list.len() > 1 { "s" } else { "" }
+        let count = list.len().to_string();
+        let sub = i18n::t_plural(
+            "hero.changes_sub",
+            i64::try_from(list.len()).unwrap_or(i64::MAX),
+            &[("count", &count)],
         );
         Some(view! {
             <section class="ds-sec">
-                <SecHead num=num.get() title="Patch history" sub=sub />
+                <SecHead num=num.get() title=i18n::t("hero.patch_history") sub=sub />
                 <PatchEntries list=list />
             </section>
         })
@@ -76,6 +78,7 @@ fn HeroPatches(hero: Signal<String>, num: Signal<u32>) -> impl IntoView {
 #[component]
 pub fn Hero() -> impl IntoView {
     let params = use_params_map();
+    // i18n-ignore
     let name = Signal::derive(move || params.read().get("name").unwrap_or_default());
     let loc = use_location();
     let nav = StoredValue::new_local(use_navigate());
@@ -101,6 +104,7 @@ pub fn Hero() -> impl IntoView {
         let to = if q.is_empty() {
             path
         } else {
+            // i18n-ignore
             format!("{path}?{q}")
         };
         nav.with_value(|nav| {
@@ -129,10 +133,17 @@ pub fn Hero() -> impl IntoView {
             let universe = d
                 .get(&n)
                 .and_then(|h| h.universe.clone())
+                // i18n-ignore
                 .unwrap_or_else(|| "Nexus".into());
             match d.role(&n) {
-                Some(r) => format!("Hero · {universe} · {r}"),
-                None => format!("Hero · {universe}"),
+                Some(r) => {
+                    let role = role_label(r);
+                    i18n::t_args(
+                        "hero.kicker_role",
+                        &[("universe", &universe), ("role", &role)],
+                    )
+                }
+                None => i18n::t_args("hero.kicker", &[("universe", &universe)]),
             }
         })
     };
@@ -156,12 +167,20 @@ pub fn Hero() -> impl IntoView {
                     <div class="ds-kicker">{kicker}</div>
                     <h1 class="ds-title" style="cursor: default">{move || dim.with(|d| d.label(&name.get()))}</h1>
                     <div class="ds-statline" style="margin-top: 16px">
-                        <div class="ds-stat"><span class="ds-label">"Win rate"</span>
+                        <div class="ds-stat"><span class="ds-label">{i18n::t("common.win_rate")}</span>
                             <strong>{move || match data.get() { None => "…".to_string(), Some(_) => loaded().map_or(0, |d| pct(d.wins, d.games)).to_string() }}<span>"%"</span></strong>
-                            <small>{move || loaded().map(|d| format!("{}–{} · {} games", d.wins, d.games - d.wins, d.games)).unwrap_or_default()}</small></div>
-                        <div class="ds-stat"><span class="ds-label">"Avg K / D / T"</span>
+                            <small>{move || loaded().map(|d| {
+                                let wins = d.wins.to_string();
+                                let losses = (d.games - d.wins).to_string();
+                                let games = d.games.to_string();
+                                i18n::t_args("common.record_games", &[("wins", &wins), ("losses", &losses), ("games", &games)])
+                            }).unwrap_or_default()}</small></div>
+                        <div class="ds-stat"><span class="ds-label">{i18n::t("common.avg_kdt")}</span>
                             <strong>{move || num_or_dash(loaded().and_then(|d| d.avg_kills))}<span>"/"</span>{move || num_or_dash(loaded().and_then(|d| d.avg_deaths))}<span>"/"</span>{move || num_or_dash(loaded().and_then(|d| d.avg_takedowns))}</strong>
-                            <small>{move || format!("KDA ratio {}", kda_ratio(loaded().and_then(|d| d.avg_takedowns), loaded().and_then(|d| d.avg_deaths)))}</small></div>
+                            <small>{move || {
+                                let ratio = kda_ratio(loaded().and_then(|d| d.avg_takedowns), loaded().and_then(|d| d.avg_deaths));
+                                i18n::t_args("common.kda_ratio_value", &[("ratio", &ratio)])
+                            }}</small></div>
                         {move || {
                             let d = loaded()?;
                             let maps = maps_by_games(&d.by_map);
@@ -172,21 +191,24 @@ pub fn Hero() -> impl IntoView {
                                 .map(|m| map_labels.with(|ml| ml.label(m)))
                                 .unwrap_or_default();
                             Some(view! {
-                                <div class="ds-stat"><span class="ds-label">"Best map · 5+ games"</span><strong style="font-size: 24px">{best_label}</strong>
+                                <div class="ds-stat"><span class="ds-label">{i18n::t("hero.best_map")}</span><strong style="font-size: 24px">{best_label}</strong>
                                     <small>{format!("{}/{} · {}%", b.wins, b.games, pct(b.wins, b.games))}</small></div>
                             })
                         }}
-                        <Link class="ds-btn primary" style="align-self: center" to=format!("/matches?hero={}", uri_component(&name.get_untracked()))>"See games ›"</Link>
+                        <Link class="ds-btn primary" style="align-self: center" to=format!("/matches?hero={}", uri_component(&name.get_untracked()))>{i18n::t("hero.see_games")}</Link>
                     </div>
-                    <AggFilterBar value=filter mine_label="My games" />
+                    <AggFilterBar value=filter mine_label=i18n::t("common.my_games") />
                 </div>
             </header>
 
             {move || data.get().is_none().then(|| view! {
-                <crate::loading::LoadingBlock label=storm_web_core::i18n::t("loading.heroes") shape=crate::loading::Shape::Cards />
+                <crate::loading::LoadingBlock label=i18n::t("loading.heroes") shape=crate::loading::Shape::Cards />
             })}
-            {move || (data.get().is_some() && !has_games()).then(|| view! {
-                <div class="ds-empty" style="margin-top: 20px">{format!("No game on {} for this filter.", dim.with(|d| d.label(&name.get())))}</div>
+            {move || (data.get().is_some() && !has_games()).then(|| {
+                let hero_label = dim.with(|d| d.label(&name.get()));
+                view! {
+                    <div class="ds-empty" style="margin-top: 20px">{i18n::t_args("hero.empty", &[("hero", &hero_label)])}</div>
+                }
             })}
 
             {move || {
@@ -196,7 +218,7 @@ pub fn Hero() -> impl IntoView {
                 let builds = d.builds.clone();
                 Some(view! {
                     <section class="ds-sec">
-                        <SecHead num=1 title="Maps" sub="green ≥ 55% · red < 45%" />
+                        <SecHead num=1 title=i18n::t("nav.maps") sub=i18n::t("hero.maps_sub") />
                         <div class="ds-mapts">
                             {maps.into_iter().map(|x| {
                                 let p = pct(x.wins, x.games);
@@ -218,13 +240,15 @@ pub fn Hero() -> impl IntoView {
                     </section>
                     {(!builds.is_empty()).then(|| view! {
                         <section class="ds-sec">
-                            <SecHead num=2 title="Builds that win" sub="most played talent paths" />
+                            <SecHead num=2 title=i18n::t("hero.builds_title") sub=i18n::t("hero.builds_sub") />
                             <div class="ds-builds">
                                 {builds.into_iter().map(|b| {
                                     let p = pct(b.wins, b.games);
+                                    let wins = b.wins.to_string();
+                                    let games = b.games.to_string();
                                     view! {
                                         <div class="ds-build">
-                                            <div class="ds-build-hd"><strong class=tone(p)>{p}<i>"%"</i></strong><em>{format!("{}/{} games", b.wins, b.games)}</em></div>
+                                            <div class="ds-build-hd"><strong class=tone(p)>{p}<i>"%"</i></strong><em>{i18n::t_args("common.wins_of_games", &[("wins", &wins), ("games", &games)])}</em></div>
                                             <BuildSteps talents=b.talents.clone() dim=talents />
                                         </div>
                                     }

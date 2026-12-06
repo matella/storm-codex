@@ -119,5 +119,20 @@
   "obs.session": "Session",
   "obs.kda_ratio": "KDA ratio",
   "obs.avg_prefix": "avg ",
-  "obs.per_game_suffix": " per game"
+  "obs.per_game_suffix": " per game",
+  "mode.all": "All",
+  "mode.storm_league": "Storm League",
+  "mode.hero_league": "Hero League",
+  "mode.qm_short": "QM",
+  "mode.aram": "ARAM",
+  "mode.custom": "Custom",
+  "leagues.unassigned": "Unassigned",
+  "patch.heroes_count.one": "{count} hero",
+  "patch.heroes_count.other": "{count} heroes",
+  "patch.maps_count.one": "{count} map",
+  "patch.maps_count.other": "{count} maps",
+  "insights.camp_traded": "Traded for an objective",
+  "insights.camp_before_obj": "Before an objective",
+  "insights.camp_after_fight": "After a won fight",
+  "insights.camp_quiet": "Quiet moment"
 }

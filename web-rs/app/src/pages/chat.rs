@@ -11,6 +11,7 @@ use leptos_router::{
 use storm_web_core::{
     api_error::error_text,
     chatsearch::{group_by_match, highlight, ChatHit, ChatLine, MatchGroup, MIN_CHARS},
+    i18n,
     matchdetail::fmt_clock,
     net,
     route::{app_path, query_value, uri_component},
@@ -47,7 +48,7 @@ fn Context(line: ChatLine, before: bool) -> impl IntoView {
         view! {
             <div class="ds-chat-row" style="opacity: .55">
                 <span class="t">{line.time_s.map(fmt_clock).unwrap_or_default()}</span>
-                <span class="who muted">{if before { "before" } else { "after" }}</span>
+                <span class="who muted">{if before { i18n::t("chat.before") } else { i18n::t("chat.after") }}</span>
                 <span class="msg">{text}</span>
             </div>
         }
@@ -62,8 +63,11 @@ fn Hit(h: ChatHit, q: String) -> impl IntoView {
         .or_else(|| h.toon.clone())
         .unwrap_or_else(|| "?".to_string());
     let who_class = match h.team {
+        // i18n-ignore
         Some(0) => "who ds-us",
+        // i18n-ignore
         Some(1) => "who ds-them",
+        // i18n-ignore
         _ => "who muted",
     };
     let (prev, next) = (h.prev.clone(), h.next.clone());
@@ -74,7 +78,7 @@ fn Hit(h: ChatHit, q: String) -> impl IntoView {
     );
     view! {
         {prev.map(|l| view! { <Context line=l before=true /> })}
-        <div class="ds-chat-row" title="Open the match on this message">
+        <div class="ds-chat-row" title=i18n::t("chat.open_match_title")>
             <Link to=href class="t">{clock}</Link>
             <span class=who_class title=toon>{who}</span>
             <span class="msg"><Marked text=h.text q=q /></span>
@@ -89,13 +93,14 @@ fn Game(g: MatchGroup, q: String) -> impl IntoView {
     let map_key = g.map.clone();
     let when = net::fmt_time(g.played_at.as_deref());
     let n = g.hits.len();
+    let n_s = n.to_string();
     view! {
         <div class="ds-panel flush" style="margin-top: 14px">
             <div class="ds-panel-hd">
                 <ModeTag mode=g.mode short=true />
-                <Link to=format!("/match/{}", g.match_id)><strong>{move || map_key.as_deref().map_or_else(|| "Unknown map".to_string(), |m| map_labels.with(|ml| ml.label(m)))}</strong></Link>
+                <Link to=format!("/match/{}", g.match_id)><strong>{move || map_key.as_deref().map_or_else(|| i18n::t("chat.unknown_map"), |m| map_labels.with(|ml| ml.label(m)))}</strong></Link>
                 <span class="ds-label" style="margin: 0">{when}</span>
-                <span class="ds-pill on">{format!("{n} hit{}", if n == 1 { "" } else { "s" })}</span>
+                <span class="ds-pill on">{i18n::t_plural("chat.hits", i64::try_from(n).unwrap_or(i64::MAX), &[("count", &n_s)])}</span>
             </div>
             {g.hits.into_iter().map(|h| view! { <Hit h=h q=q.clone() /> }).collect_view()}
         </div>
@@ -133,6 +138,7 @@ pub fn Chat() -> impl IntoView {
                 path
             } else {
                 format!(
+                    // i18n-ignore
                     "{path}?q={}",
                     storm_web_core::aggregates::form_encode(t.trim())
                 )
@@ -179,43 +185,75 @@ pub fn Chat() -> impl IntoView {
     view! {
         <div class="ds-page nexus-search-page">
             <header class="ds-cover">
-            <div class="ds-crumb">"Chat"</div>
-            <div class="ds-kicker">{storm_web_core::i18n::t("nexus.search")}</div>
-            <h1 class="ds-title" style="cursor: default; font-size: clamp(40px, 6vw, 72px)">"Chat"</h1>
+            <div class="ds-crumb">{i18n::t("nav.chat")}</div>
+            <div class="ds-kicker">{i18n::t("nexus.search")}</div>
+            <h1 class="ds-title" style="cursor: default; font-size: clamp(40px, 6vw, 72px)">{i18n::t("nav.chat")}</h1>
             <div class="ds-subtitle" style="cursor: default">
-                "Every word said in your games. A hit opens the match on that message."
+                {i18n::t("chat.subtitle")}
             </div>
             <input class="ds-input" style="width: 100%; margin-top: 18px; font-size: 16px" type="search" autofocus
-                placeholder="Search the chat of every game…" aria-label="Search the chat of every game"
+                placeholder=i18n::t("chat.search_placeholder") aria-label=i18n::t("chat.search_aria")
                 prop:value=move || text.get() on:input=move |e| on_input(event_target_value(&e)) />
             </header>
             {move || {
                 if !enabled() {
-                    return view! { <div class="ds-empty" style="margin-top: 18px">{format!("Type at least {MIN_CHARS} characters.")}</div> }.into_any();
+                    let count = MIN_CHARS.to_string();
+                    return view! { <div class="ds-empty" style="margin-top: 18px">{i18n::t_args("common.min_chars", &[("count", &count)])}</div> }.into_any();
                 }
                 if let Some(e) = failed.get() {
+                    // i18n-ignore
                     let why = if e == "q_too_short" {
                         error_text(&e, &[])
                     } else {
                         let e = error_text(&e, &[]);
-                        format!("Search failed ({e}).")
+                        i18n::t_args("chat.search_failed", &[("error", &e)])
                     };
                     return view! { <div class="ds-empty" style="margin-top: 18px">{why}</div> }.into_any();
                 }
                 let Some((hits, total)) = found.get() else {
-                    return view! { <LoadingBlock label=storm_web_core::i18n::t("loading.chat") shape=Shape::List /> }.into_any();
+                    return view! { <LoadingBlock label=i18n::t("loading.chat") shape=Shape::List /> }.into_any();
                 };
                 if hits.is_empty() {
-                    return view! { <div class="ds-empty" style="margin-top: 18px">"Nobody ever said that in your games."</div> }.into_any();
+                    return view! { <div class="ds-empty" style="margin-top: 18px">{i18n::t("chat.empty")}</div> }.into_any();
                 }
                 let shown = hits.len();
                 let groups = group_by_match(hits);
                 let games = groups.len();
+                let games_s = games.to_string();
+                let games_label = i18n::t_plural(
+                    "common.games_count",
+                    i64::try_from(games).unwrap_or(i64::MAX),
+                    &[("count", &games_s)],
+                );
                 let count = match total {
                     // say what is hidden rather than letting the page look complete
-                    Some(t) if t as usize > shown => format!("{t} messages · showing the {shown} most recent, in {games} game{}", if games == 1 { "" } else { "s" }),
-                    Some(t) => format!("{t} message{} in {games} game{}", if t == 1 { "" } else { "s" }, if games == 1 { "" } else { "s" }),
-                    None => format!("{shown} messages in {games} game{}", if games == 1 { "" } else { "s" }),
+                    Some(t) if t as usize > shown => {
+                        let total_s = t.to_string();
+                        let shown_s = shown.to_string();
+                        i18n::t_plural(
+                            "chat.truncated_count",
+                            i64::try_from(games).unwrap_or(i64::MAX),
+                            &[("total", &total_s), ("shown", &shown_s), ("games", &games_s)],
+                        )
+                    }
+                    Some(t) => {
+                        let t_s = t.to_string();
+                        let msgs = i18n::t_plural(
+                            "chat.messages_count",
+                            i64::try_from(t).unwrap_or(i64::MAX),
+                            &[("count", &t_s)],
+                        );
+                        i18n::t_args("chat.in_games", &[("messages", &msgs), ("games", &games_label)])
+                    }
+                    None => {
+                        let shown_s = shown.to_string();
+                        let msgs = i18n::t_plural(
+                            "chat.messages_count",
+                            i64::try_from(shown).unwrap_or(i64::MAX),
+                            &[("count", &shown_s)],
+                        );
+                        i18n::t_args("chat.in_games", &[("messages", &msgs), ("games", &games_label)])
+                    }
                 };
                 let term = q.get();
                 view! {

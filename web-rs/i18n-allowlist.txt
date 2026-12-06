@@ -28,41 +28,21 @@ web-rs/app/src/pages/cast/mod.rs  # app cast page: mod
 web-rs/app/src/pages/cast/pool.rs  # app cast page: pool
 web-rs/app/src/pages/cast/rail.rs  # app cast page: rail
 web-rs/app/src/pages/cast/workspace.rs  # app cast page: workspace
-web-rs/app/src/pages/chat.rs  # app page: chat
-web-rs/app/src/pages/compare.rs  # app page: compare
-web-rs/app/src/pages/hero.rs  # app page: hero
 web-rs/app/src/pages/hero_changes.rs  # app page: hero_changes
-web-rs/app/src/pages/heroes.rs  # app page: heroes
-web-rs/app/src/pages/leagues.rs  # app page: leagues
 web-rs/app/src/pages/live.rs  # app page: live
-web-rs/app/src/pages/maps.rs  # app page: maps
 web-rs/app/src/pages/match_detail.rs  # app page: match_detail
 web-rs/app/src/pages/match_insights.rs  # app page: match_insights
-web-rs/app/src/pages/matches.rs  # app page: matches
 web-rs/app/src/pages/patch.rs  # app page: patch
 web-rs/app/src/pages/patches.rs  # app page: patches
-web-rs/app/src/pages/player.rs  # app page: player
-web-rs/app/src/pages/player_identity.rs  # app page: player_identity
-web-rs/app/src/pages/players.rs  # app page: players
-web-rs/app/src/pages/records.rs  # app page: records
 web-rs/app/src/pages/scouting.rs  # app page: scouting
 web-rs/app/src/pages/scouting_report.rs  # app page: scouting_report
-web-rs/app/src/pages/session.rs  # app page: session
-web-rs/app/src/pages/synergies.rs  # app page: synergies
-web-rs/app/src/pages/trends.rs  # app page: trends
 web-rs/app/src/replay.rs  # app shell: replay
-web-rs/core/src/aggregates.rs  # core aggregates
 web-rs/core/src/card.rs  # core card
 web-rs/core/src/castctl.rs  # core castctl
-web-rs/core/src/dashboard.rs  # core dashboard
-web-rs/core/src/herodetail.rs  # core herodetail
-web-rs/core/src/heroes.rs  # core heroes
-web-rs/core/src/insights.rs  # core insights
 web-rs/core/src/livegame.rs  # core livegame
 web-rs/core/src/matchdetail.rs  # core matchdetail
 web-rs/core/src/overlay_layout/wire.rs  # core wire
 web-rs/core/src/patchnotes.rs  # core patchnotes
-web-rs/core/src/players.rs  # core players
 web-rs/core/src/replay2d.rs  # core replay2d
 web-rs/core/src/reportexport.rs  # core reportexport
 web-rs/core/src/scouting.rs  # core scouting
