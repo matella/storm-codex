@@ -790,7 +790,8 @@ async fn round_with(
                 if refused.as_deref() == Some(manifest.dataset_version.as_str()) {
                     return Err(SyncError::Refused(manifest.dataset_version));
                 }
-                let ds = Dataset::from_files(manifest, |path| src.get(load::asset_name(path)))?;
+                let ds =
+                    Dataset::from_files(manifest, &[], |path| src.get(load::asset_name(path)))?;
                 let rows = super::build(&ds)?;
                 // `build` refuses a release without artwork, so the archive is always staged.
                 let prepared = stage(&root, None, |dir| {

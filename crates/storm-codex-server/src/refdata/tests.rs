@@ -2,7 +2,10 @@
 //!
 //! - The committed fixture `tests/fixtures/refdata/dataset/` is cut from release
 //!   `data-c8d8ff8f5357d9e8b644d416376bb541c3dd31ec3406f60c9f41f44037483bab` (9 heroes, 3 maps, 5 patches,
-//!   placeholder image bytes; the manifest lists the hashes of the cut files).
+//!   placeholder image bytes; the manifest lists the hashes of the cut files). Its
+//!   `locales/frfr.json` is the same release's French file cut to those heroes, talents and maps,
+//!   with two gaps to exercise the fallback: Gul'dan's `name.text` is empty and the talent
+//!   `ThrallAlphaWolf|ThrallAlphaWolf|W|Level16` is deleted.
 //! - `REFDATA_DATASET_DIR` = a folder holding that whole release's `manifest.json`, `game.json`,
 //!   `enus.json`, `patches.json`, `assets.json` (CI downloads them): full counts and the corpus diff.
 //! - `DATABASE_URL`: ingest, alias and endpoint-shape tests, each on its own throwaway database
@@ -18,7 +21,7 @@ fn fixture_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/refdata/dataset")
 }
 
-/// Release-like source over a folder laid out as the tarball (`locales/enus.json`), recording requests.
+/// Release-like source over a folder laid out as the tarball (`locales/<code>.json`), recording requests.
 pub(super) struct DirSource {
     dir: PathBuf,
     asked: Mutex<Vec<String>>,
@@ -48,8 +51,10 @@ impl DirSource {
 impl Source for DirSource {
     fn get(&self, name: &str) -> Result<Vec<u8>, RefdataError> {
         self.asked.lock().unwrap().push(name.into());
-        let rel = if name == "enus.json" && !self.dir.join(name).is_file() {
-            "locales/enus.json"
+        // A locale asset (`<code>.json`) lives under `locales/` in the tarball layout.
+        let nested = format!("locales/{name}");
+        let rel = if !self.dir.join(name).is_file() && self.dir.join(&nested).is_file() {
+            nested.as_str()
         } else {
             name
         };
@@ -71,8 +76,13 @@ impl Source for DirSource {
 }
 
 fn fixture() -> Dataset {
+    fixture_with(&[])
+}
+
+/// The fixture with the `wanted` locales other than `enus` (the fixture lists `enus` and `frfr`).
+fn fixture_with(wanted: &[&str]) -> Dataset {
     let src = DirSource::new(fixture_dir());
-    load::prepare(&src, None).unwrap().unwrap()
+    load::prepare(&src, None, wanted).unwrap().unwrap()
 }
 
 /// Reads a whole release laid out as published (`enus.json` at the top level).
@@ -82,7 +92,7 @@ fn full_release() -> Option<Dataset> {
         |name: &str| std::fs::read(dir.join(name)).map_err(|e| RefdataError::Io(e.to_string()));
     let manifest = parse_manifest(&get("manifest.json").unwrap()).unwrap();
     Some(
-        Dataset::from_files(manifest, |path| {
+        Dataset::from_files(manifest, &[], |path| {
             get(path.strip_prefix("locales/").unwrap_or(path))
         })
         .unwrap(),
@@ -281,7 +291,7 @@ fn fixture_images_map_portraits_and_map_art_to_the_slugs_the_front_requests() {
 fn a_tampered_file_is_refused() {
     let mut src = DirSource::new(fixture_dir());
     src.tamper = Some("patches.json");
-    let err = load::prepare(&src, None).err().unwrap();
+    let err = load::prepare(&src, None, &[]).err().unwrap();
     assert!(
         matches!(err, RefdataError::Hash { ref path, .. } if path == "patches.json"),
         "{err}"
@@ -306,11 +316,11 @@ fn an_unchanged_dataset_version_downloads_only_the_manifest() {
     let version = parse_manifest(&std::fs::read(fixture_dir().join("manifest.json")).unwrap())
         .unwrap()
         .dataset_version;
-    assert!(load::prepare(&src, Some(&version)).unwrap().is_none());
+    assert!(load::prepare(&src, Some(&version), &[]).unwrap().is_none());
     assert_eq!(src.asked(), ["manifest.json"]);
 
     let src = DirSource::new(fixture_dir());
-    assert!(load::prepare(&src, Some("older")).unwrap().is_some());
+    assert!(load::prepare(&src, Some("older"), &[]).unwrap().is_some());
     assert_eq!(
         src.asked(),
         [
@@ -321,6 +331,188 @@ fn an_unchanged_dataset_version_downloads_only_the_manifest() {
             "assets.json"
         ]
     );
+}
+
+#[test]
+fn locale_table_maps_every_ui_code() {
+    use super::locale::{dataset_code, locale_path, ENUS, LOCALES};
+    assert_eq!(LOCALES.len(), 12);
+    assert_eq!(LOCALES[0], ("en", "enus"));
+    assert_eq!(dataset_code("en"), Some("enus"));
+    assert_eq!(dataset_code("fr"), Some("frfr"));
+    assert_eq!(dataset_code("es-MX"), Some("esmx"));
+    assert_eq!(dataset_code("zh-Hans"), Some("zhcn"));
+    assert_eq!(dataset_code("zh-Hant"), Some("zhtw"));
+    // exact, case-sensitive match on the UI code
+    assert_eq!(dataset_code("EN"), None);
+    assert_eq!(dataset_code("es-mx"), None);
+    assert_eq!(dataset_code("zh"), None);
+    assert_eq!(ENUS, "enus");
+    assert_eq!(locale_path("frfr"), "locales/frfr.json");
+    // every dataset code is distinct
+    let mut codes: Vec<&str> = LOCALES.iter().map(|(_, d)| *d).collect();
+    codes.sort_unstable();
+    codes.dedup();
+    assert_eq!(codes.len(), 12);
+}
+
+#[test]
+fn manifest_reads_locales_and_missing_counts() {
+    let bytes = std::fs::read(fixture_dir().join("manifest.json")).unwrap();
+    let m = parse_manifest(&bytes).unwrap();
+    assert_eq!(m.locales, ["enus", "frfr"]);
+    assert_eq!(m.missing.get("frfr"), Some(&0));
+    assert_eq!(m.missing.get("enus"), Some(&0));
+
+    // an older manifest without `locales` / `missingTranslations`
+    let mut v: J = serde_json::from_slice(&bytes).unwrap();
+    v.as_object_mut().unwrap().remove("locales");
+    v.as_object_mut().unwrap().remove("missingTranslations");
+    let m = parse_manifest(&serde_json::to_vec(&v).unwrap()).unwrap();
+    assert_eq!(m.locales, ["enus"]);
+    assert!(m.missing.is_empty());
+}
+
+#[test]
+fn build_emits_french_labels_with_gaps() {
+    let ds = fixture_with(&["frfr"]);
+    let fr = &ds.others["frfr"];
+    let rows = build(&ds).unwrap();
+    assert_eq!(rows.locales, ["enus", "frfr"]);
+    assert_eq!(
+        rows.missing,
+        BTreeMap::from([("enus".to_string(), 0), ("frfr".to_string(), 0)])
+    );
+
+    // heroes: the fixture's Gul'dan has an empty French name, so it gets no label
+    assert_eq!(rows.heroes.len(), 9);
+    assert_eq!(rows.hero_labels.len(), 8);
+    assert!(rows.hero_labels.iter().all(|l| l.locale == "frfr"));
+    let guldan = rows
+        .heroes
+        .iter()
+        .find(|h| h.data["key"] == "Guldan")
+        .unwrap();
+    assert!(rows.hero_labels.iter().all(|l| l.id != guldan.id));
+    let vikings = rows
+        .hero_labels
+        .iter()
+        .find(|l| l.id == "The Lost Vikings")
+        .unwrap();
+    assert_eq!(vikings.name, "Les Vikings perdus");
+    // a label is keyed by the parser name of the enus row, never by the dataset key
+    let ids: BTreeSet<&str> = rows.heroes.iter().map(|h| h.id.as_str()).collect();
+    assert!(rows.hero_labels.iter().all(|l| ids.contains(l.id.as_str())));
+
+    // talents: one entry deleted from the fixture's frfr.json, so one talent has no label
+    assert_eq!(rows.talent_labels.len(), rows.talents.len() - 1);
+    let key = |hero: &str, tier: i32, tree: &str| (hero.to_string(), tier, tree.to_string());
+    let labelled: BTreeSet<_> = rows
+        .talent_labels
+        .iter()
+        .map(|l| key(&l.hero_id, l.tier, &l.tree_id))
+        .collect();
+    let unlabelled: Vec<&TalentRow> = rows
+        .talents
+        .iter()
+        .filter(|t| !labelled.contains(&key(&t.hero_id, t.tier, &t.tree_id)))
+        .collect();
+    assert_eq!(unlabelled.len(), 1);
+    assert_eq!(
+        unlabelled[0].data["linkId"],
+        "ThrallAlphaWolf|ThrallAlphaWolf|W|Level16"
+    );
+    for l in &rows.talent_labels {
+        assert_eq!(l.locale, "frfr");
+        let t = rows
+            .talents
+            .iter()
+            .find(|t| key(&t.hero_id, t.tier, &t.tree_id) == key(&l.hero_id, l.tier, &l.tree_id))
+            .unwrap();
+        let link = t.data["linkId"].as_str().unwrap();
+        assert_eq!(fr["talents"][link]["name"]["text"], l.name.as_str());
+    }
+
+    // maps: keyed by the English name
+    assert_eq!(rows.map_labels.len(), 3);
+    let alterac = rows
+        .map_labels
+        .iter()
+        .find(|l| l.id == "Alterac Pass")
+        .unwrap();
+    assert_eq!(
+        (alterac.locale.as_str(), alterac.name.as_str()),
+        ("frfr", "La passe d\u{2019}Alterac")
+    );
+}
+
+#[test]
+fn build_without_wanted_locales_matches_today() {
+    let plain = build(&fixture()).unwrap();
+    let french = build(&fixture_with(&["frfr"])).unwrap();
+    // the enus rows do not depend on the other locales read
+    assert_eq!(plain.heroes, french.heroes);
+    assert_eq!(plain.talents, french.talents);
+    assert_eq!(plain.patches, french.patches);
+    assert_eq!(plain.sections, french.sections);
+    assert_eq!(plain.images, french.images);
+    assert_eq!(plain.maps, french.maps);
+    assert!(plain.hero_labels.is_empty());
+    assert!(plain.talent_labels.is_empty());
+    assert!(plain.map_labels.is_empty());
+    assert_eq!(plain.locales, ["enus"]);
+    assert_eq!(plain.missing, BTreeMap::from([("enus".to_string(), 0)]));
+    // talent rows carry the dataset link id
+    assert!(plain.talents.iter().all(|t| t.data["linkId"].is_string()));
+
+    // only the wanted locale files are downloaded
+    let src = DirSource::new(fixture_dir());
+    load::prepare(&src, None, &[]).unwrap().unwrap();
+    assert!(!src.asked().contains(&"frfr.json".to_string()));
+    let src = DirSource::new(fixture_dir());
+    load::prepare(&src, None, &["frfr"]).unwrap().unwrap();
+    assert!(src.asked().contains(&"frfr.json".to_string()));
+}
+
+#[test]
+fn unlisted_wanted_locale_is_skipped() {
+    let src = DirSource::new(fixture_dir());
+    let ds = load::prepare(&src, None, &["dede", "enus"])
+        .unwrap()
+        .unwrap();
+    assert!(ds.others.is_empty());
+    assert!(!src.asked().contains(&"dede.json".to_string()));
+    let rows = build(&ds).unwrap();
+    assert_eq!(rows.locales, ["enus"]);
+    assert!(rows.hero_labels.is_empty());
+}
+
+#[test]
+fn a_tampered_locale_file_is_refused() {
+    let mut src = DirSource::new(fixture_dir());
+    src.tamper = Some("frfr.json");
+    let err = load::prepare(&src, None, &["frfr"]).err().unwrap();
+    assert!(
+        matches!(err, RefdataError::Hash { ref path, .. } if path == "locales/frfr.json"),
+        "{err}"
+    );
+}
+
+#[test]
+fn map_rows_cover_every_battleground() {
+    let ds = fixture();
+    let rows = build(&ds).unwrap();
+    assert_eq!(rows.maps.len(), 3);
+    let names: Vec<&str> = rows.maps.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(names, ["Alterac Pass", "Garden of Terror", "Silver City"]);
+    for m in &rows.maps {
+        assert_eq!(m.slug, map_slug(&m.id));
+        let key = m.data["key"].as_str().unwrap();
+        assert_eq!(ds.enus["battlegrounds"][key]["name"]["text"], m.id.as_str());
+    }
+    let alterac = &rows.maps[0];
+    assert_eq!(alterac.data["key"], "alterac_pass");
+    assert_eq!(alterac.data["mapId"], "AlteracPass");
 }
 
 #[test]
@@ -448,6 +640,8 @@ fn full_release_counts() {
         .images
         .iter()
         .any(|i| i.dest == "battlegrounds/checkpoint-hanamura.png"));
+    // every battleground with an English name gets a map row, keyed by that name
+    assert_eq!(rows.maps.len(), 35);
     let alias = rows
         .patches
         .iter()

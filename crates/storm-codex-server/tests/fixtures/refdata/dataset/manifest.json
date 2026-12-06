@@ -23,14 +23,17 @@
   "images/loadingscreens/ui_ingame_mapmechanic_loadscreen_gardenofterror.png": "84a600c86165aa56413eeeb770a3ecea053e13e1c40b8ecbeb7ca0246c1cf981",
   "images/loadingscreens/ui_ingame_simple_loadscreen_battlefieldofeternity.png": "8ed379a25928b63b4622f30cacaeeef4beb75c3d6c45422ef5dd57a74d37402d",
   "locales/enus.json": "49eccedb51d5fa7d7e3bc32f07310fabdfe0f0168061610c1e666a844e01a4e8",
+  "locales/frfr.json": "e0dc9bf918e10435cae2df405cb3762925ed1422cbf5924d6888e3de6fb5f396",
   "patches.json": "be5d48c8af9038ef64bc7d04a44e80ebc18b782eaa2f0b9b102f10a0f852ee0a"
  },
  "gameVersion": "2.57.0.98348",
  "locales": [
-  "enus"
+  "enus",
+  "frfr"
  ],
  "missingTranslations": {
-  "enus": 0
+  "enus": 0,
+  "frfr": 0
  },
  "schemaVersion": 1,
  "sources": {}

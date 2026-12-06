@@ -299,6 +299,27 @@ records `app_settings.refdata_dataset_version`.
   → `storm_stats::constants::hero_attribute()`; fallback the English name, then the dataset key.
   Talent: `tree_id` = the dataset `talentId` (= the parser's `TierNChoice`); name/description from
   `enus.talents[linkId]`, tier from the `LevelN` key, `type` = `abilityType`.
+- **Locales.** `locales/enus.json` is mandatory: it gives the keys and every English value above.
+  The manifest's `locales` (default `["enus"]` when absent) and `missingTranslations` (default
+  empty) are read into `Manifest`. Any other locale is optional and read only when the caller
+  wants it: `Dataset::from_files(manifest, wanted, get)` / `load::prepare(src, last, wanted)` take
+  dataset codes, and each wanted code other than `enus` whose `locales/<code>.json` the manifest
+  lists is downloaded (release asset `<code>.json`) and hash-checked like the other files. A
+  wanted code the manifest does not list is skipped with a warning, never an error. The UI code →
+  dataset code mapping lives only in `refdata::locale` (`LOCALES`, exact match): en→enus, fr→frfr,
+  de→dede, es→eses, es-MX→esmx, it→itit, pl→plpl, pt-BR→ptbr, ru→ruru, ko→kokr, zh-Hans→zhcn,
+  zh-Hant→zhtw. `build` turns each locale read into label rows keyed like the enus rows: hero
+  labels by the parser name (looked up with the same dataset hero key), talent labels by
+  (hero, tier, `tree_id`) through the same `linkId` (talent rows' `data.linkId`), map labels by
+  the English map name. A label exists only where that locale has a non-empty `name.text`; a
+  missing entry or an empty text gets no label, so the read side falls back to `enus`, never to
+  another locale. `build` also emits one map row per battleground with an English name (`id` =
+  English name, `slug` as for the map art, `data` = `{key, mapId}`; 35 in the pinned release),
+  `Rows.locales` (`enus` + the locales read, sorted) and `Rows.missing` (the manifest counts of
+  those locales). Today the box refresh and the standalone worker want no other locale, and
+  `store` does not write the label or map rows yet. Legacy bundles (`stage_bundle`, `refdata
+  trim`) stay `enus`-only: a bundle carrying another locale file still loads, but `trim` never
+  keeps one.
 - **Front values kept.** Universe: `Starcraft` → `StarCraft`, `Classic` → `Nexus`. Patch type
   labels of the old API: `live` → `Patch Notes`, `balance` → `Balance Update`, `hotfix` →
   `Hotfix Patch`, `ptr` → `PTR`. Hero icon `/images/heroes/<slug>.png`, slug = English name,
@@ -372,8 +393,9 @@ empty, retry every **10 min**. Each round (`refdata::load::refresh`):
 1. download `manifest.json`; refuse a `schemaVersion` other than 1 (logged, previous data kept);
 2. stop when `datasetVersion` equals `app_settings.refdata_dataset_version` (the round downloaded
    only the manifest);
-3. else download `game.json`, `enus.json`, `patches.json`, `assets.json`, check each against the
-   manifest SHA-256 (any mismatch refuses the round before a write), build and store;
+3. else download `game.json`, `enus.json`, `patches.json`, `assets.json` (plus each wanted locale
+   file the manifest lists; none yet, see Locales), check each against the manifest SHA-256 (any
+   mismatch refuses the round before a write), build and store;
 4. when some image is missing from `IMAGES_DIR`, download `dataset.tar.gz`, check it against
    `dataset.tar.gz.sha256`, and copy the missing images (each checked against `assets.json`).
 

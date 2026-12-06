@@ -418,7 +418,7 @@ fn ensure_hero_repair(
     players: &serde_json::Map<String, Value>,
 ) -> std::collections::HashMap<String, String> {
     let corrections = || {
-        let dataset = load::prepare(&DirSource::new(feed.to_path_buf()), None)
+        let dataset = load::prepare(&DirSource::new(feed.to_path_buf()), None, &[])
             .unwrap()
             .unwrap();
         let rows = super::super::build(&dataset).unwrap();

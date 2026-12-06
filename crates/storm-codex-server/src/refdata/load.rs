@@ -9,6 +9,7 @@
 //! Any refusal (schema, hash, shape, resource budget) happens before the transaction: the previous
 //! data is kept. Archive downloads and decompression are bounded by [`Limits`].
 
+use super::locale::locale_asset;
 use super::{
     build, parse_manifest, sha256_hex, Dataset, ImageCopy, Manifest, RefdataError, Rows, DATA_FILES,
 };
@@ -139,22 +140,30 @@ pub(super) fn io_err(path: &Path, e: impl std::fmt::Display) -> RefdataError {
     RefdataError::Io(format!("{}: {e}", path.display()))
 }
 
-/// Release asset name of a dataset path (`locales/enus.json` is published as `enus.json`).
+/// Release asset name of a dataset path: every locale file is published flat
+/// (`locales/enus.json` → `enus.json`, `locales/frfr.json` → `frfr.json`).
 pub(super) fn asset_name(path: &str) -> &str {
     DATA_FILES
         .iter()
         .find(|(p, _)| *p == path)
-        .map_or(path, |(_, a)| a)
+        .map(|(_, a)| *a)
+        .or_else(|| locale_asset(path))
+        .unwrap_or(path)
 }
 
 /// First step of a box round (blocking): the manifest, then — unless `datasetVersion` equals `last` —
-/// the data files, each checked against the manifest. `Ok(None)` = unchanged, nothing else downloaded.
-pub fn prepare(src: &dyn Source, last: Option<&str>) -> Result<Option<Dataset>, RefdataError> {
+/// the data files and the `wanted` dataset locales the release lists, each checked against the
+/// manifest. `Ok(None)` = unchanged, nothing else downloaded.
+pub fn prepare(
+    src: &dyn Source,
+    last: Option<&str>,
+    wanted: &[&str],
+) -> Result<Option<Dataset>, RefdataError> {
     let manifest = parse_manifest(&src.get("manifest.json")?)?;
     if last == Some(manifest.dataset_version.as_str()) {
         return Ok(None);
     }
-    Dataset::from_files(manifest, |path| src.get(asset_name(path))).map(Some)
+    Dataset::from_files(manifest, wanted, |path| src.get(asset_name(path))).map(Some)
 }
 
 /// One box round: returns the patches that are new since the previous ingest (for `patch.new`), empty on
@@ -170,7 +179,8 @@ pub async fn refresh(
     let prepared = tokio::task::spawn_blocking({
         let src = src.clone();
         move || -> Result<Option<Rows>, RefdataError> {
-            match prepare(src.as_ref(), last.as_deref())? {
+            // No other locale yet: the label rows are not written until the tables exist.
+            match prepare(src.as_ref(), last.as_deref(), &[])? {
                 Some(ds) => build(&ds).map(Some),
                 None => Ok(None),
             }
@@ -651,18 +661,25 @@ fn read_tar(
     Ok(out)
 }
 
-fn is_data_file(path: &str) -> bool {
+/// The manifest and the [`DATA_FILES`]: what a legacy bundle needs, and all [`trim`] keeps.
+fn is_base_file(path: &str) -> bool {
     path == "manifest.json" || DATA_FILES.iter().any(|(p, _)| *p == path)
 }
 
+/// A base file or any locale file (`locales/<code>.json`): data, held to the data-file cap.
+fn is_data_file(path: &str) -> bool {
+    is_base_file(path) || locale_asset(path).is_some()
+}
+
 /// Parses the dataset held in `files` (`path → bytes`, as in the tarball), checked against its manifest.
+/// Legacy bundles stay `enus`-only: no other locale is read.
 fn dataset_from(files: &HashMap<String, Vec<u8>>) -> Result<Dataset, RefdataError> {
     let manifest = parse_manifest(
         files
             .get("manifest.json")
             .ok_or_else(|| RefdataError::Manifest("manifest.json missing".into()))?,
     )?;
-    Dataset::from_files(manifest, |path| {
+    Dataset::from_files(manifest, &[], |path| {
         files
             .get(path)
             .cloned()
@@ -702,7 +719,7 @@ pub fn trim(from: &Path, out: &Path) -> Result<Trimmed, RefdataError> {
     check_file_hash(from, &expected)?;
 
     let open = || std::fs::File::open(from).map_err(|e| io_err(from, e));
-    let data = read_tar(open()?, is_data_file, &Limits::DEFAULT)?;
+    let data = read_tar(open()?, is_base_file, &Limits::DEFAULT)?;
     let ds = dataset_from(&data)?;
     let rows = build(&ds)?;
     let images: BTreeSet<&str> = rows.images.iter().map(|i| i.source.as_str()).collect();
