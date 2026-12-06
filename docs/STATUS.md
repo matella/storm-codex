@@ -1,5 +1,29 @@
 # STATUS — read first, update last
 
+## Internationalisation — plan 4 PR 5: match detail, insights, replay, live and patch notes extraction (2026-12-07, branch `i18n-4-match-live-patches`)
+
+Plan `docs/plans/2026-12-06-i18n-4-extraction.md` (PR 5 of 6), built on `origin/main` (`0d4d6d5`, PR #137).
+
+Shipped:
+- **Match detail, insights, 2D replay, live game & patch notes extraction** (`web-rs/app/src/pages/{match_detail,match_insights,live,patches,patch,hero_changes}.rs`, `web-rs/app/src/{replay,matchui,patchui}.rs`, `web-rs/core/src/{matchdetail,livegame,replay2d,patchnotes,card}.rs`):
+  - Extracted 307 UI keys (including 11 CLDR plural bases: `match.{levels_ahead,levels_behind,chat_badge_title,copy_lines,chat_speaker_title}.*`, `insights.{buildings_after,camps_after,camps_sub}.*`, `live.{presses_3min,presses_total}.*`, `hero_changes.changes_count.*`) into `web-rs/i18n/en.json` and `web-rs/i18n/fr.json` (`en.json` now 1,402 keys).
+  - Converted `matchdetail::COLS` labels and `livegame::SCOPES` labels/notes to `i18n::Key`, localized `matchdetail::{announce_label,ban_phase,target,timeline_events,level_adv,chat_transcript}`, `livegame::{team_name,feed_text}`, `replay2d::{feed_label,feed_aria_label,objective_label,objective_aria_label}`, `card::mode_name`, and added `patchnotes::class_label` for `BUFF`/`NERF`/`REWORK`/`MIXED`/`BUGFIX`.
+  - Replaced legacy French aria-labels in `app/src/replay.rs` with English keys in `en.json` and preserved French equivalents in `fr.json`.
+  - Removed all 12 files from `web-rs/i18n-allowlist.txt` (work queue down from 27 → **15** entries) and recorded audited non-UI / legacy-French-aria / CLDR-plural-replaced entries in `web-rs/tests/prose-reclassified.txt`.
+- **App size budget contract update** (`.github/workflows/ci.yml`, `docs/spec/08-frontend.md`, `docs/spec/09-operations.md`):
+  - Raised the `web-rs/dist/app` Brotli cap from `1,250,000 B` (1.25 MB) to **`1,350,000 B` (1.35 MB)** per operator approval (2026-12-07).
+- **Docs**: `docs/spec/08-frontend.md`, `docs/spec/09-operations.md`, and `docs/STATUS.md`.
+
+Measured bundle sizes: `overlay` **231,661 B gzip** (cap 300,000); `sources` **279,100 B gzip** (cap 300,000); `app` **1,251,559 B br** (cap 1,350,000 — 98,441 B headroom remaining).
+
+**Checks passed**:
+- Python & i18n: `prose-scan.py --mode lint` (`i18n lint: ok`, best-effort catalogs `1095/1402 (78%)` pending Sweep 6), `prose-baseline-check.py` (`lost: []`), `emit-obs-catalogs` clean, `test_prose_scan.py` (67 OK), `test_gen_pseudo_locale.py` (10 OK), `test_prose_baseline_check.py` (10 OK), `test_build_pages.py` (7 OK), `test_release_notes.py` (16 OK).
+- Frontend (`web-rs/`): `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo clippy --target wasm32-unknown-unknown --workspace -- -D warnings`, `cargo test` (306 passed, 0 failed), `trunk build --release` (`overlay`, `sources`, `app`) + all 3 `scripts/check-web-rs-size.sh` gates.
+
+**Not run locally**: root server tests/clippy, `cargo audit`, Windows `desktop` job (server and desktop untouched; verified in PR CI).
+
+**Next step**: Open and squash-merge PR 5 once CI is green, open and merge Sweep 6 (`i18n-sweep-6`, all 10 locales staged), then execute Plan 4 PR 6 (`i18n-4-cast-scouting-builder`) to empty the allowlist work queue to 0.
+
 ## Internationalisation — best-effort sweep 5: stats, archive, player and session keys (2026-12-07, branch `i18n-sweep-5`)
 
 Translated the 368 keys added by PR #136 (including 12 CLDR plural bases) into all ten `best-effort` catalogs (`de`, `es`, `es-MX`, `it`, `pl`, `pt-BR`, `ru`, `ko`, `zh-Hans`, `zh-Hant`) and regenerated `web-rs/i18n-obs/sources/`. All ten remain machine-translated and **unreviewed**.

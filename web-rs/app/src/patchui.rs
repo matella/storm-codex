@@ -4,7 +4,7 @@
 use leptos::prelude::*;
 use storm_web_core::{
     i18n, net,
-    patchnotes::{ptag_class, HeroPatchSection},
+    patchnotes::{class_label, ptag_class, HeroPatchSection},
     route::uri_component,
 };
 
@@ -51,7 +51,7 @@ pub fn PatchEntry(
     let label = if class.is_empty() {
         i18n::t("patch.type_update")
     } else {
-        class.clone()
+        class_label(&class)
     };
     view! {
         <details class="ds-patch">

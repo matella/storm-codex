@@ -34,12 +34,19 @@ pub const FOOTER_Y: f64 = 650.0;
 /// Portrait radius inside a row.
 pub const PORTRAIT_R: f64 = 24.0;
 
+// i18n-ignore
 const BLUE: &str = "#85b7eb";
+// i18n-ignore
 const RED: &str = "#f09595";
+// i18n-ignore
 const TEXT: &str = "#f2f0ff";
+// i18n-ignore
 const MUTED: &str = "#a6aec9";
+// i18n-ignore
 const KICKER: &str = "#a6aec9";
+// i18n-ignore
 const GOLD: &str = "#fac775";
+// i18n-ignore
 const ACCENT: &str = "#afa9ec";
 
 /// Fonts of the card; `css` is the canvas `font` shorthand (families from `fonts.css`).
@@ -181,7 +188,7 @@ pub enum Verdict {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {
     pub map: String,
-    pub mode: &'static str,
+    pub mode: String,
     /// `YYYY-MM-DD` (empty when unknown).
     pub day: String,
     pub duration: String,
@@ -198,16 +205,23 @@ pub struct Card {
 }
 
 /// Long mode name (`ModeTag`).
-pub fn mode_name(mode: Option<i64>) -> &'static str {
+pub fn mode_name(mode: Option<i64>) -> String {
     match crate::session::mode_badge(mode).0 {
-        "SL" => "Storm League",
-        "HL" => "Hero League",
-        "TL" => "Team League",
-        "UD" => "Unranked",
-        "QM" => "Quick Match",
-        "ARAM" => "ARAM",
-        "CUSTOM" => "Custom",
-        c => c,
+        // i18n-ignore
+        "SL" => t("mode.storm_league"),
+        // i18n-ignore
+        "HL" => t("mode.hero_league"),
+        // i18n-ignore
+        "TL" => t("mode.team_league"),
+        // i18n-ignore
+        "UD" => t("mode.unranked"),
+        // i18n-ignore
+        "QM" => t("mode.quick_match"),
+        // i18n-ignore
+        "ARAM" => t("mode.aram"),
+        // i18n-ignore
+        "CUSTOM" => t("mode.custom"),
+        c => c.to_string(),
     }
 }
 
@@ -242,6 +256,7 @@ pub fn card_file_name(map: &str, day: &str, id: i64) -> String {
         .map(crate::reportexport::deaccent)
         .collect();
     let slug = crate::reportexport::slug(&plain);
+    // i18n-ignore
     let mut parts = vec!["storm-codex".to_string()];
     if !slug.is_empty() {
         parts.push(slug);
@@ -250,6 +265,7 @@ pub fn card_file_name(map: &str, day: &str, id: i64) -> String {
         parts.push(day.to_string());
     }
     parts.push(id.to_string());
+    // i18n-ignore
     format!("{}.png", parts.join("-"))
 }
 
@@ -260,11 +276,13 @@ pub fn fmt_kda(r: &CardRow) -> String {
 
 /// `Heroes of the Storm 2.55.3.91756` from `match.version` (`m_major`…`m_build`), empty when absent.
 pub fn version_label(v: &Value) -> String {
+    // i18n-ignore
     let parts: Vec<String> = ["m_major", "m_minor", "m_revision", "m_build"]
         .iter()
         .map_while(|k| get(v, k).as_i64().map(|n| n.to_string()))
         .collect();
     if parts.len() == 4 {
+        // i18n-ignore
         format!("Heroes of the Storm {}", parts.join("."))
     } else {
         String::new()
@@ -290,7 +308,7 @@ fn level_time(m: &Value, team: u8, level: u32) -> Option<f64> {
         get(get(m, "levelTimes"), &team.to_string()),
         &level.to_string(),
     )
-    .get("time")
+    .get("time") // i18n-ignore
     .and_then(Value::as_f64)
 }
 
@@ -307,12 +325,12 @@ pub fn first_to_ten(m: &Value) -> Option<u8> {
 
 /// `Your team` / `Enemy team` from the perspective team, `Blue team` / `Red team` without one.
 fn team_label(team: u8, my_team: Option<u8>) -> String {
-    t(match my_team {
-        Some(t) if t == team => "card.own_team",
-        Some(_) => "card.other_team",
-        None if team == 0 => "card.blue_team",
-        None => "card.red_team",
-    })
+    match my_team {
+        Some(mine) if mine == team => t("card.own_team"),
+        Some(_) => t("card.other_team"),
+        None if team == 0 => t("card.blue_team"),
+        None => t("card.red_team"),
+    }
 }
 
 /// Inputs of `build_card` beyond the match JSON.
@@ -332,8 +350,11 @@ pub struct CardInput<'a> {
 /// in-game names is read.
 pub fn build_card(input: &CardInput) -> Card {
     let d = input.detail;
+    // i18n-ignore
     let m = get(d, "match");
+    // i18n-ignore
     let id = num(get(d, "id")) as i64;
+    // i18n-ignore
     let players: Vec<&Value> = get(d, "players")
         .as_object()
         .map(|o| o.values().collect())
@@ -342,12 +363,15 @@ pub fn build_card(input: &CardInput) -> Card {
         players
             .iter()
             .find(|p| text(get(p, "ToonHandle")) == Some(me))
+            // i18n-ignore
             .and_then(|p| get(p, "team").as_f64())
             .filter(|t| *t == 0.0 || *t == 1.0)
             .map(|t| t as u8)
     });
+    // i18n-ignore
     let winner: Option<u8> = if is_num(get(m, "winner"), 0.0) {
         Some(0)
+    // i18n-ignore
     } else if is_num(get(m, "winner"), 1.0) {
         Some(1)
     } else {
@@ -366,8 +390,10 @@ pub fn build_card(input: &CardInput) -> Card {
             takedowns: get(
                 m,
                 if t == 0 {
+                    // i18n-ignore
                     "team0Takedowns"
                 } else {
+                    // i18n-ignore
                     "team1Takedowns"
                 },
             )
@@ -399,11 +425,11 @@ pub fn build_card(input: &CardInput) -> Card {
         (Some(team), Some(winner)) if team == winner => (t("card.victory"), Verdict::Win),
         (Some(_), Some(_)) => (t("card.defeat"), Verdict::Loss),
         (None, Some(w)) => (
-            t(if w == 1 {
-                "card.red_wins"
+            if w == 1 {
+                t("card.red_wins")
             } else {
-                "card.blue_wins"
-            }),
+                t("card.blue_wins")
+            },
             Verdict::Neutral,
         ),
         (_, None) => (t("card.no_result"), Verdict::Neutral),
@@ -411,22 +437,24 @@ pub fn build_card(input: &CardInput) -> Card {
     let side = |t: u8| team_label(t, my_team);
     let mut highlights = Vec::new();
     if let Some(r) = teams.iter().flat_map(|t| &t.rows).find(|r| r.mvp) {
-        highlights.push(format!("MVP · {}", r.hero));
+        highlights.push(format!("{} · {}", t("award.mvp"), r.hero));
     }
     if let Some(ins) = input.insights.filter(|i| !i.fights.is_empty()) {
         let total = ins.fights.len();
         let won = |t: u8| ins.fights.iter().filter(|f| f.winner == Some(t)).count();
-        highlights.push(t_args(
-            if my_team.is_some() {
-                "card.fights_won"
-            } else {
-                "card.blue_fights_won"
-            },
-            &[
-                ("won", &won(my_team.unwrap_or(0)).to_string()),
-                ("total", &total.to_string()),
-            ],
-        ));
+        let won_s = won(my_team.unwrap_or(0)).to_string();
+        let total_s = total.to_string();
+        highlights.push(if my_team.is_some() {
+            t_args(
+                "card.fights_won",
+                &[("won", won_s.as_str()), ("total", total_s.as_str())],
+            )
+        } else {
+            t_args(
+                "card.blue_fights_won",
+                &[("won", won_s.as_str()), ("total", total_s.as_str())],
+            )
+        });
     }
     if let Some(t) = first_to_ten(m) {
         highlights.push(t_args("card.first_ten", &[("team", &side(t))]));
@@ -440,17 +468,22 @@ pub fn build_card(input: &CardInput) -> Card {
         ));
     }
     highlights.truncate(3);
+    // i18n-ignore
     let map = text(get(m, "map")).unwrap_or("").to_string();
     let day = input
         .local_day
         .clone()
         .filter(|d| !iso_day(d).is_empty())
+        // i18n-ignore
         .unwrap_or_else(|| iso_day(text(get(m, "date")).unwrap_or("")));
+    // i18n-ignore
     let length = num(get(m, "length"));
     Card {
         file_name: card_file_name(&map, &day, id),
+        // i18n-ignore
         mode: mode_name(get(m, "mode").as_i64()),
         duration: fmt_dur(Some(length)),
+        // i18n-ignore
         version: version_label(get(m, "version")),
         map,
         day,
@@ -525,6 +558,7 @@ pub fn layout(
             w: W,
             h: H,
             r: 0.0,
+            // i18n-ignore
             fill: "#08090e",
         },
         Op::Backdrop { alpha: 0.47 },
@@ -534,6 +568,7 @@ pub fn layout(
             w: W,
             h: H,
             r: 0.0,
+            // i18n-ignore
             fill: "rgba(8,9,14,0.44)",
         },
     ];
@@ -549,8 +584,11 @@ pub fn layout(
     .join("  ·  ");
     ops.push(text_op(PAD, 64.0, kicker, Font::Kicker, MUTED, Align::Left));
     let (banner_fg, banner_bg) = match card.verdict {
+        // i18n-ignore
         Verdict::Win => ("#5dcaa5", "rgba(93,202,165,0.16)"),
+        // i18n-ignore
         Verdict::Loss => ("#f7c1c1", "rgba(226,75,74,0.20)"),
+        // i18n-ignore
         Verdict::Neutral => ("#cfd3e0", "rgba(18,20,29,0.85)"),
     };
     let banner_w = measure(&card.banner, Font::Banner) + 40.0;
@@ -662,7 +700,8 @@ pub fn layout(
         }
         let label = fit_text(h, room, Font::Chip, measure);
         let w = measure(&label, Font::Chip) + 28.0;
-        let gold = h.starts_with("MVP");
+        let mvp_prefix = t("award.mvp");
+        let gold = h.starts_with(&mvp_prefix);
         ops.push(Op::Rect {
             x: hx,
             y: HIGHLIGHT_Y,
@@ -670,8 +709,10 @@ pub fn layout(
             h: HIGHLIGHT_H,
             r: 20.0,
             fill: if gold {
+                // i18n-ignore
                 "rgba(250,199,117,0.16)"
             } else {
+                // i18n-ignore
                 "rgba(127,119,221,0.18)"
             },
         });
@@ -713,6 +754,7 @@ pub fn layout(
     ops.push(text_op(
         PAD + 36.0,
         FOOTER_Y,
+        // i18n-ignore
         "STORM CODEX".into(),
         Font::Brand,
         ACCENT,
@@ -747,8 +789,10 @@ fn row_ops(
         h,
         r: 10.0,
         fill: if r.me {
+            // i18n-ignore
             "rgba(127,119,221,0.30)"
         } else {
+            // i18n-ignore
             "rgba(16,19,30,0.90)"
         },
     }];
@@ -776,7 +820,7 @@ fn row_ops(
     ops.push(text_op(right, cy + 8.0, kda, Font::Kda, TEXT, Align::Right));
     let mut text_right = right - kda_w - 16.0;
     let tag = if r.mvp {
-        Some(("MVP".to_string(), GOLD))
+        Some((t("award.mvp"), GOLD))
     } else {
         r.award.clone().map(|a| (a, MUTED))
     };

@@ -5,13 +5,13 @@ use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use storm_web_core::{
     aggregates::{patch_counts, patch_types, PatchList},
-    net,
+    i18n, net,
     route::uri_component,
 };
 
 use crate::{
     layout::LiveBus,
-    ui::{fetch_reference, Link},
+    ui::{fetch_reference, pill_class as pill, Link},
 };
 
 /// Date block `20 / Apr 2026` of a patch row.
@@ -23,14 +23,6 @@ pub fn DateBlock(iso: Option<String>) -> impl IntoView {
             let (day, month_year) = net::date_block(&i);
             view! { <span class="ds-pdate"><b>{day}</b><span>{month_year}</span></span> }.into_any()
         }
-    }
-}
-
-fn pill(on: bool) -> &'static str {
-    if on {
-        "ds-pill on"
-    } else {
-        "ds-pill"
     }
 }
 
@@ -49,29 +41,34 @@ pub fn Patches() -> impl IntoView {
     };
     let first_download = move || {
         reference.status.with(|s| {
-        s.as_ref().filter(|s| s.version.is_none()).map(|s| if s.enabled {
-            "Patch notes are not cached yet. They’ll appear after the first online reference download. You can still browse your replays."
-        } else {
-            "Patch notes are not cached and reference downloads are off. You can still browse your replays."
+            s.as_ref().filter(|s| s.version.is_none()).map(|s| {
+                if s.enabled {
+                    i18n::t("patches.not_cached_online")
+                } else {
+                    i18n::t("patches.not_cached_offline")
+                }
+            })
         })
-    })
     };
     view! {
         <div class="ds-page">
             <crate::ui::AtlasNav />
             <header class="ds-cover" style="margin-top: 18px">
-                <div class="ds-kicker">"Patch notes"</div>
-                <h1 class="ds-title" style="cursor: default">"Patch notes"</h1>
+                <div class="ds-kicker">{i18n::t("patches.title")}</div>
+                <h1 class="ds-title" style="cursor: default">{i18n::t("patches.title")}</h1>
                 <div class="ds-subtitle" style="cursor: default">
-                    {move || format!("Official HotS patch notes — {} patches. Open one for details, or browse the changes hero by hero.", items().len())}
+                    {move || {
+                        let count_s = items().len().to_string();
+                        i18n::t_args("patches.subtitle", &[("count", count_s.as_str())])
+                    }}
                 </div>
                 <div class="ds-filterbar">
-                    <button type="button" class=move || pill(kind.with(String::is_empty)) on:click=move |_| kind.set(String::new())>"All"</button>
+                    <button type="button" class=move || pill(kind.with(String::is_empty)) on:click=move |_| kind.set(String::new())>{i18n::t("mode.all")}</button>
                     {move || patch_types(&items()).into_iter().map(|t| {
                         let (t2, t3) = (t.clone(), t.clone());
                         view! { <button type="button" class=move || pill(kind.with(|k| *k == t2)) on:click=move |_| kind.set(t3.clone())>{t}</button> }
                     }).collect_view()}
-                    <Link to="/hero-changes" class="ds-btn primary" style="margin-left: auto">"Changes by hero ›"</Link>
+                    <Link to="/hero-changes" class="ds-btn primary" style="margin-left: auto">{i18n::t("patches.changes_by_hero_link")}</Link>
                 </div>
             </header>
 
@@ -81,10 +78,10 @@ pub fn Patches() -> impl IntoView {
                     let k = kind.get();
                     let rows: Vec<_> = items().into_iter().filter(|p| k.is_empty() || p.patch_type == k).collect();
                     view! {
-                        {loading.then(|| view! { <LoadingBlock label=storm_web_core::i18n::t("loading.patches") shape=Shape::List /> })}
+                        {loading.then(|| view! { <LoadingBlock label=i18n::t("loading.patches") shape=Shape::List /> })}
                         {(!loading && rows.is_empty()).then(|| match first_download().filter(|_| items().is_empty()) {
-                            Some(text) => view! { <div class="ds-empty">{text} " " <Link to="/admin">"Open This PC settings"</Link></div> }.into_any(),
-                            None => view! { <div class="ds-empty">"No patch notes (referential unavailable?)."</div> }.into_any(),
+                            Some(text) => view! { <div class="ds-empty">{text} " " <Link to="/admin">{i18n::t("patches.open_this_pc")}</Link></div> }.into_any(),
+                            None => view! { <div class="ds-empty">{i18n::t("patches.empty")}</div> }.into_any(),
                         })}
                         <div class="ds-plist">
                             {rows.into_iter().map(|p| {
@@ -94,7 +91,7 @@ pub fn Patches() -> impl IntoView {
                                         <DateBlock iso=p.live_date.clone() />
                                         <span class="t">{p.patch_name.clone()}</span>
                                         <span class="ds-tag award">{p.patch_type.clone()}</span>
-                                        {p.community_only.then(|| view! { <span class="ds-tag">"Community notes"</span> })}
+                                        {p.community_only.then(|| view! { <span class="ds-tag">{i18n::t("patches.community_notes")}</span> })}
                                         <span class="c">{patch_counts(&p)}</span>
                                     </Link>
                                 }

@@ -39,7 +39,12 @@ pub fn ModeTag(mode: Option<i64>, #[prop(optional)] short: bool) -> impl IntoVie
         "qm"
     };
     let long = storm_web_core::card::mode_name(mode);
-    view! { <span class=format!("ds-mode {fam}") title=long>{if short { code } else { long }}</span> }
+    let label = if short {
+        code.to_string()
+    } else {
+        long.clone()
+    };
+    view! { <span class=format!("ds-mode {fam}") title=long>{label}</span> }
 }
 
 /// Award tag: MVP in gold, the others outlined.

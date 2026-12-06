@@ -13,6 +13,7 @@ use storm_web_core::{
     aggregates::{has_map_art, minimap_image},
     card::{build_card, CardInput},
     herodetail::{decamelize, DimTalent},
+    i18n,
     insights::MatchInsights,
     matchdetail::{
         announce_label, arr, ban_hero, ban_phase, bar_width, chat_count, chat_counts_by_toon,
@@ -30,13 +31,14 @@ use crate::{
     matchui::{AwardTag, ModeTag},
     pages::match_insights::{MatchInsightsSections, Who},
     ui::{
-        fetch_reference, map_art, portrait_src, use_dim, use_maps, use_operator, use_owner_toons,
-        use_talents, Link, Portrait, SecHead, Tone,
+        fetch_reference, map_art, pill_class as pill, portrait_src, use_dim, use_maps,
+        use_operator, use_owner_toons, use_talents, Link, Portrait, SecHead, Tone,
     },
 };
 
 /// `id` of the chat section: the section chip, the header count and the scoreboard badges all
 /// scroll to it, so the anchor is named once.
+// i18n-ignore
 const CHAT_ANCHOR: &str = "sec-chat";
 
 /// Scrolls a section of the page into view. `.ds-sec { scroll-margin-top }` keeps the heading clear
@@ -47,14 +49,6 @@ fn scroll_to(anchor: &str) {
         .and_then(|d| d.get_element_by_id(anchor))
     {
         el.scroll_into_view_with_bool(true);
-    }
-}
-
-fn pill(on: bool) -> &'static str {
-    if on {
-        "ds-pill on"
-    } else {
-        "ds-pill"
     }
 }
 
@@ -80,7 +74,11 @@ fn TalentStrip(picks: Vec<String>, talents: RwSignal<HashMap<String, DimTalent>>
                     let (title_info, tier_info, name_info) = (info.clone(), info.clone(), info);
                     let fallback = decamelize(&tid);
                     view! {
-                        <span class="ds-talent" title=move || format!("Tier {}{}", i + 1, title_info().map(|t| format!(" · {}", t.label())).unwrap_or_default())>
+                        <span class="ds-talent" title=move || {
+                            let tier_s = (i + 1).to_string();
+                            let base = i18n::t_args("match.tier_label", &[("tier", tier_s.as_str())]);
+                            format!("{}{}", base, title_info().map(|t| format!(" · {}", t.label())).unwrap_or_default())
+                        }>
                             <b>{move || tier_info().map_or(i as i64 + 1, |t| t.tier)}</b>
                             {move || name_info().map_or(fallback.clone(), |t| t.label().to_string())}
                         </span>
@@ -95,7 +93,7 @@ fn TalentStrip(picks: Vec<String>, talents: RwSignal<HashMap<String, DimTalent>>
 fn ScoreTable(
     players: Arc<Vec<Value>>,
     team: i64,
-    label: &'static str,
+    label: String,
     adv: RwSignal<bool>,
     me_toon: Option<String>,
     maxes: Vec<f64>,
@@ -130,8 +128,8 @@ fn ScoreTable(
                 <thead>
                     <tr>
                         <th class=if red { "ds-them" } else { "ds-us" }>{label}</th>
-                        <th>"K/D/A"</th>
-                        {move || cols().into_iter().map(|(_, c)| view! { <th>{c.label}</th> }).collect_view()}
+                        <th>{i18n::t("match.kda_short")}</th>
+                        {move || cols().into_iter().map(|(_, c)| view! { <th>{i18n::tk(c.label)}</th> }).collect_view()}
                     </tr>
                 </thead>
                 <tbody>
@@ -159,10 +157,11 @@ fn ScoreTable(
                         // Only a player who spoke gets a badge: a `0` on eight rows would be noise.
                         let said = chat.get(&r.toon).copied().unwrap_or(0);
                         let (badge_toon, badge_name) = (r.toon.clone(), r.name.clone());
+                        let said_s = said.to_string();
                         let badge = (said > 0).then(|| view! {
                             <button type="button" class="ds-pill ds-chatbadge"
-                                title=format!("{said} chat message{} from {badge_name} — opens the chat on this player", if said > 1 { "s" } else { "" })
-                                on:click=move |_| pick.run(badge_toon.clone())>{format!("\u{1f4ac} {said}")}</button>
+                                title=i18n::t_plural("match.chat_badge_title", said as i64, &[("count", said_s.as_str()), ("name", badge_name.as_str())])
+                                on:click=move |_| pick.run(badge_toon.clone())>{format!("\u{1f4ac} {}", said)}</button>
                         });
                         let hero_lbl = r.hero.clone();
                         view! {
@@ -182,7 +181,7 @@ fn ScoreTable(
                         }
                     }).collect_view()}
                     <tr class="total">
-                        <td>"Team total"</td>
+                        <td>{i18n::t("match.team_total")}</td>
                         <td>{format!("{total_k}/{total_d}")}</td>
                         {move || cols().into_iter().map(|(i, c)| view! { <td>{if c.total { net::fmt_n(col_totals[i]) } else { String::new() }}</td> }.into_any()).collect_view()}
                     </tr>
@@ -199,18 +198,19 @@ fn MatchTimeline(m: Arc<Value>, players: Arc<Value>, n: u32) -> impl IntoView {
     if evs.is_empty() {
         return None;
     }
+    // i18n-ignore
     let max_t = timeline_max(num(get(&m, "length")), &evs);
     let col = |team: i64| {
         if team == 0 {
+            // i18n-ignore
             "var(--tm-blue)"
         } else {
+            // i18n-ignore
             "var(--tm-red)"
         }
     };
-    let sub = format!(
-        "{} events · kills below the line, 🏰 structures and 🎯 objectives above",
-        evs.len()
-    );
+    let ev_count = evs.len().to_string();
+    let sub = i18n::t_args("match.timeline_sub", &[("count", ev_count.as_str())]);
     let marks = evs.iter().map(|e| {
         let left = format!("{}%", (e.t / max_t) * 100.0);
         let title = format!("{} · {}", fmt_dur(Some(e.t)), e.label);
@@ -233,13 +233,14 @@ fn MatchTimeline(m: Arc<Value>, players: Arc<Value>, n: u32) -> impl IntoView {
                 <span>{icon}</span>
                 {(e.kind == EvKind::Kill).then(|| e.hero.clone()).flatten().map(|h| view! { <Portrait hero=h size=20 /> })}
                 <span>{e.label.clone()}</span>
-                <span class=if e.team == 0 { "ds-us" } else { "ds-them" } style="margin-left: auto; font-size: 10px; font-family: var(--mono)">{if e.team == 0 { "BLUE" } else { "RED" }}</span>
+                // i18n-ignore
+                <span class=if e.team == 0 { "ds-us" } else { "ds-them" } style="margin-left: auto; font-size: 10px; font-family: var(--mono)">{if e.team == 0 { i18n::t("match.side_blue_upper") } else { i18n::t("match.side_red_upper") }}</span>
             </div>
         }
     }).collect_view();
     Some(view! {
         <section class="ds-sec" id="sec-timeline">
-            <SecHead num=n title="Timeline" sub=sub />
+            <SecHead num=n title=i18n::t("match.timeline_title") sub=sub />
             <div class="ds-panel">
                 <div class="ds-track"><div class="base"></div>{marks}</div>
                 <div class="ds-lvl-legend"><span>"0:00"</span><span>{fmt_dur(Some(max_t))}</span></div>
@@ -261,11 +262,13 @@ fn ChatLog(
     /// Called with a message's time in seconds: shows that moment in the Replay 2D tab.
     on_seek: Callback<f64>,
 ) -> impl IntoView {
+    // i18n-ignore
     let msgs = Arc::new(get(&m, "messages").clone());
     let total = chat_count(&msgs);
     let kind_count = |t: i64| {
         arr(&msgs)
             .iter()
+            // i18n-ignore
             .filter(|x| num_eq(get(x, "type"), t))
             .count()
     };
@@ -275,7 +278,9 @@ fn ChatLog(
         .into_iter()
         .map(|(toon, said)| {
             let p = get(&players, &toon);
+            // i18n-ignore
             let name = text(get(p, "name")).unwrap_or(&toon).to_string();
+            // i18n-ignore
             let team = if is_num(get(p, "team"), 1.0) { 1 } else { 0 };
             (toon, name, team, said)
         })
@@ -288,6 +293,7 @@ fn ChatLog(
         .filter(|r| {
             arr(&msgs)
                 .iter()
+                // i18n-ignore
                 .any(|x| num_eq(get(x, "type"), MSG_CHAT) && is_num(get(x, "recipient"), *r as f64))
         })
         .collect();
@@ -303,20 +309,18 @@ fn ChatLog(
             let out = chat_transcript(&msgs, &players, &filter.get_untracked(), &header, markdown);
             spawn_local(async move {
                 if out.trim().is_empty() {
-                    flash.run(
-                        "\u{2717} nothing to copy \u{2014} the filter hides every message".into(),
-                    );
+                    flash.run(i18n::t("match.copy_nothing"));
                     return;
                 }
                 let lines = out.lines().filter(|l| l.starts_with('[')).count();
+                let lines_s = lines.to_string();
                 flash.run(match net::copy_text(&out).await {
-                    Ok(()) => format!(
-                        "\u{2713} {lines} line{} copied",
-                        if lines == 1 { "" } else { "s" }
+                    Ok(()) => i18n::t_plural(
+                        "match.copy_lines",
+                        lines as i64,
+                        &[("count", lines_s.as_str())],
                     ),
-                    Err(_) => {
-                        "\u{2717} could not copy \u{2014} the browser refused the clipboard".into()
-                    }
+                    Err(_) => i18n::t("match.copy_refused"),
                 });
             });
         }
@@ -360,70 +364,84 @@ fn ChatLog(
     if let Some(id) = web_sys::window()
         .and_then(|w| w.location().hash().ok())
         .and_then(|h| h.strip_prefix('#').map(str::to_string))
+        // i18n-ignore
         .filter(|id| id.starts_with("msg-"))
     {
         net::after_ms(60, move || scroll_to(&id));
     }
+    let ping_s = ping.to_string();
+    let announce_s = announce.to_string();
     view! {
         <section class="ds-sec" id=CHAT_ANCHOR>
-            <SecHead num=n title="Match chat" sub="search it, or click a player to read only them" />
+            <SecHead num=n title=i18n::t("match.chat_title") sub=i18n::t("match.chat_sub") />
             <div class="ds-panel flush">
                 <div class="ds-panel-hd ds-pills">
                     <span class="ds-pill on">{move || {
                         let f = filter.get();
+                        let total_s = total.to_string();
                         if !f.narrows() {
-                            return format!("{total} messages");
+                            return i18n::t_plural("chat.messages_count", total as i64, &[("count", total_s.as_str())]);
                         }
                         // Count messages against messages: pings and callouts are extra lines with
                         // their own pills, so letting them into the numerator could print `105 / 98`.
                         let shown = chat_shown(&counter_msgs, &f)
                             .into_iter()
+                            // i18n-ignore
                             .filter(|x| num_eq(get(x, "type"), MSG_CHAT))
                             .count();
-                        format!("{shown} / {total} messages")
+                        let shown_s = shown.to_string();
+                        i18n::t_args("match.chat_shown_of", &[("shown", shown_s.as_str()), ("total", total_s.as_str())])
                     }}</span>
                     {(ping > 0).then(|| view! {
                         <button type="button" class=move || pill(filter.get().pings) aria-pressed=move || filter.get().pings.to_string()
-                            on:click=move |_| filter.update(|f| f.pings = !f.pings)>{format!("pings ({ping})")}</button>
+                            on:click=move |_| filter.update(|f| f.pings = !f.pings)>{i18n::t_args("match.chat_pings_pill", &[("count", ping_s.as_str())])}</button>
                     })}
                     {(announce > 0).then(|| view! {
                         <button type="button" class=move || pill(filter.get().announces) aria-pressed=move || filter.get().announces.to_string()
-                            on:click=move |_| filter.update(|f| f.announces = !f.announces)>{format!("callouts ({announce})")}</button>
+                            on:click=move |_| filter.update(|f| f.announces = !f.announces)>{i18n::t_args("match.chat_callouts_pill", &[("count", announce_s.as_str())])}</button>
                     })}
                     {[0_i64, 1].map(|t| {
-                        let label = if t == 0 { "blue only" } else { "red only" };
+                        let label = if t == 0 { i18n::t("match.chat_blue_only") } else { i18n::t("match.chat_red_only") };
                         view! {
                             <button type="button" class=move || pill(filter.get().team == Some(t)) aria-pressed=move || (filter.get().team == Some(t)).to_string()
                                 on:click=move |_| toggle_team(t)>{label}</button>
                         }
                     }).collect_view()}
                     {recipients.into_iter().map(|r| {
-                        let label = target(&Value::from(r as f64)).unwrap_or("?");
+                        let label = target(&Value::from(r as f64)).unwrap_or_else(|| "?".to_string());
+                        let title = i18n::t_args("match.chat_recipient_title", &[("target", label.as_str())]);
+                        let btn = i18n::t_args("match.chat_to_target", &[("target", label.as_str())]);
                         view! {
                             <button type="button" class=move || pill(filter.get().recipient == Some(r)) aria-pressed=move || (filter.get().recipient == Some(r)).to_string()
-                                title=format!("only messages sent to {label}")
-                                on:click=move |_| toggle_recipient(r)>{format!("to {label}")}</button>
+                                title=title
+                                on:click=move |_| toggle_recipient(r)>{btn}</button>
                         }
                     }).collect_view()}
-                    <button type="button" class="ds-btn" title="Copy the shown messages as plain text" on:click=move |_| copy_plain(false)>"Copy text"</button>
-                    <button type="button" class="ds-btn" title="Copy the shown messages as Markdown, ready to paste into Discord or a forum" on:click=move |_| copy_md(true)>"Copy Markdown"</button>
+                    <button type="button" class="ds-btn" title=i18n::t("match.chat_copy_text_title") on:click=move |_| copy_plain(false)>{i18n::t("match.chat_copy_text")}</button>
+                    <button type="button" class="ds-btn" title=i18n::t("match.chat_copy_md_title") on:click=move |_| copy_md(true)>{i18n::t("match.chat_copy_md")}</button>
                     {move || filter.get().narrows().then(|| view! {
-                        <button type="button" class="ds-pill" on:click=move |_| reset()>"reset filters"</button>
+                        <button type="button" class="ds-pill" on:click=move |_| reset()>{i18n::t("match.chat_reset_filters")}</button>
                     })}
                 </div>
                 {(!speakers.is_empty()).then(|| view! {
                     <div class="ds-panel-hd ds-pills">
                         <input class="ds-input" type="search" style="padding: 6px 10px; font-size: 12px; min-width: 170px"
-                            placeholder="search the chat" aria-label="Search the chat"
+                            placeholder=i18n::t("match.chat_search_placeholder") aria-label=i18n::t("match.chat_search_aria")
                             prop:value=move || filter.get().q
                             on:input=move |e| { let v = event_target_value(&e); filter.update(|f| f.q = v); } />
                         {speakers.into_iter().map(|(toon, name, team, said)| {
-                            let side = if team == 1 { "red" } else { "blue" };
+                            let side = if team == 1 { i18n::t("match.chat_side_red_lower") } else { i18n::t("match.chat_side_blue_lower") };
+                            let said_s = said.to_string();
+                            let title = i18n::t_plural(
+                                "match.chat_speaker_title",
+                                said as i64,
+                                &[("name", name.as_str()), ("side", side.as_str()), ("count", said_s.as_str())],
+                            );
                             let (on_toon, cls_toon, aria_toon) = (toon.clone(), toon.clone(), toon);
                             view! {
                                 <button type="button" class=move || pill(filter.get().players.contains(&cls_toon))
                                     aria-pressed=move || filter.get().players.contains(&aria_toon).to_string()
-                                    title=format!("{name} \u{2014} {side} team, {said} message{}", if said == 1 { "" } else { "s" })
+                                    title=title
                                     on:click=move |_| toggle_player(on_toon.clone())>{format!("{name} ({said})")}</button>
                             }
                         }).collect_view()}
@@ -435,39 +453,65 @@ fn ChatLog(
                     if shown.is_empty() {
                         // Say which of the two empties this is: a quiet game, or a filter that hides everything.
                         return if total == 0 && ping == 0 && announce == 0 {
-                            view! { <div class="ds-empty-row">"No chat in this replay. Observer messages are discarded when the replay is parsed (hots-parser parity), so a game played with an observer can look silent."</div> }.into_any()
+                            view! { <div class="ds-empty-row">{i18n::t("match.chat_empty_replay")}</div> }.into_any()
                         } else if f.narrows() {
-                            view! { <div class="ds-empty-row">"No message matches the filter. "
-                                <button type="button" class="ds-pill" on:click=move |_| reset()>"reset filters"</button></div> }.into_any()
+                            view! { <div class="ds-empty-row">{i18n::t("match.chat_empty_filter")}
+                                <button type="button" class="ds-pill" on:click=move |_| reset()>{i18n::t("match.chat_reset_filters")}</button></div> }.into_any()
                         } else {
-                            view! { <div class="ds-empty-row">"No message."</div> }.into_any()
+                            view! { <div class="ds-empty-row">{i18n::t("match.chat_empty")}</div> }.into_any()
                         };
                     }
                     shown.into_iter().map(|msg| {
+                        // i18n-ignore
                         let toon = text(get(msg, "player")).unwrap_or("");
                         let p = get(&feed_players, toon);
+                        // i18n-ignore
                         let team = get(msg, "team");
-                        let who_class = if is_num(team, 0.0) { "who ds-us" } else if is_num(team, 1.0) { "who ds-them" } else { "who muted" };
+                        let who_class = if is_num(team, 0.0) {
+                            // i18n-ignore
+                            "who ds-us"
+                        } else if is_num(team, 1.0) {
+                            // i18n-ignore
+                            "who ds-them"
+                        } else {
+                            // i18n-ignore
+                            "who muted"
+                        };
+                        // i18n-ignore
                         let name = text(get(p, "name")).unwrap_or(toon).to_string();
+                        // i18n-ignore
                         let hero = text(get(p, "hero")).filter(|h| !h.is_empty()).map(str::to_string);
+                        // i18n-ignore
                         let body = if num_eq(get(msg, "type"), MSG_CHAT) {
+                            // i18n-ignore
+                            let rec = target(get(msg, "recipient")).unwrap_or_else(|| "?".to_string());
                             view! {
-                                <span class="ds-tag award">{target(get(msg, "recipient")).unwrap_or("?")}</span>
+                                <span class="ds-tag award">{rec}</span>
+                                // i18n-ignore
                                 <span class="msg">{text(get(msg, "text")).unwrap_or("").to_string()}</span>
                             }.into_any()
                         } else {
+                            // i18n-ignore
                             let label = if num_eq(get(msg, "type"), MSG_PING) {
-                                format!("ping {}", target(get(msg, "recipient")).unwrap_or("")).trim().to_string()
+                                // i18n-ignore
+                                match target(get(msg, "recipient")) {
+                                    Some(to) => i18n::t_args("match.ping_target", &[("target", to.as_str())]),
+                                    None => i18n::t("match.ping_plain"),
+                                }
                             } else {
-                                announce_label(get(msg, "announcement")).to_string()
+                                // i18n-ignore
+                                announce_label(get(msg, "announcement"))
                             };
                             view! { <span class="muted" style="font-size: 11px; padding-top: 3px">{label}</span> }.into_any()
                         };
+                        // i18n-ignore
                         let at = num(get(msg, "time"));
                         let clock = fmt_clock(at);
+                        let seek_title = i18n::t_args("match.chat_seek_title", &[("clock", clock.as_str())]);
                         view! {
+                            // i18n-ignore
                             <div class="ds-chat-row" id=format!("msg-{}", num(get(msg, "loop")) as i64)>
-                                <button type="button" class="t" title=format!("Show {clock} in the Replay 2D viewer")
+                                <button type="button" class="t" title=seek_title
                                     on:click=move |_| on_seek.run(at)>{clock.clone()}</button>
                                 {match hero {
                                     Some(h) => view! { <Portrait hero=h size=22 tone=tone_of(if is_num(team, 1.0) { 1 } else { 0 }) /> }.into_any(),
@@ -488,12 +532,16 @@ fn ChatLog(
 #[component]
 fn BmTable(players: Arc<Vec<Value>>, m: Arc<Value>, n: u32) -> impl IntoView {
     let dim = use_dim();
+    // i18n-ignore
     let messages = get(&m, "messages");
     let tally = |p: &Value| {
         let toon = text(get(p, "ToonHandle")).unwrap_or("");
         (
+            // i18n-ignore
             count(get(p, "taunts")),
+            // i18n-ignore
             count(get(p, "dances")),
+            // i18n-ignore
             count(get(p, "sprays")),
             count(get(p, "voiceLines")),
             pings(messages, toon),
@@ -507,7 +555,9 @@ fn BmTable(players: Arc<Vec<Value>>, m: Arc<Value>, n: u32) -> impl IntoView {
     }
     let rows = players.iter().map(|p| {
         let (taunts, dances, sprays, voice, pings) = tally(p);
+        // i18n-ignore
         let team = if is_num(get(p, "team"), 1.0) { 1 } else { 0 };
+        // i18n-ignore
         let hero = text(get(p, "hero")).unwrap_or("").to_string();
         let hero_lbl = hero.clone();
         view! {
@@ -520,10 +570,10 @@ fn BmTable(players: Arc<Vec<Value>>, m: Arc<Value>, n: u32) -> impl IntoView {
     }).collect_view();
     Some(view! {
         <section class="ds-sec" id="sec-bm">
-            <SecHead num=n title="Taunts & pings" />
+            <SecHead num=n title=i18n::t("match.bm_title") />
             <div class="ds-panel flush scroll">
                 <table class="ds-table">
-                    <thead><tr><th>"Player"</th><th>"Taunts"</th><th>"Dances"</th><th>"Sprays"</th><th>"Voice"</th><th>"Pings"</th></tr></thead>
+                    <thead><tr><th>{i18n::t("nav.player")}</th><th>{i18n::t("match.bm_col_taunts")}</th><th>{i18n::t("match.bm_col_dances")}</th><th>{i18n::t("match.bm_col_sprays")}</th><th>{i18n::t("match.bm_col_voice")}</th><th>{i18n::t("match.bm_col_pings")}</th></tr></thead>
                     <tbody>{rows}</tbody>
                 </table>
             </div>
@@ -535,7 +585,7 @@ fn BmTable(players: Arc<Vec<Value>>, m: Arc<Value>, n: u32) -> impl IntoView {
 fn LevelAdvantage(svg: storm_web_core::matchdetail::LevelAdvSvg) -> impl IntoView {
     let (w, h, mid) = (svg.w, svg.h, svg.mid);
     view! {
-        <svg class="ds-lvl" viewBox=format!("0 0 {w} {h}") preserveAspectRatio="none" role="img" aria-label="Level advantage over time">
+        <svg class="ds-lvl" viewBox=format!("0 0 {w} {h}") preserveAspectRatio="none" role="img" aria-label=i18n::t("match.level_adv_aria")>
             <defs>
                 <clipPath id="lvl-up"><rect x="0" y="0" width=w height=mid></rect></clipPath>
                 <clipPath id="lvl-dn"><rect x="0" y=mid width=w height=mid></rect></clipPath>
@@ -571,26 +621,38 @@ impl Ctx {
     fn side(&self, t: &Value) -> String {
         match t.as_f64() {
             Some(t) if t >= 0.0 => match self.my_team {
-                None => (if t == 0.0 { "BLUE" } else { "RED" }).into(),
-                Some(mt) => (if t == mt as f64 { "US" } else { "THEM" }).into(),
+                None => {
+                    if t == 0.0 {
+                        i18n::t("match.side_blue_upper")
+                    } else {
+                        i18n::t("match.side_red_upper")
+                    }
+                }
+                Some(mt) => {
+                    if t == mt as f64 {
+                        i18n::t("match.side_us_upper")
+                    } else {
+                        i18n::t("match.side_them_upper")
+                    }
+                }
             },
             _ => "—".into(),
         }
     }
-    fn team_label(&self, t: i64) -> &'static str {
+    fn team_label(&self, t: i64) -> String {
         match self.my_team {
             None => {
                 if t == 0 {
-                    "Blue team"
+                    i18n::t("card.blue_team")
                 } else {
-                    "Red team"
+                    i18n::t("card.red_team")
                 }
             }
             Some(mt) => {
                 if t == mt {
-                    "Your team"
+                    i18n::t("card.own_team")
                 } else {
-                    "Enemy team"
+                    i18n::t("card.other_team")
                 }
             }
         }
@@ -639,6 +701,7 @@ fn SaveCard(ctx: Arc<Ctx>) -> impl IntoView {
         let heroes = dim.with_untracked(|d| {
             ctx.players
                 .iter()
+                // i18n-ignore
                 .filter_map(|p| text(get(p, "hero")).filter(|h| !h.is_empty()))
                 .map(|h| {
                     let icon = d.icon(h).map(|p| portrait_src(p, rev.as_deref()));
@@ -651,12 +714,14 @@ fn SaveCard(ctx: Arc<Ctx>) -> impl IntoView {
                 net::get_json::<MatchInsights>(&format!("/api/matches/{}/insights", ctx.id))
                     .await
                     .ok();
+            // i18n-ignore
             let detail = serde_json::json!({"id": ctx.id, "match": ctx.m, "players": ctx.by_toon});
             let card = build_card(&CardInput {
                 detail: &detail,
                 insights: insights.as_ref(),
                 me_toon: ctx.me_toon.as_deref(),
                 show_names,
+                // i18n-ignore
                 local_day: text(get(&ctx.m, "date")).and_then(crate::card::local_day),
             });
             let art = crate::card::Art {
@@ -670,14 +735,17 @@ fn SaveCard(ctx: Arc<Ctx>) -> impl IntoView {
                 return;
             };
             let status = if show_names && current != started_at {
-                (
-                    "Download canceled because player names were turned off.".into(),
-                    false,
-                )
+                (i18n::t("match.card_canceled"), false)
             } else {
                 match png.and_then(|blob| crate::clip::download_blob(&blob, &card.file_name)) {
-                    Ok(()) => (format!("Download started: {}", card.file_name), false),
-                    Err(e) => (format!("Could not save the image ({e})"), true),
+                    Ok(()) => (
+                        i18n::t_args("match.card_started", &[("file", card.file_name.as_str())]),
+                        false,
+                    ),
+                    Err(e) => (
+                        i18n::t_args("match.card_error", &[("error", e.as_str())]),
+                        true,
+                    ),
                 }
             };
             msg.set(Some(status));
@@ -686,11 +754,11 @@ fn SaveCard(ctx: Arc<Ctx>) -> impl IntoView {
     };
     view! {
         <button type="button" class=move || pill(names.get()) role="switch" aria-checked=move || names.get().to_string()
-            title="Show in-game player names on the image (never the #tag)" on:click=toggle>"Show player names"</button>
+            title=i18n::t("match.card_names_title") on:click=toggle>{i18n::t("match.card_names_label")}</button>
         <button type="button" class="ds-pill" disabled=move || busy.get() on:click=save
-            title=move || if busy.get() { "Rendering the image…" } else { "Save a PNG summary of this match (1200 × 675)" }>
-            {move || busy.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.png") /> })}
-            {move || (!busy.get()).then_some("Save as image")}
+            title=move || if busy.get() { i18n::t("match.card_rendering") } else { i18n::t("match.card_save_title") }>
+            {move || busy.get().then(|| view! { <crate::loading::ActivityText label=i18n::t("loading.png") /> })}
+            {move || (!busy.get()).then(|| i18n::t("match.card_save_button"))}
         </button>
         {move || msg.get().map(|(t, bad)| view! { <span class="muted" style=if bad { "color: var(--loss-soft); font-size: 11px; align-self: center" } else { "font-size: 11px; align-self: center" }>{t}</span> })}
     }
@@ -700,8 +768,10 @@ fn side_cls(t: &Value) -> &'static str {
     match t.as_f64() {
         Some(t) if t >= 0.0 => {
             if t == 0.0 {
+                // i18n-ignore
                 "ds-us"
             } else {
+                // i18n-ignore
                 "ds-them"
             }
         }
@@ -734,30 +804,37 @@ pub fn MatchDetail() -> impl IntoView {
     let data = fetch_reference::<Value>(move || {
         format!(
             "/api/matches/{}",
+            // i18n-ignore
             uri_component(&params.read().get("id").unwrap_or_default())
         )
     });
     move || {
         match data.get() {
-        None => view! { <div class="ds-page"><LoadingBlock label=storm_web_core::i18n::t("loading.match") shape=Shape::Replay /></div> }.into_any(),
+        None => view! { <div class="ds-page"><LoadingBlock label=i18n::t("loading.match") shape=Shape::Replay /></div> }.into_any(),
         Some(Ok(d)) if d.is_object() => {
             let names: Vec<String> = operator.get().iter().map(|n| n.to_lowercase()).collect();
+            // i18n-ignore
             let players: Vec<Value> = get(&d, "players").as_object().map(|o| o.values().cloned().collect()).unwrap_or_default();
             let handles = toons.get();
             let me = players.iter().find(|p| text(get(p, "ToonHandle")).is_some_and(|t| handles.iter().any(|known| known == t)))
+                // i18n-ignore
                 .or_else(|| players.iter().find(|p| names.contains(&text(get(p, "name")).unwrap_or("").to_lowercase())));
             let ctx = Arc::new(Ctx {
+                // i18n-ignore
                 m: get(&d, "match").clone(),
+                // i18n-ignore
                 by_toon: get(&d, "players").clone(),
+                // i18n-ignore
                 id: num(get(&d, "id")) as i64,
                 me_toon: me.and_then(|p| text(get(p, "ToonHandle"))).map(str::to_string),
+                // i18n-ignore
                 my_team: me.and_then(|p| get(p, "team").as_f64()).map(|t| t as i64),
                 players,
             });
             header_and_tabs(ctx, adv, replay, clock, talents, attrs).into_any()
         }
         Some(_) => view! {
-            <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">"Match not found. "<Link to=super::matches::archive_return_path()>{storm_web_core::i18n::t("archive.return")}</Link></div></div>
+            <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">{i18n::t("match.not_found")}<Link to=super::matches::archive_return_path()>{i18n::t("archive.return")}</Link></div></div>
         }.into_any(),
     }
     }
@@ -773,6 +850,7 @@ fn header_and_tabs(
 ) -> impl IntoView {
     let map_labels = use_maps();
     let m = &ctx.m;
+    // i18n-ignore
     let winner = get(m, "winner");
     let won = ctx.my_team.is_some_and(|t| is_num(winner, t as f64));
     let order = ctx.order();
@@ -786,7 +864,9 @@ fn header_and_tabs(
             })
             .unwrap_or(0.0)
     };
+    // i18n-ignore
     let tk = |t: usize| num(get(m, &format!("team{t}Takedowns")));
+    // i18n-ignore
     let map = text(get(m, "map")).unwrap_or("").to_string();
     let header_style = if has_map_art(&map) {
         map_art(&map)
@@ -794,8 +874,8 @@ fn header_and_tabs(
         String::new()
     };
     let verdict = match ctx.my_team {
-        Some(_) => view! { <span class=format!("ds-verdict {}", if won { "w" } else { "l" })>{if won { "VICTORY" } else { "DEFEAT" }}</span> }.into_any(),
-        None => view! { <span class="ds-verdict n">{if is_num(winner, 0.0) { "BLUE" } else { "RED" }}" TEAM WINS"</span> }.into_any(),
+        Some(_) => view! { <span class=format!("ds-verdict {}", if won { "w" } else { "l" })>{if won { i18n::t("result.victory") } else { i18n::t("result.defeat") }}</span> }.into_any(),
+        None => view! { <span class="ds-verdict n">{if is_num(winner, 0.0) { i18n::t("card.blue_wins") } else { i18n::t("card.red_wins") }}</span> }.into_any(),
     };
     let (first_obj, first_fort, first_keep) = (
         get(m, "firstObjective"),
@@ -803,6 +883,7 @@ fn header_and_tabs(
         get(m, "firstKeep"),
     );
     let cls = |t: usize| side_cls(&Value::from(t as f64));
+    // i18n-ignore
     let version = get(get(m, "version"), "m_build");
     let build = if version.is_null() {
         String::new()
@@ -818,30 +899,38 @@ fn header_and_tabs(
         clock.seek.set(Some(at));
         replay.set(true);
     });
+    // i18n-ignore
+    let mode_val = get(m, "mode").as_i64();
+    // i18n-ignore
+    let date_txt = net::fmt_time(text(get(m, "date")));
+    // i18n-ignore
+    let dur_txt = fmt_dur(Some(num(get(m, "length"))));
+    // i18n-ignore
+    let chat_n_hdr = chat_count(get(m, "messages"));
     view! {
         <div class="ds-page">
             <header class="ds-mhead" style=header_style>
-                <div class="ds-kicker"><ModeTag mode=get(m, "mode").as_i64() />" "{net::fmt_time(text(get(m, "date")))}" · "{fmt_dur(Some(num(get(m, "length"))))}" · build "{build}</div>
+                <div class="ds-kicker"><ModeTag mode=mode_val />" "{date_txt}" · "{dur_txt}{i18n::t("match.build_prefix")}{build}</div>
                 <h1 class="ds-title" style="cursor: default">{move || map_labels.with(|ml| ml.label(&map))}</h1>
                 {verdict}
                 <div class="ds-score">
-                    <div><span class="ds-label">"Takedowns"</span><strong class=cls(order[0])>{tk(order[0])}</strong><span>"–"</span><strong class=cls(order[1])>{tk(order[1])}</strong></div>
-                    <div><span class="ds-label">"Team level"</span><strong class=cls(order[0])>{lvl(order[0])}</strong><span>"–"</span><strong class=cls(order[1])>{lvl(order[1])}</strong></div>
-                    <div><span class="ds-label">"First objective"</span><strong class=side_cls(first_obj)>{ctx.side(first_obj)}</strong></div>
-                    <div><span class="ds-label">"First fort"</span><strong class=side_cls(first_fort)>{ctx.side(first_fort)}</strong></div>
-                    {first_keep.as_f64().is_some_and(|k| k >= 0.0).then(|| view! { <div><span class="ds-label">"First keep"</span><strong class=side_cls(first_keep)>{ctx.side(first_keep)}</strong></div> })}
-                    <div><span class="ds-label">"Chat"</span><strong>{chat_count(get(m, "messages"))}</strong></div>
+                    <div><span class="ds-label">{i18n::t("stat.takedowns")}</span><strong class=cls(order[0])>{tk(order[0])}</strong><span>"–"</span><strong class=cls(order[1])>{tk(order[1])}</strong></div>
+                    <div><span class="ds-label">{i18n::t("match.team_level")}</span><strong class=cls(order[0])>{lvl(order[0])}</strong><span>"–"</span><strong class=cls(order[1])>{lvl(order[1])}</strong></div>
+                    <div><span class="ds-label">{i18n::t("match.first_objective")}</span><strong class=side_cls(first_obj)>{ctx.side(first_obj)}</strong></div>
+                    <div><span class="ds-label">{i18n::t("match.first_fort")}</span><strong class=side_cls(first_fort)>{ctx.side(first_fort)}</strong></div>
+                    {first_keep.as_f64().is_some_and(|k| k >= 0.0).then(|| view! { <div><span class="ds-label">{i18n::t("match.first_keep")}</span><strong class=side_cls(first_keep)>{ctx.side(first_keep)}</strong></div> })}
+                    <div><span class="ds-label">{i18n::t("nav.chat")}</span><strong>{chat_n_hdr}</strong></div>
                 </div>
             </header>
 
             <div class="ds-tabs">
                 <Link to=super::matches::archive_return_path() class="ds-pill">
-                    {storm_web_core::i18n::t("archive.return")}
+                    {i18n::t("archive.return")}
                 </Link>
-                <button type="button" class=move || pill(!replay.get()) on:click=move |_| replay.set(false)>"Score"</button>
-                <button type="button" class=move || pill(replay.get()) on:click=move |_| replay.set(true)>"Replay 2D"</button>
+                <button type="button" class=move || pill(!replay.get()) on:click=move |_| replay.set(false)>{i18n::t("match.tab_score")}</button>
+                <button type="button" class=move || pill(replay.get()) on:click=move |_| replay.set(true)>{i18n::t("match.tab_replay")}</button>
                 <SaveCard ctx=card_ctx />
-                <a class="ds-pill" href=raw_href target="_blank" rel="noreferrer">"raw dump ›"</a>
+                <a class="ds-pill" href=raw_href target="_blank" rel="noreferrer">{i18n::t("match.raw_dump")}</a>
             </div>
 
             {move || if replay.get() {
@@ -865,14 +954,19 @@ fn score_tab(
     let map_labels = use_maps();
     let m = &ctx.m;
     let order = ctx.order();
+    // i18n-ignore
     let winner = get(m, "winner");
+    // i18n-ignore
     let bans = get(m, "bans");
+    // i18n-ignore
     let picks_v = get(m, "picks");
+    // i18n-ignore
     let length = num(get(m, "length"));
     let players = Arc::new(ctx.players.clone());
     // One filter shared by the chat section and the scoreboard badges, so pressing a badge opens
     // the feed on that player instead of leaving the operator to find them in the list.
     let chat_filter = RwSignal::new(ChatFilter::default());
+    // i18n-ignore
     let chat_counts = Arc::new(chat_counts_by_toon(get(m, "messages")));
     let pick_chat = Callback::new(move |toon: String| {
         chat_filter.update(|f| {
@@ -888,35 +982,40 @@ fn score_tab(
     let refs: Vec<&Value> = ctx.players.iter().collect();
     let maxes = col_maxes(&refs);
     let fort = {
+        // i18n-ignore
         let mut forts: Vec<&Value> = get(m, "structures")
             .as_object()
             .map(|o| {
                 o.values()
+                    // i18n-ignore
                     .filter(|s| some(get(s, "destroyed")) && text(get(s, "name")) == Some("Fort"))
                     .collect()
             })
             .unwrap_or_default();
+        // i18n-ignore
         forts.sort_by(|a, b| num(get(a, "destroyed")).total_cmp(&num(get(b, "destroyed"))));
         forts.first().copied()
     };
     let marks: Vec<Mark> = fort
         .map(|f| {
+            // i18n-ignore
             let owner = if is_num(get(f, "team"), 0.0) {
                 1.0
             } else {
                 0.0
             };
+            let side_lo = ctx.side(&Value::from(owner)).to_lowercase();
             vec![Mark {
+                // i18n-ignore
                 t: num(get(f, "destroyed")),
-                label: format!(
-                    "first fort · {} {}",
-                    ctx.side(&Value::from(owner)).to_lowercase(),
-                    if ctx.my_team.is_none() {
-                        "team takes it"
-                    } else {
-                        "take it"
-                    }
-                ),
+                label: if ctx.my_team.is_none() {
+                    i18n::t_args(
+                        "match.first_fort_mark_neutral",
+                        &[("side", side_lo.as_str())],
+                    )
+                } else {
+                    i18n::t_args("match.first_fort_mark_persp", &[("side", side_lo.as_str())])
+                },
             }]
         })
         .unwrap_or_default();
@@ -930,10 +1029,22 @@ fn score_tab(
     let draft_n = has_draft.then(&mut next);
     let draft = draft_n.map(|n| {
         let first_pick = get(m, "firstPickWin");
-        let sub = format!("bans struck through · picks in team order{}", if some(first_pick) { format!(" · first pick {}", if first_pick.as_bool().unwrap_or(false) { "won" } else { "lost" }) } else { String::new() });
+        let fp_suffix = if some(first_pick) {
+            let outcome = if first_pick.as_bool().unwrap_or(false) {
+                i18n::t("compare.won_lower")
+            } else {
+                i18n::t("compare.lost_lower")
+            };
+            i18n::t_args("match.draft_first_pick", &[("outcome", outcome.as_str())])
+        } else {
+            String::new()
+        };
+        let sub = i18n::t_args("match.draft_sub", &[("first_pick", fp_suffix.as_str())]);
         let sides = order.iter().map(|&t| {
             let ps: Vec<String> = arr(idx(picks_v, t)).iter().filter_map(|x| text(x).map(str::to_string)).collect();
+            // i18n-ignore
             let in_team: Vec<&Value> = ctx.players.iter().filter(|p| is_num(get(p, "team"), t as f64)).collect();
+            // i18n-ignore
             let picks: Vec<String> = if ps.is_empty() { in_team.iter().map(|p| text(get(p, "hero")).unwrap_or("").to_string()).collect() } else { ps };
             let team_bans = arr(idx(bans, t)).to_vec();
             let ban_view = (!team_bans.is_empty()).then(|| view! {
@@ -943,34 +1054,39 @@ fn score_tab(
                         move || {
                             let a = attrs.get().and_then(Result::ok).unwrap_or_default();
                             match ban_hero(&b, &a) {
-                                Some(h) => view! { <span class="ds-dban"><Portrait hero=h size=40 tone=Tone::Ban /><em>{phase}</em></span> }.into_any(),
-                                None => view! { <span class="ds-dban"><span class="ds-tag award" style="margin-top: 12px">"no ban"</span></span> }.into_any(),
+                                Some(h) => view! { <span class="ds-dban"><Portrait hero=h size=40 tone=Tone::Ban /><em>{phase.clone()}</em></span> }.into_any(),
+                                None => view! { <span class="ds-dban"><span class="ds-tag award" style="margin-top: 12px">{i18n::t("match.draft_no_ban")}</span></span> }.into_any(),
                             }
                         }
                     }).collect_view()}
                 </div>
             });
+            // i18n-ignore
             let first = is_num(get(picks_v, "first"), t as f64);
             let pick_views = picks.iter().map(|h| {
+                // i18n-ignore
                 let p = in_team.iter().find(|x| text(get(x, "hero")) == Some(h.as_str())).copied();
                 let toon = p.and_then(|p| text(get(p, "ToonHandle"))).map(str::to_string);
                 let you = toon.is_some() && toon == ctx.me_toon;
                 let h_lbl = h.clone();
+                // i18n-ignore
+                let player_nm = p.and_then(|p| text(get(p, "name"))).unwrap_or("").to_string();
                 let inner = view! {
                     <Portrait hero=h.clone() size=52 tone=tone_of(t as i64) />
-                    <div><strong>{move || dim.with(|d| d.label(&h_lbl))}</strong><em>{p.and_then(|p| text(get(p, "name"))).unwrap_or("").to_string()}</em></div>
-                    {you.then(|| view! { <span class="ds-tag you">"YOU"</span> })}
+                    <div><strong>{move || dim.with(|d| d.label(&h_lbl))}</strong><em>{player_nm}</em></div>
+                    {you.then(|| view! { <span class="ds-tag you">{i18n::t("match.badge_you")}</span> })}
                 };
                 match toon {
                     Some(tn) => view! { <Link to=format!("/player/{}", uri_component(&tn)) class="ds-dpick">{inner}</Link> }.into_any(),
                     None => view! { <a href="#" class="ds-dpick">{inner}</a> }.into_any(),
                 }
             }).collect_view();
+            let side_lo = if t == 0 { i18n::t("match.chat_side_blue_lower") } else { i18n::t("match.chat_side_red_lower") };
             view! {
                 <div class=format!("ds-dside {}", if t == 0 { "blue" } else { "red" })>
                     <div class="ds-dside-hd">
-                        <span class=format!("ds-label {}", if t == 0 { "ds-us" } else { "ds-them" }) style="margin: 0">{format!("{} · {}", ctx.team_label(t as i64), if t == 0 { "blue" } else { "red" })}</span>
-                        {first.then(|| view! { <span class="ds-tag fp">"FIRST PICK"</span> })}
+                        <span class=format!("ds-label {}", if t == 0 { "ds-us" } else { "ds-them" }) style="margin: 0">{format!("{} · {}", ctx.team_label(t as i64), side_lo)}</span>
+                        {first.then(|| view! { <span class="ds-tag fp">{i18n::t("match.draft_first_pick_badge")}</span> })}
                     </div>
                     {ban_view}
                     <div class="ds-dpicks">{pick_views}</div>
@@ -979,7 +1095,7 @@ fn score_tab(
         }).collect_view();
         view! {
             <section class="ds-sec" id="sec-draft">
-                <SecHead num=n title="Draft" sub=sub />
+                <SecHead num=n title=i18n::t("match.draft_title") sub=sub />
                 <div class="ds-draft">{sides}</div>
             </section>
         }
@@ -993,11 +1109,15 @@ fn score_tab(
         let tl = arr(get(m, "levelAdvTimeline"));
         level_n.map(|n| {
             let side_team = if ctx.my_team == Some(1) { 1 } else { 0 };
-            let sub = if ctx.my_team.is_none() { "above the line = blue team ahead" } else { "above the line = you are ahead" };
+            let sub = if ctx.my_team.is_none() {
+                i18n::t("match.level_sub_blue")
+            } else {
+                i18n::t("match.level_sub_you")
+            };
             let svg = level_adv(tl, length, side_team, &marks);
             view! {
                 <section class="ds-sec" id="sec-level">
-                    <SecHead num=n title="Level advantage" sub=sub />
+                    <SecHead num=n title=i18n::t("match.level_title") sub=sub />
                     <div class="ds-panel">{svg.map(|svg| view! { <LevelAdvantage svg=svg /> })}</div>
                 </section>
             }
@@ -1010,11 +1130,11 @@ fn score_tab(
             let (blue, red) = xp_lines(data).unwrap_or_default();
             view! {
                 <section class="ds-sec" id="sec-xp">
-                    <SecHead num=n title="Team XP">
-                        <span class="ds-us">"blue"</span>" / "<span class="ds-them">"red"</span>
+                    <SecHead num=n title=i18n::t("match.team_xp_title")>
+                        <span class="ds-us">{i18n::t("match.chat_side_blue_lower")}</span>" / "<span class="ds-them">{i18n::t("match.chat_side_red_lower")}</span>
                     </SecHead>
                     <div class="ds-panel">
-                        <svg width="100%" height="130" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Team XP over time">
+                        <svg width="100%" height="130" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label=i18n::t("match.team_xp_aria")>
                             <polyline points=blue fill="none" stroke="var(--tm-blue)" stroke-width="2" vector-effect="non-scaling-stroke"></polyline>
                             <polyline points=red fill="none" stroke="var(--tm-red)" stroke-width="2" vector-effect="non-scaling-stroke"></polyline>
                         </svg>
@@ -1033,8 +1153,11 @@ fn score_tab(
             Some((
                 text(get(p, "ToonHandle"))?.to_string(),
                 Who {
+                    // i18n-ignore
                     name: text(get(p, "name")).unwrap_or("").to_string(),
+                    // i18n-ignore
                     hero: text(get(p, "hero")).unwrap_or("").to_string(),
+                    // i18n-ignore
                     team: if is_num(get(p, "team"), 1.0) { 1 } else { 0 },
                 },
             ))
@@ -1044,48 +1167,106 @@ fn score_tab(
     let chat_n = next();
     let bm_n = next();
     let full_n = next();
+    // i18n-ignore
     let kills_total = count(get(m, "takedowns"));
     let blue_wins = is_num(winner, 0.0);
     let raw_href = format!("/api/matches/{}/raw?stream=tracker", ctx.id);
+    // i18n-ignore
     let chat_total = chat_count(get(m, "messages"));
     // Context line of the chat exports: the transcript lines carry a clock, not a game.
     let chat_header = format!(
         "{} \u{2014} {} \u{2014} {}",
+        // i18n-ignore
         text(get(m, "map"))
             .map(|k| map_labels.with_untracked(|ml| ml.label(k)))
-            .unwrap_or_else(|| "Unknown map".to_string()),
+            .unwrap_or_else(|| i18n::t("chat.unknown_map")),
+        // i18n-ignore
         net::fmt_time(text(get(m, "date"))),
         fmt_dur(Some(length))
     );
+    let chat_num_s = format!("{chat_n:02}");
+    let chat_total_s = chat_total.to_string();
     // One chip per section of the tab, in the same order and with the same numbers: an 11-section
     // dossier is otherwise navigable only by scrolling, which is what hid the chat.
     let chips: Vec<(String, &'static str)> = [
-        draft_n.map(|n| (format!("{n:02} Draft"), "sec-draft")),
-        Some((format!("{board_n:02} Scoreboard"), "sec-board")),
-        level_n.map(|n| (format!("{n:02} Level advantage"), "sec-level")),
-        xp_n.map(|n| (format!("{n:02} Team XP"), "sec-xp")),
-        Some((format!("{insights_n:02} Team fights"), "sec-fights")),
-        Some((format!("{:02} Time window", insights_n + 1), "sec-window")),
-        Some((format!("{:02} Camps", insights_n + 2), "sec-camps")),
-        Some((format!("{timeline_n:02} Timeline"), "sec-timeline")),
-        Some((format!("{chat_n:02} Chat ({chat_total})"), CHAT_ANCHOR)),
-        Some((format!("{bm_n:02} Taunts & pings"), "sec-bm")),
-        Some((format!("{full_n:02} Full data"), "sec-full")),
+        draft_n.map(|n| {
+            (
+                format!("{n:02} {}", i18n::t("match.draft_title")),
+                // i18n-ignore
+                "sec-draft",
+            )
+        }),
+        Some((
+            format!("{board_n:02} {}", i18n::t("match.scoreboard_title")),
+            // i18n-ignore
+            "sec-board",
+        )),
+        level_n.map(|n| {
+            (
+                format!("{n:02} {}", i18n::t("match.level_title")),
+                // i18n-ignore
+                "sec-level",
+            )
+        }),
+        xp_n.map(|n| {
+            (
+                format!("{n:02} {}", i18n::t("match.team_xp_title")),
+                // i18n-ignore
+                "sec-xp",
+            )
+        }),
+        Some((
+            format!("{insights_n:02} {}", i18n::t("insights.fights_title")),
+            // i18n-ignore
+            "sec-fights",
+        )),
+        Some((
+            format!("{:02} {}", insights_n + 1, i18n::t("insights.window_title")),
+            // i18n-ignore
+            "sec-window",
+        )),
+        Some((
+            format!("{:02} {}", insights_n + 2, i18n::t("insights.col_camps")),
+            // i18n-ignore
+            "sec-camps",
+        )),
+        Some((
+            format!("{timeline_n:02} {}", i18n::t("match.timeline_title")),
+            // i18n-ignore
+            "sec-timeline",
+        )),
+        Some((
+            i18n::t_args(
+                "match.chip_chat",
+                &[
+                    ("num", chat_num_s.as_str()),
+                    ("count", chat_total_s.as_str()),
+                ],
+            ),
+            CHAT_ANCHOR,
+        )),
+        // i18n-ignore
+        Some((format!("{bm_n:02} {}", i18n::t("match.bm_title")), "sec-bm")),
+        Some((
+            format!("{full_n:02} {}", i18n::t("match.full_data_title")),
+            // i18n-ignore
+            "sec-full",
+        )),
     ]
     .into_iter()
     .flatten()
     .collect();
     let (mm, by_toon) = (Arc::new(ctx.m.clone()), Arc::new(ctx.by_toon.clone()));
     view! {
-        <nav class="ds-nav" aria-label="Match sections">
+        <nav class="ds-nav" aria-label=i18n::t("match.sections_aria")>
             {chips.into_iter().map(|(label, anchor)| view! {
                 <button type="button" on:click=move |_| scroll_to(anchor)>{label}</button>
             }).collect_view()}
         </nav>
         {draft}
         <section class="ds-sec" id="sec-board">
-            <SecHead num=board_n title="Scoreboard">
-                <button type="button" class=move || pill(adv.get()) on:click=move |_| adv.update(|a| *a = !*a)>{move || if adv.get() { "− basic stats" } else { "+ advanced stats" }}</button>
+            <SecHead num=board_n title=i18n::t("match.scoreboard_title")>
+                <button type="button" class=move || pill(adv.get()) on:click=move |_| adv.update(|a| *a = !*a)>{move || if adv.get() { i18n::t("match.basic_stats") } else { i18n::t("match.advanced_stats") }}</button>
             </SecHead>
             {tables}
         </section>
@@ -1096,11 +1277,11 @@ fn score_tab(
         <ChatLog m=mm.clone() players=by_toon n=chat_n filter=chat_filter header=chat_header on_seek=on_seek />
         <BmTable players=players m=mm n=bm_n />
         <section class="ds-sec" id="sec-full">
-            <SecHead num=full_n title="Full data" />
+            <SecHead num=full_n title=i18n::t("match.full_data_title") />
             <div class="ds-panel flush">
-                <div class="ds-kv"><span>"Winner"</span><span class=if blue_wins { "ds-us" } else { "ds-them" }>{if blue_wins { "Blue team" } else { "Red team" }}</span></div>
-                <div class="ds-kv"><span>"Takedowns"</span><span class="ds-num">{kills_total}</span></div>
-                <div class="ds-kv"><span>"Raw decoded dump"</span><a style="color: var(--accent-2)" href=raw_href target="_blank" rel="noreferrer">"tracker events ›"</a></div>
+                <div class="ds-kv"><span>{i18n::t("match.winner_label")}</span><span class=if blue_wins { "ds-us" } else { "ds-them" }>{if blue_wins { i18n::t("card.blue_team") } else { i18n::t("card.red_team") }}</span></div>
+                <div class="ds-kv"><span>{i18n::t("stat.takedowns")}</span><span class="ds-num">{kills_total}</span></div>
+                <div class="ds-kv"><span>{i18n::t("match.raw_decoded_dump")}</span><a style="color: var(--accent-2)" href=raw_href target="_blank" rel="noreferrer">{i18n::t("match.tracker_events_link")}</a></div>
             </div>
         </section>
     }

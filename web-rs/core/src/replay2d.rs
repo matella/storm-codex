@@ -2,6 +2,7 @@
 //! `web/src/replay2d.ts`, `usePlayback.ts` (`advance`) and `clipExport.ts` (`clipFrames`), plus the label helpers
 //! of `Replay2D.tsx`.
 
+use crate::i18n::{t, t_args};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -134,18 +135,31 @@ pub struct Anchor {
 /// Defaults baked in for the maps of the game; operator calibrations saved in the settings override them.
 pub fn baked_anchor(slug: &str) -> Option<Anchor> {
     let (blue, red) = match slug {
+        // i18n-ignore
         "cursed-hollow" => ([0.115, 0.6], [0.905, 0.365]),
+        // i18n-ignore
         "battlefield-of-eternity" => ([0.05, 0.52], [0.94, 0.44]),
+        // i18n-ignore
         "infernal-shrines" => ([0.06, 0.44], [0.92, 0.44]),
+        // i18n-ignore
         "alterac-pass" => ([0.06, 0.63], [0.9, 0.4]),
+        // i18n-ignore
         "dragon-shire" => ([0.06, 0.42], [0.93, 0.44]),
+        // i18n-ignore
         "garden-of-terror" => ([0.09, 0.72], [0.92, 0.35]),
+        // i18n-ignore
         "sky-temple" => ([0.06, 0.38], [0.93, 0.42]),
+        // i18n-ignore
         "volskaya-foundry" => ([0.06, 0.35], [0.93, 0.38]),
+        // i18n-ignore
         "hanamura-temple" => ([0.07, 0.45], [0.93, 0.45]),
+        // i18n-ignore
         "warhead-junction" => ([0.06, 0.32], [0.93, 0.32]),
+        // i18n-ignore
         "tomb-of-the-spider-queen" => ([0.1, 0.35], [0.9, 0.35]),
+        // i18n-ignore
         "towers-of-doom" => ([0.08, 0.42], [0.92, 0.48]),
+        // i18n-ignore
         "braxis-holdout" => ([0.08, 0.72], [0.85, 0.38]),
         _ => return None,
     };
@@ -305,30 +319,32 @@ pub fn fmt_clock(t: f64) -> String {
     )
 }
 
-const TEAM_NAME: [&str; 2] = ["Blue", "Red"];
-
 /// Label of a kill-feed event (with emoji), resolved front-side through the players.
 pub fn feed_label(e: &FeedEvent, hero_for: &dyn Fn(Option<i64>) -> Option<String>) -> String {
     match e.kind.as_str() {
+        // i18n-ignore
         "takedown" => {
-            let killer = hero_for(e.killer_player_id).unwrap_or_else(|| "Unknown".into());
-            let victim = hero_for(e.victim_player_id).unwrap_or_else(|| "Unknown".into());
-            format!("💀 {killer} → {victim}")
+            let killer =
+                hero_for(e.killer_player_id).unwrap_or_else(|| t("replay.unknown_hero_cap"));
+            let victim =
+                hero_for(e.victim_player_id).unwrap_or_else(|| t("replay.unknown_hero_cap"));
+            format!("💀 {} → {}", killer, victim)
         }
+        // i18n-ignore
         "structure" => {
             let team = match e.team {
-                Some(1) => TEAM_NAME[1],
-                Some(0) => TEAM_NAME[0],
-                _ => "",
+                Some(1) => t("side.red"),
+                Some(0) => t("side.blue"),
+                _ => String::new(),
             };
-            format!(
-                "🏰 {team} {}",
-                e.structure_kind.as_deref().unwrap_or("structure")
-            )
-            .trim()
-            .to_string()
+            let kind = e
+                .structure_kind
+                .clone()
+                .unwrap_or_else(|| t("replay.structure_fallback"));
+            format!("🏰 {} {}", team, kind).trim().to_string()
         }
-        "camp" => "🏕️ Camp captured".to_string(),
+        // i18n-ignore
+        "camp" => t("replay.feed_camp"),
         other => other.to_string(),
     }
 }
@@ -337,34 +353,61 @@ pub fn feed_label(e: &FeedEvent, hero_for: &dyn Fn(Option<i64>) -> Option<String
 pub fn feed_aria_label(e: &FeedEvent, hero_for: &dyn Fn(Option<i64>) -> Option<String>) -> String {
     let time = fmt_clock(e.t);
     match e.kind.as_str() {
+        // i18n-ignore
         "takedown" => {
-            let killer = hero_for(e.killer_player_id).unwrap_or_else(|| "unknown hero".into());
-            let victim = hero_for(e.victim_player_id).unwrap_or_else(|| "unknown hero".into());
-            format!("Takedown: {killer} killed {victim} at {time}")
-        }
-        "structure" => {
-            let team = match e.team {
-                Some(1) => TEAM_NAME[1],
-                Some(0) => TEAM_NAME[0],
-                _ => "Unknown",
-            };
-            format!(
-                "Structure destroyed: {team} {} at {time}",
-                e.structure_kind.as_deref().unwrap_or("structure")
+            let killer =
+                hero_for(e.killer_player_id).unwrap_or_else(|| t("replay.unknown_hero_lower"));
+            let victim =
+                hero_for(e.victim_player_id).unwrap_or_else(|| t("replay.unknown_hero_lower"));
+            t_args(
+                "replay.aria_takedown",
+                &[
+                    ("killer", killer.as_str()),
+                    ("victim", victim.as_str()),
+                    ("time", time.as_str()),
+                ],
             )
         }
-        "camp" => format!("Jungle camp captured at {time}"),
-        other => format!("{other} at {time}"),
+        // i18n-ignore
+        "structure" => {
+            let team = match e.team {
+                Some(1) => t("side.red"),
+                Some(0) => t("side.blue"),
+                _ => t("replay.unknown_hero_cap"),
+            };
+            let kind = e
+                .structure_kind
+                .clone()
+                .unwrap_or_else(|| t("replay.structure_fallback"));
+            t_args(
+                "replay.aria_structure",
+                &[
+                    ("team", team.as_str()),
+                    ("kind", kind.as_str()),
+                    ("time", time.as_str()),
+                ],
+            )
+        }
+        // i18n-ignore
+        "camp" => t_args("replay.aria_camp", &[("time", time.as_str())]),
+        other => t_args(
+            "replay.aria_event_at",
+            &[("event", other), ("time", time.as_str())],
+        ),
     }
 }
 
 /// Displayed label of a map objective. Only the Braxis `zerg_wave` has its own wording; any other kind falls back to a
 /// generic one.
 pub fn objective_label(o: &Objective) -> String {
+    // i18n-ignore
     if o.kind == "zerg_wave" {
         return match o.value {
-            Some(v) => format!("⚡ Zerg wave ({} units)", fmt_js_number(v)),
-            None => "⚡ Zerg wave".to_string(),
+            Some(v) => {
+                let n = fmt_js_number(v);
+                t_args("replay.zerg_wave_units", &[("count", n.as_str())])
+            }
+            None => t("replay.zerg_wave"),
         };
     }
     format!("📌 {}", o.kind)
@@ -372,14 +415,24 @@ pub fn objective_label(o: &Objective) -> String {
 
 pub fn objective_aria_label(o: &Objective) -> String {
     let time = fmt_clock(o.t);
+    // i18n-ignore
     if o.kind == "zerg_wave" {
         let units = o
             .value
-            .map(|v| format!(" ({} units)", fmt_js_number(v)))
+            .map(|v| {
+                let n = fmt_js_number(v);
+                t_args("replay.aria_zerg_units", &[("count", n.as_str())])
+            })
             .unwrap_or_default();
-        return format!("Zerg wave{units} at {time}");
+        return t_args(
+            "replay.aria_zerg_at",
+            &[("units", units.as_str()), ("time", time.as_str())],
+        );
     }
-    format!("{} at {time}", o.kind)
+    t_args(
+        "replay.aria_event_at",
+        &[("event", o.kind.as_str()), ("time", time.as_str())],
+    )
 }
 
 /// A JS number printed like `String(n)` for the integers the server sends.
@@ -435,6 +488,7 @@ pub fn review_stops(
     let camps = data
         .events
         .iter()
+        // i18n-ignore
         .filter(|event| event.kind == "camp")
         .map(|event| event.t);
     let objectives = data.objectives.iter().map(|event| event.t);

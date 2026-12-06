@@ -10,6 +10,7 @@ use leptos_router::{
     NavigateOptions,
 };
 use storm_web_core::{
+    i18n,
     insights::{camp_table, clock, parse_clock, short_num, MatchInsights},
     route::query_value,
 };
@@ -24,19 +25,21 @@ pub struct Who {
     pub team: u8,
 }
 
-fn team_name(my_team: Option<i64>, t: u8) -> &'static str {
+fn team_name(my_team: Option<i64>, t: u8) -> String {
     match my_team {
-        Some(m) if m == t as i64 => "Your team",
-        Some(_) => "Enemy",
-        None if t == 0 => "Blue",
-        None => "Red",
+        Some(m) if m == t as i64 => i18n::t("card.own_team"),
+        Some(_) => i18n::t("insights.enemy_short"),
+        None if t == 0 => i18n::t("side.blue"),
+        None => i18n::t("side.red"),
     }
 }
 
 fn team_cls(t: u8) -> &'static str {
     if t == 0 {
+        // i18n-ignore
         "ds-us"
     } else {
+        // i18n-ignore
         "ds-them"
     }
 }
@@ -52,10 +55,13 @@ pub fn MatchInsightsSections(
     let nav = StoredValue::new_local(use_navigate());
     let bound =
         move |k: &str| query_value(&loc.search.get(), k).and_then(|v| v.parse::<f64>().ok());
+    // i18n-ignore
     let from = Signal::derive(move || bound("from"));
+    // i18n-ignore
     let to = Signal::derive(move || bound("to"));
     let set_window = move |a: Option<f64>, b: Option<f64>| {
         let q = match (a, b) {
+            // i18n-ignore
             (Some(a), Some(b)) => format!("?from={}&to={}", a.round(), b.round()),
             _ => String::new(),
         };
@@ -87,44 +93,64 @@ pub fn MatchInsightsSections(
 
     move || {
         let d = match data.get() {
-            None => return view! { <section class="ds-sec"><LoadingBlock label=storm_web_core::i18n::t("loading.fights") shape=Shape::Chart /></section> }.into_any(),
+            None => return view! { <section class="ds-sec"><LoadingBlock label=i18n::t("loading.fights") shape=Shape::Chart /></section> }.into_any(),
             Some(Err(e)) => return view! {
-                <section class="ds-sec"><div class="ds-empty">{format!("Could not read the fights ({e}). ")}
-                    <span class="ds-pill" on:click=move |_| set_window(None, None)>"reset the window"</span></div></section>
+                <section class="ds-sec"><div class="ds-empty">{i18n::t_args("insights.load_error", &[("error", e.as_str())])}
+                    <span class="ds-pill" on:click=move |_| set_window(None, None)>{i18n::t("insights.reset_window")}</span></div></section>
             }.into_any(),
             Some(Ok(d)) => d,
         };
         let fights = d.fights.clone();
         let won = |t: u8| fights.iter().filter(|f| f.winner == Some(t)).count();
         let me = order[0];
-        let summary = format!(
-            "{} won {} of {} · {} deaths outside fights",
-            team_name(my_team, me),
-            won(me),
-            fights.len(),
-            d.isolated_deaths.len()
+        let me_name = team_name(my_team, me);
+        let won_s = won(me).to_string();
+        let total_s = fights.len().to_string();
+        let isolated_s = d.isolated_deaths.len().to_string();
+        let summary = i18n::t_args(
+            "insights.fights_summary",
+            &[
+                ("team", me_name.as_str()),
+                ("won", won_s.as_str()),
+                ("total", total_s.as_str()),
+                ("isolated", isolated_s.as_str()),
+            ],
         );
         let fight_rows = fights.iter().map(|f| {
             let (a, b) = (f.start, f.end);
             let result = match f.winner {
-                Some(t) => view! { <span class=team_cls(t)>{format!("{} won", team_name(my_team, t))}</span> }.into_any(),
-                None => view! { <span>"even"</span> }.into_any(),
+                Some(t) => {
+                    let tn = team_name(my_team, t);
+                    view! { <span class=team_cls(t)>{i18n::t_args("insights.team_won", &[("team", tn.as_str())])}</span> }.into_any()
+                }
+                None => view! { <span>{i18n::t("match.level_even")}</span> }.into_any(),
             };
             let mut then = Vec::new();
             for t in order {
                 let i = t as usize;
                 let n = team_name(my_team, t);
-                if f.structures_after[i] > 0 { then.push(format!("{n}: {} building(s)", f.structures_after[i])); }
-                if f.camps_after[i] > 0 { then.push(format!("{n}: {} camp(s)", f.camps_after[i])); }
-                if f.objectives_after[i] > 0 { then.push(format!("{n}: objective")); }
+                if f.structures_after[i] > 0 {
+                    let c = f.structures_after[i];
+                    let cs = c.to_string();
+                    then.push(i18n::t_plural("insights.buildings_after", i64::from(c), &[("team", n.as_str()), ("count", cs.as_str())]));
+                }
+                if f.camps_after[i] > 0 {
+                    let c = f.camps_after[i];
+                    let cs = c.to_string();
+                    then.push(i18n::t_plural("insights.camps_after", i64::from(c), &[("team", n.as_str()), ("count", cs.as_str())]));
+                }
+                if f.objectives_after[i] > 0 {
+                    then.push(i18n::t_args("insights.objective_after", &[("team", n.as_str())]));
+                }
             }
             let victims = f.deaths.iter().map(|x| {
                 let h = x.victim_hero.clone();
                 view! { <Portrait hero=h size=22 /> }
             }).collect_view();
             view! {
-                <tr style="cursor: pointer" tabindex="0" role="button" aria-label="Show this fight in the time window"
+                <tr style="cursor: pointer" tabindex="0" role="button" aria-label=i18n::t("insights.show_fight_aria")
                     on:click=move |_| set_window(Some(a - 2.0), Some(b + 2.0))
+                    // i18n-ignore
                     on:keydown=move |e| if e.key() == "Enter" || e.key() == " " { e.prevent_default(); set_window(Some(a - 2.0), Some(b + 2.0)) }>
                     <td class="ds-num">{format!("{}–{}", clock(a), clock(b))}</td>
                     <td class="ds-num">{f.lost[order[0] as usize]}</td>
@@ -169,24 +195,28 @@ pub fn MatchInsightsSections(
                 }
             }).collect_view();
             let xp_note = match (w.xp_from, w.xp_to) {
-                (Some(a), Some(b)) => format!("XP is sampled every minute: counted from {} to {}.", clock(a), clock(b)),
-                _ => "No XP samples for this window.".into(),
+                (Some(a), Some(b)) => {
+                    let fa = clock(a);
+                    let fb = clock(b);
+                    i18n::t_args("insights.xp_sampled", &[("from", fa.as_str()), ("to", fb.as_str())])
+                }
+                _ => i18n::t("insights.no_xp_samples"),
             };
             view! {
                 <div class="ds-panel flush scroll">
                     <table class="ds-table">
-                        <thead><tr><th>"Team"</th><th>"Level"</th><th>"XP gained"</th><th>"Buildings"</th><th>"Camps"</th><th>"Objectives"</th></tr></thead>
+                        <thead><tr><th>{i18n::t("insights.col_team")}</th><th>{i18n::t("insights.col_level")}</th><th>{i18n::t("insights.col_xp_gained")}</th><th>{i18n::t("insights.col_buildings")}</th><th>{i18n::t("insights.col_camps")}</th><th>{i18n::t("insights.col_objectives")}</th></tr></thead>
                         <tbody>{team_rows}</tbody>
                     </table>
                 </div>
                 <div class="ds-panel flush scroll" style="margin-top: 12px">
                     <table class="ds-table">
-                        <thead><tr><th>"Player"</th><th>"Takedowns"</th><th>"Deaths"</th>
-                            <th title="whole game, not this window">"Teamfight dmg*"</th><th title="whole game, not this window">"Teamfight taken*"</th><th title="whole game, not this window">"Teamfight heal*"</th></tr></thead>
+                        <thead><tr><th>{i18n::t("nav.player")}</th><th>{i18n::t("stat.takedowns")}</th><th>{i18n::t("stat.deaths")}</th>
+                            <th title=i18n::t("insights.whole_game_title")>{i18n::t("insights.col_tf_dmg")}</th><th title=i18n::t("insights.whole_game_title")>{i18n::t("insights.col_tf_taken")}</th><th title=i18n::t("insights.whole_game_title")>{i18n::t("insights.col_tf_heal")}</th></tr></thead>
                         <tbody>{player_rows}</tbody>
                     </table>
                 </div>
-                <div class="ds-subtitle" style="cursor: default; margin-top: 8px">{xp_note}" * whole game: the replay only stores damage and healing as end-of-game totals, so they can't be cut to a window."</div>
+                <div class="ds-subtitle" style="cursor: default; margin-top: 8px">{xp_note}{i18n::t("insights.whole_game_note")}</div>
             }
         });
 
@@ -195,18 +225,25 @@ pub fn MatchInsightsSections(
             <tr><td>{label}</td><td class="ds-num">{c[order[0] as usize]}</td><td class="ds-num">{c[order[1] as usize]}</td></tr>
         }).collect_view();
         let n_camps = d.camps.len();
-        let camp_sub = format!("{n_camps} camps · timing only, captures carry no position");
+        let n_camps_s = n_camps.to_string();
+        let camp_sub = i18n::t_plural(
+            "insights.camps_sub",
+            n_camps as i64,
+            &[("count", n_camps_s.as_str())],
+        );
+        let t0_name = team_name(my_team, order[0]);
+        let t1_name = team_name(my_team, order[1]);
 
         view! {
             <section class="ds-sec" id="sec-fights">
-                <SecHead num=first title="Team fights" sub=summary />
+                <SecHead num=first title=i18n::t("insights.fights_title") sub=summary />
                 {if fights.is_empty() {
-                    view! { <div class="ds-empty">"No team fight (two deaths or more, close in time and place)."</div> }.into_any()
+                    view! { <div class="ds-empty">{i18n::t("insights.no_fights")}</div> }.into_any()
                 } else {
                     view! {
                         <div class="ds-panel flush scroll">
                             <table class="ds-table">
-                                <thead><tr><th>"When"</th><th class=team_cls(order[0])>{format!("{} lost", team_name(my_team, order[0]))}</th><th class=team_cls(order[1])>{format!("{} lost", team_name(my_team, order[1]))}</th><th>"Deaths"</th><th>"Result"</th><th>"Within 30 s"</th></tr></thead>
+                                <thead><tr><th>{i18n::t("compare.col_when")}</th><th class=team_cls(order[0])>{i18n::t_args("insights.col_team_lost", &[("team", t0_name.as_str())])}</th><th class=team_cls(order[1])>{i18n::t_args("insights.col_team_lost", &[("team", t1_name.as_str())])}</th><th>{i18n::t("stat.deaths")}</th><th>{i18n::t("compare.col_result")}</th><th>{i18n::t("insights.col_within_30s")}</th></tr></thead>
                                 <tbody>{fight_rows}</tbody>
                             </table>
                         </div>
@@ -214,33 +251,33 @@ pub fn MatchInsightsSections(
                 }}
             </section>
             <section class="ds-sec" id="sec-window">
-                <SecHead num=first + 1 title="Time window" sub="click a fight, or pick a range" />
+                <SecHead num=first + 1 title=i18n::t("insights.window_title") sub=i18n::t("insights.window_sub") />
                 <div class="ds-filterbar">
-                    <label>"from "<input class="ds-input" style="width: 70px" placeholder="m:ss" prop:value=move || a_txt.get() on:input=move |e| a_txt.set(event_target_value(&e)) /></label>
-                    <label>"to "<input class="ds-input" style="width: 70px" placeholder="m:ss" prop:value=move || b_txt.get() on:input=move |e| b_txt.set(event_target_value(&e)) /></label>
+                    <label>{i18n::t("filter.from")}<input class="ds-input" style="width: 70px" placeholder=i18n::t("insights.clock_placeholder") prop:value=move || a_txt.get() on:input=move |e| a_txt.set(event_target_value(&e)) /></label>
+                    <label>{i18n::t("filter.to")}<input class="ds-input" style="width: 70px" placeholder=i18n::t("insights.clock_placeholder") prop:value=move || b_txt.get() on:input=move |e| b_txt.set(event_target_value(&e)) /></label>
                     <span class="ds-pill" on:click=move |_| {
                         if let (Some(a), Some(b)) = (parse_clock(&a_txt.get_untracked()), parse_clock(&b_txt.get_untracked())) {
                             set_window(Some(a), Some(b));
                         }
-                    }>"Show"</span>
+                    }>{i18n::t("insights.show_button")}</span>
                     <Show when=move || from.get().is_some()>
-                        <span class="ds-pill" on:click=move |_| set_window(None, None)>"✕ clear"</span>
+                        <span class="ds-pill" on:click=move |_| set_window(None, None)>{i18n::t("insights.clear_button")}</span>
                     </Show>
                 </div>
                 {match window {
                     Some(w) => w.into_any(),
-                    None => view! { <div class="ds-empty">"No window selected."</div> }.into_any(),
+                    None => view! { <div class="ds-empty">{i18n::t("insights.no_window")}</div> }.into_any(),
                 }}
             </section>
             <section class="ds-sec" id="sec-camps">
-                <SecHead num=first + 2 title="Camps" sub=camp_sub />
+                <SecHead num=first + 2 title=i18n::t("insights.col_camps") sub=camp_sub />
                 {if n_camps == 0 {
-                    view! { <div class="ds-empty">"No camp taken."</div> }.into_any()
+                    view! { <div class="ds-empty">{i18n::t("insights.no_camps")}</div> }.into_any()
                 } else {
                     view! {
                         <div class="ds-panel flush scroll">
                             <table class="ds-table">
-                                <thead><tr><th>"Why"</th><th class=team_cls(order[0])>{team_name(my_team, order[0])}</th><th class=team_cls(order[1])>{team_name(my_team, order[1])}</th></tr></thead>
+                                <thead><tr><th>{i18n::t("insights.col_why")}</th><th class=team_cls(order[0])>{t0_name}</th><th class=team_cls(order[1])>{t1_name}</th></tr></thead>
                                 <tbody>{camp_rows}</tbody>
                             </table>
                         </div>

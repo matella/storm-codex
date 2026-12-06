@@ -1,6 +1,7 @@
 //! Live game feed (`GET /api/live`): wire types and the pure helpers. Port of `web/src/live.ts`.
 //! Spec: docs/specs/2026-10-24-feed-live-en-partie-design.md.
 
+use crate::i18n::{t, t_args, t_key, Key};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -15,14 +16,19 @@ pub enum Scope {
 impl Scope {
     pub fn id(self) -> &'static str {
         match self {
+            // i18n-ignore
             Scope::SelfOnly => "self",
+            // i18n-ignore
             Scope::Allies => "allies",
+            // i18n-ignore
             Scope::All => "all",
         }
     }
     pub fn parse(s: &str) -> Scope {
         match s {
+            // i18n-ignore
             "allies" => Scope::Allies,
+            // i18n-ignore
             "all" => Scope::All,
             _ => Scope::SelfOnly,
         }
@@ -30,21 +36,21 @@ impl Scope {
 }
 
 /// The visibility levels: id, label, hint.
-pub const SCOPES: [(Scope, &str, &str); 3] = [
+pub const SCOPES: [(Scope, Key, Key); 3] = [
     (
         Scope::SelfOnly,
-        "Me + scoreboard",
-        "Your abilities, plus what the in-game scoreboard shows everyone.",
+        t_key("live.scope_self"),
+        t_key("live.scope_self_hint"),
     ),
     (
         Scope::Allies,
-        "+ Allies",
-        "Adds your 4 allies' ability presses.",
+        t_key("live.scope_allies"),
+        t_key("live.scope_allies_hint"),
     ),
     (
         Scope::All,
-        "Everything",
-        "Adds the enemy team's ability presses.",
+        t_key("live.scope_all"),
+        t_key("live.scope_all_hint"),
     ),
 ];
 
@@ -172,6 +178,7 @@ pub fn seconds_since(then_ms: f64, now_ms: f64) -> i64 {
 
 /// Interrupted: still `live` but no chunk for `STALE_AFTER_SEC`.
 pub fn is_stale(status: &str, since_chunk_sec: i64) -> bool {
+    // i18n-ignore
     status == "live" && since_chunk_sec as f64 > STALE_AFTER_SEC
 }
 
@@ -227,6 +234,7 @@ pub fn current_talents(
     let mut by_tier: Vec<(String, (Talent, Option<i64>))> = Vec::new();
     for (i, t) in talents.iter().enumerate() {
         let tier = tier_of(&t.tree_id);
+        // i18n-ignore
         let key = tier.map_or(format!("#{i}"), |n| n.to_string());
         let entry = (t.clone(), tier);
         match by_tier.iter_mut().find(|(k, _)| *k == key) {
@@ -239,11 +247,11 @@ pub fn current_talents(
     out
 }
 
-pub fn team_name(team: Option<i64>) -> &'static str {
+pub fn team_name(team: Option<i64>) -> String {
     match team {
-        Some(0) => "Team 1",
-        Some(1) => "Team 2",
-        _ => "A team",
+        Some(0) => t("live.team_1"),
+        Some(1) => t("live.team_2"),
+        _ => t("live.a_team"),
     }
 }
 
@@ -265,46 +273,80 @@ pub fn feed_text(
 ) -> String {
     let d = &item.detail;
     match item.kind.as_str() {
+        // i18n-ignore
         "death" => {
             let killers: Vec<i64> = d
+                // i18n-ignore
                 .get("killers")
                 .and_then(Value::as_array)
                 .map(|a| a.iter().filter_map(Value::as_i64).collect())
                 .unwrap_or_default();
             let who = item.player.map_or("?".to_string(), &hero);
             if killers.is_empty() {
-                format!("{who} died")
+                t_args("live.feed_died", &[("who", who.as_str())])
             } else {
-                format!(
-                    "{who} killed by {}",
-                    killers
-                        .iter()
-                        .map(|k| hero(*k))
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                let ks = killers
+                    .iter()
+                    .map(|k| hero(*k))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                t_args(
+                    "live.feed_killed_by",
+                    &[("who", who.as_str()), ("killers", ks.as_str())],
                 )
             }
         }
-        "talent" => format!(
-            "{} took {}",
-            item.player.map_or("?".to_string(), &hero),
-            talent(&detail_text(d, "tree_id", ""))
-        ),
-        "level" => format!(
-            "{} reached level {}",
-            team_name(item.team),
-            detail_text(d, "level", "?")
-        ),
-        "camp" => format!(
-            "{} captured {}",
-            team_name(item.team),
-            crate::herodetail::decamelize(&detail_text(d, "camp", "a camp"))
-        ),
-        _ => crate::herodetail::decamelize(&detail_text(d, "name", "map event")),
+        // i18n-ignore
+        "talent" => {
+            let who = item.player.map_or("?".to_string(), &hero);
+            // i18n-ignore
+            let tal = talent(&detail_text(d, "tree_id", ""));
+            t_args(
+                "live.feed_took_talent",
+                &[("who", who.as_str()), ("talent", tal.as_str())],
+            )
+        }
+        // i18n-ignore
+        "level" => {
+            let team = team_name(item.team);
+            // i18n-ignore
+            let lvl = detail_text(d, "level", "?");
+            t_args(
+                "live.feed_reached_level",
+                &[("team", team.as_str()), ("level", lvl.as_str())],
+            )
+        }
+        // i18n-ignore
+        "camp" => {
+            let team = team_name(item.team);
+            let fb = t("live.camp_fallback");
+            // i18n-ignore
+            let raw = detail_text(d, "camp", "");
+            let camp = if raw.is_empty() {
+                fb
+            } else {
+                crate::herodetail::decamelize(&raw)
+            };
+            t_args(
+                "live.feed_captured_camp",
+                &[("team", team.as_str()), ("camp", camp.as_str())],
+            )
+        }
+        _ => {
+            // i18n-ignore
+            let raw = detail_text(d, "name", "");
+            if raw.is_empty() {
+                t("live.map_event_fallback")
+            } else {
+                crate::herodetail::decamelize(&raw)
+            }
+        }
     }
 }
 
+// i18n-ignore
 const SCOPE_KEY: &str = "live.scope";
+// i18n-ignore
 const ME_KEY: &str = "live.me";
 
 /// Scope stored in the browser; `Me + scoreboard` by default.
@@ -315,7 +357,9 @@ pub fn parse_scope(stored: Option<&str>) -> Scope {
 /// `{session, me}` stored for the "I am" choice, one per game session.
 pub fn parse_me(stored: Option<&str>, session: &str) -> Option<i64> {
     let v: Value = serde_json::from_str(stored?).ok()?;
+    // i18n-ignore
     if v.get("session")?.as_str()? == session {
+        // i18n-ignore
         v.get("me")?.as_f64().map(|n| n as i64)
     } else {
         None
@@ -323,6 +367,7 @@ pub fn parse_me(stored: Option<&str>, session: &str) -> Option<i64> {
 }
 
 pub fn me_json(session: &str, me: i64) -> String {
+    // i18n-ignore
     serde_json::json!({ "session": session, "me": me }).to_string()
 }
 
