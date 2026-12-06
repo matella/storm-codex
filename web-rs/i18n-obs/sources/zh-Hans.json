@@ -117,5 +117,18 @@
   "obs.session": "时段",
   "obs.kda_ratio": "KDA 比率",
   "obs.avg_prefix": "平均 ",
-  "obs.per_game_suffix": " / 局"
+  "obs.per_game_suffix": " / 局",
+  "mode.all": "全部",
+  "mode.storm_league": "风暴联赛",
+  "mode.hero_league": "英雄联赛",
+  "mode.qm_short": "快速",
+  "mode.aram": "ARAM",
+  "mode.custom": "自定义",
+  "leagues.unassigned": "未分配",
+  "patch.heroes_count.other": "{count} 名英雄",
+  "patch.maps_count.other": "{count} 张地图",
+  "insights.camp_traded": "与地图机制互换",
+  "insights.camp_before_obj": "地图机制刷新前",
+  "insights.camp_after_fight": "团战获胜后",
+  "insights.camp_quiet": "平稳期"
 }

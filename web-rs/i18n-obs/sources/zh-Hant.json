@@ -117,5 +117,18 @@
   "obs.session": "時段",
   "obs.kda_ratio": "KDA 比率",
   "obs.avg_prefix": "平均 ",
-  "obs.per_game_suffix": " / 場"
+  "obs.per_game_suffix": " / 場",
+  "mode.all": "全部",
+  "mode.storm_league": "暴風聯賽",
+  "mode.hero_league": "英雄聯賽",
+  "mode.qm_short": "快速",
+  "mode.aram": "ARAM",
+  "mode.custom": "自訂",
+  "leagues.unassigned": "未指派",
+  "patch.heroes_count.other": "{count} 名英雄",
+  "patch.maps_count.other": "{count} 張地圖",
+  "insights.camp_traded": "與地圖機制交換",
+  "insights.camp_before_obj": "地圖機制前",
+  "insights.camp_after_fight": "團戰獲勝後",
+  "insights.camp_quiet": "平穩期"
 }

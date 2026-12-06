@@ -1,5 +1,19 @@
 # STATUS — read first, update last
 
+## Internationalisation — best-effort sweep 5: stats, archive, player and session keys (2026-12-07, branch `i18n-sweep-5`)
+
+Translated the 368 keys added by PR #136 (including 12 CLDR plural bases) into all ten `best-effort` catalogs (`de`, `es`, `es-MX`, `it`, `pl`, `pt-BR`, `ru`, `ko`, `zh-Hans`, `zh-Hant`) and regenerated `web-rs/i18n-obs/sources/`. All ten remain machine-translated and **unreviewed**.
+
+**Checks passed**:
+- `scripts/prose-scan.py --mode lint` (`i18n lint: ok`, all 10 best-effort catalogs at `1095/1095 (100%)`).
+- `scripts/prose-scan.py --mode emit-obs-catalogs --manifest web-rs/i18n/manifest.json --out web-rs/i18n-obs` (clean).
+- `scripts/prose-baseline-check.py` (`lost: []`).
+- `web-rs/`: `cargo test` (306 passed, 0 failed — includes runtime JSON parser checks on all 12 full catalogs and all 24 OBS subset catalogs).
+
+**Not run locally**: full Trunk builds and server/desktop CI (catalog-only change; verified in PR CI).
+
+**Next step**: Merge `i18n-sweep-5` once CI is green, then finish Plan 4 PR 5 (`i18n-4-match-live-patches`, with the operator-approved 1.35 MB `app` Brotli cap).
+
 ## Internationalisation — plan 4 PR 4: stats, archive, player and session extraction (2026-12-06, branch `i18n-4-stats`)
 
 Plan `docs/plans/2026-12-06-i18n-4-extraction.md` (PR 4 of 6), built on `origin/main` (`15b6193`, PR #135).

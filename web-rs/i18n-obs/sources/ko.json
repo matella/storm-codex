@@ -117,5 +117,18 @@
   "obs.session": "세션",
   "obs.kda_ratio": "KDA 비율",
   "obs.avg_prefix": "평균 ",
-  "obs.per_game_suffix": " / 경기"
+  "obs.per_game_suffix": " / 경기",
+  "mode.all": "전체",
+  "mode.storm_league": "폭풍 리그",
+  "mode.hero_league": "영웅 리그",
+  "mode.qm_short": "빠대",
+  "mode.aram": "ARAM",
+  "mode.custom": "사용자 지정",
+  "leagues.unassigned": "미지정",
+  "patch.heroes_count.other": "영웅 {count}명",
+  "patch.maps_count.other": "맵 {count}개",
+  "insights.camp_traded": "목표와 교환",
+  "insights.camp_before_obj": "목표 등장 직전",
+  "insights.camp_after_fight": "교전 승리 후",
+  "insights.camp_quiet": "소강 상태"
 }

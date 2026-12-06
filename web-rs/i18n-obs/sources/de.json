@@ -119,5 +119,20 @@
   "obs.session": "Sitzung",
   "obs.kda_ratio": "KDA-Verhältnis",
   "obs.avg_prefix": "Ø ",
-  "obs.per_game_suffix": " pro Spiel"
+  "obs.per_game_suffix": " pro Spiel",
+  "mode.all": "Alle",
+  "mode.storm_league": "Sturmliga",
+  "mode.hero_league": "Heldenliga",
+  "mode.qm_short": "QM",
+  "mode.aram": "ARAM",
+  "mode.custom": "Benutzerdefiniert",
+  "leagues.unassigned": "Nicht zugewiesen",
+  "patch.heroes_count.one": "{count} Held",
+  "patch.heroes_count.other": "{count} Helden",
+  "patch.maps_count.one": "{count} Karte",
+  "patch.maps_count.other": "{count} Karten",
+  "insights.camp_traded": "Gegen ein Ziel getauscht",
+  "insights.camp_before_obj": "Vor einem Ziel",
+  "insights.camp_after_fight": "Nach einem gewonnenen Kampf",
+  "insights.camp_quiet": "Ruhige Phase"
 }

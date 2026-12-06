@@ -119,5 +119,20 @@
   "obs.session": "Sessão",
   "obs.kda_ratio": "Taxa KDA",
   "obs.avg_prefix": "méd. ",
-  "obs.per_game_suffix": " por partida"
+  "obs.per_game_suffix": " por partida",
+  "mode.all": "Todos",
+  "mode.storm_league": "Liga da Tempestade",
+  "mode.hero_league": "Liga Heroica",
+  "mode.qm_short": "PR",
+  "mode.aram": "ARAM",
+  "mode.custom": "Personalizada",
+  "leagues.unassigned": "Sem liga",
+  "patch.heroes_count.one": "{count} herói",
+  "patch.heroes_count.other": "{count} heróis",
+  "patch.maps_count.one": "{count} mapa",
+  "patch.maps_count.other": "{count} mapas",
+  "insights.camp_traded": "Trocado por um objetivo",
+  "insights.camp_before_obj": "Antes de um objetivo",
+  "insights.camp_after_fight": "Após uma luta vencida",
+  "insights.camp_quiet": "Momento calmo"
 }

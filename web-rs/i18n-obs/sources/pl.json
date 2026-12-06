@@ -121,5 +121,22 @@
   "obs.session": "Sesja",
   "obs.kda_ratio": "Współczynnik KDA",
   "obs.avg_prefix": "śr. ",
-  "obs.per_game_suffix": " na mecz"
+  "obs.per_game_suffix": " na mecz",
+  "mode.all": "Wszystkie",
+  "mode.storm_league": "Liga Burzy",
+  "mode.hero_league": "Liga Bohaterów",
+  "mode.qm_short": "SM",
+  "mode.aram": "ARAM",
+  "mode.custom": "Niestandardowa",
+  "leagues.unassigned": "Nieprzypisane",
+  "patch.heroes_count.one": "{count} bohater",
+  "patch.heroes_count.few": "{count} bohaterów",
+  "patch.heroes_count.many": "{count} bohaterów",
+  "patch.maps_count.one": "{count} mapa",
+  "patch.maps_count.few": "{count} mapy",
+  "patch.maps_count.many": "{count} map",
+  "insights.camp_traded": "Wymieniony za cel mapy",
+  "insights.camp_before_obj": "Przed celem mapy",
+  "insights.camp_after_fight": "Po wygranej walce",
+  "insights.camp_quiet": "Spokojny moment"
 }
