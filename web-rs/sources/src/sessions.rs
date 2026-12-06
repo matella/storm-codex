@@ -144,6 +144,7 @@ pub fn widget_content(
     names: ReadSignal<Vec<String>>,
     matches: ReadSignal<Vec<MatchSummary>>,
 ) -> impl IntoView {
+    let dim = expect_context::<RwSignal<Dim>>();
     let data = Memo::new(move |_| {
         let names = names.get();
         matches.with(|ms| {
@@ -154,11 +155,12 @@ pub fn widget_content(
             let (k, a, d) = me.map(kad).unwrap_or((0, 0, 0));
             let td = me.and_then(|p| p.takedowns).unwrap_or(0);
             let hero = me.and_then(|p| p.hero.clone());
-            // `/widget` is unaffected by the trigger expansion (spec: `/queue` only) — same Fr-only,
-            // no-mvp/nemesis/best-kda/map behaviour as before, just adapted to the new signature.
+            let hero_label = hero.as_deref().map(|h| dim.with(|x| x.label(h)));
+            // `/widget` is unaffected by `/queue`'s trigger expansion and `brief_voice` toggle,
+            // rendering the brief in the active UI language from the catalog (D9).
             let phrase = jarvis_phrase(
                 won,
-                hero.as_deref(),
+                hero_label.as_deref(),
                 d,
                 td,
                 0,
@@ -166,7 +168,7 @@ pub fn widget_content(
                 false,
                 false,
                 None,
-                BriefVoice::Fr,
+                BriefVoice::On,
             )
             .unwrap_or_default();
             Some(WidgetData {
@@ -287,6 +289,8 @@ pub fn queue_content(
     matches: ReadSignal<Vec<MatchSummary>>,
     voice: ReadSignal<BriefVoice>,
 ) -> impl IntoView {
+    let dim = expect_context::<RwSignal<Dim>>();
+    let map_labels = expect_context::<RwSignal<MapLabels>>();
     let data = Memo::new(move |_| {
         let names = names.get();
         let voice = voice.get();
@@ -351,16 +355,21 @@ pub fn queue_content(
                 totals: session_totals(&games),
                 jarvis: games.first().and_then(|g| {
                     let mvp = award_label(g.me.award.as_deref()).is_some_and(|a| a.mvp);
+                    let hero_label = g.me.hero.as_deref().map(|h| dim.with(|x| x.label(h)));
+                    let map_label =
+                        g.m.map
+                            .as_deref()
+                            .map(|m| map_labels.with(|ml| ml.label(m)));
                     jarvis_phrase(
                         g.won,
-                        g.me.hero.as_deref(),
+                        hero_label.as_deref(),
                         g.me.deaths.unwrap_or(0),
                         g.me.takedowns.unwrap_or(0),
                         streak,
                         mvp,
                         beat_nemesis(g.won, &[], None),
                         best_kda,
-                        g.m.map.as_deref(),
+                        map_label.as_deref(),
                         voice,
                     )
                 }),

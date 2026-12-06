@@ -55,24 +55,24 @@ pub async fn get_settings(State(s): State<AppState>) -> Result<Json<J>, (StatusC
 #[derive(Deserialize)]
 pub struct SettingsPatch {
     operator_names: Vec<String>,
-    /// Jarvis butler brief voice (`docs/specs/2026-11-21-butler-brief-full-fledged.md`):
-    /// `"fr"` (default) / `"en"` / `"off"`, case-insensitive. Omitted keeps the current value.
+    /// Jarvis butler brief toggle (`docs/specs/2026-12-01-i18n-and-first-run-design.md`, D9):
+    /// `"on"` (default) / `"off"`, case-insensitive. Legacy `"fr"` and `"en"` values are still
+    /// accepted for one release and normalized to `"on"`. Omitted keeps the current value.
     #[serde(default)]
     brief_voice: Option<String>,
 }
 
 fn normalize_brief_voice(raw: &str) -> Option<&'static str> {
     match raw.trim().to_lowercase().as_str() {
-        "fr" => Some("fr"),
-        "en" => Some("en"),
+        "on" | "fr" | "en" => Some("on"),
         "off" => Some("off"),
         _ => None,
     }
 }
 
 /// PUT /api/admin/settings (admin) — updates the list of operator names and, when present, the
-/// Jarvis butler brief voice (`brief_voice`: `fr` / `en` / `off`, case-insensitive; `400` on an
-/// unknown value; omitted leaves the stored value untouched).
+/// Jarvis butler brief toggle (`brief_voice`: `on` / `off`, plus legacy `fr` / `en` mapped to
+/// `on`, case-insensitive; `400` on an unknown value; omitted leaves the stored value untouched).
 pub async fn put_settings(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -111,7 +111,7 @@ pub async fn put_settings(
         return db_err(e);
     }
     if let Some(voice) = voice {
-        let voice_value = serde_json::to_value(voice).unwrap_or_else(|_| serde_json::json!("fr"));
+        let voice_value = serde_json::to_value(voice).unwrap_or_else(|_| serde_json::json!("on"));
         if let Err(e) = sqlx::query(
             "INSERT INTO app_settings (key, value) VALUES ('brief_voice', $1)
              ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
@@ -355,5 +355,22 @@ fn write_reply(
                 crate::api_error::body(code!("db")),
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_brief_voice;
+
+    #[test]
+    fn brief_voice_normalizes_on_off_and_legacy_locales() {
+        assert_eq!(normalize_brief_voice("on"), Some("on"));
+        assert_eq!(normalize_brief_voice(" ON "), Some("on"));
+        assert_eq!(normalize_brief_voice("fr"), Some("on"));
+        assert_eq!(normalize_brief_voice("EN"), Some("on"));
+        assert_eq!(normalize_brief_voice("off"), Some("off"));
+        assert_eq!(normalize_brief_voice(" Off "), Some("off"));
+        assert_eq!(normalize_brief_voice("de"), None);
+        assert_eq!(normalize_brief_voice(""), None);
     }
 }

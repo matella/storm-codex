@@ -52,7 +52,7 @@ pub fn operator_names() -> RwSignal<Vec<String>> {
     names
 }
 
-/// Jarvis butler brief voice (`app_settings.brief_voice`, read once), `Fr` (the default) until
+/// Jarvis butler brief toggle (`app_settings.brief_voice`, read once), `On` (the default) until
 /// loaded so the brief renders immediately rather than waiting a round trip.
 pub fn brief_voice() -> RwSignal<storm_web_core::session::BriefVoice> {
     let voice = RwSignal::new(storm_web_core::session::BriefVoice::default());

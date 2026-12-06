@@ -175,11 +175,11 @@ pub fn Admin() -> impl IntoView {
                 .unwrap_or_default()
         })
     };
-    // same "typed draft, else loaded value" pattern as `op_value` — defaults to "fr" (the server's
-    // default too) so a fresh install shows the current behaviour pre-selected.
+    // same "typed draft, else loaded value" pattern as `op_value` — defaults to "on" (and
+    // normalises legacy "fr"/"en" rows from earlier releases to "on").
     let brief_voice_value = move || {
         brief_voice.get().unwrap_or_else(|| {
-            settings
+            match settings
                 .get()
                 .and_then(Result::ok)
                 .and_then(|s| {
@@ -187,7 +187,11 @@ pub fn Admin() -> impl IntoView {
                         .and_then(Value::as_str)
                         .map(str::to_string)
                 })
-                .unwrap_or_else(|| "fr".to_string())
+                .as_deref()
+            {
+                Some("off") => "off".to_string(),
+                _ => "on".to_string(),
+            }
         })
     };
     let save_operator = move || {
@@ -410,11 +414,10 @@ pub fn Admin() -> impl IntoView {
                     })}
                     <p class="ahint">"Multiple accounts? Comma-separate them (e.g. matella, матella). Cyrillic / any UTF-8 is fine. Used everywhere (session, matches, widget) and by the Jarvis brief."</p>
                     <div class="arow" style="margin-top: 14px">
-                        <span class="ds-label" style="margin: 0">"Jarvis brief voice"</span>
+                        <span class="ds-label" style="margin: 0">"Jarvis brief"</span>
                         <select class="ds-input" style="width: 140px" prop:value=brief_voice_value
                             on:change=move |e| brief_voice.set(Some(event_target_value(&e)))>
-                            <option value="fr" selected=move || brief_voice_value() == "fr">"Français"</option>
-                            <option value="en" selected=move || brief_voice_value() == "en">"English"</option>
+                            <option value="on" selected=move || brief_voice_value() == "on">"On"</option>
                             <option value="off" selected=move || brief_voice_value() == "off">"Off"</option>
                         </select>
                         <button class="ds-btn primary" on:click=move |_| save_brief_voice()>"Save"</button>
@@ -423,7 +426,7 @@ pub fn Admin() -> impl IntoView {
                         let color = if m.starts_with('✓') { "color: var(--win)" } else { "color: var(--loss-soft)" };
                         view! { <div class="amsg" style=color>{m}</div> }
                     })}
-                    <p class="ahint">"Voice of the post-game line on the \"/queue\" OBS source (\"/widget\" is unaffected, still French). \"Off\" removes the line entirely. Default: Français."</p>
+                    <p class="ahint">"Post-game line on the \"/queue\" OBS source (follows the UI language; \"Off\" removes the line). Default: On."</p>
                 </div>
             </Sec>
 

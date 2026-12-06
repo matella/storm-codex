@@ -1,8 +1,7 @@
-// Regression for the butler brief full-fledged expansion
-// (docs/specs/2026-11-21-butler-brief-full-fledged.md): the `/queue` OBS source renders the
-// French line by default, the English line once `brief_voice` is switched to `en`, and no line
-// at all when it is `off`. API responses are mocked (same pattern as
-// web-rs/app/tests/confirmed-identity.cjs); no real server/DB involved.
+// Regression for the butler brief catalog migration (D9): the `/queue` OBS source renders the
+// brief in the active UI language (`?lang=en` / default English, `?lang=fr` French) when
+// `brief_voice` is `on` (or legacy `fr`/`en`), and omits the line entirely when `off`.
+// API responses are mocked; no real server/DB involved.
 // Usage: node web-rs/sources/tests/butler-brief.cjs SOURCES_DIST
 const assert = require('node:assert/strict');
 const { join } = require('node:path');
@@ -11,8 +10,8 @@ const [dist] = process.argv.slice(2);
 assert.ok(dist, 'Usage: node butler-brief.cjs SOURCES_DIST');
 const origin = 'http://localhost:41729';
 
-// One MVP win today: top priority bucket, deterministic ("MVP" appears in both the Fr and En
-// phrase banks), so a single fixture exercises the full `/queue` -> jarvis_phrase wiring.
+// One MVP win today: top priority bucket, deterministic ("MVP" appears in both the En and Fr
+// catalog banks), so a single fixture exercises the full `/queue` -> jarvis_phrase wiring.
 function matches() {
   const now = new Date().toISOString();
   return [{
@@ -30,7 +29,7 @@ function matches() {
   }];
 }
 
-async function open(page, voice) {
+async function open(page, voice, lang = '') {
   page.setDefaultTimeout(10000);
   await page.routeWebSocket('**/ws', () => {});
   await page.route('**/*', async route => {
@@ -42,11 +41,13 @@ async function open(page, voice) {
     }
     if (url.pathname === '/api/matches') return route.fulfill({ json: matches() });
     if (url.pathname === '/api/dim/heroes') return route.fulfill({ json: {} });
+    if (url.pathname === '/api/dim/maps') return route.fulfill({ json: {} });
     if (url.pathname.startsWith('/api/')) return route.fulfill({ json: [], headers: { 'x-total-count': '0' } });
     const asset = url.pathname.startsWith('/v2/sources/') ? url.pathname.slice(12) : 'index.html';
     return route.fulfill({ path: join(dist, asset) });
   });
-  await page.goto(origin + '/queue');
+  const q = lang ? `?lang=${lang}` : '';
+  await page.goto(origin + '/queue' + q);
 }
 
 async function main() {
@@ -54,29 +55,29 @@ async function main() {
   try {
     const errors = [];
 
-    // Fr (default)
+    // Default English with `on`
     {
       const page = await browser.newPage();
       page.on('pageerror', e => errors.push(String(e)));
-      await open(page, 'fr');
-      const line = page.locator('text=/« .* » — Jarvis/');
-      await line.waitFor();
-      const text = await line.innerText();
-      assert.match(text, /MVP/, 'MVP is the top-priority bucket in both phrase banks');
-      assert.match(text, /monsieur|soirée|réglé/i, 'Fr line reads as French');
-      await page.close();
-    }
-
-    // En (switched)
-    {
-      const page = await browser.newPage();
-      page.on('pageerror', e => errors.push(String(e)));
-      await open(page, 'en');
+      await open(page, 'on');
       const line = page.locator('text=/« .* » — Jarvis/');
       await line.waitFor();
       const text = await line.innerText();
       assert.match(text, /MVP/);
       assert.doesNotMatch(text, /monsieur/i, 'En line must not leak French words');
+      await page.close();
+    }
+
+    // French via `?lang=fr` (and legacy `brief_voice: 'fr'` treated as `on`)
+    {
+      const page = await browser.newPage();
+      page.on('pageerror', e => errors.push(String(e)));
+      await open(page, 'fr', 'fr');
+      const line = page.locator('text=/« .* » — Jarvis/');
+      await line.waitFor();
+      const text = await line.innerText();
+      assert.match(text, /MVP/, 'MVP is the top-priority bucket in both catalogs');
+      assert.match(text, /monsieur|soirée|réglé/i, 'Fr line reads as French');
       await page.close();
     }
 
@@ -93,7 +94,7 @@ async function main() {
     }
 
     assert.deepEqual(errors, []);
-    console.log('butler-brief: OK (Fr default, En switch, Off omits the line)');
+    console.log('butler-brief: OK (En default, Fr via ?lang=fr, Off omits the line)');
   } finally {
     await browser.close();
   }

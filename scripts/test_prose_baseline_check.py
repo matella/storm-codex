@@ -43,6 +43,16 @@ class ClassifyTest(unittest.TestCase):
         _, _, _, stale = chk.classify(["a"], {"a"}, set(), {"top": "css"}, fake_is_prose)
         self.assertEqual(stale, ["top"])
 
+    def test_named_placeholders_in_catalog_match_baseline_format_strings(self):
+        r = chk.classify(
+            ["Dominant. {h} was unstoppable.", "{} losses in a row", "Still dropped {x}"],
+            set(),
+            {"Dominant. {hero} was unstoppable.", "{count} losses in a row", "Still dropped"},
+            {},
+            fake_is_prose,
+        )
+        self.assertEqual(r, (["Still dropped {x}"], [], [], []))
+
 
 class ReadAcceptedTest(unittest.TestCase):
     def test_parses_tab_separated_entries_and_skips_comments(self):
