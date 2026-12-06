@@ -250,6 +250,12 @@ pub fn OverlayBuilder() -> impl IntoView {
                 <div class="ds-kicker">"OBS Browser Source"</div>
                 <h1 class="ds-title" tabindex="-1">"Overlay Builder"</h1>
                 <p>"Arrange widgets on a 1920 × 1080 canvas. OBS uses the last saved layout."</p>
+                <p>
+                    <label for="ob-field-waiting-url">{storm_web_core::i18n::t("loading.waiting_scene")}</label>
+                    " "
+                    <input id="ob-field-waiting-url" class="ds-input" type="url" readonly
+                        prop:value=format!("{}{}?scene=waiting", net::origin(), app_href("/overlay/custom")) />
+                </p>
             </header>
             <div class="ob-toolbar">
                 <label for="ob-field-saved-layouts">"Saved layouts"</label>
@@ -277,7 +283,7 @@ pub fn OverlayBuilder() -> impl IntoView {
                 <div class="ob-error" role="alert">{move || editor.error.get()} " " <a href=app_href("/admin")>"Open Admin"</a></div>
             </Show>
             <div role="status">{move || editor.notice.get()}</div>
-            <Show when=move || editor.busy.get() && !editor.available.get()><p role="status">"Loading layouts…"</p></Show>
+            <Show when=move || editor.busy.get() && !editor.available.get()><crate::loading::LoadingBlock label=storm_web_core::i18n::t("loading.layouts") shape=crate::loading::Shape::Replay /></Show>
             <Show when=move || editor.available.get()>
                 <fieldset class="ob-editor" disabled=move || editor.busy.get()>
                     <legend class="ob-sr">"Layout editor"</legend>
@@ -289,7 +295,10 @@ pub fn OverlayBuilder() -> impl IntoView {
                             on:click=move |_| editor.save()>"Save layout"</button>
                         <button type="button" class="btn" disabled=move || current_id.get().is_none()
                             on:click=move |_| editor.delete()>"Delete layout"</button>
-                        <span role="status">{move || if editor.busy.get() { "Working…" } else if editor.dirty() { "Unsaved changes" } else if current_id.get().is_some() { "Saved" } else { "New draft" }}</span>
+                        <span role="status">
+                            {move || editor.busy.get().then(|| view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.refresh") /> })}
+                            {move || (!editor.busy.get()).then(|| if editor.dirty() { "Unsaved changes" } else if current_id.get().is_some() { "Saved" } else { "New draft" })}
+                        </span>
                     </div>
                     <Show when=move || !name_valid()><p class="ob-hint">"Use a layout name of 1–120 characters."</p></Show>
                     <Show when=move || current_id.get().is_some()>

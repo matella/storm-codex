@@ -79,3 +79,14 @@
   box-shadow:0 0 24px var(--gold);opacity:0;animation:pulse 1.4s ease-in-out infinite;pointer-events:none}
 .draft-overlay .pk.active>*{border-radius:calc(var(--radius) - 1px)}
 .draft-overlay .bn.active>*,.draft-overlay .bn.active::after{border-radius:calc(var(--radius) - 5px)}
+
+.draft-overlay[data-skin=nexus] {
+  --bg: radial-gradient(115% 90% at 50% 22%, #25233c 0%, #10131e 60%, #08090e 100%);
+  --cardbd: #696395;
+  --gold: #fac775;
+}
+@media (prefers-reduced-motion: reduce) {
+  .draft-overlay .tl-head .teams .dot,
+  .draft-overlay .pk.active::before,
+  .draft-overlay .bn.active::before { animation: none; }
+}

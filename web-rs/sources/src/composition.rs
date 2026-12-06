@@ -30,6 +30,14 @@ const READY: &str = "storm-overlay-preview-ready";
 
 pub fn render() -> impl IntoView {
     let search = net::search();
+    if query_value(&search, "scene").as_deref() == Some("waiting") {
+        return view! {
+            <div class="activity-waiting">
+                <span class="activity-mark working" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                <strong>"Storm Codex"</strong>
+            </div>
+        }.into_any();
+    }
     let widgets = RwSignal::new(Vec::new());
     let feeds = Feeds::new(widgets.read_only());
     let message = RwSignal::new(None);
@@ -89,7 +97,7 @@ pub fn render() -> impl IntoView {
             } />
             {move || message.get().map(|text| view! { <p role="status" class="custom-status">{text}</p> })}
         </div>
-    }
+    }.into_any()
 }
 
 fn is_uuid(id: &str) -> bool {

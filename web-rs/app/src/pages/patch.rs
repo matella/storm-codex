@@ -1,6 +1,7 @@
 //! Patch: cover, sticky table of contents (from `tableOfContents`, anchors scroll, links to hero pages), and the
 //! content converted by `patch_headings` then sanitised by `SafeHtml`. Port of `web/src/pages/Patch.tsx`.
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use leptos_router::hooks::use_params_map;
 use storm_web_core::{
@@ -26,7 +27,7 @@ pub fn Patch() -> impl IntoView {
     });
     move || {
         match data.get() {
-        None => view! { <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">"loading…"</div></div> }.into_any(),
+        None => view! { <div class="ds-page"><LoadingBlock label=storm_web_core::i18n::t("loading.patches") shape=Shape::List /></div> }.into_any(),
         Some(Ok(Some(d))) => {
             let classes = hero_classes(&d);
             let entries = toc(&d);
@@ -55,7 +56,8 @@ pub fn Patch() -> impl IntoView {
             };
             view! {
                 <div class="ds-page">
-                    <header class="ds-cover" style="margin-top: 18px">
+                    <crate::ui::AtlasNav />
+            <header class="ds-cover" style="margin-top: 18px">
                         <div class="ds-kicker">{format!("{} · {}{}", d.patch_type, net::fmt_time(d.live_date.as_deref()), if d.community_only { " · Community notes" } else { "" })}</div>
                         <h1 class="ds-title" style="cursor: default; font-size: clamp(40px, 6vw, 80px)">{d.patch_name.clone()}</h1>
                         <div class="ds-cover-foot">

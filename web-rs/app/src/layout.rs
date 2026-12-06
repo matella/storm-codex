@@ -7,19 +7,27 @@ use storm_web_core::{
     i18n::{self, ChipNotice, Locale, SwitchOutcome},
     live::{effects, reopen_effects, Effects},
     net,
-    route::{app_base, app_href, app_path, is_app_route, page_title, tab_active, NavEntry, NAV},
+    route::{
+        app_base, app_href, app_path, is_app_route, page_title, rail_active, startup_redirect,
+        NavEntry, NAV,
+    },
     whatsnew::{entries_since, APP_VERSION},
 };
 
 use crate::{
+    pages::setup::SetupDone,
     reference::provide_reference,
-    standalone::{provide_standalone, Standalone, UpdateBanner},
+    standalone::{provide_standalone, UpdateBanner},
     ui::{provide_dim, provide_operator, provide_talents, Link},
 };
 use storm_web_core::standalone::Phase;
 
-const ONBOARDING_KEY: &str = "onboarding_done";
-const WHATSNEW_KEY: &str = "whatsnew_seen";
+pub(crate) const ONBOARDING_KEY: &str = "onboarding_done";
+pub(crate) const WHATSNEW_KEY: &str = "whatsnew_seen";
+
+pub(crate) fn first_run_pending() -> bool {
+    net::storage_get(ONBOARDING_KEY).is_none() && net::session_get(ONBOARDING_KEY).is_none()
+}
 
 /// The signals pages read to know that data changed on the server (what `invalidateQueries` does in React): a page
 /// reads its signal inside its fetch and so fetches again on each change.
@@ -129,6 +137,29 @@ fn view_transition_click(
     cb.forget();
 }
 
+fn nexus_view(path: &str) -> &'static str {
+    match path.trim_matches('/').split('/').next() {
+        Some("") | Some("live") => "play",
+        Some("matches" | "match") => "replays",
+        Some(
+            "chat" | "players" | "player" | "heroes" | "hero" | "maps" | "patches" | "patch"
+            | "hero-changes" | "synergies" | "records" | "compare" | "trends" | "leagues",
+        ) => "research",
+        Some("scouting" | "cast" | "overlay-builder") => "production",
+        _ => "settings",
+    }
+}
+
+#[component]
+pub(crate) fn RailLink(to: &'static str, label: String) -> impl IntoView {
+    let loc = use_location();
+    let on = move || rail_active(app_path(&loc.pathname.get()), to);
+    view! {
+        <a href=app_href(to) class=move || if on() { "on" } else { "" }
+            aria-current=move || on().then_some("page")>{label}</a>
+    }
+}
+
 #[component]
 pub fn Layout() -> impl IntoView {
     // desktop app: import status (404 on the box: nothing shown), first-load redirect to /welcome
@@ -156,6 +187,8 @@ pub fn Layout() -> impl IntoView {
     let flash_generation = RwSignal::new(0u32);
     let new_patch = RwSignal::new(false);
     let tour = RwSignal::new(false);
+    let setup_done = RwSignal::new(false);
+    provide_context(SetupDone(setup_done));
 
     let apply = move |e: Effects| {
         for (on, sig) in [
@@ -205,6 +238,7 @@ pub fn Layout() -> impl IntoView {
     // that context.
     let root_ref = NodeRef::<leptos::html::Div>::new();
     let navigate = use_navigate();
+    let setup_navigate = navigate.clone();
     Effect::new(move |_| {
         let Some(el) = root_ref.get() else { return };
         let target: &web_sys::EventTarget = el.as_ref();
@@ -226,6 +260,26 @@ pub fn Layout() -> impl IntoView {
     // the dot disappears when the Patch Notes page is visited
     let loc = use_location();
     Effect::new(move |_| {
+        if !matches!(app_path(&loc.pathname.get()), "/" | "/welcome")
+            || setup_done.get_untracked()
+            || !first_run_pending()
+        {
+            return;
+        }
+        if let Some(destination) = startup_redirect("/setup", &loc.search.get(), &loc.hash.get()) {
+            setup_navigate(
+                &destination,
+                leptos_router::NavigateOptions {
+                    replace: true,
+                    ..Default::default()
+                },
+            );
+        }
+    });
+    let rail_open = RwSignal::new(false);
+    let rail_toggle = NodeRef::<leptos::html::Button>::new();
+    Effect::new(move |_| {
+        rail_open.set(false);
         if app_path(&loc.pathname.get()).starts_with("/patches") {
             new_patch.set(false);
         }
@@ -259,7 +313,16 @@ pub fn Layout() -> impl IntoView {
 
         let key_cb =
             wasm_bindgen::closure::Closure::wrap(Box::new(move |ev: web_sys::KeyboardEvent| {
-                if ev.key() != "Escape" || nav_open.get_untracked().is_none() {
+                if ev.key() != "Escape" {
+                    return;
+                }
+                if nav_open.get_untracked().is_none() {
+                    if rail_open.get_untracked() {
+                        rail_open.set(false);
+                        if let Some(button) = rail_toggle.get_untracked() {
+                            let _ = button.focus();
+                        }
+                    }
                     return;
                 }
                 // The key event originates at the focused element. Only return focus from
@@ -306,52 +369,51 @@ pub fn Layout() -> impl IntoView {
         <div class="ds-app" node_ref=root_ref>
             <a class="ds-skip" href="#main">"Skip to content"</a>
             <header class="ds-top">
-                <Link to="/" class="ds-brand">"STORM "<b>"CODEX"</b></Link>
-                <nav class="ds-topnav" aria-label="Main">
-                    {NAV
-                        .iter()
-                        .map(|entry| match entry {
-                            NavEntry::Top(to, label) => {
-                                let (to, label) = (*to, i18n::tk(*label));
-                                let on = move || tab_active(app_path(&loc.pathname.get()), to);
-                                view! {
-                                    <a href=app_href(to) class=move || if on() { "on".to_string() } else { String::new() }
-                                        aria-current=move || on().then_some("page")>
-                                        {label}
-                                    </a>
-                                }
-                                .into_any()
-                            }
-                            NavEntry::Group(label, items) => {
-                                view! { <NavGroup label=*label items=*items open=nav_open new_patch=new_patch /> }
-                                    .into_any()
-                            }
-                        })
-                        .collect_view()}
-                    <a href=app_href("/overlay-builder") class=move || if tab_active(app_path(&loc.pathname.get()), "/overlay-builder") { "on" } else { "" }
-                        aria-current=move || tab_active(app_path(&loc.pathname.get()), "/overlay-builder").then_some("page")>
-                        "Overlay Builder"
-                    </a>
-                    <Show when=importing>
-                        <a href=app_href("/welcome") class=move || if tab_active(app_path(&loc.pathname.get()), "/welcome") { "on".to_string() } else { String::new() }
-                            aria-current=move || tab_active(app_path(&loc.pathname.get()), "/welcome").then_some("page")>
-                            "Import"
-                        </a>
-                    </Show>
-                </nav>
-                <button type="button" class="ds-help" title="Help / what's new" aria-label="Help / what's new" on:click=move |_| tour.set(true)>"?"</button>
-                <LangChip />
-                <span class=move || if online.get() { "ds-live" } else { "ds-live off" }>
-                    <i></i>
-                    {move || if online.get() { "online" } else { "offline" }}
-                </span>
+                <Link to="/" class="ds-brand"><crate::loading::ActivityMark working=false />"STORM "<b>"CODEX"</b></Link>
+                <div class="ds-top-tools">
+                    <button type="button" class="ds-btn nexus-nav-toggle" node_ref=rail_toggle
+                        aria-controls="nexus-navigation" aria-expanded=move || rail_open.get().to_string()
+                        on:click=move |_| rail_open.update(|open| *open = !*open)>{i18n::t("nexus.navigation")}</button>
+                    <button type="button" class="ds-help" title="Help / what's new" aria-label="Help / what's new" on:click=move |_| tour.set(true)>"?"</button>
+                    <LangChip />
+                    <span class=move || if online.get() { "ds-live" } else { "ds-live off" }>
+                        <i></i>
+                        {move || if online.get() { "online" } else { "offline" }}
+                    </span>
+                </div>
             </header>
-            <UpdateBanner />
-            <main class="ds-shell" id="main" tabindex="-1">
-                {move || flash.get().map(|t| view! { <div class="ds-flash">{t}</div> })}
-                <Outlet />
-            </main>
-            <Onboarding force=tour standalone=standalone />
+
+            <div class="nexus-workspace">
+                <aside id="nexus-navigation" class="nexus-rail" data-open=move || rail_open.get().to_string()>
+                    <nav class="ds-topnav" aria-label="Main">
+                        {NAV.iter().map(|entry| match entry {
+                            NavEntry::Section(label) => view! {
+                                <span class="nexus-nav-label">{i18n::tk(*label)}</span>
+                            }.into_any(),
+                            NavEntry::Top(to, label) => view! {
+                                <RailLink to=*to label=i18n::tk(*label) />
+                            }.into_any(),
+                            NavEntry::Group(label, items) => view! {
+                                <NavGroup label=*label items=*items open=nav_open new_patch=new_patch />
+                            }.into_any(),
+                        }).collect_view()}
+                        <RailLink to="/setup" label=i18n::t("nexus.first_run") />
+                        <Show when=importing>
+                            <RailLink to="/welcome" label=i18n::t("nexus.replay_import") />
+                        </Show>
+                        <a href="https://matella.github.io/storm-codex/">{i18n::t("nexus.download")}</a>
+                    </nav>
+                </aside>
+                <div class="nexus-content">
+                    <UpdateBanner />
+                    <main class="ds-shell" id="main" tabindex="-1"
+                        data-nexus-view=move || nexus_view(app_path(&loc.pathname.get()))>
+                        {move || flash.get().map(|t| view! { <div class="ds-flash">{t}</div> })}
+                        <Outlet />
+                    </main>
+                </div>
+            </div>
+            <Onboarding force=tour />
             <WhatsNew />
         </div>
     }
@@ -373,6 +435,7 @@ fn option_label(l: Locale) -> String {
 #[component]
 fn LangChip() -> impl IntoView {
     let blocked = RwSignal::new(false);
+    let switching = RwSignal::new(false);
     // What the user asked for, read once at startup: the stored choice and the `?lang=` override.
     let search = web_sys::window()
         .and_then(|w| w.location().search().ok())
@@ -392,10 +455,14 @@ fn LangChip() -> impl IntoView {
                     let loc = w.location();
                     let cleaned = loc.href().ok().and_then(|h| i18n::href_without_lang(&h));
                     // `replace`, not `assign`: the overridden URL must not linger in history.
-                    let _ = match cleaned {
+                    switching.set(true);
+                    let result = match cleaned {
                         Some(url) => loc.replace(&url),
                         None => loc.reload(),
                     };
+                    if result.is_err() {
+                        switching.set(false);
+                    }
                 }
             }
             SwitchOutcome::Blocked => blocked.set(true),
@@ -447,10 +514,11 @@ fn LangChip() -> impl IntoView {
             // Visible text (not `title`), so touch and keyboard users see it too; styled only when non-empty.
             <span class="ds-lang-note" role="status" aria-live="polite">{notice}</span>
         </span>
+        {move || switching.get().then(|| view! { <crate::loading::ActivityMark /> })}
     }
 }
 
-/// One category of the grouped/dropdown nav (e.g. "Stats", "Tools"): a disclosure button (ARIA
+/// One category of the navigation rail (for example, "Stats"): a disclosure button (ARIA
 /// Authoring Practices "Disclosure" pattern -- a plain toggle button plus a normal list of links,
 /// not a full `menu`/`menuitem` role that would need its own arrow-key model) that shows/hides a
 /// list of tabs. The trigger highlights when the current route is one of its items, so users still
@@ -468,7 +536,7 @@ fn NavGroup(
     let active = move || {
         let pathname = loc.pathname.get();
         let p = app_path(&pathname);
-        items.iter().any(|&(to, _)| tab_active(p, to))
+        items.iter().any(|&(to, _)| rail_active(p, to))
     };
     // The id comes from the key's stable slug (`ds-navgroup-stats` in every language), never from the
     // translated label: that changes with the language and may contain spaces, which break `aria-controls`.
@@ -498,7 +566,7 @@ fn NavGroup(
                 {items
                     .iter()
                     .map(|&(to, item_label)| {
-                        let on = move || tab_active(app_path(&loc.pathname.get()), to);
+                        let on = move || rail_active(app_path(&loc.pathname.get()), to);
                         view! {
                             <li>
                                 <a href=app_href(to) class=move || if on() { "on".to_string() } else { String::new() }
@@ -533,24 +601,14 @@ fn Step(n: u32, title: &'static str, children: Children) -> impl IntoView {
     }
 }
 
-/// First-launch assistant (identity, uploader, OBS sources): shown until finished once, re-opened by the `?` button
-/// (`force`). A4: real `<dialog>` + `showModal()` (Esc, focus containment and return, `::backdrop`).
+/// Optional help with the box's uploader and broadcast sources.
 #[component]
-fn Onboarding(force: RwSignal<bool>, standalone: Standalone) -> impl IntoView {
-    let open = RwSignal::new(net::storage_get(ONBOARDING_KEY).is_none());
-    let shown = move || {
-        (open.get() && standalone.known.get() && standalone.status.with(Option::is_none))
-            || force.get()
-    };
-    let close = move || {
-        net::storage_set(ONBOARDING_KEY, "1");
-        open.set(false);
-        force.set(false);
-    };
+fn Onboarding(force: RwSignal<bool>) -> impl IntoView {
+    let close = move || force.set(false);
     let dialog_ref = NodeRef::<leptos::html::Dialog>::new();
     Effect::new(move |_| {
         let Some(d) = dialog_ref.get() else { return };
-        if shown() {
+        if force.get() {
             if !d.open() {
                 let _ = d.show_modal();
             }

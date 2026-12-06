@@ -59,10 +59,14 @@ async function main() {
     await page.clock.install({ time: new Date(+date - 1000) });
     await page.clock.pauseAt(date);
     await page.goto(`${origin}/overlay/custom?id=${layout.id}`);
-    for (const [kind, text] of catalog) await eventually(async () => (await byKind(page, kind).textContent({ timeout: 100 })).includes(text), kind);
+    for (const [kind, text] of catalog) {
+      await byKind(page, kind).filter({ hasText: text }).waitFor({ state: 'visible', timeout: 15000 });
+    }
     assert.equal(await page.locator('[data-widget-type]').count(), 9);
     assert.equal(sockets.length, 1);
-    assert.equal(requests.filter(r => r === '/api/sessions?limit=1').length, 1);
+    assert.deepEqual(requests.filter(r => r.startsWith('/api/sessions?')).sort(), [
+      '/api/sessions?limit=1&automatic_only=true', '/api/sessions?limit=1&prefer_open=true',
+    ]);
     assert.equal(requests.filter(r => r === '/api/matches?limit=1').length, 1);
     const inspect = root => byKind(root, 'queue').evaluate(el => {
       const r = el.getBoundingClientRect(), scene = el.firstElementChild.firstElementChild.getBoundingClientRect();

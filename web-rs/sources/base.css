@@ -1,3 +1,17 @@
+/* An explicit waiting scene. Existing browser sources keep their assigned layout. */
+.activity-waiting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 20px;
+  background: #0b0d15;
+  color: #f2f0ff;
+  font: 700 clamp(26px, 4vw, 68px) / 1.1 system-ui, sans-serif;
+  --activity-size: clamp(52px, 10vw, 160px);
+}
+
 /* JetBrains Mono is self-hosted (latin subset): an OBS browser source must not depend on Google Fonts. */
 @font-face {
   font-family: 'JetBrains Mono';
@@ -19,14 +33,14 @@
 /* Tokens and small classes the session sources share (Nexus Codex theme, `web/src/theme.css`). Only what the
    OBS sources read. */
 :root {
-  --surface-2: #13141d;
-  --hairline: #1a1d2a;
-  --hairline-strong: #232636;
-  --text: #e8eaf2;
+  --surface-2: #171a29;
+  --hairline: #252939;
+  --hairline-strong: #30344a;
+  --text: #f2f0ff;
   --text-2: #cfd3e0;
-  --muted-2: #8d93a8;
+  --muted-2: #a6aec9;
   --kicker: #5d6275;
-  --accent: #7f77dd;
+  --accent: #afa9ec;
   --win: #5dcaa5;
   --loss: #e24b4a;
   --loss-soft: #f7c1c1;

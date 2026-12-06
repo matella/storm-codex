@@ -2,8 +2,10 @@
 //! ability presses more). Port of `web/src/pages/Live.tsx` and `components/LiveGame.tsx`.
 //! Spec: docs/specs/2026-10-24-feed-live-en-partie-design.md.
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use storm_web_core::{
+    aggregates::has_map_art,
     herodetail::decamelize,
     livegame::{
         ability_label, ability_lag_sec, current_talents, feed_text, game_clock, is_stale, me_json,
@@ -15,7 +17,7 @@ use storm_web_core::{
 
 use crate::{
     layout::LiveBus,
-    ui::{use_interval, use_talents, Avatar},
+    ui::{map_art, use_interval, use_talents, Avatar},
 };
 
 fn player_name(p: &LivePlayer) -> String {
@@ -52,6 +54,8 @@ fn LiveGame() -> impl IntoView {
     use_interval(15_000, move || tick.update(|t| *t += 1));
     let now = RwSignal::new(net::now_ms() as f64);
     use_interval(1_000, move || now.set(net::now_ms() as f64));
+    let reading = RwSignal::new(false);
+    let generation = StoredValue::new(0_u64);
     let data = LocalResource::new(move || {
         bus.live.track();
         tick.track();
@@ -59,10 +63,25 @@ fn LiveGame() -> impl IntoView {
         if let Some(me) = manual_me.get() {
             url.push_str(&format!("&me={me}"));
         }
-        async move { net::get_json_opt::<LiveView>(&url).await }
+        let (request_scope, request_player) = (scope.get_untracked(), manual_me.get_untracked());
+        let request = generation.get_value().wrapping_add(1);
+        generation.set_value(request);
+        reading.set(true);
+        async move {
+            let result = net::get_json_opt::<LiveView>(&url).await;
+            if generation.try_get_value() == Some(request) {
+                let _ = reading.try_set(false);
+            }
+            ((request_scope, request_player), result)
+        }
     });
     // "I am" belongs to one game: reloaded when the session changes
-    let session = Memo::new(move |_| data.get().and_then(Result::ok).flatten().map(|v| v.session));
+    let session = Memo::new(move |_| {
+        data.get()
+            .and_then(|(_, r)| r.ok())
+            .flatten()
+            .map(|v| v.session)
+    });
     Effect::new(move |_| {
         let me = session
             .get()
@@ -82,18 +101,28 @@ fn LiveGame() -> impl IntoView {
             }
         }
     };
-    move || {
-        match data.get() {
-        None => view! { <div class="ds-empty">"loading…"</div> }.into_any(),
-        Some(Err(_)) => view! { <div class="ds-empty">"The live feed is unreachable — is the server running?"</div> }.into_any(),
-        Some(Ok(None)) => view! {
-            <div class="ds-empty ds-lv-idle">
-                <b>"Waiting for a game."</b>
-                <span>"The live view fills in once the uploader sends the first block of an in-progress game."</span>
-            </div>
-        }.into_any(),
-        Some(Ok(Some(v))) => view! { <LiveBoard v=v now=now scope=scope set_scope=set_scope set_me=set_me /> }.into_any(),
-    }
+    let current = move || {
+        let selected = (scope.get(), manual_me.get());
+        data.get()
+            .and_then(|(key, result)| (key == selected).then_some(result))
+    };
+    view! {
+        {move || (reading.get() && matches!(current(), Some(Ok(Some(_))))).then(|| view! {
+            <div class="ds-loading" role="status"><crate::loading::ActivityText label=storm_web_core::i18n::t("loading.refresh") /></div>
+        })}
+        {move || match current() {
+            None => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.live") shape=Shape::Replay /> }.into_any(),
+            Some(Err(_)) => view! { <div class="ds-empty">"The live feed is unreachable — is the server running?"</div> }.into_any(),
+            Some(Ok(None)) => view! {
+                <div class="ds-empty ds-lv-idle">
+                    <b>"Waiting for a game."</b>
+                    <span>"The live view fills in once the uploader sends the first block of an in-progress game."</span>
+                </div>
+            }.into_any(),
+            Some(Ok(Some(v))) => view! {
+                <LiveBoard v=v now=now scope=scope set_scope=set_scope set_me=set_me />
+            }.into_any(),
+        }}
     }
 }
 
@@ -269,9 +298,10 @@ fn LiveBoard(
         }
     };
     let hero_of2 = hero_of.clone();
+    let map_style = v.map.as_deref().filter(|map| has_map_art(map)).map(map_art);
     view! {
         <div class="ds-lv">
-            <section class="ds-panel ds-lv-head">
+            <section class="ds-panel ds-lv-head nexus-live-board" style=map_style>
                 <div class="ds-lv-clock"><span class="ds-label">"Game clock"</span><strong>{clock.clone()}</strong></div>
                 <div class="ds-lv-meta">
                     <div class="ds-lv-line">

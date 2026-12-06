@@ -63,7 +63,7 @@ async function checkDesktop(page) {
 
   await text('Storm Codex v0.1.4').waitFor();
   await check.click();
-  const checking = button('Checking…');
+  const checking = button('Checking for updates…');
   await checking.waitFor();
   assert.equal(await checking.isDisabled(), true);
   await settle(command, 'resolve', { state: 'none' });
@@ -78,18 +78,36 @@ async function checkDesktop(page) {
   await failure.waitFor();
   assert.equal(await check.isEnabled(), true);
 
-  await check.click();
+  const phase = status => page.evaluate(status => { window.updateFixture.status = status; }, status);
+  await phase({ state: 'downloading', version: '0.1.5', progress: { downloadedBytes: 12000000, totalBytes: 48000000 } });
+  await text('Downloading the update…').waitFor();
+  const progress = page.getByRole('progressbar', { name: 'Update download progress' });
+  assert.equal(await progress.getAttribute('value'), '25');
+  await phase({ state: 'verifying', version: '0.1.5' });
+  await text('Verifying the update…').waitFor();
+  assert.equal(await progress.getAttribute('value'), null);
+  await phase({ state: 'failed', version: '0.1.5' });
+  await text('The update could not be downloaded. Try again when you are online.').waitFor();
+  assert.equal(await failure.count(), 0, 'an automatic check supersedes the old error');
+  await button('Retry update download').click();
   await checking.waitFor();
   assert.equal(await failure.count(), 0);
   await settle(command, 'resolve', { state: 'ready', version: '0.1.5', notes: 'Fixture release notes' });
   await text('Storm Codex 0.1.5 is ready to install.').waitFor();
   assert.equal(await check.count(), 0);
+  await button('Later').click();
+  assert.equal(await restart.count(), 0);
+  await button('Update available').click();
   await restart.click();
-  const restarting = button('Restarting…');
+  const restarting = button('Restarting to update…');
   await restarting.waitFor();
   assert.equal(await restarting.isDisabled(), true);
   await settle('install_update', 'reject', 'synthetic install error');
   await text('Update failed: synthetic install error').waitFor();
+  const statusPolls = () => page.evaluate(() => window.updateFixture.calls.filter(([name]) => name === 'update_status').length);
+  const polls = await statusPolls();
+  await page.waitForFunction(previous => window.updateFixture.calls.filter(([name]) => name === 'update_status').length > previous, polls);
+  assert.equal(await text('Update failed: synthetic install error').isVisible(), true);
   assert.equal(await restart.isEnabled(), true);
   await restart.click();
   await restarting.waitFor();
@@ -120,7 +138,7 @@ async function main() {
       assert.deepEqual(errors, []);
       await page.close();
     }
-    console.log('manual-update: version, check busy/current/error, ready, install retry, and web-only hiding');
+    console.log('manual-update: version, check busy/current/error, progress, verification, retry, deferral, and web-only hiding');
   } finally {
     await browser.close();
   }

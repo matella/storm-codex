@@ -448,6 +448,19 @@ pub fn Link(
     view! { <a href=app_href(&to) class=class style=style>{children()}</a> }
 }
 
+/// Shared index of reference data. Detail URLs remain available through the existing links.
+#[component]
+pub fn AtlasNav() -> impl IntoView {
+    use storm_web_core::i18n::t;
+    view! {
+        <nav class="nexus-atlas-nav" aria-label=t("nexus.atlas")>
+            <crate::layout::RailLink to="/maps" label=t("nav.maps") />
+            <crate::layout::RailLink to="/heroes" label=t("nav.heroes") />
+            <crate::layout::RailLink to="/patches" label=t("nav.patches") />
+        </nav>
+    }
+}
+
 /// `GET url`, read again whenever a signal read by `url` changes (the page's filter, a live-bus counter): what a
 /// `useQuery` with a key does in React. `None` while loading.
 pub fn fetch<T: DeserializeOwned + 'static>(

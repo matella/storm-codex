@@ -189,6 +189,16 @@ fn draw(
                 });
                 let _ = ctx.fill_text(text, *x, *y);
             }
+            Op::Polygon { points, color } => {
+                ctx.begin_path();
+                ctx.move_to(points[0].0, points[0].1);
+                for &(x, y) in &points[1..] {
+                    ctx.line_to(x, y);
+                }
+                ctx.close_path();
+                ctx.set_fill_style_str(color);
+                ctx.fill();
+            }
             Op::Crown { x, y, w, color } => {
                 // three-point crown on a band
                 let h = w * 0.75;

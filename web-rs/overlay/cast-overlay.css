@@ -154,3 +154,10 @@
 .cast-overlay .lu-hp .hp-i.cur { border-color: var(--gold); box-shadow: 0 0 10px #f0d27a66; }
 .cast-overlay .lu-cap { margin-left: auto; font-family: var(--label-ff); font-size: .65cqw; letter-spacing: .2em; color: var(--gold); }
 .cast-overlay .lu-card.r .lu-cap { margin-left: 0; margin-right: auto; }
+
+/* Keep the other broadcast skins and transparent scenes available. */
+.cast-overlay[data-skin=nexus] {
+  --gold: #fac775;
+  --panel: linear-gradient(180deg, #171a29f5, #0b0d15f5);
+  --cardbd: #696395;
+}

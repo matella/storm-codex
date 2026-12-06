@@ -1,6 +1,7 @@
 //! Match page sections of the local insights (spec `docs/specs/2026-11-17-local-insights-design.md`):
 //! team fights (F3), the time window A → B (F4) and camps (F5). Data: `/api/matches/{id}/insights`.
 
+use crate::loading::{LoadingBlock, Shape};
 use std::collections::HashMap;
 
 use leptos::prelude::*;
@@ -86,7 +87,7 @@ pub fn MatchInsightsSections(
 
     move || {
         let d = match data.get() {
-            None => return view! { <section class="ds-sec"><div class="ds-empty">"loading fights…"</div></section> }.into_any(),
+            None => return view! { <section class="ds-sec"><LoadingBlock label=storm_web_core::i18n::t("loading.fights") shape=Shape::Chart /></section> }.into_any(),
             Some(Err(e)) => return view! {
                 <section class="ds-sec"><div class="ds-empty">{format!("Could not read the fights ({e}). ")}
                     <span class="ds-pill" on:click=move |_| set_window(None, None)>"reset the window"</span></div></section>

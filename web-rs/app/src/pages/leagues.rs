@@ -1,6 +1,7 @@
 //! Leagues: teams grouped by league. Read-only; teams are created and put in a league from Admin.
 //! Port of `web/src/pages/Leagues.tsx`.
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use storm_web_core::aggregates::{group_leagues, plural, Team};
 
@@ -26,7 +27,7 @@ pub fn Leagues() -> impl IntoView {
                 <div class="ds-cover-foot"><Link class="ds-btn" to="/admin">"Manage teams in Admin ›"</Link></div>
             </header>
             {move || match teams.get() {
-                None => view! { <div class="ds-empty" style="margin-top: 20px">"loading…"</div> }.into_any(),
+                None => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.leagues") shape=Shape::List /> }.into_any(),
                 Some(Err(_)) => ().into_any(),
                 Some(Ok(t)) if t.is_empty() => {
                     view! { <div class="ds-empty" style="margin-top: 20px">"No teams yet — create them in Admin."</div> }.into_any()

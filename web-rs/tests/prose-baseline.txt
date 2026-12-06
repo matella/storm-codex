@@ -15,7 +15,6 @@
  Done
  L
  No cached version yet.
- Recording…
  Rejected replays were not imported, and some other replays failed to import.
  Rejected replays were not imported.
  Some replays failed to import.
@@ -37,7 +36,6 @@
  mode: click = assign to the current step. 
  mode: click = manually (un)ban. Right-click = quick toggle in both modes.
  on
- on {}
  or adjust the roster.
  per game
  s
@@ -54,14 +52,12 @@
  · avg {}
  · build 
  · dmg 
- · draft plan {}{}
  · filtered
  · first pick {}
  · from your games
  · game {n}
  · opponent had first pick
  · phase {}
- · plan by {}
  · plan imported {}{}
  · score from game winners
  · score set by you
@@ -77,16 +73,13 @@
  — switch the picker to 
  — {s}
  — “My heroes” keeps only your accounts.
-#06070b
 #0b0c11
 #181a22
 #1a1500
 #378add
 #5a5d6b
-#5d6275
 #5dcaa5
 #85b7eb
-#9aa0b4
 #afa9ec
 #cfd3e0
 #d85a30
@@ -261,7 +254,6 @@ Blue side
 Blue team
 Blue win
 Blue won
-Blue won {} of {total} team fights
 Boolean
 Bo{b}
 Bo{n}
@@ -280,6 +272,8 @@ CAMERA
 CAPTAIN
 CAST 
 CC s
+Checking for updates…
+Checking game data…
 CODEX
 CONTROL ROOM
 CSV ↓
@@ -302,8 +296,6 @@ Chat
 Chat 
 Check for updates
 Check your connection to Storm Codex and try again.
-Checking for reference updates…
-Checking…
 Choose grouping…
 Clean win. {h} did the job.
 Clear
@@ -445,7 +437,6 @@ Feb
 Finally. {h} put the nemesis down tonight.
 Find
 First fort
-First fort: {}
 First keep
 First objective
 First pick
@@ -555,8 +546,8 @@ Kill feed
 Kills
 L
 LAST SESSION
-LEVEL {}
 LLM pack to copy (Markdown) or download (.md / .xlsx) for ChatGPT, Claude or a local model.
+Loading team fights…
 LOSS
 LOST
 LOW
@@ -596,7 +587,6 @@ Load more
 Load replay
 Loading layouts…
 Loading layout…
-Loading…
 Losses
 Lvl
 L{}
@@ -787,6 +777,7 @@ PB
 PICK
 PLAYING
 POST
+Preparing match image…
 PUT
 Pas cette fois — mais la nuit est jeune.
 Paste the LLM's whole reply (the JSON block can be surrounded by text), or load it from a file.
@@ -841,8 +832,12 @@ Queue
 Queue · series ({})
 Quick Match
 Quiet moment
+Reading import status…
+Recording the replay clip…
 RED
+Refreshing…
 REPORT #{} · CREATED {}
+Restarting to update…
 REWORK
 Raw decoded dump
 Re-process stale parser_version ›
@@ -898,7 +893,6 @@ Rescan now
 Reset
 Resize
 Restart to update
-Restarting…
 Result
 Result unavailable
 Retry
@@ -908,6 +902,8 @@ Rich filters + text search + persistent filters on Matches.
 Role of their first pick · first pick {}
 Roster
 Rough night
+Searching match chat…
+Searching players…
 SELECT
 SIEGE
 SIEGE DAMAGE
@@ -925,7 +921,6 @@ Save roster
 Save teams
 Saved
 Saved layouts
-Saving…
 Scanned folders — found automatically or under your extra folders
 Scene (selects the working tab; the button puts it on air)
 Score
@@ -947,7 +942,6 @@ Search the chat
 Search the chat of every game
 Search the chat of every game…
 Search too short.
-Searching…
 Section
 See games ›
 Select a saved layout
@@ -1043,7 +1037,6 @@ Team XP
 Team XP over time
 Team chat
 Team fights
-Team fights won {} of {total}
 Team level
 Team name
 Team name (editable)
@@ -1131,6 +1124,7 @@ Trop de morts, monsieur. On respire au prochain.
 Type at least {MIN_CHARS} characters.
 UD
 UPDATE
+Uploading replay…
 US
 Unable to load layout
 Unable to load manual sessions.
@@ -1167,11 +1161,11 @@ Voice of the post-game line on the "/queue" OBS source ("/widget" is unaffected,
 Volskaya Foundry
 W
 W+L
+Waiting for the live preview…
 WIN
 WON
 Waiting for a game.
 Waiting for a reference download.
-Waiting for live preview…
 Warcraft
 Warhead Junction
 We ban
@@ -1201,7 +1195,6 @@ With & against
 With {}
 Within 30 s
 Won
-Working…
 Worst
 Worst game
 W{c}
@@ -1625,9 +1618,7 @@ image/webp
 img
 import cancelled
 import_data
-imported
 imported{}
-importing…
 incomplete
 increase
 index
@@ -1682,7 +1673,6 @@ live.updated
 lk
 load
 loading
-loading fights…
 loading…
 lobby
 lobby.detected
@@ -1744,7 +1734,6 @@ min_
 min_len
 min_{next}
 min_{prev}
-mine
 mine=1
 mine=true
 minimap_anchors
@@ -1900,7 +1889,6 @@ pool
 pre
 prefer_open=true
 prepare this game
-preview
 processed
 prototype
 pseudo
@@ -1945,13 +1933,11 @@ results
 rgba(12,14,22,0.30)
 rgba(127,119,221,0.18)
 rgba(127,119,221,0.30)
-rgba(14,16,22,0.78)
 rgba(18,20,29,0.85)
 rgba(226,75,74,0.20)
 rgba(250,199,117,0.16)
 rgba(255, 255, 255, {flash})
 rgba(255,255,255,.1)
-rgba(6,7,11,0.55)
 rgba(93,202,165,0.16)
 right
 role
@@ -1977,7 +1963,6 @@ search failed — the player stays {}
 search it, or click a player to read only them
 search map…
 search the chat
-searching…
 sec-bm
 sec-board
 sec-camps
@@ -2043,7 +2028,6 @@ sub
 sup
 svg
 synergies
-tab
 table
 tactical
 tagline
@@ -2306,10 +2290,8 @@ zerg_wave
 {url}&offset={}
 {who} died
 {who} killed by {}
-{}\n       {}\n       <section class="sec" id="maps">\n         <div class="sec-hd reveal"><span class="num">03</span><h2>Map by map</h2><small>bans · picks · what they will play</small></div>\n         {boards}\n       </section>\n       {}\n       {}\n       {}\n       {}
 {} / {n} · auto
 {} KDA ratio
-{} TEAM WINS
 {} UTC
 {} Z
 {} at {time}
@@ -2318,7 +2300,6 @@ zerg_wave
 {} change{} · from HotsPatchNotes
 {} destroyed
 {} events · kills below the line, 🏰 structures and 🎯 objectives above
-{} first to level 10
 {} frames @30fps
 {} games
 {} games measured

@@ -1,6 +1,7 @@
 //! Synergies: from the operator's perspective, recurring teammates and the enemy heroes faced.
 //! Port of `web/src/pages/Synergies.tsx`.
 
+use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use storm_web_core::{
     players::{name_initials, pct, sort_synergies, wr_tone, Synergies as SynergyData, SynergySort},
@@ -34,7 +35,7 @@ pub fn Synergies() -> impl IntoView {
                 </div>
             </header>
             {move || match data.get() {
-                None => view! { <div class="ds-empty" style="margin-top: 20px">"loading…"</div> }.into_any(),
+                None => view! { <LoadingBlock label=storm_web_core::i18n::t("loading.statistics") shape=Shape::List /> }.into_any(),
                 Some(Err(_)) => ().into_any(),
                 Some(Ok(d)) => {
                     let max_t = d.teammates.iter().map(|t| t.games).max().unwrap_or(1).max(1);

@@ -234,6 +234,16 @@ pub fn t(key: &str) -> String {
     })
 }
 
+/// Endonym displayed for a supported locale, with the BCP 47 code as a fallback.
+pub fn locale_name(locale: Locale) -> String {
+    let key = format!("lang.{}", locale.code());
+    let label = t(&key);
+    if label != key {
+        return label;
+    }
+    locale.code().to_owned()
+}
+
 /// Like [`t`], then replaces each `{name}` with the matching argument's value. Unmatched placeholders
 /// stay as written; values are copied verbatim and never rescanned for further placeholders.
 pub fn t_args(key: &str, args: &[(&str, &str)]) -> String {

@@ -1,5 +1,10 @@
 use super::{Editor, CUSTOM};
-use leptos::{ev, html, prelude::*, wasm_bindgen::JsValue, web_sys};
+use leptos::{
+    ev, html,
+    prelude::*,
+    wasm_bindgen::{closure::Closure, JsCast, JsValue},
+    web_sys,
+};
 use serde::{Deserialize, Serialize};
 use storm_web_app::overlay_builder_model::{snap_delta, Rect};
 use storm_web_core::{
@@ -141,7 +146,11 @@ fn PreviewFrame(
         <iframe node_ref=frame src=format!("{}?preview=1", app_href(CUSTOM))
             title="Live overlay preview" aria-hidden="true" tabindex="-1" />
         <span class="ob-preview-status" role="status" hidden=settled>
-            {move || if failed() { "Could not update live preview." } else { "Waiting for live preview…" }}
+            {move || if failed() {
+                "Could not update live preview.".into_any()
+            } else {
+                view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.preview") /> }.into_any()
+            }}
         </span>
     }
 }
@@ -149,6 +158,26 @@ fn PreviewFrame(
 #[component]
 pub(super) fn Canvas(editor: Editor) -> impl IntoView {
     let canvas = NodeRef::<html::Div>::new();
+    Effect::new(move |_| {
+        let Some(canvas) = canvas.get() else { return };
+        // The iframe keeps its OBS viewport. Measure the editor canvas independently from
+        // the preview handshake and from the browser's container-unit calculation.
+        let measure = {
+            let canvas = canvas.clone();
+            move || {
+                let scale = f64::from(canvas.client_width()) / 1920.0;
+                let _ = web_sys::HtmlElement::style(&canvas)
+                    .set_property("--ob-scale", &scale.to_string());
+            }
+        };
+        measure();
+        let callback = Closure::<dyn FnMut()>::new(measure);
+        if let Ok(observer) = web_sys::ResizeObserver::new(callback.as_ref().unchecked_ref()) {
+            observer.observe(&canvas);
+            let observer = StoredValue::new_local((observer, callback));
+            on_cleanup(move || observer.with_value(|(observer, _)| observer.disconnect()));
+        }
+    });
     let widgets = Memo::new(move |_| editor.draft.with(|draft| draft.widgets.clone()));
     let full = move || widgets.with(|ws| ws.len() >= MAX_WIDGETS);
     let add = move |kind, x, y| {

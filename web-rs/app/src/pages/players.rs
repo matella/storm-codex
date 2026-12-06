@@ -160,13 +160,15 @@ pub fn Players() -> impl IntoView {
         None => {}
     });
     view! {
-        <div class="ds-page">
+        <div class="ds-page nexus-search-page">
+            <header class="ds-cover">
             <div class="ds-crumb">"Players"</div>
-            <div class="ds-kicker">"Search"</div>
+            <div class="ds-kicker">{storm_web_core::i18n::t("nexus.search")}</div>
             <h1 class="ds-title" style="cursor: default; font-size: clamp(40px, 6vw, 72px)">"Players"</h1>
             <div class="ds-subtitle" style="cursor: default">"Current names, old names, or part of a name — only players seen in your replays."</div>
             <input class="ds-input" style="width: 100%; margin-top: 18px; font-size: 16px" node_ref=input autofocus placeholder="Search a player…"
                 prop:value=move || text.get() on:input=move |e| on_input(event_target_value(&e)) aria-label="Search a player" />
+            </header>
             {move || {
                 if !enabled() {
                     return view! { <div class="ds-empty" style="margin-top: 18px">{format!("Type at least {MIN_CHARS} characters.")}</div> }.into_any();
@@ -174,15 +176,16 @@ pub fn Players() -> impl IntoView {
                 if failed.get() {
                     return view! { <div class="ds-empty" style="margin-top: 18px">"Search failed. Try again."</div> }.into_any();
                 }
-                let data = hits.get();
-                let list = data.clone().unwrap_or_default();
+                let Some(list) = hits.get() else {
+                    return view! { <crate::loading::LoadingBlock label=storm_web_core::i18n::t("loading.players") shape=crate::loading::Shape::List /> }.into_any();
+                };
                 let t = term.get();
                 view! {
                     <span class="ds-label" style="margin-top: 16px">
-                        {if data.is_none() { "searching…".to_string() } else { format!("{} player{} found", list.len(), if list.len() == 1 { "" } else { "s" }) }}
+                        {format!("{} player{} found", list.len(), if list.len() == 1 { "" } else { "s" })}
                     </span>
                     {list.iter().cloned().map(|h| view! { <HitRow h=h q=t.clone() /> }).collect_view()}
-                    {(data.is_some() && list.is_empty()).then(|| view! { <div class="ds-empty" style="margin-top: 10px">{format!("No player matches “{t}”.")}</div> })}
+                    {(list.is_empty()).then(|| view! { <div class="ds-empty" style="margin-top: 10px">{format!("No player matches “{t}”.")}</div> })}
                 }.into_any()
             }}
         </div>

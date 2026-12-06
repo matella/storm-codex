@@ -106,6 +106,34 @@ one; the error-body scan is line-based (braces in strings and `cfg(all(test, …
 **Next step**: the more-languages spec amendment the operator asked for (all 12 dataset locales) comes first;
 then i18n plan 3 (game vocabulary: `locale` columns, `frfr` ingest, `dim_maps`, spec D4).
 
+## 2026-12-03 — Nexus workspace rollout
+
+The [Nexus rollout](specs/2026-12-03-nexus-interface-rollout.md) extends the loading change to the
+application rail, session and replay review, research, live and broadcast controls, setup,
+download, and the actual match PNG and offline scouting HTML. It includes the interactive
+design mockups. The new setup and export labels use the active locale and the existing catalog
+fallback. The replay timestamp link joins Session, Replay 2D, and Cast without changing the
+broadcast scene.
+
+
+## 2026-12-04 — First replay and desktop updates
+
+[Follow-up specification](specs/2026-12-04-first-replay-and-desktop-updates.md). Setup and
+Welcome expose an indexed replay as soon as it can be reviewed, with folder recovery and a
+public sample. Replay 2D has event navigation and timestamp links, and match detail can return
+to the tab's archive filters. The OBS editor measures its preview canvas and preserves the
+source viewport when resizing. The download page independently selects the stable desktop
+release and validates its updater manifest. The updater exposes download, verification, retry,
+and deferral.
+
+PR review covered slow archive reads during imports, already indexed libraries after a fresh
+scan, language-only entry links, and late identity settings during replay playback. The Cast
+handoff now uses the visible playhead. Player searches ignore obsolete replies, the draft
+overlay honours reduced motion, and the updater clears errors superseded by a new phase.
+Pages checks the NSIS-specific entry and the structure of both minisign signature packets.
+Windows CI runs the real-Postgres supervisor tests serially after two concurrent initialisations
+exceeded the production deadline on a hosted runner.
+
 ## Dependency refresh and Windows Postgres recovery (2026-12-03)
 
 Apply the updates in #118–#122 together so the root, desktop and web lockfiles
@@ -2314,3 +2342,15 @@ full parity · no pre-game · no data migration (backfill + manual recreation)
   (2,652 local replays, reproducible corpus via `spike/sample_corpus.ps1`).
 - Creation of the public GitHub repos (storm-replay/storm-stats) at milestone 6 — until then,
   everything lives in this repo.
+
+## Nexus loading states (2026-12-03)
+
+The approved [loading design](specs/2026-12-03-nexus-loading-design.md) uses the D mark
+throughout startup, replay reads, scouting, export, desktop tasks and the OBS editor.
+Archive keeps its current rows during same-query refreshes and adds placeholders for
+pagination. An optional waiting scene is available at `/overlay/custom?scene=waiting`.
+
+The browser regression uses a real development server seeded with public replay
+fixtures. It covers slow reads, pagination, refresh, failure and retry, empty results,
+Replay 2D, French copy, reduced motion and the opt-in OBS source. The dedicated
+first-run wizard remains coordinated with the internationalisation roadmap.

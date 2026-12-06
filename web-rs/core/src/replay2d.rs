@@ -422,6 +422,39 @@ pub fn feed_rows(data: &Replay2D) -> Vec<FeedRow> {
     rows
 }
 
+/// Group near-simultaneous fight, camp and objective records into one stop on the timeline.
+pub fn review_stops(
+    data: &Replay2D,
+    insights: Option<&crate::insights::MatchInsights>,
+) -> Vec<f64> {
+    let fights = insights
+        .into_iter()
+        .flat_map(|i| i.fights.iter().map(|f| f.start));
+    let camps = data
+        .events
+        .iter()
+        .filter(|event| event.kind == "camp")
+        .map(|event| event.t);
+    let objectives = data.objectives.iter().map(|event| event.t);
+    let mut stops: Vec<_> = fights
+        .chain(camps)
+        .chain(objectives)
+        .filter(|time| time.is_finite() && (0.0..=data.meta.duration_sec).contains(time))
+        .collect();
+    stops.sort_by(f64::total_cmp);
+    stops.dedup_by(|later, earlier| *later - *earlier < 0.2);
+    stops
+}
+
+/// Ignore rounding jitter from the 100 ms playhead slider when seeking from a marker.
+pub fn adjacent_review_stop(stops: &[f64], time: f64, next: bool) -> Option<f64> {
+    if next {
+        stops.iter().copied().find(|t| *t > time + 0.1)
+    } else {
+        stops.iter().rev().copied().find(|t| *t < time - 0.1)
+    }
+}
+
 /// Index of the last row at or before `t`, `None` before the first.
 pub fn highlight_idx(rows: &[FeedRow], t: f64) -> Option<usize> {
     let mut idx = None;
@@ -567,6 +600,49 @@ mod tests {
             }),
             "x at 0:00"
         );
+    }
+
+    #[test]
+    fn replay_navigation_groups_events_and_excludes_invalid_times() {
+        let data = Replay2D {
+            meta: Meta {
+                duration_sec: 180.0,
+                ..Meta::default()
+            },
+            events: vec![
+                FeedEvent {
+                    t: 50.0,
+                    kind: "camp".to_owned(),
+                    ..FeedEvent::default()
+                },
+                FeedEvent {
+                    t: 1.0,
+                    kind: "takedown".to_owned(),
+                    ..FeedEvent::default()
+                },
+            ],
+            objectives: vec![
+                Objective {
+                    t: 50.05,
+                    ..Objective::default()
+                },
+                Objective {
+                    t: 120.0,
+                    ..Objective::default()
+                },
+                Objective {
+                    t: 181.0,
+                    ..Objective::default()
+                },
+            ],
+            ..Replay2D::default()
+        };
+        let stops = review_stops(&data, None);
+        assert_eq!(stops, [50.0, 120.0]);
+        assert_eq!(adjacent_review_stop(&stops, 0.0, true), Some(50.0));
+        assert_eq!(adjacent_review_stop(&stops, 50.0, false), None);
+        assert_eq!(adjacent_review_stop(&stops, 50.0, true), Some(120.0));
+        assert_eq!(adjacent_review_stop(&stops, 130.0, false), Some(120.0));
     }
 
     #[test]

@@ -127,13 +127,15 @@ pub fn ReferenceControls() -> impl IntoView {
     view! {
         <Show when=available>
             <div class="ds-label" style="margin-top: 18px">"Game reference data"</div>
-            <div role="status">
+            <div role="status" class="ds-activity">
+                {move || sync.status.with(|s| s.as_ref().is_some_and(|s| s.phase == ReferencePhase::Syncing))
+                    .then(|| view! { <crate::loading::ActivityMark /> })}
                 {move || sync.status.with(|s| s.as_ref().map(|s| match s.phase {
-                    ReferencePhase::Waiting if !s.enabled => "Automatic downloads are off.",
-                    ReferencePhase::Waiting => "Waiting for a reference download.",
-                    ReferencePhase::Syncing => "Checking for reference updates…",
-                    ReferencePhase::Ready => "Reference data is ready.",
-                    ReferencePhase::Error => "Reference sync failed. Check your connection and retry.",
+                    ReferencePhase::Waiting if !s.enabled => "Automatic downloads are off.".into(),
+                    ReferencePhase::Waiting => "Waiting for a reference download.".into(),
+                    ReferencePhase::Syncing => storm_web_core::i18n::t("loading.reference"),
+                    ReferencePhase::Ready => "Reference data is ready.".into(),
+                    ReferencePhase::Error => "Reference sync failed. Check your connection and retry.".into(),
                 }))}
                 {move || sync.status.with(|s| s.as_ref().map(|s| match &s.version {
                     Some(v) if s.artwork => format!(" Cached version: {v} (available offline)."),

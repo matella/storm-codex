@@ -372,6 +372,9 @@ pub fn Admin() -> impl IntoView {
                 <div class="ds-kicker">"Operator · settings"</div>
                 <h1 class="ds-title" style="cursor: default; font-size: clamp(44px, 7vw, 88px)">"Admin"</h1>
                 <div class="ds-subtitle" style="cursor: default">"Identity, upload pipeline, tokens, teams and collections."</div>
+                {move || settings.get().is_none().then(|| view! {
+                    <div role="status"><crate::loading::ActivityText label=storm_web_core::i18n::t("loading.account") /></div>
+                })}
                 <div class="ds-cover-foot">
                     {move || if admin_open() {
                         view! { <span class="mode open">"🔓 Local mode — no admin token required (server has no ADMIN_TOKEN set). Set ADMIN_TOKEN in the server env to re-enable auth (recommended if exposed publicly)."</span> }.into_any()

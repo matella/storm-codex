@@ -137,28 +137,55 @@ for (const base of ['', '/v2']) {
       await text('nemesis', 'A+B Player').waitFor();
 
       await page.reload();
-      // The pre-existing saved-layout reload race can leave the preview iframe
-      // at zero size even after its content mounts. Check state replay/reset
-      // here; the live toggle checks above still require visible preview text.
       const saved = page.getByLabel('Saved layouts');
       await saved.selectOption(summary.id);
       await page.getByText('Saved', { exact: true }).waitFor();
       await button('Move Patch banner').press('Enter');
       await pressed(false);
       await simulate.click();
-      await text('patch-banner', 'Sample Patch 2.58').waitFor({ state: 'attached' });
+      await text('patch-banner', 'Sample Patch 2.58').waitFor({ state: 'visible' });
       assert.ok(await page.getByText('Saved', { exact: true }).isVisible(), 'simulation does not dirty the draft');
       const iframe = page.frames().find(frame => frame.url().includes('?preview=1'));
       const reloaded = iframe.waitForNavigation();
       await iframe.evaluate(() => location.reload());
       await reloaded;
-      await text('patch-banner', 'Sample Patch 2.58').waitFor({ state: 'attached' });
+      await text('patch-banner', 'Sample Patch 2.58').waitFor({ state: 'visible' });
       await page.reload();
       await saved.selectOption(summary.id);
       await page.getByText('Saved', { exact: true }).waitFor();
       await button('Move Patch banner').press('Enter');
       await pressed(false);
-      await text('patch-banner', 'Updated fixture patch').waitFor({ state: 'attached' });
+      await text('patch-banner', 'Updated fixture patch').waitFor({ state: 'visible' });
+    });
+  });
+}
+
+for (const base of ['', '/v2']) {
+  test(`${base || '/'} saved previews stay visible through reload and resize`, async () => {
+    await withFixture(async page => {
+      for (const width of [1440, 900, 480, 1200]) {
+        await page.setViewportSize({ width, height: 950 });
+        await page.goto(`${origin}${base}/overlay-builder`);
+        await page.getByLabel('Saved layouts').selectOption(summary.id);
+        await page.getByText('Saved', { exact: true }).waitFor();
+        const frame = page.locator('iframe[title="Live overlay preview"]');
+        await frame.contentFrame().getByText('Fixture patch', { exact: true }).waitFor({ timeout: 6000 });
+        const geometry = async () => {
+          const iframe = await frame.boundingBox();
+          const canvas = await page.locator('.ob-canvas').boundingBox();
+          assert.ok(iframe && canvas);
+          assert.ok(Math.abs(iframe.width - canvas.width) < 2, `frame ${iframe.width} canvas ${canvas.width}`);
+          assert.ok(Math.abs(iframe.height - canvas.height) < 2);
+        };
+        await geometry();
+        await page.setViewportSize({ width: width + 106, height: 950 });
+        await frame.contentFrame().getByText('Fixture patch', { exact: true }).waitFor();
+        await page.waitForFunction(() => {
+          const frame = document.querySelector('.ob-canvas iframe');
+          return frame && Math.abs(frame.getBoundingClientRect().width - frame.parentElement.clientWidth) < 2;
+        });
+        await geometry();
+      }
     });
   });
 }
