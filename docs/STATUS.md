@@ -1,5 +1,19 @@
 # STATUS — read first, update last
 
+## Internationalisation — best-effort sweep 4: shell, standalone, welcome, admin and core keys (2026-12-06, branch `i18n-sweep-4`)
+
+Translated the 232 keys added by PR #134 (including CLDR plural forms for `welcome.progress.*`, `admin.members.*`, and `admin.matches.*`) into all ten `best-effort` catalogs (`de`, `es`, `es-MX`, `it`, `pl`, `pt-BR`, `ru`, `ko`, `zh-Hans`, `zh-Hant`). All ten remain machine-translated and **unreviewed**.
+
+**Checks passed**:
+- `scripts/prose-scan.py --mode lint` (`i18n lint: ok`, all 10 best-effort catalogs at `727/727 (100%)`).
+- `scripts/prose-scan.py --mode emit-obs-catalogs --manifest web-rs/i18n/manifest.json --out web-rs/i18n-obs` (zero diff).
+- `scripts/prose-baseline-check.py` (`lost: []`).
+- `web-rs/`: `cargo test` (306 passed, 0 failed — includes runtime JSON parser checks on all 12 full catalogs and all 24 OBS subset catalogs).
+
+**Not run locally**: full Trunk builds and server/desktop CI (catalog-only change; verified in PR CI).
+
+**Next step**: Merge `i18n-sweep-4` once CI is green, then start Plan 4 PR 4 (`i18n-4-stats`: extract stats pages and shared core aggregates/dashboard/players/heroes/insights, and evaluate `app` Brotli optimization to stay well under the 1,250,000 B cap).
+
 ## Internationalisation — plan 4 PR 3: app shell, standalone, welcome, admin and shared core extraction (2026-12-06, branch `i18n-4-shell-admin`)
 
 Plan `docs/plans/2026-12-06-i18n-4-extraction.md` (PR 3 of 6), built on `origin/main` (`c291a41`, PR #133).
