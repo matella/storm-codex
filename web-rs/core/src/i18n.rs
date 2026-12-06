@@ -182,6 +182,17 @@ pub fn active() -> Locale {
     ACTIVE.with(|a| a.borrow().locale)
 }
 
+/// Builds a `/api/dim/*` URL for the active UI locale: appends `?lang=<code>` unless English (or the
+/// debug `qps` pseudo-locale, which has no dataset locale).
+pub fn dim_url(path: &str) -> String {
+    let loc = active();
+    if loc == Locale::En || !RELEASE_LOCALES.contains(&loc) {
+        path.to_string()
+    } else {
+        format!("{path}?lang={}", loc.code())
+    }
+}
+
 /// A catalog key held in a `const` table. Opaque on purpose: it has a private field and no `Display`,
 /// `Deref` or public accessor, so a consumer cannot render it by accident. The only route from a `Key` to text
 /// is [`tk`], which goes through the catalog; forgetting the lookup is a compile error, not a raw
@@ -731,6 +742,22 @@ mod tests {
     fn unknown_key_renders_the_key_itself() {
         reset();
         assert_eq!(t("no.such.key"), "no.such.key");
+    }
+
+    #[test]
+    fn dim_url_adds_lang_only_off_english() {
+        reset();
+        assert_eq!(dim_url("/api/dim/heroes"), "/api/dim/heroes");
+        set_active(Locale::Fr, None);
+        assert_eq!(dim_url("/api/dim/heroes"), "/api/dim/heroes?lang=fr");
+        set_active(Locale::ZhHant, None);
+        assert_eq!(dim_url("/api/dim/maps"), "/api/dim/maps?lang=zh-Hant");
+        #[cfg(debug_assertions)]
+        {
+            set_active(Locale::Qps, None);
+            assert_eq!(dim_url("/api/dim/talents"), "/api/dim/talents");
+        }
+        reset();
     }
 
     #[test]

@@ -40,7 +40,7 @@ fn BuildSteps(
                 view! {
                     <div class="ds-bstep" title=tid>
                         <span>"LV "{move || lookup().map_or("?".to_string(), |i| i.tier.to_string())}</span>
-                        <strong>{move || lookup2().map_or(fallback.clone(), |i| i.name)}</strong>
+                        <strong>{move || lookup2().map_or(fallback.clone(), |i| i.label().to_string())}</strong>
                     </div>
                 }
             }).collect_view()}

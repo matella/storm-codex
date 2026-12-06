@@ -9,8 +9,9 @@ use serde_json::{json, Value};
 use storm_web_core::{
     api_error::error_text,
     castctl::{
-        current_phase, load_error_line, phase_label, phases_of, seconds_left, side_id, MAPS,
+        current_phase, load_error_line, phase_label, phases_of, seconds_left, side_id, CAST_MAPS,
     },
+    i18n::dim_url,
     model::{CastSeries, DraftAction, DraftState, Side},
     net,
     scenes::side_of_step,
@@ -19,7 +20,7 @@ use storm_web_core::{
 use super::api;
 use crate::{
     layout::LiveBus,
-    ui::{fetch, use_dim, use_interval, Portrait, Tone},
+    ui::{fetch, use_dim, use_interval, use_maps, Portrait, Tone},
 };
 
 const FORMATS: [(&str, &str); 3] = [
@@ -251,7 +252,8 @@ fn Console(
         })
     });
     // roles in the order the server lists the heroes (the tab order of React)
-    let ordered = crate::ui::fetch_reference::<Value>(|| "/api/dim/heroes".to_string());
+    let ordered = crate::ui::fetch_reference::<Value>(|| dim_url("/api/dim/heroes"));
+    let maps = use_maps();
     let roles = Memo::new(move |_| {
         let mut all = vec![ALL.to_string()];
         let from_server: Vec<String> = match ordered.get() {
@@ -343,7 +345,7 @@ fn Console(
                         <span class="tb">{move || team_name(Side::Blue, "Blue")}</span>" "<i>"vs"</i>" "<span class="tr">{move || team_name(Side::Red, "Red")}</span>
                     </h1>
                     <div class="ds-subtitle" style="cursor: default">
-                        {move || d.with(|x| format!("{} · {} · Bo{} · series {}–{}", x.map, FORMATS.iter().find(|f| f.0 == x.format).map_or("", |f| f.1), x.bo, x.score.0, x.score.1))}
+                        {move || d.with(|x| format!("{} · {} · Bo{} · series {}–{}", maps.with(|ml| ml.label(&x.map)), FORMATS.iter().find(|f| f.0 == x.format).map_or("", |f| f.1), x.bo, x.score.0, x.score.1))}
                     </div>
                     <div class="ds-cover-foot">
                         <button type="button" class="olink linkbtn" on:click=move |_| on_replay.run(())>"Draft from a replay →"</button>
@@ -359,7 +361,7 @@ fn Console(
                     </Field>
                     <Field label="Map">
                         <select on:change=move |e| { let v = event_target_value(&e); config(&|c| c["map"] = json!(v)) }>
-                            {MAPS.iter().map(|m| { let m = *m; view! { <option selected=move || d.with(|x| x.map == m)>{m}</option> } }).collect_view()}
+                            {CAST_MAPS.iter().map(|m| { let m = *m; view! { <option value=m selected=move || d.with(|x| x.map == m)>{move || maps.with(|ml| ml.label(m))}</option> } }).collect_view()}
                         </select>
                     </Field>
                     <Field label="First pick">

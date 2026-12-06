@@ -441,6 +441,7 @@ mod tests {
                     icon: None,
                     universe: None,
                     role: Some(r.into()),
+                    display_name: None,
                 },
             );
         }

@@ -43,6 +43,18 @@ pub struct HeroDetail {
 pub struct DimTalent {
     pub name: String,
     pub tier: i64,
+    #[serde(rename = "displayName")]
+    pub display_name: Option<String>,
+}
+
+impl DimTalent {
+    /// Localized talent name, falling back to the English `name`.
+    pub fn label(&self) -> &str {
+        self.display_name
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&self.name)
+    }
 }
 
 /// Maps of the hero, most played first (stable for equal counts).
@@ -147,5 +159,22 @@ mod tests {
         assert_eq!(build_picks(&t), ["one", "two", "ten"]);
         assert_eq!(decamelize("HanzoPOTG"), "Hanzo POTG");
         assert_eq!(decamelize("ArthasRime"), "Arthas Rime");
+    }
+
+    #[test]
+    fn dim_talent_label_prefers_display_name() {
+        let fr: DimTalent = serde_json::from_str(
+            r#"{"name":"Pressurized Glands","tier":1,"displayName":"Glandes pressurisées"}"#,
+        )
+        .unwrap();
+        assert_eq!(fr.label(), "Glandes pressurisées");
+        assert_eq!(fr.name, "Pressurized Glands");
+
+        let empty: DimTalent =
+            serde_json::from_str(r#"{"name":"Alpha Wolf","tier":16,"displayName":""}"#).unwrap();
+        assert_eq!(empty.label(), "Alpha Wolf");
+
+        let legacy: DimTalent = serde_json::from_str(r#"{"name":"Alpha Wolf","tier":16}"#).unwrap();
+        assert_eq!(legacy.label(), "Alpha Wolf");
     }
 }

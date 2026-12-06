@@ -167,6 +167,7 @@ fn DraftPage() -> impl IntoView {
     });
     provide_context(draft);
     crate::dim::provide_dim();
+    crate::dim::provide_maps();
     let (now, set_now) = signal(net::now_ms());
     set_interval(
         move || set_now.set(net::now_ms()),

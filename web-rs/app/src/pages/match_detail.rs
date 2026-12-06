@@ -80,9 +80,9 @@ fn TalentStrip(picks: Vec<String>, talents: RwSignal<HashMap<String, DimTalent>>
                     let (title_info, tier_info, name_info) = (info.clone(), info.clone(), info);
                     let fallback = decamelize(&tid);
                     view! {
-                        <span class="ds-talent" title=move || format!("Tier {}{}", i + 1, title_info().map(|t| format!(" · {}", t.name)).unwrap_or_default())>
+                        <span class="ds-talent" title=move || format!("Tier {}{}", i + 1, title_info().map(|t| format!(" · {}", t.label())).unwrap_or_default())>
                             <b>{move || tier_info().map_or(i as i64 + 1, |t| t.tier)}</b>
-                            {move || name_info().map_or(fallback.clone(), |t| t.name)}
+                            {move || name_info().map_or(fallback.clone(), |t| t.label().to_string())}
                         </span>
                     }
                 }).collect_view()}

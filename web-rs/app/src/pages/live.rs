@@ -137,7 +137,7 @@ fn LiveBoard(
     let talents = use_talents();
     let talent_name = move |id: &str| {
         talents
-            .with(|m| m.get(id).map(|t| t.name.clone()))
+            .with(|m| m.get(id).map(|t| t.label().to_string()))
             .unwrap_or_else(|| decamelize(id))
     };
     let hero_of = {

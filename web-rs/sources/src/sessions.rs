@@ -3,7 +3,7 @@
 //! `storm_web_core::session` (tested natively).
 
 use crate::frame::{
-    brief_voice, operator_names, provide_dim, recent_matches, Avatar, OverlayFrame,
+    brief_voice, operator_names, provide_dim, provide_maps, recent_matches, Avatar, OverlayFrame,
 };
 use leptos::prelude::*;
 use storm_web_core::{net, route::Anchor, session::*};
@@ -128,6 +128,7 @@ struct WidgetData {
 /// name, else the first player).
 fn standalone_widget() -> impl IntoView {
     provide_dim();
+    provide_maps();
     let names = operator_names().read_only();
     let matches = recent_matches(1).read_only();
     let options = WidgetOptions::from_search(&net::search());
@@ -269,6 +270,7 @@ struct QueueData {
 /// slots for the camera and the game capture. English UI, transparent background.
 fn standalone_queue() -> impl IntoView {
     provide_dim();
+    provide_maps();
     let names = operator_names().read_only();
     let voice = brief_voice().read_only();
     let matches = recent_matches(200).read_only();

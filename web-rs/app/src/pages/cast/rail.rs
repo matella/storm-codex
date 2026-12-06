@@ -12,7 +12,7 @@ use storm_web_core::{
     api_error::error_text,
     castctl::{
         next_hint, propose_imports, reconcile_team, replay_import_order, replay_note, resync_team,
-        setup_steps, toggle_pool, MAPS,
+        setup_steps, toggle_pool, CAST_MAPS,
     },
     logic::{series_score, startable_maps},
     model::{CastSeries, Side, Team},
@@ -547,6 +547,7 @@ pub fn SeriesRail(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
     let unsaved =
         move || blue.get() != s.with(|x| x.blue.clone()) || red.get() != s.with(|x| x.red.clone());
     let score = move || series_score(&s.get());
+    let maps = crate::ui::use_maps();
 
     view! {
         <aside class="cr-rail">
@@ -574,12 +575,12 @@ pub fn SeriesRail(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                 </label>
             </div>
             <div class="cr-poolpick" role="group" aria-label="Map pool">
-                {MAPS.iter().map(|m| {
+                {CAST_MAPS.iter().map(|m| {
                     let m = *m;
                     let on = move || pool.with(|p| p.iter().any(|n| n == m));
                     view! {
                         <label class=move || if on() { "on" } else { "" }>
-                            <input type="checkbox" prop:checked=on on:change=move |_| pool.update(|p| *p = toggle_pool(p, m)) />{m}
+                            <input type="checkbox" prop:checked=on on:change=move |_| pool.update(|p| *p = toggle_pool(p, m)) />{move || maps.with(|ml| ml.label(m))}
                         </label>
                     }
                 }).collect_view()}

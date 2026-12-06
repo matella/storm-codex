@@ -588,7 +588,7 @@ fn Viewer(
                         .as_str()
                         .map(str::to_string)
                 })?;
-                talents.with(|m| m.get(&tree).map(|t| t.name.clone()))
+                talents.with(|m| m.get(&tree).map(|t| t.label().to_string()))
             },
         )
     };

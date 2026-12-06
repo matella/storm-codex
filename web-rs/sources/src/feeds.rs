@@ -10,7 +10,9 @@ use storm_web_core::{
     aggregates::{PatchItem, PatchList},
     goal::Progress,
     heroes::{Dim, DimHero},
+    i18n::dim_url,
     insights::{new_personal_record, Records},
+    maps::{DimMap, MapLabels},
     nemesis::{enemy_toons, is_grudge, lobby_signature, Lobby},
     net,
     overlay_layout::{simulation::Simulations, WidgetInstance, WidgetSettings},
@@ -34,6 +36,7 @@ pub struct Feeds {
 }
 
 const DIM: u16 = 1;
+const MAPS: u16 = 64;
 const NAMES: u16 = 2;
 const RECENT: u16 = 4;
 const NEWEST: u16 = 8;
@@ -52,8 +55,8 @@ impl Feeds {
                 widgets.iter().fold(0u16, |bits, w| {
                     bits | match &w.placement.settings {
                         WidgetSettings::Ticker {} => DIM | NAMES | RECENT,
-                        WidgetSettings::Widget(_) => DIM | NAMES | NEWEST,
-                        WidgetSettings::Queue {} => DIM | NAMES | RECENT,
+                        WidgetSettings::Widget(_) => DIM | MAPS | NAMES | NEWEST,
+                        WidgetSettings::Queue {} => DIM | MAPS | NAMES | RECENT,
                         WidgetSettings::Recap {} => DIM | RECAP,
                         WidgetSettings::StreamPool {} => DIM | REVIEW,
                         WidgetSettings::PatchBanner {} => PATCH,
@@ -66,6 +69,8 @@ impl Feeds {
         });
         let dim = RwSignal::new(Dim::default());
         provide_context(dim);
+        let maps = RwSignal::new(MapLabels::default());
+        provide_context(maps);
         let names = RwSignal::new(Vec::new());
         let voice = RwSignal::new(storm_web_core::session::BriefVoice::default());
         let recent = RwSignal::new(Vec::new());
@@ -77,10 +82,16 @@ impl Feeds {
         let lobby = RwSignal::new(None);
 
         let load_dim = refresh(dim, async || {
-            net::get_json::<std::collections::HashMap<String, DimHero>>("/api/dim/heroes")
+            net::get_json::<std::collections::HashMap<String, DimHero>>(&dim_url("/api/dim/heroes"))
                 .await
                 .ok()
                 .map(Dim::new)
+        });
+        let load_maps = refresh(maps, async || {
+            net::get_json::<std::collections::HashMap<String, DimMap>>(&dim_url("/api/dim/maps"))
+                .await
+                .ok()
+                .map(MapLabels::new)
         });
         let load_names = refresh(names, async || {
             net::fetch_settings().await.ok().map(|s| s.operator_names)
@@ -113,6 +124,9 @@ impl Feeds {
         let request = move |bits| {
             if bits & DIM != 0 {
                 load_dim()
+            }
+            if bits & MAPS != 0 {
+                load_maps()
             }
             if bits & NAMES != 0 {
                 load_names();

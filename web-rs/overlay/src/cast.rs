@@ -60,8 +60,9 @@ fn App() -> impl IntoView {
         up
     });
 
-    // reference data for the portraits (`useDimHeroes`)
+    // reference data for portraits and map labels (`useDimHeroes`)
     crate::dim::provide_dim();
+    crate::dim::provide_maps();
 
     // clock for the slideshow and the replay timer, 250 ms like the React hook
     let (now, set_now) = signal(net::now_ms());
