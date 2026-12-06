@@ -1,5 +1,36 @@
 # STATUS — read first, update last
 
+## Internationalisation — plan 4 PR 1: scanner enhancements, OBS per-bundle catalogs (D-L4), and Butler brief (D9) (2026-12-06, branch `i18n-4-prereqs`)
+
+Plan `docs/plans/2026-12-06-i18n-4-extraction.md` (PR 1 of 6), built on `origin/main` (`aa5b345`, PR #129).
+
+Shipped:
+- **Scanner & baseline tooling** (`scripts/prose-scan.py`, `scripts/prose-baseline-check.py`, `web-rs/tests/prose-reclassified.txt`):
+  - Suppressed closure/expression-computed non-prose markup attributes inside `view!` (`class=`, `style=`, `to=`, `class:*=`, `prop:*=`, `attr:*=`; `on:*=` event handlers stay linted), added storage/image plumbing to `NON_PROSE_FNS`, added `// i18n-ignore` opt-out for non-UI plumbing, and suppressed placeholder-name literals inside `t_args`/`t_plural`/`tk_args` slices.
+  - Added `--mode emit-obs-catalogs` to generate deterministic per-bundle subset catalogs for `sources` and `overlay` from `web-rs/i18n/manifest.json`.
+  - Updated `prose-baseline-check.py` to accept reviewed location reclassifications in `web-rs/tests/prose-reclassified.txt` (112 audited CSS/SVG/storage entries added) and match baseline `format!` strings whose placeholders were named when moved to `en.json`.
+- **D-L4 OBS per-bundle catalogs** (`web-rs/core`, `web-rs/sources`, `web-rs/overlay`, `web-rs/i18n-obs/`, `.github/workflows/ci.yml`):
+  - Gated full `en.json` embedding behind `storm-web-core` default feature `embed-en`; `sources` and `overlay` set `default-features = false`, embed their own generated `web-rs/i18n-obs/<bundle>/en.json` via `i18n::install_english`, await `i18n::load_bundle_catalog` (2 s timeout, English fallback), and set `<html lang>` before mounting.
+  - Trunk copies `web-rs/i18n-obs/<bundle>` to `i18n/` (`data-target-path="i18n"`, outside `check-web-rs-size.sh`, stored outside `web-rs/i18n/` so `app` does not duplicate them); `ci.yml` verifies `web-rs/i18n-obs` stays in sync.
+- **D9 Butler brief joins the catalog** (`crates/storm-codex-server/src/manage.rs`, `web-rs/core/src/session.rs`, `web-rs/sources/src/sessions.rs`, `web-rs/app/src/pages/admin.rs`, `web-rs/i18n/{en,fr}.json`, `web-rs/sources/tests/butler-brief.cjs`):
+  - `PUT /api/admin/settings` accepts `on` / `off` plus legacy `fr` / `en` normalized to `on` for one release.
+  - `BriefVoice` becomes `{On, Off}` (default `On`, serde aliases `"fr"` / `"en"` → `On`). All 35 `brief.*` keys live in `en.json` and `fr.json` (retaining the hand-written French idiom) and in `web-rs/i18n-obs/sources/`.
+  - `/admin` offers an `On` / `Off` toggle; `/widget` and `/queue` pass localized hero and map labels into `jarvis_phrase`.
+  - Updated `web-rs/tests/prose-baseline.txt` (2,425 → 2,390) for the dropped French bank and updated Admin brief labels (D9 exception).
+- **Rule no. 0 docs updated**: `docs/spec/{05-api,06-modele-donnees,08-frontend,09-operations}.md`.
+
+Measured bundle sizes: `overlay` **229,558 B gzip** (cap 300,000); `sources` **278,321 B gzip** (cap 300,000); `app` **1,232,596 B br** (cap 1,250,000).
+
+**Checks passed**:
+- Root workspace: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (non-DB tests green; includes `manage::tests::brief_voice_normalizes_on_off_and_legacy_locales`).
+- Python & i18n: `test_prose_scan.py` (65 OK), `test_gen_pseudo_locale.py`, `test_prose_baseline_check.py` (10 OK), `test_build_pages.py`, `test_release_notes.py`, `prose-baseline-check.py` (`lost: []`), `prose-scan.py --mode lint` (`i18n lint: ok`, best-effort catalogs `356/391 (91%)` pending sweep PR), `emit-obs-catalogs` clean.
+- Frontend (`web-rs/`): `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo clippy --target wasm32-unknown-unknown --workspace -- -D warnings`, `cargo test` (306 passed, 0 failed), `trunk build --release` (`overlay`, `sources`, `app`) + all 3 `scripts/check-web-rs-size.sh` gates.
+
+**Not run locally**:
+- Server DB integration tests (`DATABASE_URL` runs in PR CI against Postgres 17), `cargo audit`, Windows `desktop` job (run in PR CI), and Playwright `butler-brief.cjs`.
+
+**Next step**: Open and squash-merge PR 1 once CI is green, run Sweep PR (`i18n-sweep-2`) for the 35 `brief.*` keys in the 10 best-effort catalogs, then proceed with Plan 4 PR 2 (`i18n-4-obs`).
+
 ## Internationalisation — plan 3: game vocabulary (2026-12-06, branch `i18n-3-game-vocabulary`, merged `origin/main` `13d910f`)
 
 Plan `docs/plans/2026-12-03-i18n-3-game-vocabulary.md` (spec D4 + D-L7), built on `origin/main` (`13d910f`).

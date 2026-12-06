@@ -57,7 +57,7 @@ spec `docs/specs/` i18n plan 2).
 | `GET /api/dim/heroes` · `GET /api/dim/talents` · `GET /api/dim/maps` | replicated reference data; optional `?lang=<ui code>` (exact match via `refdata::locale::dataset_code`; absent, `en` or unknown → `enus`, never an error). Shapes: `/api/dim/heroes` → `{ "<parser name>": {universe, role, icon, displayName} }`; `/api/dim/talents` → `{ "<tree_id>": {name, tier, hero, icon, displayName} }` (`name` stays English); `/api/dim/maps` → `{ "<English name>": {slug, displayName} }`. Every `displayName` falls back to `enus`, never another locale |
 | `GET /api/dim/hero-attributes` | 4-letter hero attribute code → canonical parser name (`heroAttribute` from `attr.json`, storm-stats); static, no DB. Resolves draft bans, stored raw (`match.bans[t][i].hero` = `Crus`, `DEAT`…) — `dim_heroes` does not carry the `attributeId` |
 | `GET /api/trends` | winrate/duration per build/patch |
-| `GET /api/settings` | public application settings allowlist (`operator_names`, `brief_voice`: `fr` (default) / `en` / `off`, and `minimap_anchors`); internal keys (such as `standalone_extra_folders`) are not exposed here |
+| `GET /api/settings` | public application settings allowlist (`operator_names`, `brief_voice`: `on` (default) / `off` — legacy `fr`/`en` rows also mean `on` — and `minimap_anchors`); internal keys (such as `standalone_extra_folders`) are not exposed here |
 | `GET /api/goal/progress` | daily goal tracker (`docs/specs/2026-11-20-streamer-widgets.md`, widget 7), recomputed on every read, nothing stored: `{kind, target, done, reset_at}`; all four `null`/`0` when no goal is set. `kind` ∈ `wins_today`/`games_today`, counted from the operator's perspective rows (same `app_settings.operator_names` / standalone `operator_toons` as `/api/trends`) within the box's local-midnight-to-local-midnight window; `reset_at` = that window's end, UTC ISO |
 
 ## Overlay layouts (`overlay_layout.rs`)
@@ -148,7 +148,7 @@ then records 35 ms, early leads 6 ms, player insights 75–100 ms, compare 12 ms
 
 | Route | Role |
 |---|---|
-| `PUT /api/admin/settings` | writes `app_settings`: `operator_names` (always sent) and, when present, `brief_voice` (`fr`/`en`/`off`, case-insensitive; omitted leaves the stored value unchanged; unknown value → `400 bad_brief_voice`; a non-object body → `400 object_expected`) |
+| `PUT /api/admin/settings` | writes `app_settings`: `operator_names` (always sent) and, when present, `brief_voice` (`on`/`off`, plus legacy `fr`/`en` normalized to `on` for one-release compatibility, case-insensitive; omitted leaves the stored value unchanged; unknown value → `400 bad_brief_voice`; a non-object body → `400 object_expected`) |
 | `GET/PUT /api/admin/goal` | daily goal tracker: `GET` reads the current goal (`{kind, target}`, both `null` if none); `PUT {"kind","target"}` sets it (`kind` ∈ `wins_today`/`games_today`, `target` a positive integer, otherwise `400 bad_goal_kind` / `400 bad_goal_target`); `PUT` with `kind` omitted/`null` clears it (idempotent). Single row (`app_goal`, `id=1`), upserted — never a second row |
 | `GET/POST /api/teams` · `PUT/DELETE /api/teams/{id}` | teams (+ `league` field) |
 | `GET/POST /api/collections` · `DELETE /api/collections/{id}` | match collections |

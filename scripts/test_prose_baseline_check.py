@@ -33,9 +33,25 @@ class ClassifyTest(unittest.TestCase):
         lost, listed, unlisted, _ = chk.classify(["top"], set(), set(), {"top": "css"}, fake_is_prose)
         self.assertEqual((lost, listed, unlisted), ([], ["top"], []))
 
+    def test_a_listed_location_reclassification_is_accepted_while_unlisted_fails(self):
+        lost, listed, unlisted, _ = chk.classify(
+            ["admin_token", "missing_ui"], set(), set(), {"admin_token": "storage key"}, fake_is_prose
+        )
+        self.assertEqual((lost, listed, unlisted), (["missing_ui"], ["admin_token"], []))
+
     def test_a_listing_that_no_longer_applies_is_reported_stale(self):
         _, _, _, stale = chk.classify(["a"], {"a"}, set(), {"top": "css"}, fake_is_prose)
         self.assertEqual(stale, ["top"])
+
+    def test_named_placeholders_in_catalog_match_baseline_format_strings(self):
+        r = chk.classify(
+            ["Dominant. {h} was unstoppable.", "{} losses in a row", "Still dropped {x}"],
+            set(),
+            {"Dominant. {hero} was unstoppable.", "{count} losses in a row", "Still dropped"},
+            {},
+            fake_is_prose,
+        )
+        self.assertEqual(r, (["Still dropped {x}"], [], [], []))
 
 
 class ReadAcceptedTest(unittest.TestCase):
@@ -51,7 +67,7 @@ class ReadAcceptedTest(unittest.TestCase):
         text = (chk.ROOT / "web-rs/tests/prose-reclassified.txt").read_text(encoding="utf-8")
         acc, problems = chk.read_accepted(text)
         self.assertEqual(problems, [])
-        self.assertEqual(set(acc), {"top", "bottom", "left", "right", "{k}:{v}px"})
+        self.assertTrue({"top", "bottom", "left", "right", "{k}:{v}px"}.issubset(set(acc)))
 
 
 if __name__ == "__main__":

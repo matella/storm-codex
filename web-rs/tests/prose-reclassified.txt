@@ -7,3 +7,115 @@ bottom	CSS edge keyword of the inline-style builder in core/src/route.rs (scanne
 left	CSS edge keyword of the inline-style builder in core/src/route.rs (scanner filter class 6)
 right	CSS edge keyword of the inline-style builder in core/src/route.rs (scanner filter class 6)
 {k}:{v}px	inline-style declaration template in core/src/route.rs (scanner filter class 6)
+ me	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ mine	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+.json,.txt,.md	HTML input accept attribute (NON_PROSE_ATTRS)
+0 0 0 2px rgba(255,255,255,.35)	CSS style expression inside style= attribute
+0 0 10px rgba(245,197,66,.5)	CSS style expression inside style= attribute
+0 0 {w} {h}	SVG attribute value (viewBox/clip-path/vector-effect/d)
+admin_token	localStorage key in NON_PROSE_FNS (storage_get/storage_set)
+aspect-ratio: {W} / {H}	CSS style expression inside style= attribute
+b-loss	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+b-win	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+bdg {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+bn {} {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+cr-lu-h tone-{sid}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+cr-map {}{}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+cr-pk-st{}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+cr-stepper tone-{side}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+cr-tab-{id}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+cr-tab-{}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+cr-team tone-{sid}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+cr-win tone-{cls}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+cur	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+dot {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-bar	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-bar red	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-bar {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-btn	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-btn primary	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-btn small	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-btn small on	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-btn small {cls}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-btn small {tone}{}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-btn small{}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-drop	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-drop over	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-dside {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-ev-row {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-gcard {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-gcard-map	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-gcard-map noart	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-gl {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-gl-side	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-gl-side target	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-label {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-lane {kind}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-live	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-live off	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-lv-prow{}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-lv-tl t{team}{}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-mapt	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-mapt noart	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-me	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-mode {fam}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-mode {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-mrow {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-mtile {kind}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-num wr {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-patchgrid	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-pt ds-pt-{}{}{class}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-ptag {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-roster-row	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-roster-row in	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-status {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-tag loss	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-tag win	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-tag {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-toast	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-toast bad	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ds-verdict {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+filled	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+grab	CSS style expression inside style= attribute
+grabbing	CSS style expression inside style= attribute
+hero {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+hp-i ph {class}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+hp-i {class}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+hx {} {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+image/png,image/jpeg,image/webp	HTML input accept attribute (NON_PROSE_ATTRS)
+it sec	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+linear-gradient(90deg,#f5c542,#e0a818)	CSS style expression inside style= attribute
+lk	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+lu-card {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+me tal	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+msg-{}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+non-scaling-stroke	SVG attribute value (viewBox/clip-path/vector-effect/d)
+ob-move	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ob-resize	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+on red	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+out	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+page	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+pg-side {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+pg-tag {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+ph {} {} {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+phase {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+q {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+r	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+rgba(255,255,255,.1)	CSS style expression inside style= attribute
+slot {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+tal	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+team {sid}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+url(#lvl-dn)	SVG attribute value (viewBox/clip-path/vector-effect/d)
+url(#lvl-up)	SVG attribute value (viewBox/clip-path/vector-effect/d)
+url(#pg-dn)	SVG attribute value (viewBox/clip-path/vector-effect/d)
+url(#pg-up)	SVG attribute value (viewBox/clip-path/vector-effect/d)
+v {side}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+var(--accent)	CSS style expression inside style= attribute
+var(--text)	CSS style expression inside style= attribute
+wmsg	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+wmsg bad	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+wr {cls}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+wr {t}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+wr {}	CSS class or DOM id expression inside closure-computed class=/id=/aria-controls= attribute
+{} Z	SVG attribute value (viewBox/clip-path/vector-effect/d)
+{}?preview=1	iframe src URL template (NON_PROSE_ATTRS)

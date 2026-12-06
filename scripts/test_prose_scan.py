@@ -288,7 +288,7 @@ class LintTest(unittest.TestCase):
         self.assertIn("'a.missing'", messages[0])
 
     def test_t_plural_requires_one_and_other(self):
-        src = 'view! { <p>{i18n::t_plural("items.count", n, &[])}</p> }'
+        src = 'view! { <p>{i18n::t_plural("items.count", n, &[("count", &s)])}</p> }'
         en = {"items.count.one": "{count} item", "items.count.other": "{count} items"}
         fr = {"items.count.one": "{count} objet", "items.count.other": "{count} objets"}
         code, messages = self.run_lint({"a.rs": src}, en, fr)
@@ -307,6 +307,76 @@ class LintTest(unittest.TestCase):
         )
         self.assertEqual(code, 1)
         self.assertTrue(any("t_plural('items.count')" in m and "'items.count.other'" in m for m in messages), messages)
+
+    def test_placeholder_names_are_suppressed_but_values_stay_linted(self):
+        ok = 'fn f(n: &str) { let _ = t_args("hi", &[("name", n)]); let _ = tk_args(K, &[("hero", n)]); }'
+        code, messages = self.run_lint({"a.rs": ok}, {"hi": "Hi {name}"}, {"hi": "Salut {name}"})
+        self.assertEqual((code, messages), (0, []))
+
+        bad = 'fn f() { let _ = t_args("hi", &[("name", "stranger")]); }'
+        code, messages = self.run_lint({"a.rs": bad}, {"hi": "Hi {name}"}, {"hi": "Salut {name}"})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1, messages)
+        self.assertIn("stranger", messages[0])
+
+    def test_emit_bundle_catalogs_writes_only_used_keys_and_plurals(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "src"
+            src.mkdir()
+            (src / "a.rs").write_text(
+                'const K: Key = t_key("used.key"); fn f(n: i64) { let _ = t_plural("items", n, &[("count", "1")]); }'
+            )
+            cat = root / "i18n"
+            cat.mkdir()
+            manifest = [
+                {"code": "en", "tier": "reference", "plurals": ["one", "other"]},
+                {"code": "pl", "tier": "best-effort", "plurals": ["one", "few", "many"]},
+            ]
+            (cat / "manifest.json").write_text(json.dumps(manifest))
+            (cat / "en.json").write_text(json.dumps({
+                "used.key": "Used",
+                "unused.key": "Unused",
+                "items.one": "{count} item",
+                "items.other": "{count} items",
+            }))
+            (cat / "pl.json").write_text(json.dumps({
+                "used.key": "Użyty",
+                "unused.key": "Nieużyty",
+                "items.one": "{count} rzecz",
+                "items.few": "{count} rzeczy",
+                "items.many": "{count} rzeczy",
+            }))
+            out = root / "out"
+            prose_scan.emit_bundle_catalogs([src], cat / "manifest.json", out)
+            en_sub = json.loads((out / "en.json").read_text())
+            pl_sub = json.loads((out / "pl.json").read_text())
+            self.assertEqual(en_sub, {"used.key": "Used", "items.one": "{count} item", "items.other": "{count} items"})
+            self.assertEqual(pl_sub, {"used.key": "Użyty", "items.one": "{count} rzecz", "items.few": "{count} rzeczy", "items.many": "{count} rzeczy"})
+
+    def test_closure_computed_non_prose_attributes_are_suppressed_but_events_and_children_stay_linted(self):
+        src = (
+            'view! { <button class=move || if n > 1 { "ds-pill on" } else { "ds-pill" } '
+            'style=format!("width: {}%", p) title="Visible tooltip" '
+            'on:click=move |_| { confirm("Delete item?"); }>"Click me"</button> }'
+        )
+        code, messages = self.run_lint({"a.rs": src}, {}, {})
+        self.assertEqual(code, 1)
+        joined = "\n".join(messages)
+        self.assertNotIn("ds-pill", joined)
+        self.assertIn("Visible tooltip", joined)
+        self.assertIn("Delete item?", joined)
+        self.assertIn("Click me", joined)
+
+    def test_i18n_ignore_line_comment_suppresses_only_that_line(self):
+        src = (
+            'const KEY: &str = "onboarding_done"; // i18n-ignore\n'
+            'const LABEL: &str = "Still linted";\n'
+        )
+        code, messages = self.run_lint({"a.rs": src}, {}, {})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(messages), 1, messages)
+        self.assertIn("Still linted", messages[0])
 
     def test_stale_work_queue_entry_matching_no_file_fails(self):
         code, messages = self.run_lint({"a.rs": self.UNWRAPPED}, {}, {}, allow=["a.rs", "gone.rs"])

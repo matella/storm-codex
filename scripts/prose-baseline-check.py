@@ -16,9 +16,16 @@ Without --inventory the scanner is run over the four front-end crates.
 import argparse
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
+
+_PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
+
+
+def _norm_placeholders(s: str) -> str:
+    return _PLACEHOLDER_RE.sub("{}", s)
 
 ROOT = Path(__file__).resolve().parent.parent
 SCAN_DIRS = [f"web-rs/{c}/src" for c in ("app", "core", "sources", "overlay")]
@@ -54,13 +61,22 @@ def read_accepted(text: str) -> tuple[dict[str, str], list[str]]:
 
 def classify(baseline, live, catalog, accepted, is_prose):
     """Split baseline strings that are in neither source nor catalog into (lost, listed_reclassified,
-    unlisted_reclassified, stale_listing)."""
-    missing = [s for s in baseline if s not in live and s not in catalog]
-    lost = [s for s in missing if is_prose(s)]
-    reclassified = [s for s in missing if not is_prose(s)]
-    listed = [s for s in reclassified if s in accepted]
-    unlisted = [s for s in reclassified if s not in accepted]
-    stale = [s for s in accepted if s not in reclassified]
+    unlisted_reclassified, stale_listing).
+
+    A baseline format string (`format!("{} games", n)` or `"{h} was unstoppable"`) extracted to `en.json`
+    with named placeholders (`"{count} games"`, `"{hero} was unstoppable"`) counts as moved to catalog
+    when the surrounding text and placeholder count match after normalising placeholder names to `{}`.
+
+    A missing string explicitly listed in `accepted` (with a reviewed reason in prose-reclassified.txt)
+    counts as listed_reclassified whether it was dropped by shape (`not is_prose`) or by location
+    (non-prose function/attribute suppression). Any unlisted missing string still fails."""
+    catalog_norm = {_norm_placeholders(v) for v in catalog if "{" in v}
+    in_catalog = lambda s: s in catalog or ("{" in s and _norm_placeholders(s) in catalog_norm)
+    missing = [s for s in baseline if s not in live and not in_catalog(s)]
+    listed = [s for s in missing if s in accepted]
+    unlisted = [s for s in missing if s not in accepted and not is_prose(s)]
+    lost = [s for s in missing if s not in accepted and is_prose(s)]
+    stale = [s for s in accepted if s not in missing]
     return lost, listed, unlisted, stale
 
 
@@ -85,8 +101,10 @@ def main() -> int:
 
     accepted, problems = read_accepted((ROOT / args.reclassified).read_text(encoding="utf-8"))
     lost, listed, unlisted, stale = classify(baseline, live, catalog, accepted, _scanner()._is_prose)
+    catalog_norm = {_norm_placeholders(v) for v in catalog if "{" in v}
+    in_catalog = lambda s: s in catalog or ("{" in s and _norm_placeholders(s) in catalog_norm)
     print(f"baseline: {len(baseline)}  in source: {sum(s in live for s in baseline)}  "
-          f"moved to catalog: {sum(s not in live and s in catalog for s in baseline)}")
+          f"moved to catalog: {sum(s not in live and in_catalog(s) for s in baseline)}")
     print(f"reclassified, listed in {args.reclassified}: {json.dumps(listed, ensure_ascii=False)}")
     print(f"reclassified, NOT listed (fails): {json.dumps(unlisted, ensure_ascii=False)}")
     print(f"lost (fails): {json.dumps(lost, ensure_ascii=False)}")

@@ -149,11 +149,26 @@ impl Catalog {
     }
 }
 
+static EN: OnceLock<Catalog> = OnceLock::new();
+
+/// Installs a custom English fallback catalog (used by the OBS bundles, which build `storm-web-core`
+/// without `embed-en` and embed only their own generated `en.json` subset). Must be called before the
+/// first lookup; subsequent calls are ignored.
+pub fn install_english(raw: &str) {
+    let _ = EN.set(Catalog::from_json(raw).unwrap_or_default());
+}
+
 fn english_catalog() -> &'static Catalog {
-    static EN: OnceLock<Catalog> = OnceLock::new();
     EN.get_or_init(|| {
-        // The bundled file is validated by the unit tests; an invalid one degrades to keys rendering as themselves.
-        Catalog::from_json(include_str!("../../i18n/en.json")).unwrap_or_default()
+        #[cfg(feature = "embed-en")]
+        {
+            // The bundled file is validated by the unit tests; an invalid one degrades to keys rendering as themselves.
+            Catalog::from_json(include_str!("../../i18n/en.json")).unwrap_or_default()
+        }
+        #[cfg(not(feature = "embed-en"))]
+        {
+            Catalog::default()
+        }
     })
 }
 
@@ -508,14 +523,19 @@ pub fn shipped() -> &'static [Locale] {
     RELEASE_LOCALES
 }
 
-/// Where a locale's catalog is served (Trunk copies `i18n/` under the app's `public_url`). Built from the
-/// fixed `Locale::code()` only, never from a caller-supplied string.
+/// Where a locale's catalog is served under `base_url` (e.g. `"/v2/app/i18n"`, `"/v2/sources/i18n"`,
+/// `"/v2/overlay/i18n"`). Built from the fixed `Locale::code()` only, never from a caller-supplied string.
 ///
-/// The `/v2/app/` prefix must agree with `public_url` in `web-rs/app/Trunk.toml`; changing one without the
+/// The prefix must agree with `public_url` in the bundle's `Trunk.toml`; changing one without the
 /// other silently breaks the fetch (and so every non-English locale falls back to English).
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // only the wasm fetch and the tests call it
+fn bundle_catalog_url(base_url: &str, l: Locale) -> String {
+    format!("{base_url}/{}.json", l.code())
+}
+
+#[cfg(test)]
 fn catalog_url(l: Locale) -> String {
-    format!("/v2/app/i18n/{}.json", l.code())
+    bundle_catalog_url("/v2/app/i18n", l)
 }
 
 /// Installs a fetched catalog body for `l` and returns the locale in force. `None` (the fetch failed) or any
@@ -540,14 +560,14 @@ pub fn install_fetched(l: Locale, body: Option<&str>) -> Locale {
 #[cfg(target_arch = "wasm32")]
 const FETCH_TIMEOUT_MS: u32 = 2_000;
 
-/// Fetches and installs the catalog for `l`, returning the locale in force (`En` on any failure or timeout,
-/// so the page always renders). English is compiled in and is never fetched.
+/// Fetches and installs the catalog for `l` from `base_url`, returning the locale in force (`En` on any
+/// failure or timeout, so the page always renders). English is compiled in and is never fetched.
 #[cfg(target_arch = "wasm32")]
-pub async fn load_active_catalog(l: Locale) -> Locale {
+pub async fn load_bundle_catalog(l: Locale, base_url: &str) -> Locale {
     if l == Locale::En {
         return install_fetched(l, None);
     }
-    let url = catalog_url(l);
+    let url = bundle_catalog_url(base_url, l);
     let fetch = std::pin::pin!(fetch_catalog_text(&url));
     let timeout = std::pin::pin!(gloo_timers::future::TimeoutFuture::new(FETCH_TIMEOUT_MS));
     let body = match futures_util::future::select(fetch, timeout).await {
@@ -555,6 +575,12 @@ pub async fn load_active_catalog(l: Locale) -> Locale {
         futures_util::future::Either::Right(_) => None,
     };
     install_fetched(l, body.as_deref())
+}
+
+/// Fetches and installs the app catalog for `l` (`/v2/app/i18n/<code>.json`).
+#[cfg(target_arch = "wasm32")]
+pub async fn load_active_catalog(l: Locale) -> Locale {
+    load_bundle_catalog(l, "/v2/app/i18n").await
 }
 
 /// `GET` of a catalog; `None` on a network error or any non-2xx status.
@@ -1224,5 +1250,37 @@ mod tests {
     #[test]
     fn catalog_url_uses_the_code_as_file_stem() {
         assert_eq!(catalog_url(Locale::ZhHans), "/v2/app/i18n/zh-Hans.json");
+        assert_eq!(
+            bundle_catalog_url("/v2/sources/i18n", Locale::Fr),
+            "/v2/sources/i18n/fr.json"
+        );
+        assert_eq!(
+            bundle_catalog_url("/v2/overlay/i18n", Locale::PtBr),
+            "/v2/overlay/i18n/pt-BR.json"
+        );
+    }
+
+    #[test]
+    fn every_obs_subset_catalog_parses_with_the_runtime_parser() {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            code: String,
+        }
+        let m: Vec<Row> = serde_json::from_str(include_str!("../../i18n/manifest.json")).unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../i18n-obs");
+        for bundle in ["sources", "overlay"] {
+            for r in &m {
+                let path = root.join(bundle).join(format!("{}.json", r.code));
+                let body = std::fs::read_to_string(&path)
+                    .unwrap_or_else(|e| panic!("{} cannot be read: {e}", path.display()));
+                let cat = Catalog::from_json(&body);
+                assert!(
+                    cat.is_ok(),
+                    "obs/{bundle}/{}.json would be rejected at runtime: {:?}",
+                    r.code,
+                    cat.err()
+                );
+            }
+        }
     }
 }

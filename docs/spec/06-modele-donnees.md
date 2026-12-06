@@ -94,9 +94,11 @@ the dataset may not use).
 
 - `app_settings` (JSONB key/value): first use `operator_names` — the operator's
   accounts, to display THEIR perspective (session, matches, widget, Jarvis brief). `brief_voice`
-  (`docs/specs/2026-11-21-butler-brief-full-fledged.md`): `"fr"` (default) / `"en"` / `"off"`,
-  the voice of the Jarvis butler brief on `/queue` (`Off` disables the line entirely). No new
-  migration — `app_settings` is a plain key/value table, a new settings key is just a new row.
+  (`docs/specs/2026-12-01-i18n-and-first-run-design.md`, D9): `"on"` (default; legacy `"fr"` and
+  `"en"` rows also mean `"on"`) / `"off"`, toggling the Jarvis butler brief on `/queue` (`Off`
+  disables the line entirely; its language now follows the UI language via the `brief.*` catalog
+  keys). No new migration — `app_settings` is a plain key/value table, a new settings key is just a
+  new row.
 - `draft_live`: singleton (id=1, CHECK) — the whole draft simulator state as JSONB
   (config, picks/bans, fearless history), timestamped.
 

@@ -196,7 +196,6 @@ Archive
 Arrange widgets on a 1920 × 1080 canvas. OBS uses the last saved layout.
 Assists
 At a glance
-Aucune mort. Une partie de maître, monsieur.
 Aug
 Authorization
 Auto
@@ -246,7 +245,6 @@ Best game
 Best map · 5+ games
 Best of
 Between games
-Bien joué, monsieur. On enchaîne ?
 Blackheart's Bay
 Blue
 Blue lvl {}
@@ -272,8 +270,6 @@ CAMERA
 CAPTAIN
 CAST 
 CC s
-Checking for updates…
-Checking game data…
 CODEX
 CONTROL ROOM
 CSV ↓
@@ -296,6 +292,8 @@ Chat
 Chat 
 Check for updates
 Check your connection to Storm Codex and try again.
+Checking for updates…
+Checking game data…
 Choose grouping…
 Clean win. {h} did the job.
 Clear
@@ -395,8 +393,6 @@ Drop an opposing team's replays, get their draft habits as numbers, hand the pac
 Drop one or more .StormReplay files
 Drop replays here
 Duration
-Défaite serrée. {h} méritait mieux.
-Démonstration. {h} était intenable.
 ENTR.
 EXPERIENCE ADVANTAGE OVER TIME
 Each HotS game build is a patch: how you did on it, how much was played, blue-side win rate and game length.
@@ -407,12 +403,10 @@ End
 End session
 Enemy
 Enemy team
-Enfin. {h} a fait tomber la némésis ce soir.
 English
 Enter
 Enter the path of a folder.
 Escape
-Et de {streak}, monsieur. La soirée vous appartient.
 Even night
 Every
 Every word said in your games. A hit opens the match on that message.
@@ -531,7 +525,7 @@ Insights
 Invalid reference sync status.
 JSON ↓
 Jan
-Jarvis brief voice
+Jarvis brief
 Jul
 Jun
 Jungle camp captured at {time}
@@ -547,12 +541,10 @@ Kills
 L
 LAST SESSION
 LLM pack to copy (Markdown) or download (.md / .xlsx) for ChatGPT, Claude or a local model.
-Loading team fights…
 LOSS
 LOST
 LOW
 LV 
-La défaite n'enlève rien à votre MVP.
 Last game
 Last session
 Last {} results · newest left
@@ -563,7 +555,6 @@ Layout deleted.
 Layout editor
 Layout name
 Layout not found
-Le compte est réglé, monsieur. Némésis vaincue.
 Lead
 Leagues
 Length ≤ {} min
@@ -587,6 +578,7 @@ Load more
 Load replay
 Loading layouts…
 Loading layout…
+Loading team fights…
 Losses
 Lvl
 L{}
@@ -601,16 +593,11 @@ MID
 MID BAN
 MIXED
 MVP
-MVP avec {h}. Rien à ajouter, monsieur.
 MVP in a losing effort — my compliments, sir.
-MVP malgré la défaite, mes hommages, monsieur.
 MVP on {h}. Nothing more to say, sir.
 MVP on {map}, even in defeat. Hats off, sir.
 MVP on {map}, sir. One for the highlight reel.
-MVP sur {map}, monsieur. Une partie pour les annales.
-MVP sur {map}, même dans la défaite. Chapeau, monsieur.
 MVP · {}
-MVP. Le trophée vous revient ce soir.
 MVP. The crown's yours tonight.
 Main
 Manage teams in Admin ›
@@ -641,7 +628,6 @@ Matches
 May
 Me + scoreboard
 MediaRecorder failed
-Meilleure KDA de la soirée, monsieur. On progresse.
 Mercs
 Messages
 Minions / camps
@@ -739,7 +725,6 @@ Not this time — but the night is young.
 Nothing was changed.
 Nothing yet.
 Nov
-Némésis vaincue sur {map}. Douce revanche, monsieur.
 OBS Browser Source
 OBS URL
 OBS URL copied.
@@ -752,7 +737,6 @@ Oct
 Off
 Official HotS patch notes — {} patches. Open one for details, or browse the changes hero by hero.
 Official notes ↗
-On rebondit à la prochaine, monsieur.
 On this page
 On-screen badge: BO {} · GAME {} · {}{}
 One more for the tally.
@@ -777,9 +761,7 @@ PB
 PICK
 PLAYING
 POST
-Preparing match image…
 PUT
-Pas cette fois — mais la nuit est jeune.
 Paste the LLM's whole reply (the JSON block can be surrounded by text), or load it from a file.
 Patch
 Patch (build)
@@ -821,7 +803,9 @@ Player {id}
 Player {}
 Player · {}
 Players
+Post-game line on the "/queue" OBS source (follows the UI language; "Off" removes the line). Default: On.
 Pre-ban
+Preparing match image…
 Preparing the hero and talent data…
 Preview is only available inside the builder
 Previous slide
@@ -832,22 +816,18 @@ Queue
 Queue · series ({})
 Quick Match
 Quiet moment
-Reading import status…
-Recording the replay clip…
 RED
-Refreshing…
 REPORT #{} · CREATED {}
-Restarting to update…
 REWORK
 Raw decoded dump
 Re-process stale parser_version ›
+Reading import status…
 Reading…
 Recent games
 Record
-Record de la soirée sur {map} — difficile de faire mieux.
 Record flash
-Record personnel de la soirée, monsieur.
 Recording clip
+Recording the replay clip…
 Records
 Records, top heroes, and every game they shared.
 Red
@@ -859,6 +839,7 @@ Reference check queued.
 Reference data is ready.
 Reference downloads are disabled. Enable them before retrying.
 Reference sync failed. Check your connection and retry.
+Refreshing…
 Rejected replays, not valid games ({})
 Release page ↗
 Reload layouts
@@ -893,6 +874,7 @@ Rescan now
 Reset
 Resize
 Restart to update
+Restarting to update…
 Result
 Result unavailable
 Retry
@@ -902,8 +884,6 @@ Rich filters + text search + persistent filters on Matches.
 Role of their first pick · first pick {}
 Roster
 Rough night
-Searching match chat…
-Searching players…
 SELECT
 SIEGE
 SIEGE DAMAGE
@@ -942,6 +922,8 @@ Search the chat
 Search the chat of every game
 Search the chat of every game…
 Search too short.
+Searching match chat…
+Searching players…
 Section
 See games ›
 Select a saved layout
@@ -1012,8 +994,6 @@ Stream hero pool
 Structure destroyed: {team} {} at {time}
 Swap sides for {n2}
 Synergies
-Série de {streak}. Difficile de faire mieux.
-Série difficile, monsieur. Gardons la tête froide.
 TAKEDOWNS
 TB
 TEAM LEVEL
@@ -1120,19 +1100,15 @@ Towers of Doom
 Traded for an objective
 Trends
 Triglav
-Trop de morts, monsieur. On respire au prochain.
 Type at least {MIN_CHARS} characters.
 UD
 UPDATE
-Uploading replay…
 US
 Unable to load layout
 Unable to load manual sessions.
 Unable to load session
 Unable to save the session change. Check your connection and try again.
 Unassigned
-Une de plus au compteur.
-Une victoire de plus sur {map}, monsieur.
 Unknown
 Unknown map
 Unknown map.
@@ -1145,6 +1121,7 @@ Update failed: {reason}
 Updating your stats for this version: {} of {} replays. Pages may show older numbers until then.
 Upload health
 Upload tokens
+Uploading replay…
 Use a layout name of 1–120 characters.
 Use at most 80 characters for the session name.
 Use session time window
@@ -1153,19 +1130,17 @@ VICTORY
 VS
 VS IA
 Value
-Victoire nette. {h} a fait le travail.
 Visibility
 Vitals
 Voice
-Voice of the post-game line on the "/queue" OBS source ("/widget" is unaffected, still French). "Off" removes the line entirely. Default: Français.
 Volskaya Foundry
 W
 W+L
-Waiting for the live preview…
 WIN
 WON
 Waiting for a game.
 Waiting for a reference download.
+Waiting for the live preview…
 Warcraft
 Warhead Junction
 We ban
@@ -1220,8 +1195,6 @@ Your win rate
 Zerg wave
 Zerg wave{units} at {time}
 Zero deaths — cleanly done.
-Zéro mort sur {map}. Une leçon, monsieur.
-Zéro mort — proprement exécuté.
 [{}] {who}: {body}
 __TAURI__
 __cal
@@ -1349,7 +1322,6 @@ captureStream failed
 cast
 cast state unavailable: {e}
 cast.updated
-ce héros
 center
 chat
 check_for_update_now
@@ -2213,7 +2185,6 @@ zerg_wave
 {current}{} · {}g
 {day}T00:00:00
 {deaths} deaths — caution will pay off next time.
-{deaths} morts — la prudence paiera la prochaine fois.
 {excluded} replay{} left out: the target team wasn't found (fewer than 3 roster players and no anchor).
 {failed}: unknown error
 {first} – {last}
@@ -2221,7 +2192,6 @@ zerg_wave
 {games} game{}
 {hero_txt}, tier {tier}: {}
 {h} just posted the session's best ratio.
-{h} signe le meilleur ratio de la session.
 {insights_n:02} Team fights
 {k}:{v}px
 {k}={}
@@ -2271,13 +2241,9 @@ zerg_wave
 {sid} player {}
 {sid} record
 {sid} team name
-{streak} d'affilée — je note la domination.
-{streak} d'affilée, la dernière sur {map} — je note la domination.
 {streak} in a row — domination noted.
 {streak} in a row, the latest on {map} — domination noted.
 {streak}-game streak. Hard to top that.
-{takedowns} participations sur {map}. Une masterclass, monsieur.
-{takedowns} participations — la carte vous a appartenu.
 {takedowns} takedowns on {map}. A masterclass, sir.
 {takedowns} takedowns — you owned the map.
 {text} won
@@ -2330,7 +2296,6 @@ zerg_wave
 {} recommendations · {} unsupported · {} unknown fact ids
 {} recurring
 {} replay{}{}
-{} revers d'affilée — une pause, peut-être ?
 {} steps
 {} takedowns
 {} team wins

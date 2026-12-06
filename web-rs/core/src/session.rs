@@ -3,6 +3,7 @@
 //! computations of `Ticker.tsx`, `Widget.tsx` and `Queue.tsx`. No I/O: the operator names and the local day of
 //! each game come from the caller.
 
+use crate::i18n::{t, t_key, tk_args, Key};
 use serde::Deserialize;
 
 /// One player of `GET /api/matches` (`MatchPlayer` in api.ts, only what the sources read).
@@ -43,16 +44,16 @@ pub struct Settings {
     pub brief_voice: BriefVoice,
 }
 
-/// Voice of the Jarvis butler brief (`app_settings.brief_voice`, `PUT /api/admin/settings`):
-/// `Fr` (default, zero behaviour change for an existing install) and `En` are separate
-/// hand-written phrase banks (idiom, not a 1:1 translation); `Off` disables the brief line
-/// entirely (`jarvis_phrase` returns `None`, `/queue` simply omits it).
+/// Toggle for the Jarvis butler brief (`app_settings.brief_voice`, `PUT /api/admin/settings`):
+/// `On` (default; legacy `"fr"` and `"en"` rows also deserialize as `On`) renders the brief in
+/// the active UI language from the `brief.*` catalog keys; `Off` disables the brief line entirely
+/// (`jarvis_phrase` returns `None`, `/queue` simply omits it).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BriefVoice {
     #[default]
-    Fr,
-    En,
+    #[serde(alias = "fr", alias = "en")]
+    On,
     Off,
 }
 
@@ -235,10 +236,21 @@ pub fn match_operator<'a>(players: &'a [MatchPlayer], names: &[String]) -> Optio
     })
 }
 
+fn pick_brief_key(seed: usize, base: &[Key], with_map: Option<Key>) -> Key {
+    let len = base.len() + usize::from(with_map.is_some());
+    let i = seed % len;
+    if i < base.len() {
+        base[i]
+    } else {
+        with_map.unwrap_or(base[0])
+    }
+}
+
 /// `jarvisPhrase`: deterministic butler line, one of 10 priority-ordered trigger buckets (first
 /// match wins; a game can only match one, so the order encodes "most noteworthy wins/losses
 /// first"), variant picked from `takedowns + deaths` (no RNG — same inputs always produce the
-/// same line, so it's testable and replayable), no I/O. `None` when `voice` is `Off`.
+/// same line, so it's testable and replayable), no I/O. Renders from the active UI language's
+/// `brief.*` catalog keys. `None` when `voice` is `Off`.
 ///
 /// Priority, highest first: MVP this game (win or loss) · beat the tracked nemesis (win) · win
 /// streak >= 3 · session-best KDA tonight (win) · no-death win · >= 15-takedown win · plain win ·
@@ -261,318 +273,106 @@ pub fn jarvis_phrase(
     if voice == BriefVoice::Off {
         return None;
     }
+    const MVP_WIN: &[Key] = &[t_key("brief.mvp_win.1"), t_key("brief.mvp_win.2")];
+    const MVP_LOSS: &[Key] = &[t_key("brief.mvp_loss.1"), t_key("brief.mvp_loss.2")];
+    const NEMESIS: &[Key] = &[t_key("brief.nemesis.1"), t_key("brief.nemesis.2")];
+    const STREAK_WIN: &[Key] = &[
+        t_key("brief.streak_win.1"),
+        t_key("brief.streak_win.2"),
+        t_key("brief.streak_win.3"),
+    ];
+    const BEST_KDA: &[Key] = &[
+        t_key("brief.best_kda.1"),
+        t_key("brief.best_kda.2"),
+        t_key("brief.best_kda.3"),
+    ];
+    const NO_DEATH: &[Key] = &[t_key("brief.no_death.1"), t_key("brief.no_death.2")];
+    const BIG_TAKEDOWNS: &[Key] = &[
+        t_key("brief.big_takedowns.1"),
+        t_key("brief.big_takedowns.2"),
+    ];
+    const PLAIN_WIN: &[Key] = &[
+        t_key("brief.plain_win.1"),
+        t_key("brief.plain_win.2"),
+        t_key("brief.plain_win.3"),
+    ];
+    const STREAK_LOSS: &[Key] = &[t_key("brief.streak_loss.1"), t_key("brief.streak_loss.2")];
+    const HIGH_DEATH: &[Key] = &[t_key("brief.high_death.1"), t_key("brief.high_death.2")];
+    const PLAIN_LOSS: &[Key] = &[
+        t_key("brief.plain_loss.1"),
+        t_key("brief.plain_loss.2"),
+        t_key("brief.plain_loss.3"),
+    ];
+
     let seed = (takedowns + deaths) as usize;
-    let pick = |v: Vec<String>| v[seed % v.len()].clone();
-    let fr = voice == BriefVoice::Fr;
-    let h = hero.unwrap_or(if fr { "ce héros" } else { "that hero" });
+    let fallback_hero;
+    let h = match hero {
+        Some(h) => h,
+        None => {
+            fallback_hero = t("brief.hero_fallback");
+            &fallback_hero
+        }
+    };
     let m = map.filter(|m| !m.is_empty());
 
-    if mvp {
-        return Some(pick(if fr {
-            jarvis_mvp_fr(won, h, m)
+    let (key, count) = if mvp {
+        let k = if won {
+            pick_brief_key(seed, MVP_WIN, m.map(|_| t_key("brief.mvp_win.map")))
         } else {
-            jarvis_mvp_en(won, h, m)
-        }));
-    }
-    if won {
+            pick_brief_key(seed, MVP_LOSS, m.map(|_| t_key("brief.mvp_loss.map")))
+        };
+        (k, String::new())
+    } else if won {
         if beat_nemesis {
-            return Some(pick(if fr {
-                jarvis_nemesis_fr(h, m)
-            } else {
-                jarvis_nemesis_en(h, m)
-            }));
-        }
-        if streak >= 3 {
-            return Some(pick(if fr {
-                jarvis_streak_win_fr(streak, m)
-            } else {
-                jarvis_streak_win_en(streak, m)
-            }));
-        }
-        if session_best_kda {
-            return Some(pick(if fr {
-                jarvis_best_kda_fr(h, m)
-            } else {
-                jarvis_best_kda_en(h, m)
-            }));
-        }
-        if deaths == 0 {
-            return Some(pick(if fr {
-                jarvis_no_death_fr(m)
-            } else {
-                jarvis_no_death_en(m)
-            }));
-        }
-        if takedowns >= 15 {
-            return Some(pick(if fr {
-                jarvis_big_takedowns_fr(h, takedowns, m)
-            } else {
-                jarvis_big_takedowns_en(h, takedowns, m)
-            }));
-        }
-        return Some(pick(if fr {
-            jarvis_plain_win_fr(h, m)
+            (
+                pick_brief_key(seed, NEMESIS, m.map(|_| t_key("brief.nemesis.map"))),
+                String::new(),
+            )
+        } else if streak >= 3 {
+            (
+                pick_brief_key(seed, STREAK_WIN, m.map(|_| t_key("brief.streak_win.map"))),
+                streak.to_string(),
+            )
+        } else if session_best_kda {
+            (
+                pick_brief_key(seed, BEST_KDA, m.map(|_| t_key("brief.best_kda.map"))),
+                String::new(),
+            )
+        } else if deaths == 0 {
+            (
+                pick_brief_key(seed, NO_DEATH, m.map(|_| t_key("brief.no_death.map"))),
+                String::new(),
+            )
+        } else if takedowns >= 15 {
+            (
+                pick_brief_key(
+                    seed,
+                    BIG_TAKEDOWNS,
+                    m.map(|_| t_key("brief.big_takedowns.map")),
+                ),
+                takedowns.to_string(),
+            )
         } else {
-            jarvis_plain_win_en(h, m)
-        }));
-    }
-    if streak <= -3 {
-        return Some(pick(if fr {
-            jarvis_streak_loss_fr(streak)
-        } else {
-            jarvis_streak_loss_en(streak)
-        }));
-    }
-    if deaths >= 8 {
-        return Some(pick(if fr {
-            jarvis_high_death_fr(deaths)
-        } else {
-            jarvis_high_death_en(deaths)
-        }));
-    }
-    Some(pick(if fr {
-        jarvis_plain_loss_fr(h)
+            (
+                pick_brief_key(seed, PLAIN_WIN, m.map(|_| t_key("brief.plain_win.map"))),
+                String::new(),
+            )
+        }
+    } else if streak <= -3 {
+        (
+            pick_brief_key(seed, STREAK_LOSS, None),
+            streak.unsigned_abs().to_string(),
+        )
+    } else if deaths >= 8 {
+        (pick_brief_key(seed, HIGH_DEATH, None), deaths.to_string())
     } else {
-        jarvis_plain_loss_en(h)
-    }))
-}
-
-fn jarvis_mvp_fr(won: bool, h: &str, m: Option<&str>) -> Vec<String> {
-    let mut v = if won {
-        vec![
-            format!("MVP avec {h}. Rien à ajouter, monsieur."),
-            "MVP. Le trophée vous revient ce soir.".into(),
-        ]
-    } else {
-        vec![
-            "MVP malgré la défaite, mes hommages, monsieur.".into(),
-            "La défaite n'enlève rien à votre MVP.".into(),
-        ]
+        (pick_brief_key(seed, PLAIN_LOSS, None), String::new())
     };
-    if let Some(map) = m {
-        v.push(if won {
-            format!("MVP sur {map}, monsieur. Une partie pour les annales.")
-        } else {
-            format!("MVP sur {map}, même dans la défaite. Chapeau, monsieur.")
-        });
-    }
-    v
-}
 
-fn jarvis_mvp_en(won: bool, h: &str, m: Option<&str>) -> Vec<String> {
-    let mut v = if won {
-        vec![
-            format!("MVP on {h}. Nothing more to say, sir."),
-            "MVP. The crown's yours tonight.".into(),
-        ]
-    } else {
-        vec![
-            "MVP in a losing effort — my compliments, sir.".into(),
-            "The loss takes nothing away from that MVP.".into(),
-        ]
-    };
-    if let Some(map) = m {
-        v.push(if won {
-            format!("MVP on {map}, sir. One for the highlight reel.")
-        } else {
-            format!("MVP on {map}, even in defeat. Hats off, sir.")
-        });
-    }
-    v
-}
-
-fn jarvis_nemesis_fr(h: &str, m: Option<&str>) -> Vec<String> {
-    let mut v = vec![
-        "Le compte est réglé, monsieur. Némésis vaincue.".into(),
-        format!("Enfin. {h} a fait tomber la némésis ce soir."),
-    ];
-    if let Some(map) = m {
-        v.push(format!(
-            "Némésis vaincue sur {map}. Douce revanche, monsieur."
-        ));
-    }
-    v
-}
-
-fn jarvis_nemesis_en(h: &str, m: Option<&str>) -> Vec<String> {
-    let mut v = vec![
-        "Score settled, sir. The nemesis falls.".into(),
-        format!("Finally. {h} put the nemesis down tonight."),
-    ];
-    if let Some(map) = m {
-        v.push(format!("Nemesis beaten on {map}. Sweet revenge, sir."));
-    }
-    v
-}
-
-fn jarvis_streak_win_fr(streak: i32, m: Option<&str>) -> Vec<String> {
-    let mut v = vec![
-        format!("Et de {streak}, monsieur. La soirée vous appartient."),
-        format!("Série de {streak}. Difficile de faire mieux."),
-        format!("{streak} d'affilée — je note la domination."),
-    ];
-    if let Some(map) = m {
-        v.push(format!(
-            "{streak} d'affilée, la dernière sur {map} — je note la domination."
-        ));
-    }
-    v
-}
-
-fn jarvis_streak_win_en(streak: i32, m: Option<&str>) -> Vec<String> {
-    let mut v = vec![
-        format!("That's {streak}, sir. The night is yours."),
-        format!("{streak}-game streak. Hard to top that."),
-        format!("{streak} in a row — domination noted."),
-    ];
-    if let Some(map) = m {
-        v.push(format!(
-            "{streak} in a row, the latest on {map} — domination noted."
-        ));
-    }
-    v
-}
-
-fn jarvis_best_kda_fr(h: &str, m: Option<&str>) -> Vec<String> {
-    let mut v = vec![
-        "Meilleure KDA de la soirée, monsieur. On progresse.".into(),
-        format!("{h} signe le meilleur ratio de la session."),
-        "Record personnel de la soirée, monsieur.".into(),
-    ];
-    if let Some(map) = m {
-        v.push(format!(
-            "Record de la soirée sur {map} — difficile de faire mieux."
-        ));
-    }
-    v
-}
-
-fn jarvis_best_kda_en(h: &str, m: Option<&str>) -> Vec<String> {
-    let mut v = vec![
-        "Best KDA of the night, sir. We're trending up.".into(),
-        format!("{h} just posted the session's best ratio."),
-        "Tonight's personal best, sir.".into(),
-    ];
-    if let Some(map) = m {
-        v.push(format!("Tonight's best, on {map} no less — hard to top."));
-    }
-    v
-}
-
-fn jarvis_no_death_fr(m: Option<&str>) -> Vec<String> {
-    let mut v = vec![
-        "Aucune mort. Une partie de maître, monsieur.".into(),
-        "Zéro mort — proprement exécuté.".into(),
-    ];
-    if let Some(map) = m {
-        v.push(format!("Zéro mort sur {map}. Une leçon, monsieur."));
-    }
-    v
-}
-
-fn jarvis_no_death_en(m: Option<&str>) -> Vec<String> {
-    let mut v = vec![
-        "No deaths. A masterclass, sir.".into(),
-        "Zero deaths — cleanly done.".into(),
-    ];
-    if let Some(map) = m {
-        v.push(format!("Not a single death on {map}. A lesson, sir."));
-    }
-    v
-}
-
-fn jarvis_big_takedowns_fr(h: &str, takedowns: u32, m: Option<&str>) -> Vec<String> {
-    let mut v = vec![
-        format!("Démonstration. {h} était intenable."),
-        format!("{takedowns} participations — la carte vous a appartenu."),
-    ];
-    if let Some(map) = m {
-        v.push(format!(
-            "{takedowns} participations sur {map}. Une masterclass, monsieur."
-        ));
-    }
-    v
-}
-
-fn jarvis_big_takedowns_en(h: &str, takedowns: u32, m: Option<&str>) -> Vec<String> {
-    let mut v = vec![
-        format!("Dominant. {h} was unstoppable."),
-        format!("{takedowns} takedowns — you owned the map."),
-    ];
-    if let Some(map) = m {
-        v.push(format!(
-            "{takedowns} takedowns on {map}. A masterclass, sir."
-        ));
-    }
-    v
-}
-
-fn jarvis_plain_win_fr(h: &str, m: Option<&str>) -> Vec<String> {
-    let mut v = vec![
-        format!("Victoire nette. {h} a fait le travail."),
-        "Bien joué, monsieur. On enchaîne ?".into(),
-        "Une de plus au compteur.".into(),
-    ];
-    if let Some(map) = m {
-        v.push(format!("Une victoire de plus sur {map}, monsieur."));
-    }
-    v
-}
-
-fn jarvis_plain_win_en(h: &str, m: Option<&str>) -> Vec<String> {
-    let mut v = vec![
-        format!("Clean win. {h} did the job."),
-        "Well played, sir. Shall we go again?".into(),
-        "One more for the tally.".into(),
-    ];
-    if let Some(map) = m {
-        v.push(format!("Another win on {map}, sir."));
-    }
-    v
-}
-
-fn jarvis_streak_loss_fr(streak: i32) -> Vec<String> {
-    vec![
-        "Série difficile, monsieur. Gardons la tête froide.".into(),
-        format!("{} revers d'affilée — une pause, peut-être ?", streak.abs()),
-    ]
-}
-
-fn jarvis_streak_loss_en(streak: i32) -> Vec<String> {
-    vec![
-        "A rough stretch, sir. Let's keep a clear head.".into(),
-        format!("{} losses in a row — maybe a short break?", streak.abs()),
-    ]
-}
-
-fn jarvis_high_death_fr(deaths: u32) -> Vec<String> {
-    vec![
-        "Trop de morts, monsieur. On respire au prochain.".into(),
-        format!("{deaths} morts — la prudence paiera la prochaine fois."),
-    ]
-}
-
-fn jarvis_high_death_en(deaths: u32) -> Vec<String> {
-    vec![
-        "Too many deaths, sir. Let's breathe before the next one.".into(),
-        format!("{deaths} deaths — caution will pay off next time."),
-    ]
-}
-
-fn jarvis_plain_loss_fr(h: &str) -> Vec<String> {
-    vec![
-        format!("Défaite serrée. {h} méritait mieux."),
-        "On rebondit à la prochaine, monsieur.".into(),
-        "Pas cette fois — mais la nuit est jeune.".into(),
-    ]
-}
-
-fn jarvis_plain_loss_en(h: &str) -> Vec<String> {
-    vec![
-        format!("Close loss. {h} deserved better."),
-        "We bounce back next one, sir.".into(),
-        "Not this time — but the night is young.".into(),
-    ]
+    Some(tk_args(
+        key,
+        &[("hero", h), ("map", m.unwrap_or("")), ("count", &count)],
+    ))
 }
 
 /// True when the most recent game (`games[0]`) has personal KDA (same formula as
@@ -884,10 +684,35 @@ mod tests {
         assert!(match_operator(&ps, &names).is_some());
     }
 
+    fn set_en() {
+        crate::i18n::set_active(crate::i18n::Locale::En, None);
+    }
+
+    fn set_fr() {
+        let cat = crate::i18n::Catalog::from_json(include_str!("../../i18n/fr.json")).unwrap();
+        crate::i18n::set_active(crate::i18n::Locale::Fr, Some(cat));
+    }
+
     #[test]
-    fn jarvis_is_deterministic_and_follows_the_context_fr() {
-        // Same priority order and text as before the trigger expansion (mvp/nemesis/best_kda
-        // false, no map, Fr voice) — regression check that the old buckets are unchanged.
+    fn brief_voice_deserializes_on_off_and_legacy_locales() {
+        assert_eq!(
+            serde_json::from_str::<Settings>(r#"{}"#)
+                .unwrap()
+                .brief_voice,
+            BriefVoice::On
+        );
+        for raw in ["on", "fr", "en"] {
+            let s: Settings =
+                serde_json::from_str(&format!(r#"{{"brief_voice":"{raw}"}}"#)).unwrap();
+            assert_eq!(s.brief_voice, BriefVoice::On, "{raw}");
+        }
+        let s: Settings = serde_json::from_str(r#"{"brief_voice":"off"}"#).unwrap();
+        assert_eq!(s.brief_voice, BriefVoice::Off);
+    }
+
+    #[test]
+    fn jarvis_is_deterministic_and_follows_the_context_in_english() {
+        set_en();
         assert_eq!(
             jarvis_phrase(
                 true,
@@ -899,9 +724,9 @@ mod tests {
                 false,
                 false,
                 None,
-                BriefVoice::Fr
+                BriefVoice::On
             ),
-            Some("Aucune mort. Une partie de maître, monsieur.".to_string())
+            Some("No deaths. A masterclass, sir.".to_string())
         );
         assert_eq!(
             jarvis_phrase(
@@ -914,9 +739,9 @@ mod tests {
                 false,
                 false,
                 None,
-                BriefVoice::Fr
+                BriefVoice::On
             ),
-            Some("Zéro mort — proprement exécuté.".to_string())
+            Some("Zero deaths — cleanly done.".to_string())
         );
         assert_eq!(
             jarvis_phrase(
@@ -929,9 +754,9 @@ mod tests {
                 false,
                 false,
                 None,
-                BriefVoice::Fr
+                BriefVoice::On
             ),
-            Some("Démonstration. ce héros était intenable.".to_string())
+            Some("Dominant. that hero was unstoppable.".to_string())
         );
         assert_eq!(
             jarvis_phrase(
@@ -944,9 +769,9 @@ mod tests {
                 false,
                 false,
                 None,
-                BriefVoice::Fr
+                BriefVoice::On
             ),
-            Some("Série de 4. Difficile de faire mieux.".to_string())
+            Some("4-game streak. Hard to top that.".to_string())
         );
         assert_eq!(
             jarvis_phrase(
@@ -959,9 +784,9 @@ mod tests {
                 false,
                 false,
                 None,
-                BriefVoice::Fr
+                BriefVoice::On
             ),
-            Some("Trop de morts, monsieur. On respire au prochain.".to_string())
+            Some("Too many deaths, sir. Let's breathe before the next one.".to_string())
         );
         assert_eq!(
             jarvis_phrase(
@@ -974,9 +799,9 @@ mod tests {
                 false,
                 false,
                 None,
-                BriefVoice::Fr
+                BriefVoice::On
             ),
-            Some("Série difficile, monsieur. Gardons la tête froide.".to_string())
+            Some("A rough stretch, sir. Let's keep a clear head.".to_string())
         );
         assert_eq!(
             jarvis_phrase(
@@ -989,14 +814,15 @@ mod tests {
                 false,
                 false,
                 None,
-                BriefVoice::Fr
+                BriefVoice::On
             ),
-            Some("Défaite serrée. Valla méritait mieux.".to_string())
+            Some("Close loss. Valla deserved better.".to_string())
         );
     }
 
     #[test]
     fn jarvis_mvp_outranks_every_other_win_or_loss_trigger() {
+        set_en();
         // win, streak >= 3 AND mvp: mvp wins
         let won = jarvis_phrase(
             true,
@@ -1008,7 +834,7 @@ mod tests {
             false,
             false,
             None,
-            BriefVoice::Fr,
+            BriefVoice::On,
         );
         assert!(won.unwrap().contains("MVP"));
         // loss, mvp still produces a line (worth noting even in defeat)
@@ -1022,13 +848,14 @@ mod tests {
             false,
             false,
             None,
-            BriefVoice::Fr,
+            BriefVoice::On,
         );
         assert!(lost.unwrap().to_lowercase().contains("mvp"));
     }
 
     #[test]
     fn jarvis_beat_nemesis_outranks_streak_but_needs_a_win() {
+        set_en();
         let line = jarvis_phrase(
             true,
             Some("Valla"),
@@ -1039,12 +866,10 @@ mod tests {
             true,
             false,
             None,
-            BriefVoice::Fr,
+            BriefVoice::On,
         )
         .unwrap();
-        assert!(
-            line.to_lowercase().contains("némésis") || line.to_lowercase().contains("revanche")
-        );
+        assert!(line.to_lowercase().contains("nemesis"));
         // beat_nemesis ignored on a loss: falls through to the usual loss buckets
         assert_eq!(
             jarvis_phrase(
@@ -1057,14 +882,15 @@ mod tests {
                 true,
                 false,
                 None,
-                BriefVoice::Fr
+                BriefVoice::On
             ),
-            Some("Défaite serrée. Valla méritait mieux.".to_string())
+            Some("Close loss. Valla deserved better.".to_string())
         );
     }
 
     #[test]
     fn jarvis_session_best_kda_outranks_no_death_and_takedowns_but_needs_a_win() {
+        set_en();
         let line = jarvis_phrase(
             true,
             Some("Valla"),
@@ -1075,10 +901,10 @@ mod tests {
             false,
             true,
             None,
-            BriefVoice::Fr,
+            BriefVoice::On,
         )
         .unwrap();
-        assert!(line.contains("session") || line.contains("soirée") || line.contains("Record"));
+        assert!(line.contains("session") || line.contains("night") || line.contains("best"));
         // ignored on a loss
         assert_eq!(
             jarvis_phrase(
@@ -1091,14 +917,15 @@ mod tests {
                 false,
                 true,
                 None,
-                BriefVoice::Fr
+                BriefVoice::On
             ),
-            Some("Défaite serrée. Valla méritait mieux.".to_string())
+            Some("Close loss. Valla deserved better.".to_string())
         );
     }
 
     #[test]
     fn jarvis_map_is_spliced_into_one_variant_per_bucket_when_known() {
+        set_en();
         // plain win: 3 variants with no map, a 4th (map-aware) appended when the map is known —
         // seed 3 lands on that appended slot (`3 % 4 == 3`) without disturbing the no-map indices
         // (`3 % 3 == 0`, still the original first variant).
@@ -1112,7 +939,7 @@ mod tests {
             false,
             false,
             Some("Cursed Hollow"),
-            BriefVoice::Fr,
+            BriefVoice::On,
         )
         .unwrap();
         assert!(line.contains("Cursed Hollow"));
@@ -1126,7 +953,7 @@ mod tests {
             false,
             false,
             None,
-            BriefVoice::Fr,
+            BriefVoice::On,
         )
         .unwrap();
         assert!(!no_map.contains("Cursed Hollow"));
@@ -1141,7 +968,7 @@ mod tests {
             false,
             false,
             Some(""),
-            BriefVoice::Fr,
+            BriefVoice::On,
         )
         .unwrap();
         assert_eq!(empty_map, no_map);
@@ -1149,6 +976,7 @@ mod tests {
 
     #[test]
     fn jarvis_off_voice_is_always_none() {
+        set_en();
         assert_eq!(
             jarvis_phrase(
                 true,
@@ -1182,23 +1010,39 @@ mod tests {
     }
 
     #[test]
-    fn jarvis_en_voice_is_a_fresh_phrase_bank_not_a_translation() {
-        let line = jarvis_phrase(
-            true,
-            Some("Valla"),
-            0,
-            5,
-            0,
-            false,
-            false,
-            false,
-            None,
-            BriefVoice::En,
-        )
-        .unwrap();
-        // no French words leak into the English bank
-        assert!(!line.contains("monsieur") && !line.contains("Zéro"));
-        assert_eq!(line, "Zero deaths — cleanly done.");
+    fn jarvis_follows_active_locale_catalog_in_french() {
+        set_fr();
+        assert_eq!(
+            jarvis_phrase(
+                true,
+                Some("Valla"),
+                0,
+                4,
+                0,
+                false,
+                false,
+                false,
+                None,
+                BriefVoice::On,
+            ),
+            Some("Aucune mort. Une partie de maître, monsieur.".to_string())
+        );
+        assert_eq!(
+            jarvis_phrase(
+                true,
+                None,
+                3,
+                15,
+                0,
+                false,
+                false,
+                false,
+                None,
+                BriefVoice::On,
+            ),
+            Some("Démonstration. ce héros était intenable.".to_string())
+        );
+        set_en();
     }
 
     #[test]
