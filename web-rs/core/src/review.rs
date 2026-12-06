@@ -1,19 +1,20 @@
 //! Session review (`GET /api/sessions`, `GET /api/sessions/{id}`, spec `docs/specs/2026-11-19-session-review.md`):
 //! wire types and the formatting of the Session page's "Review" section. No I/O.
 
+use crate::i18n::{t, t_args, t_key, tk, Key};
 use crate::session::{MatchPlayer, MatchSummary};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
 /// The compared stats in display order, with their labels.
-pub const STATS: [(&str, &str); 7] = [
-    ("kills", "Kills"),
-    ("deaths", "Deaths"),
-    ("assists", "Assists"),
-    ("hero_damage", "Hero damage"),
-    ("siege_damage", "Siege damage"),
-    ("healing", "Healing"),
-    ("experience", "XP"),
+pub const STATS: [(&str, Key); 7] = [
+    ("kills", t_key("stat.kills")),               // i18n-ignore
+    ("deaths", t_key("stat.deaths")),             // i18n-ignore
+    ("assists", t_key("stat.assists")),           // i18n-ignore
+    ("hero_damage", t_key("stat.hero_damage")),   // i18n-ignore
+    ("siege_damage", t_key("stat.siege_damage")), // i18n-ignore
+    ("healing", t_key("stat.healing")),           // i18n-ignore
+    ("experience", t_key("stat.xp")),             // i18n-ignore
 ];
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -27,8 +28,10 @@ pub struct SessionMeta {
 }
 
 impl SessionMeta {
-    pub fn label(&self) -> &str {
-        self.name.as_deref().unwrap_or("Manual session")
+    pub fn label(&self) -> String {
+        self.name
+            .clone()
+            .unwrap_or_else(|| t("session.manual_default"))
     }
 }
 
@@ -172,7 +175,7 @@ pub fn better(stat: &str, delta: f64) -> Option<bool> {
     if delta == 0.0 {
         return None;
     }
-    Some((delta > 0.0) != (stat == "deaths"))
+    Some((delta > 0.0) != (stat == "deaths")) // i18n-ignore
 }
 
 /// Signed delta: one decimal under 100, thousands as `k` above 1,000 (`+1.2`, `−3`, `+4.5k`).
@@ -186,7 +189,7 @@ pub fn fmt_delta(v: f64) -> String {
     };
     let a = v.abs();
     let body = if a >= 1000.0 {
-        format!("{:.1}k", a / 1000.0)
+        format!("{:.1}k", a / 1000.0) // i18n-ignore
     } else if a >= 100.0 {
         format!("{a:.0}")
     } else {
@@ -196,7 +199,7 @@ pub fn fmt_delta(v: f64) -> String {
 }
 
 /// Mean delta per stat over the session's games (games without a delta for a stat are skipped), display order.
-pub fn mean_deltas(games: &[ReviewGame]) -> Vec<(&'static str, &'static str, f64)> {
+pub fn mean_deltas(games: &[ReviewGame]) -> Vec<(&'static str, String, f64)> {
     STATS
         .iter()
         .filter_map(|(k, label)| {
@@ -204,7 +207,7 @@ pub fn mean_deltas(games: &[ReviewGame]) -> Vec<(&'static str, &'static str, f64
                 .iter()
                 .filter_map(|g| g.deltas.get(*k).copied())
                 .collect();
-            (!v.is_empty()).then(|| (*k, *label, v.iter().sum::<f64>() / v.len() as f64))
+            (!v.is_empty()).then(|| (*k, tk(*label), v.iter().sum::<f64>() / v.len() as f64))
         })
         .collect()
 }
@@ -213,8 +216,14 @@ pub fn mean_deltas(games: &[ReviewGame]) -> Vec<(&'static str, &'static str, f64
 pub fn streak_label(current: i32) -> String {
     match current {
         0 => "—".into(),
-        c if c > 0 => format!("W{c}"),
-        c => format!("L{}", -c),
+        c if c > 0 => {
+            let count = c.to_string();
+            t_args("streak.win_short", &[("count", &count)])
+        }
+        c => {
+            let count = (-c).to_string();
+            t_args("streak.loss_short", &[("count", &count)])
+        }
     }
 }
 
@@ -222,9 +231,12 @@ pub fn streak_label(current: i32) -> String {
 pub fn fmt_span(seconds: f64) -> String {
     let m = (seconds.max(0.0) / 60.0).round() as u64;
     if m < 60 {
-        format!("{m} min")
+        let min = m.to_string();
+        t_args("duration.min", &[("min", &min)])
     } else {
-        format!("{} h {:02}", m / 60, m % 60)
+        let hours = (m / 60).to_string();
+        let min = format!("{:02}", m % 60);
+        t_args("duration.hours_min", &[("hours", &hours), ("min", &min)])
     }
 }
 
@@ -316,8 +328,8 @@ mod tests {
             game(&[("kills", 4.0)]),
         ];
         let m = mean_deltas(&games);
-        assert_eq!(m[0], ("kills", "Kills", 3.0));
-        assert_eq!(m[1], ("deaths", "Deaths", 1.0));
+        assert_eq!(m[0], ("kills", "Kills".to_string(), 3.0));
+        assert_eq!(m[1], ("deaths", "Deaths".to_string(), 1.0));
         assert_eq!(m.len(), 2);
     }
 

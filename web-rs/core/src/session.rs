@@ -3,7 +3,7 @@
 //! computations of `Ticker.tsx`, `Widget.tsx` and `Queue.tsx`. No I/O: the operator names and the local day of
 //! each game come from the caller.
 
-use crate::i18n::{t, t_key, tk_args, Key};
+use crate::i18n::{t, t_args, t_key, tk_args, Key};
 use serde::Deserialize;
 
 /// One player of `GET /api/matches` (`MatchPlayer` in api.ts, only what the sources read).
@@ -60,17 +60,17 @@ pub enum BriefVoice {
 /// `modeBadge`: short label and CSS class of a game mode (official storm-stats codes).
 pub fn mode_badge(mode: Option<i64>) -> (&'static str, &'static str) {
     match mode {
-        Some(-1) => ("CUSTOM", "b-qm"),
-        Some(50001) => ("QM", "b-qm"),
-        Some(50021) => ("VS IA", "b-qm"),
-        Some(50031) => ("BRAWL", "b-qm"),
-        Some(50041) => ("ENTR.", "b-qm"),
-        Some(50051) => ("UD", "b-sl"),
-        Some(50061) => ("HL", "b-sl"),
-        Some(50071) => ("TL", "b-sl"),
-        Some(50091) => ("SL", "b-sl"),
-        Some(50101) => ("ARAM", "b-qm"),
-        _ => ("—", "b-qm"),
+        Some(-1) => ("CUSTOM", "b-qm"),   // i18n-ignore
+        Some(50001) => ("QM", "b-qm"),    // i18n-ignore
+        Some(50021) => ("VS IA", "b-qm"), // i18n-ignore
+        Some(50031) => ("BRAWL", "b-qm"), // i18n-ignore
+        Some(50041) => ("ENTR.", "b-qm"), // i18n-ignore
+        Some(50051) => ("UD", "b-sl"),    // i18n-ignore
+        Some(50061) => ("HL", "b-sl"),    // i18n-ignore
+        Some(50071) => ("TL", "b-sl"),    // i18n-ignore
+        Some(50091) => ("SL", "b-sl"),    // i18n-ignore
+        Some(50101) => ("ARAM", "b-qm"),  // i18n-ignore
+        _ => ("—", "b-qm"),               // i18n-ignore
     }
 }
 
@@ -132,7 +132,7 @@ pub struct Award {
 
 fn award_icon(core: &str) -> &'static str {
     match core {
-        "MVP" => "👑",
+        "MVP" => "👑", // i18n-ignore
         "MostHeroDamageDone" => "🗡️",
         "MostTeamfightHeroDamageDone" => "⚔️",
         "MostSiegeDamageDone" => "🏰",
@@ -163,7 +163,7 @@ fn award_icon(core: &str) -> &'static str {
         "MostVengeancesPerformed" => "😤",
         "MostProtection" => "🤝",
         "0OutnumberedDeaths" => "🧊",
-        "0Deaths" => "😇",
+        "0Deaths" => "😇", // i18n-ignore
         "MostInterruptedCageUnlocks" => "🔓",
         "MostCoinsPaid" => "🪙",
         "MostNukeDamageDone" => "☢️",
@@ -176,11 +176,12 @@ fn award_icon(core: &str) -> &'static str {
 pub fn award_label(raw: Option<&str>) -> Option<Award> {
     let raw = raw.filter(|r| !r.is_empty())?;
     let core = raw.strip_prefix("EndOfMatchAward").unwrap_or(raw);
-    let core = core.strip_suffix("Boolean").unwrap_or(core);
+    let core = core.strip_suffix("Boolean").unwrap_or(core); // i18n-ignore
     let icon = award_icon(core);
+    // i18n-ignore
     if core == "MVP" {
         return Some(Award {
-            label: "MVP".into(),
+            label: t("award.mvp"),
             icon,
             mvp: true,
         });
@@ -195,8 +196,8 @@ pub fn award_label(raw: Option<&str>) -> Option<Award> {
         spaced.push(c);
         prev = Some(c);
     }
-    let label = spaced.strip_prefix("Most ").unwrap_or(&spaced);
-    let label = label.strip_suffix(" Done").unwrap_or(label);
+    let label = spaced.strip_prefix("Most ").unwrap_or(&spaced); // i18n-ignore
+    let label = label.strip_suffix(" Done").unwrap_or(label); // i18n-ignore
     Some(Award {
         label: label.into(),
         icon,
@@ -475,9 +476,15 @@ pub fn current_streak(won: &[bool]) -> i32 {
 /// `streakLabel` of the queue panel.
 pub fn streak_label(s: i32) -> String {
     match s {
-        0 => "no streak".into(),
-        s if s > 0 => format!("W{s} streak ▲"),
-        s => format!("L{} streak ▼", -s),
+        0 => t("obs.no_streak"),
+        s if s > 0 => {
+            let count = s.to_string();
+            t_args("obs.streak_win", &[("count", &count)])
+        }
+        s => {
+            let count = (-s).to_string();
+            t_args("obs.streak_loss", &[("count", &count)])
+        }
     }
 }
 
@@ -493,10 +500,12 @@ pub fn streak_milestone(streak: i32) -> Option<i32> {
 /// Caption of the milestone flash: `"5-game win streak"` / `"3-game loss streak"`.
 pub fn streak_milestone_caption(streak: i32) -> Option<String> {
     streak_milestone(streak).map(|m| {
-        format!(
-            "{m}-game {} streak",
-            if streak > 0 { "win" } else { "loss" }
-        )
+        let count = m.to_string();
+        if streak > 0 {
+            t_args("obs.milestone_win", &[("count", &count)])
+        } else {
+            t_args("obs.milestone_loss", &[("count", &count)])
+        }
     })
 }
 

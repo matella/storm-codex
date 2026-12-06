@@ -105,11 +105,13 @@ def _unescape(body: str) -> str:
 def _tokenize(src: str):
     """Yield (kind, text, ignored) with kind in ident|str|punct. Comments, chars and byte strings are dropped.
     `ignored` is True for tokens on a line whose `//` comment contains `i18n-ignore`."""
-    ignored_lines = {
-        lineno
-        for lineno, line in enumerate(src.splitlines(), 1)
-        if "//" in line and "i18n-ignore" in line.split("//", 1)[1]
-    }
+    ignored_lines: set[int] = set()
+    for lineno, line in enumerate(src.splitlines(), 1):
+        if "//" in line and "i18n-ignore" in line.split("//", 1)[1]:
+            ignored_lines.add(lineno)
+            # Standalone `// i18n-ignore` line applies to the next line (rustfmt never moves it).
+            if line.lstrip().startswith("//"):
+                ignored_lines.add(lineno + 1)
     i, n, lineno = 0, len(src), 1
     while i < n:
         c = src[i]
@@ -275,10 +277,10 @@ def _is_placeholder_name(toks, idx: int) -> bool:
     j = idx - 2
     in_slice = False
     while j >= 0:
-        t = toks[j][1]
-        if t in ")]}":
+        kind, t = toks[j][0], toks[j][1]
+        if kind == "punct" and t in ")]}":
             depth += 1
-        elif t in "([{":
+        elif kind == "punct" and t in "([{":
             if depth > 0:
                 depth -= 1
             elif t == "[" and not in_slice:

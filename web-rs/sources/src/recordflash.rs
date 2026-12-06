@@ -7,6 +7,7 @@
 use crate::frame::{recent_matches, OverlayFrame};
 use leptos::{prelude::*, task::spawn_local};
 use storm_web_core::{
+    i18n::t,
     insights::{new_personal_record, short_num, Records},
     net,
     route::Anchor,
@@ -63,7 +64,7 @@ pub fn record_flash_content(
         {move || flash().map(|(label, value)| view! {
             <div class="rf-pop" style="display:inline-flex;align-items:center;gap:10px;background:linear-gradient(90deg,#241a04,#16120a);border:1px solid #f5c542;border-radius:12px;padding:10px 18px;box-shadow:0 0 24px rgba(245,197,66,.45),0 8px 30px rgba(0,0,0,.5);font-size:16px;font-weight:600">
                 <span style="font-size:18px">"🏆"</span>
-                <span style="color:#f5c542;letter-spacing:.03em">"NEW RECORD"</span>
+                <span style="color:#f5c542;letter-spacing:.03em">{t("obs.new_record")}</span>
                 <span class="mono" style="color:var(--text)">{format!("{} · {}", label, short_num(value))}</span>
             </div>
         })}

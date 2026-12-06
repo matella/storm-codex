@@ -1,18 +1,19 @@
 //! Pure cast-overlay logic, ported from `web/src/castState.ts`. Framework-free.
 
+use crate::i18n::{t, t_args};
 use crate::model::{CastSeries, Game, MapStatus, PoolMap, Scene, Side};
 
-pub fn side_label(s: Side) -> &'static str {
+pub fn side_label(s: Side) -> String {
     match s {
-        Side::Blue => "Blue",
-        Side::Red => "Red",
+        Side::Blue => t("side.blue"),
+        Side::Red => t("side.red"),
     }
 }
 
 /// Team name shown on screen; blank falls back to "Blue" / "Red".
 pub fn display_name(name: &str, side: Side) -> String {
     if name.trim().is_empty() {
-        side_label(side).to_string()
+        side_label(side)
     } else {
         name.to_string()
     }
@@ -74,11 +75,11 @@ pub enum Tone {
 impl Tone {
     pub fn class(self) -> &'static str {
         match self {
-            Tone::Blue => "tone-blue",
-            Tone::Red => "tone-red",
-            Tone::Gold => "tone-gold",
-            Tone::Muted => "tone-muted",
-            Tone::None => "tone-none",
+            Tone::Blue => "tone-blue",   // i18n-ignore
+            Tone::Red => "tone-red",     // i18n-ignore
+            Tone::Gold => "tone-gold",   // i18n-ignore
+            Tone::Muted => "tone-muted", // i18n-ignore
+            Tone::None => "tone-none",   // i18n-ignore
         }
     }
 }
@@ -101,34 +102,38 @@ pub fn map_card_view(
         Some(Side::Red) => names.1,
         _ => names.0,
     };
-    let view = |tone, label: &str, struck| MapCardView {
+    let view = |tone, label: String, struck| MapCardView {
         tone,
-        label: label.to_string(),
+        label,
         struck,
     };
     if let Some(g) = games.iter().find(|g| g.map == m.name) {
         return match g.winner {
-            Some(Side::Blue) => view(Tone::Blue, "WON", false),
-            Some(Side::Red) => view(Tone::Red, "WON", false),
-            None => view(Tone::Muted, "PLAYING", false),
+            Some(Side::Blue) => view(Tone::Blue, t("cast.map_won"), false),
+            Some(Side::Red) => view(Tone::Red, t("cast.map_won"), false),
+            None => view(Tone::Muted, t("cast.map_playing"), false),
         };
     }
     if next_map == Some(m.name.as_str()) {
-        return view(Tone::Gold, "NEXT", false);
+        return view(Tone::Gold, t("cast.map_next"), false);
     }
     match m.status {
-        MapStatus::Banned => view(Tone::Muted, &format!("banned by {}", by(m.by)), true),
+        MapStatus::Banned => view(
+            Tone::Muted,
+            t_args("cast.map_banned_by", &[("team", by(m.by))]),
+            true,
+        ),
         MapStatus::Picked => view(
             if m.by == Some(Side::Red) {
                 Tone::Red
             } else {
                 Tone::Blue
             },
-            &format!("picked by {}", by(m.by)),
+            t_args("cast.map_picked_by", &[("team", by(m.by))]),
             false,
         ),
-        MapStatus::Decider => view(Tone::None, "decider", false),
-        MapStatus::Available => view(Tone::None, "", false),
+        MapStatus::Decider => view(Tone::None, t("cast.map_decider"), false),
+        MapStatus::Available => view(Tone::None, String::new(), false),
     }
 }
 
@@ -277,8 +282,8 @@ pub fn tab_box(side: Side) -> String {
         pct(a.max_w)
     );
     match side {
-        Side::Blue => format!("{base}right:{};", pct(1.0 - a.blue_inner_x)),
-        Side::Red => format!("{base}left:{};", pct(a.red_inner_x)),
+        Side::Blue => format!("{base}right:{};", pct(1.0 - a.blue_inner_x)), // i18n-ignore
+        Side::Red => format!("{base}left:{};", pct(a.red_inner_x)),          // i18n-ignore
     }
 }
 
