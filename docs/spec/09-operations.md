@@ -76,8 +76,9 @@ app" below. `pages.yml` deploys the download page: see "Download page (GitHub Pa
   under a key derived from `desktop/postgres-pin.txt`). So the real-Postgres tests of the
   supervisor and the shell's export → import roundtrip run on every push/PR. Not a `publish` gate
   (the Docker image does not contain the shell).
-- `audit`: `cargo audit` (RustSec database) on `Cargo.lock`. Ignored advisories are listed in
-  `.cargo/audit.toml`, each with its reason; only crates that are in the lockfile but compiled for
+- `audit`: `cargo audit` (RustSec database) across all three workspace lockfiles (`Cargo.lock`,
+  `web-rs/Cargo.lock`, and `desktop/Cargo.lock`). Ignored advisories are listed in
+  `.cargo/audit.toml`, each with its reason; only crates that are in a lockfile but compiled for
   no target qualify.
 - `web-rs`: the Rust front-end (`web-rs/`, its own workspace). Static checks first, so they fail before
   the builds: `cargo fmt --all -- --check`; the **i18n lint** (`scripts/prose-scan.py --mode lint`, ten checks, driven by
