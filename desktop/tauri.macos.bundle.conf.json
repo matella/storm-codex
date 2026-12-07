@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["dmg", "app"],
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    },
+    "resources": {
+      "../target/universal/storm-codex-server": "storm-codex-server",
+      "../target/postgres-macos/": "postgres/",
+      "../web-rs/dist/": "web/",
+      "../assets/minimaps/": "minimaps/"
+    }
+  }
+}

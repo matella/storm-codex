@@ -1,5 +1,29 @@
 # STATUS — read first, update last
 
+## Universal macOS app — PR 1: runtime, universal Postgres fetcher, icons and CI (2026-12-07, branch `feat/macos-universal-foundation`)
+
+Approved spec: `docs/specs/2026-12-07-macos-universal-app-design.md` (target release: `0.3.0`, PR 1 of 3).
+
+Shipped:
+- **macOS Postgres 17.12-2 universal pin & verification**: `desktop/postgres-macos-pin.txt` (`448,842,681` bytes, SHA-256 verified), `scripts/fetch-postgres-macos.sh` (safe zip/symlink check, strips `lib/*.a`, `pgxs`, and unused LanguagePack `plperl`/`plpython3`/`pltcl` dylibs), and `scripts/check-macho-imports.sh` (verifies all 173 universal `x86_64` + `arm64` Mach-O files resolve every non-system dylib inside `lib/`).
+- **macOS runtime & shell ergonomics**:
+  - `crates/storm-codex-watcher/src/detector.rs`: detects `~/Library/Application Support/Blizzard/Heroes of the Storm/Accounts` on macOS (plus `Documents` fallback) with unit test.
+  - `desktop/src/supervise.rs`: platform-appropriate `SERVER_ENV_PASSTHROUGH` (`HOME`, `TMPDIR`, `PATH`, `RUST_LOG` on Unix) with real child-process allow-list test (`child_process_inherits_no_unlisted_variable_unix`).
+  - `desktop/src/main.rs`: minimal macOS app/Edit menu (`Cmd+Q` and `WKWebView` clipboard shortcuts), `RunEvent::Reopen` to restore hidden window on Dock click, and clean stack stop on explicit `Cmd+Q` / Quit.
+  - `desktop/icons/icon.icns` (added to `desktop/tauri.conf.json`) and `desktop/tauri.macos.bundle.conf.json` (macOS 12+ minimum, `dmg`/`app` targets).
+- **CI**: added `desktop-macos` (`macos-latest`) job in `.github/workflows/ci.yml` running format, strict clippy, and real-Postgres tests for `desktop` and `storm-codex-supervisor`.
+- **Docs**: `docs/specs/2026-12-07-macos-universal-app-design.md`, `docs/spec/09-operations.md`, `docs/STATUS.md`.
+
+**Checks passed locally (macOS)**:
+- `scripts/fetch-postgres-macos.sh` + `scripts/check-macho-imports.sh`: `ok (173 universal Mach-O files verified)`.
+- `cargo fmt --all -- --check`, `cargo fmt --manifest-path desktop/Cargo.toml --check`.
+- `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy --manifest-path desktop/Cargo.toml --all-targets -- -D warnings`.
+- `cargo test -p storm-codex-watcher` (27 passed, 0 failed).
+- `PG_BIN_DIR=/tmp/storm-pg-macos/bin cargo test --manifest-path desktop/Cargo.toml -- --include-ignored` (78 passed, 0 failed).
+- `PG_BIN_DIR=/tmp/storm-pg-macos/bin cargo test -p storm-codex-supervisor -- --include-ignored --test-threads=1` (15 unit + 26 real-Postgres IT passed, 0 failed).
+
+**Next step**: Merge PR 1 once CI (`desktop` + `desktop-macos` + all checks) is green, then implement PR 2 (unified Windows + macOS `release-desktop.yml` and GitHub Pages download site).
+
 ## Security & dependency audit refresh (2026-12-07, branch `chore/security-deps-audit`)
 
 - **CI RustSec coverage (`.github/workflows/ci.yml`, `docs/spec/09-operations.md`)**: expanded the `audit` job to run `cargo audit` on all three workspace lockfiles (`Cargo.lock`, `web-rs/Cargo.lock`, and `desktop/Cargo.lock`) rather than root `Cargo.lock` alone.

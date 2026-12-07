@@ -123,6 +123,41 @@ jobs:
         run: cargo test -p storm-codex-supervisor -- --include-ignored --test-threads=1
         env:
           PG_BIN_DIR: ${{ runner.temp }}\postgres\bin
+  # Standalone desktop app (macOS universal): same Tauri shell + real-Postgres supervisor/desktop tests
+  # verified against the pinned universal (x86_64 + arm64) Postgres 17 binaries.
+  desktop-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-15
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            desktop -> target
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 (Node 24)
+        id: pg_macos
+        with:
+          path: ${{ runner.temp }}/postgres-macos
+          key: postgres-macos-${{ hashFiles('desktop/postgres-macos-pin.txt', 'scripts/fetch-postgres-macos.sh', 'scripts/check-macho-imports.sh') }}
+      - name: Postgres 17 macOS universal binaries (pinned, SHA-256 + Mach-O checked)
+        if: steps.pg_macos.outputs.cache-hit != 'true'
+        run: bash scripts/fetch-postgres-macos.sh --dest "$RUNNER_TEMP/postgres-macos"
+      - name: format (desktop)
+        run: cargo fmt --manifest-path desktop/Cargo.toml --check
+      - name: clippy (desktop, strict)
+        run: cargo clippy --manifest-path desktop/Cargo.toml --all-targets -- -D warnings
+      - name: tests (desktop, real Postgres included)
+        run: cargo test --manifest-path desktop/Cargo.toml -- --include-ignored
+        env:
+          PG_BIN_DIR: ${{ runner.temp }}/postgres-macos/bin
+      - name: tests (supervisor, real Postgres included)
+        run: cargo test -p storm-codex-supervisor -- --include-ignored --test-threads=1
+        env:
+          PG_BIN_DIR: ${{ runner.temp }}/postgres-macos/bin
   audit:
     runs-on: ubuntu-latest
     steps:

@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use storm_codex_supervisor::DataDir;
+#[cfg(target_os = "macos")]
+use tauri::menu::SubmenuBuilder;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::NewWindowResponse;
@@ -165,6 +167,8 @@ fn main() {
             }
         })
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            install_macos_menu(app.handle())?;
             create_loading_window(app.handle(), !minimized)?;
             create_tray(app.handle(), setup_shell.clone())?;
             #[cfg(windows)]
@@ -182,14 +186,26 @@ fn main() {
             std::process::exit(1);
         }
     };
-    app.run(move |_handle, event| match event {
-        // No window left (none is ever closed, only hidden): stay in the tray.
-        RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
-        // Also reached at Windows session end (the event loop exits on WM_ENDSESSION): the
-        // lifecycle then switches to the short budget and waits for the watcher's stop.
+    app.run(move |handle, event| match event {
+        // Clicking the Dock icon while the window is hidden reopens the window on macOS.
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } => show_window(handle),
+        // No window left (none is ever closed, only hidden): stay in the tray on non-macOS.
+        // On macOS, window close is already intercepted by CloseRequested -> hide(), so
+        // ExitRequested only fires on explicit Cmd+Q / Dock Quit / logout and must stop cleanly.
+        #[cfg(not(target_os = "macos"))]
+        RunEvent::ExitRequested { api, code, .. } if code.is_none() => {
+            let _ = handle;
+            api.prevent_exit();
+        }
         RunEvent::ExitRequested { .. } => stop_stack(&shell, "exit requested", StopBudget::Full),
         RunEvent::Exit => stop_stack(&shell, "exit", StopBudget::Full),
-        _ => {}
+        _ => {
+            let _ = handle;
+        }
     });
 }
 
@@ -379,6 +395,31 @@ fn show_window(app: &AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+}
+
+/// Minimal macOS application menu so standard Cmd+Q and WKWebView clipboard shortcuts
+/// (Cmd+C/V/X/A/Z) work out of the box.
+#[cfg(target_os = "macos")]
+fn install_macos_menu(app: &AppHandle) -> tauri::Result<()> {
+    let app_menu = SubmenuBuilder::new(app, TITLE)
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .quit()
+        .build()?;
+    let edit_menu = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+    let menu = Menu::with_items(app, &[&app_menu, &edit_menu])?;
+    app.set_menu(menu)?;
+    Ok(())
 }
 
 fn create_tray(app: &AppHandle, shell: Arc<Shell>) -> tauri::Result<()> {
