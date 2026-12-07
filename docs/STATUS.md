@@ -1,5 +1,19 @@
 # STATUS — read first, update last
 
+## Internationalisation — best-effort sweep 6: match detail, insights, replay, live and patch notes keys (2026-12-07, branch `i18n-sweep-6`)
+
+Translated the 307 keys added by PR #138 (including 11 CLDR plural bases) into all ten `best-effort` catalogs (`de`, `es`, `es-MX`, `it`, `pl`, `pt-BR`, `ru`, `ko`, `zh-Hans`, `zh-Hant`). All ten remain machine-translated and **unreviewed**.
+
+**Checks passed**:
+- `scripts/prose-scan.py --mode lint` (`i18n lint: ok`, all 10 best-effort catalogs at `1402/1402 (100%)`).
+- `scripts/prose-scan.py --mode emit-obs-catalogs --manifest web-rs/i18n/manifest.json --out web-rs/i18n-obs` (zero drift).
+- `scripts/prose-baseline-check.py` (`lost: []`).
+- `web-rs/`: `cargo test` (306 passed, 0 failed — includes runtime JSON parser checks on all 12 full catalogs and all 24 OBS subset catalogs).
+
+**Not run locally**: full Trunk builds and server/desktop CI (catalog-only change; verified in PR CI).
+
+**Next step**: Merge `i18n-sweep-6` once CI is green, then execute Plan 4 PR 6 (`i18n-4-cast-scouting-builder`) to empty the allowlist work queue from 15 → 0.
+
 ## Internationalisation — plan 4 PR 5: match detail, insights, replay, live and patch notes extraction (2026-12-07, branch `i18n-4-match-live-patches`)
 
 Plan `docs/plans/2026-12-06-i18n-4-extraction.md` (PR 5 of 6), built on `origin/main` (`0d4d6d5`, PR #137).
