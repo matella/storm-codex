@@ -1,5 +1,17 @@
 # STATUS — read first, update last
 
+## Desktop version bump to 0.2.0 (2026-12-07, branch `chore/desktop-bump-0.2.0`)
+
+Version bump for the `desktop-v0.2.0` release (`chore(desktop): bump version to 0.2.0`): `desktop/tauri.conf.json`,
+`desktop/Cargo.toml`, and `desktop/Cargo.lock` (synced via `cargo update --manifest-path desktop/Cargo.toml --offline -p storm-codex-desktop --precise 0.2.0`) — no contract change.
+
+Bundles everything merged since `desktop-v0.1.7`, including:
+- Nexus UI rollout, replay review, and desktop update improvements (`#126`);
+- Full 12-language internationalisation programme (Plans 1–5 + Sweeps 1–8: `#109`, `#124` breaking API error-code contract, `#125`, `#128`–`#143`), localized game vocabulary, per-bundle OBS catalogs, Butler brief localization, and the aligned `/setup` first-run wizard;
+- Discoverable match chat & cross-match chat search (`#108`), backup/shutdown/security/performance hardening (`#117`, `#123`).
+
+**Next step**: Merge PR once CI is green, push annotated tag `desktop-v0.2.0` to trigger `release-desktop.yml` (and follow-up `pages.yml`).
+
 ## Internationalisation — best-effort sweep 8 & programme completion (2026-12-07, branch `i18n-sweep-8`)
 
 Translated the 3 final `/setup` keys added by PR #142 (`setup.change_later_desktop`, `setup.change_later_web`, `setup.show_me_around`) into all ten `best-effort` catalogs (`de`, `es`, `es-MX`, `it`, `pl`, `pt-BR`, `ru`, `ko`, `zh-Hans`, `zh-Hant`), bringing all twelve shipped UI languages to **100%** coverage (`1,846/1,846` keys) with an empty allowlist work queue (**0** entries; only the 4 `@permanent` entries remain). All ten best-effort catalogs remain machine-translated and **unreviewed**.
