@@ -130,8 +130,11 @@ jobs:
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-audit
-      - name: cargo audit (RustSec)
-        run: cargo audit
+      - name: cargo audit (RustSec — root, web-rs, desktop)
+        run: |
+          cargo audit
+          cargo audit --file web-rs/Cargo.lock
+          cargo audit --file desktop/Cargo.lock
   # Rust front-end (web-rs, Leptos → wasm): the only front-end; `publish` waits for it.
   web-rs:
     runs-on: ubuntu-latest

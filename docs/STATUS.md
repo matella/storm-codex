@@ -1,5 +1,12 @@
 # STATUS — read first, update last
 
+## Security & dependency audit refresh (2026-12-07, branch `chore/security-deps-audit`)
+
+- **CI RustSec coverage (`.github/workflows/ci.yml`, `docs/spec/09-operations.md`)**: expanded the `audit` job to run `cargo audit` on all three workspace lockfiles (`Cargo.lock`, `web-rs/Cargo.lock`, and `desktop/Cargo.lock`) rather than root `Cargo.lock` alone.
+- **Stale advisory cleanup (`.cargo/audit.toml`)**: removed `RUSTSEC-2023-0071` (`rsa`), which is no longer present in any lockfile; retained `RUSTSEC-2026-0459` (`libsqlite3-sys`, still present via `sqlx-sqlite` in root `Cargo.lock` and uncompiled for any target).
+- **Safe crate refreshes (`Cargo.lock`, `web-rs/Cargo.lock`, `desktop/Cargo.lock`)**: updated compatible patch/minor crates (`rustls 0.23.48`, `brotli 9.1.5`, `serde_json 1.0.157`, `getrandom 0.4.4`, `memchr 2.8.4`, `auto-launch 0.6.1`, `muda 0.22.2`, `polling 3.12.0`, `async-process 2.6.0`, etc.). Deliberately held `ureq` at `3.5.2` because `ureq 3.6.0` introduces `aws-lc-sys` + `cmake` (not installed in `Dockerfile`'s `rust:1-slim` stage).
+- **Baseline hygiene (`web-rs/tests/prose-reclassified.txt`)**: removed the stale `"HTTP {}"` entry flagged by `prose-baseline-check.py`.
+
 ## Desktop version bump to 0.2.0 (2026-12-07, branch `chore/desktop-bump-0.2.0`)
 
 Version bump for the `desktop-v0.2.0` release (`chore(desktop): bump version to 0.2.0`): `desktop/tauri.conf.json`,
