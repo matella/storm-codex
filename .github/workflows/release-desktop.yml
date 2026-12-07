@@ -25,7 +25,7 @@ env:
   # SHA-256 digests from release tauri-cli-v2.13.0 (verified against GitHub release asset digests).
   # Change each hash together with TAURI_CLI_VERSION.
   TAURI_CLI_WIN_SHA256: "bc23ef46bd4fa12d8492a7b47c671b3da91aaff1599d127a39782d6fbd87d154"
-  TAURI_CLI_MAC_SHA256: "222e3bf173cb79d80075dcabdc8df6c4def0776bdcd9229893cb410c64b35f4"
+  TAURI_CLI_MAC_SHA256: "222e3bf173cb79d80075dcabdc8df6c4def0776bdcd9229893cb410c64b635f4"
   TRUNK_VERSION: "0.22.2" # same as the Dockerfile
   # SHA-256 digests from Trunk release v0.22.2 (verified against GitHub release asset digests).
   # Change each hash together with TRUNK_VERSION.
@@ -199,6 +199,7 @@ jobs:
           targets: wasm32-unknown-unknown,aarch64-apple-darwin,x86_64-apple-darwin
       - name: install Trunk (pinned prebuilt, committed SHA-256)
         run: |
+          echo "$TRUNK_MAC_SHA256" | grep -Eq '^[0-9a-f]{64}$' || { echo "TRUNK_MAC_SHA256 is not 64 lowercase hex chars" >&2; exit 1; }
           url="https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-aarch64-apple-darwin.tar.gz"
           tgz="$RUNNER_TEMP/trunk.tar.gz"
           curl -fsSL --retry 3 -o "$tgz" "$url"
@@ -209,6 +210,7 @@ jobs:
           echo "$RUNNER_TEMP/trunk" >> "$GITHUB_PATH"
       - name: install tauri-cli (pinned prebuilt, committed SHA-256)
         run: |
+          echo "$TAURI_CLI_MAC_SHA256" | grep -Eq '^[0-9a-f]{64}$' || { echo "TAURI_CLI_MAC_SHA256 is not 64 lowercase hex chars" >&2; exit 1; }
           url="https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v${TAURI_CLI_VERSION}/cargo-tauri-aarch64-apple-darwin.zip"
           zip="$RUNNER_TEMP/cargo-tauri.zip"
           curl -fsSL --retry 3 -o "$zip" "$url"
