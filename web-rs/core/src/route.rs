@@ -85,14 +85,6 @@ pub fn query_pairs(search: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// `URLSearchParams.has`.
-pub fn query_has(search: &str, key: &str) -> bool {
-    search
-        .trim_start_matches('?')
-        .split('&')
-        .any(|kv| decode(kv.split_once('=').map_or(kv, |(k, _)| k)) == key)
-}
-
 /// Position of the content inside the 1920x1080 frame (`OverlayFrame`): the corner with a constant `pad`, then
 /// explicit `top`/`right`/`bottom`/`left` offsets (px) win over the corner. Properties keep the insertion order
 /// of the React component, so the style attribute is identical.
@@ -405,15 +397,6 @@ pub const LEGACY_REDIRECTS: [(&str, &str); 2] = [
     ("/draft/replay", "/cast?scene=draft"),
 ];
 
-/// Where an old path redirects to, if it is one.
-pub fn legacy_redirect(pathname: &str) -> Option<&'static str> {
-    let p = pathname.trim_end_matches('/');
-    LEGACY_REDIRECTS
-        .iter()
-        .find(|(f, _)| *f == p)
-        .map(|(_, t)| *t)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,10 +444,6 @@ mod tests {
         assert_eq!(query_value("?mini", "mini").as_deref(), Some(""));
         assert_eq!(query_value("?a=1", "me"), None);
         assert_eq!(query_value("", "me"), None);
-        assert!(query_has("?mini&reveal", "reveal"));
-        assert!(query_has("?reveal=1", "reveal"));
-        assert!(!query_has("?minimal", "mini"));
-        assert!(!query_has("", "mini"));
         assert_eq!(query_value("?me=100%", "me").as_deref(), Some("100%"));
     }
 
@@ -680,13 +659,6 @@ mod tests {
             "the grouped nav must cover every TABS entry exactly once"
         );
         assert_eq!(flattened.len(), TABS.len());
-    }
-
-    #[test]
-    fn legacy_paths_redirect_to_the_cast_room() {
-        assert_eq!(legacy_redirect("/draft"), Some("/cast?scene=draft"));
-        assert_eq!(legacy_redirect("/draft/replay/"), Some("/cast?scene=draft"));
-        assert_eq!(legacy_redirect("/cast"), None);
     }
 
     #[test]

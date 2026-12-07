@@ -191,16 +191,6 @@ pub fn search() -> String {
         .unwrap_or_default()
 }
 
-/// `?skin=glass` -> `Some("glass")`.
-pub fn skin_from_search(search: &str) -> Option<String> {
-    search
-        .trim_start_matches('?')
-        .split('&')
-        // i18n-ignore
-        .find_map(|kv| kv.strip_prefix("skin="))
-        .map(str::to_string)
-}
-
 pub fn set_body_transparent() {
     if let Some(b) = web_sys::window()
         .and_then(|w| w.document())
@@ -232,16 +222,6 @@ pub struct LiveEvent {
     pub map: Option<String>,
     #[serde(default)]
     pub name: Option<String>,
-}
-
-/// Calls `refresh` on every `cast.updated`, after each (re)connection, and every 10 s.
-pub fn start_live(refresh: impl Fn() + Clone + 'static) {
-    start_live_events(move |ev| {
-        // i18n-ignore
-        if ev != "draft.updated" {
-            refresh()
-        }
-    });
 }
 
 /// Same channel for several consumers: `on` gets `"poll"` every 10 s, `"open"` after each (re)connection and

@@ -37,12 +37,6 @@ pub const CAST_MAPS: [&str; 14] = [
     "Warhead Junction",
 ];
 
-/// `(english_key, display_label)` pairs for the curated cast maps: the key is what is stored and
-/// sent over the API, and the label is what the user sees.
-pub fn cast_map_options(labels: &crate::maps::MapLabels) -> Vec<(&'static str, String)> {
-    CAST_MAPS.iter().map(|&m| (m, labels.label(m))).collect()
-}
-
 /// Scene tabs: `(scene, wire id, label key)`.
 pub const SCENES: [(Scene, &str, Key); 5] = [
     // i18n-ignore
@@ -488,24 +482,5 @@ mod tests {
         assert_eq!(CAST_MAPS.len(), 14);
         assert!(CAST_MAPS.contains(&"Hanamura Temple"));
         assert!(!CAST_MAPS.contains(&"Checkpoint: Hanamura"));
-    }
-
-    #[test]
-    fn cast_map_options_keep_english_keys_with_translated_labels() {
-        let raw = r#"{"Alterac Pass":{"slug":"alterac-pass","displayName":"La passe d’Alterac"}}"#;
-        let labels = crate::maps::MapLabels::new(serde_json::from_str(raw).unwrap());
-        let opts = cast_map_options(&labels);
-        assert_eq!(opts.len(), 14);
-        assert_eq!(opts[0], ("Alterac Pass", "La passe d’Alterac".to_string()));
-        assert_eq!(
-            opts[1],
-            (
-                "Battlefield of Eternity",
-                "Battlefield of Eternity".to_string()
-            )
-        );
-        // Toggling a map stores the English key, never the translated label.
-        let pool = toggle_pool(&[], opts[0].0);
-        assert_eq!(pool, vec!["Alterac Pass".to_string()]);
     }
 }

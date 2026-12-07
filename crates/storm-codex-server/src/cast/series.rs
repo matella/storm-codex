@@ -267,18 +267,6 @@ impl Series {
             forced => forced,
         }
     }
-
-    pub fn display_name(&self, side: Side) -> &str {
-        let (team, default) = match side {
-            Side::Blue => (&self.blue, "Blue"),
-            Side::Red => (&self.red, "Red"),
-        };
-        if team.name.trim().is_empty() {
-            default
-        } else {
-            &team.name
-        }
-    }
 }
 
 #[cfg(test)]
@@ -502,17 +490,6 @@ mod tests {
         assert_eq!(s.lineup_mode_effective(), LineupMode::A);
         s.lineup_mode = LineupMode::B;
         assert_eq!(s.lineup_mode_effective(), LineupMode::B);
-    }
-
-    #[test]
-    fn display_name_falls_back_to_blue_red_when_blank() {
-        let mut s = Series::new();
-        assert_eq!(s.display_name(Side::Blue), "Blue");
-        assert_eq!(s.display_name(Side::Red), "Red");
-        s.blue.name = "Storm".into();
-        s.red.name = "   ".into();
-        assert_eq!(s.display_name(Side::Blue), "Storm");
-        assert_eq!(s.display_name(Side::Red), "Red");
     }
 
     #[test]

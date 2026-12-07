@@ -520,14 +520,6 @@ impl BackupAction {
             BackupAction::Import => "import_data",
         }
     }
-
-    /// Button text while the command runs.
-    pub fn busy_label(self) -> String {
-        match self {
-            BackupAction::Export => i18n::t("standalone.exporting"),
-            BackupAction::Import => i18n::t("standalone.importing"),
-        }
-    }
 }
 
 /// How a backup command ended, as shown under the buttons.
@@ -945,8 +937,6 @@ mod tests {
     fn backup_commands_take_the_shell_names() {
         assert_eq!(BackupAction::Export.command(), "export_data");
         assert_eq!(BackupAction::Import.command(), "import_data");
-        assert_eq!(BackupAction::Export.busy_label(), "Exporting…");
-        assert_eq!(BackupAction::Import.busy_label(), "Importing…");
     }
 
     #[test]

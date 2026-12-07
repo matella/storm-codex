@@ -1,5 +1,12 @@
 # STATUS — read first, update last
 
+## Dead-code & slop cleanup (2026-12-07, branch `chore/cleanup-dead-code`)
+
+Audited all 30 PostgreSQL tables, Cargo dependencies across all 3 workspaces, i18n catalogs, and internal Rust public APIs:
+- **Removed 9 dead `pub` functions** (zero production callers): `net::{skin_from_search, start_live}`, `castctl::cast_map_options`, `patchnotes::filter_heroes` (test moved directly onto `filter_heroes_labeled`), `route::{query_has, legacy_redirect}`, `standalone::BackupAction::busy_label`, `cast::series::Series::display_name`, and `draft::DraftState::{active_side, seed_series}` (tests updated to assert directly on `current_step`/`side_of` and `series_bans`).
+- **Removed stale `#[allow(dead_code)]`** on `RawStreams::replay` in `crates/storm-stats/src/process/mod.rs` (actively used by `process/messages.rs`).
+- **Audited & kept**: all 30 PostgreSQL tables are actively referenced in production code (zero dead tables), zero unused Cargo dependencies across all 3 workspaces; flagged archived `spike/` directories and 3 baseline-locked i18n keys (`nav.tools`, `standalone.{exporting,importing}`) for operator decision.
+
 ## GitHub security & CodeQL hardening (2026-12-07, branch `fix/github-security-codeql`)
 
 - **Resolved all 7 `rust/path-injection` CodeQL alerts (`#25`–`#31`) at the root (`crates/storm-codex-server/src/{raw,replay2d}.rs`)**: `get_raw` and `get_replay2d` reject non-positive match IDs upfront and derive their cache filenames from the Postgres-returned `match_id` (`SELECT match_id, archived_path FROM uploads WHERE match_id = $1 ...`) rather than formatting the raw HTTP `Path(id)` directly into disk paths.
