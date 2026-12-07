@@ -1,5 +1,16 @@
 # STATUS — read first, update last
 
+## Desktop version bump to 0.3.0 (2026-12-07, branch `chore/desktop-bump-0.3.0`)
+
+Version bump for the `desktop-v0.3.0` dual-platform release (`chore(desktop): bump version to 0.3.0`): `desktop/tauri.conf.json`, `desktop/Cargo.toml`, and `desktop/Cargo.lock` (synced via `cargo update --manifest-path desktop/Cargo.toml --offline -p storm-codex-desktop --precise 0.3.0`) — no contract change.
+
+Bundles everything merged since `desktop-v0.2.0`, including:
+- Universal macOS desktop app (`x86_64` Intel + `arm64` Apple Silicon, macOS 12+) with bundled universal Postgres 17.12-2, macOS replay folder detection, menu/Dock integration, and `desktop-macos` CI (`#146`);
+- Unified dual-platform `release-desktop.yml` (Windows NSIS `.exe` + Universal macOS `.dmg` + unified `latest.json`) and dual-platform GitHub Pages download site (`#147`);
+- 3-lockfile RustSec audit coverage and safe dependency refreshes (`#145`).
+
+**Next step**: Merge PR once CI is green, run a signed `workflow_dispatch` draft release dry-run to validate both Windows and Universal macOS artifacts, and ask the operator to approve cutting the live `desktop-v0.3.0` tag.
+
 ## Universal macOS app — PR 2: dual-platform release workflow & GitHub Pages download site (2026-12-07, branch `feat/macos-universal-release`)
 
 Approved spec: `docs/specs/2026-12-07-macos-universal-app-design.md` (target release: `0.3.0`, PR 2 of 3).

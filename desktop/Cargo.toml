@@ -1,6 +1,6 @@
 [package]
 name = "storm-codex-desktop"
-version = "0.2.0"
+version = "0.3.0"
 description = "Storm Codex standalone desktop app: Tauri shell supervising Postgres and the server"
 edition = "2021"
 license = "MIT"
