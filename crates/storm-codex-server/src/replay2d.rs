@@ -30,9 +30,14 @@ type PlayerMetaRow = (
 );
 
 pub async fn get_replay2d(State(s): State<AppState>, Path(id): Path<i64>) -> Response {
-    // archived file of an upload that produced this match (same query as raw.rs)
-    let archived: Option<String> = match sqlx::query_scalar(
-        "SELECT archived_path FROM uploads WHERE match_id = $1 AND status = 'parsed'
+    if id <= 0 {
+        return archive_not_found();
+    }
+    // archived file of an upload that produced this match (same query as raw.rs); select
+    // match_id too so the cache file name derives from the DB-verified row rather than the raw
+    // path parameter.
+    let row: Option<(i64, String)> = match sqlx::query_as(
+        "SELECT match_id, archived_path FROM uploads WHERE match_id = $1 AND status = 'parsed'
          AND archived_path IS NOT NULL LIMIT 1",
     )
     .bind(id)
@@ -49,9 +54,10 @@ pub async fn get_replay2d(State(s): State<AppState>, Path(id): Path<i64>) -> Res
                 .into_response();
         }
     };
-    let Some(file) = archived.map(|a| s.cfg.archived_file(&a)) else {
+    let Some((match_id, archived)) = row else {
         return archive_not_found();
     };
+    let file = s.cfg.archived_file(&archived);
 
     // The disk cache holds only what the archived replay determines: the viewer model and the
     // playerId → toon mapping. Player metadata (name/hero/team/win) is read from Postgres on every
@@ -62,7 +68,7 @@ pub async fn get_replay2d(State(s): State<AppState>, Path(id): Path<i64>) -> Res
     let cache = s
         .cfg
         .raw_cache_dir
-        .join(format!("{id}-replay2d-v{VIEWER_VERSION}-split2.json"));
+        .join(format!("{match_id}-replay2d-v{VIEWER_VERSION}-split2.json"));
     // hit: we touch the file (LRU by access mtime) and serve it with current metadata
     let cached = match tokio::fs::read(&cache).await {
         Ok(bytes) => Entry::parse(bytes),
@@ -128,7 +134,7 @@ pub async fn get_replay2d(State(s): State<AppState>, Path(id): Path<i64>) -> Res
     let meta_by_toon: HashMap<String, PlayerMeta> = sqlx::query_as::<_, PlayerMetaRow>(
         "SELECT toon_handle, name, hero, team, win FROM match_players WHERE match_id = $1",
     )
-    .bind(id)
+    .bind(match_id)
     .fetch_all(&s.db)
     .await
     .unwrap_or_default()

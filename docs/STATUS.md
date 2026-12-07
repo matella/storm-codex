@@ -1,5 +1,11 @@
 # STATUS — read first, update last
 
+## GitHub security & CodeQL hardening (2026-12-07, branch `fix/github-security-codeql`)
+
+- **Resolved all 7 `rust/path-injection` CodeQL alerts (`#25`–`#31`) at the root (`crates/storm-codex-server/src/{raw,replay2d}.rs`)**: `get_raw` and `get_replay2d` reject non-positive match IDs upfront and derive their cache filenames from the Postgres-returned `match_id` (`SELECT match_id, archived_path FROM uploads WHERE match_id = $1 ...`) rather than formatting the raw HTTP `Path(id)` directly into disk paths.
+- **Updated `SECURITY.md`**: reflects both Windows and macOS standalone desktop builds (loopback binding + minisign vs OS code signing/notarization).
+- **CodeQL false positives (`#23` in `rank.rs:194`, `#24` in `scouting/analysis.rs:187`)**: confirmed `serde_json` deserialization behind auth, `DefaultBodyLimit`, and domain validation; dismissed via GitHub Code Scanning API with audit comments.
+
 ## Desktop version bump to 0.3.0 (2026-12-07, branch `chore/desktop-bump-0.3.0`)
 
 Version bump for the `desktop-v0.3.0` dual-platform release (`chore(desktop): bump version to 0.3.0`): `desktop/tauri.conf.json`, `desktop/Cargo.toml`, and `desktop/Cargo.lock` (synced via `cargo update --manifest-path desktop/Cargo.toml --offline -p storm-codex-desktop --precise 0.3.0`) — no contract change.
