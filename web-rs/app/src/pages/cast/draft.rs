@@ -11,7 +11,8 @@ use storm_web_core::{
     castctl::{
         current_phase, load_error_line, phase_label, phases_of, seconds_left, side_id, CAST_MAPS,
     },
-    i18n::dim_url,
+    heroes::role_label,
+    i18n::{self, dim_url, t_key, Key},
     model::{CastSeries, DraftAction, DraftState, Side},
     net,
     scenes::side_of_step,
@@ -23,11 +24,15 @@ use crate::{
     ui::{fetch, use_dim, use_interval, use_maps, Portrait, Tone},
 };
 
-const FORMATS: [(&str, &str); 3] = [
-    ("standard", "Standard"),
-    ("normal", "Normal (no bans)"),
-    ("fearless", "Fearless"),
+const FORMATS: [(&str, Key); 3] = [
+    // i18n-ignore
+    ("standard", t_key("cast.draft_format_standard")),
+    // i18n-ignore
+    ("normal", t_key("cast.draft_format_normal")),
+    // i18n-ignore
+    ("fearless", t_key("cast.draft_format_fearless")),
 ];
+// i18n-ignore
 const ALL: &str = "All";
 
 /// Draft state, read again on every `draft.updated`; the last good value stays on screen.
@@ -67,9 +72,9 @@ pub fn DraftWorkspace(s: Memo<CastSeries>) -> impl IntoView {
     let series_format = Memo::new(move |_| s.with(|x| x.format.clone()));
     view! {
         <div class="cr-draft">
-            <div class="cr-subtabs" role="group" aria-label="Draft mode">
-                <button type="button" aria-pressed=move || (!replay_mode.get()).to_string() class=move || if replay_mode.get() { "" } else { "on" } on:click=move |_| replay_mode.set(false)>"Live"</button>
-                <button type="button" aria-pressed=move || replay_mode.get().to_string() class=move || if replay_mode.get() { "on" } else { "" } on:click=move |_| replay_mode.set(true)>"Replay"</button>
+            <div class="cr-subtabs" role="group" aria-label=i18n::t("cast.draft_mode_aria")>
+                <button type="button" aria-pressed=move || (!replay_mode.get()).to_string() class=move || if replay_mode.get() { "" } else { "on" } on:click=move |_| replay_mode.set(false)>{i18n::t("cast.draft_mode_live")}</button>
+                <button type="button" aria-pressed=move || replay_mode.get().to_string() class=move || if replay_mode.get() { "on" } else { "" } on:click=move |_| replay_mode.set(true)>{i18n::t("cast.draft_mode_replay")}</button>
             </div>
             {move || if replay_mode.get() {
                 view! { <ReplayPanel ready=ready d=d /> }.into_any()
@@ -83,10 +88,15 @@ pub fn DraftWorkspace(s: Memo<CastSeries>) -> impl IntoView {
 // ── live console ───────────────────────────────────────────────────────────────
 
 fn cfg(d: &DraftState) -> Value {
+    // i18n-ignore
     json!({
+        // i18n-ignore
         "format": d.format, "map": d.map, "first_pick": side_id(d.first_pick),
+        // i18n-ignore
         "blue": { "name": d.blue.name, "players": d.blue.players },
+        // i18n-ignore
         "red": { "name": d.red.name, "players": d.red.players },
+        // i18n-ignore
         "bo": d.bo,
     })
 }
@@ -97,15 +107,15 @@ fn Stepper(v: Signal<u32>, side: &'static str, on: Callback<u32>) -> impl IntoVi
         <div class="score">
             <span class=format!("v {side}")>{move || v.get()}</span>
             <div class="stp">
-                <button on:click=move |_| on.run(v.get_untracked() + 1) aria-label="increase">"▲"</button>
-                <button on:click=move |_| on.run(v.get_untracked().saturating_sub(1)) aria-label="decrease">"▼"</button>
+                <button on:click=move |_| on.run(v.get_untracked() + 1) aria-label=i18n::t("cast.increase_aria")>"▲"</button>
+                <button on:click=move |_| on.run(v.get_untracked().saturating_sub(1)) aria-label=i18n::t("cast.decrease_aria")>"▼"</button>
             </div>
         </div>
     }
 }
 
 #[component]
-fn Field(label: &'static str, children: Children) -> impl IntoView {
+fn Field(#[prop(into)] label: String, children: Children) -> impl IntoView {
     view! { <div class="fld"><label>{label}</label>{children()}</div> }
 }
 
@@ -135,14 +145,18 @@ fn TeamColumn(d: Memo<DraftState>, side: Side, locked: Memo<bool>) -> impl IntoV
         }
     });
     let push = move || {
+        // i18n-ignore
         let info = json!({ "name": name.get_untracked(), "players": players.get_untracked() });
         let other = d.with_untracked(|x| {
             let o = if side == Side::Blue { &x.red } else { &x.blue };
+            // i18n-ignore
             json!({ "name": o.name, "players": o.players })
         });
         let body = if side == Side::Blue {
+            // i18n-ignore
             json!({ "blue": info, "red": other })
         } else {
+            // i18n-ignore
             json!({ "blue": other, "red": info })
         };
         post(bus, "/teams", Some(body));
@@ -175,15 +189,19 @@ fn TeamColumn(d: Memo<DraftState>, side: Side, locked: Memo<bool>) -> impl IntoV
     let dim = use_dim();
     let hero_at = move |i: usize| d.with(|x| x.assignments.get(i).cloned().flatten());
     let cur = move |i: usize| d.with(|x| x.cursor == i);
-    let default_name = if side == Side::Blue { "Blue" } else { "Red" };
+    let default_name = if side == Side::Blue {
+        i18n::t("side.blue")
+    } else {
+        i18n::t("side.red")
+    };
     view! {
         <div class=format!("team {sid}")>
-            <div class="ds-label">{if side == Side::Blue { "Blue side" } else { "Red side" }}</div>
+            <div class="ds-label">{if side == Side::Blue { i18n::t("cast.blue_side") } else { i18n::t("cast.red_side") }}</div>
             {move || if locked.get() {
                 let n = team().name;
-                view! { <div class="tn ro" title="Edit in the series rail">{if n.is_empty() { default_name.to_string() } else { n }}</div> }.into_any()
+                view! { <div class="tn ro" title=i18n::t("cast.edit_in_rail")>{if n.is_empty() { default_name.clone() } else { n }}</div> }.into_any()
             } else {
-                view! { <input class="tn" placeholder="Team name" title="Team name (editable)" prop:value=move || name.get()
+                view! { <input class="tn" placeholder=i18n::t("cast.team_name_placeholder") title=i18n::t("cast.team_name_editable") prop:value=move || name.get()
                     on:input=move |e| name.set(event_target_value(&e)) on:blur=move |_| push() /> }.into_any()
             }}
             {move || { let b = bans(); (!b.is_empty()).then(|| view! {
@@ -191,32 +209,36 @@ fn TeamColumn(d: Memo<DraftState>, side: Side, locked: Memo<bool>) -> impl IntoV
                     {b.into_iter().map(|i| view! {
                         <span class=move || format!("bn {} {}", if hero_at(i).is_some() { "filled" } else { "" }, if cur(i) { "cur" } else { "" })
                             title=move || hero_at(i).map(|h| dim.with(|x| x.label(&h)))>
-                            {move || match hero_at(i) { Some(h) => view! { <Portrait hero=h size=36 tone=Tone::Ban /> }.into_any(), None => "ban".into_any() }}
+                            {move || match hero_at(i) { Some(h) => view! { <Portrait hero=h size=36 tone=Tone::Ban /> }.into_any(), None => i18n::t("cast.action_ban_lower").into_any() }}
                         </span>
                     }).collect_view()}
                 </div>
             }) }}
-            {move || picks().into_iter().enumerate().map(|(k, i)| view! {
-                <div class=move || format!("slot {}", if cur(i) { "cur" } else { "" })>
-                    {move || match hero_at(i) {
-                        Some(h) => view! { <Portrait hero=h size=46 tone=if side == Side::Blue { Tone::Blue } else { Tone::Red } /> }.into_any(),
-                        None => view! { <span class="av none" /> }.into_any(),
-                    }}
-                    <div class="info">
-                        <div class=move || format!("hero {}", if hero_at(i).is_some() { "" } else { "none" })>
-                            {move || hero_at(i).map(|h| dim.with(|x| x.label(&h))).unwrap_or_else(|| if cur(i) { "picking…".to_string() } else { "—".to_string() })}
-                        </div>
-                        {move || if locked.get() {
-                            let n = team().players.get(k).cloned().unwrap_or_default();
-                            view! { <div class="pl ro" title="Edit in the series rail">{if n.is_empty() { format!("player {}", k + 1) } else { n }}</div> }.into_any()
-                        } else {
-                            view! { <input class="pl" placeholder=format!("player {}", k + 1)
-                                prop:value=move || players.with(|p| p.get(k).cloned().unwrap_or_default())
-                                on:input=move |e| { let v = event_target_value(&e); players.update(|p| { while p.len() <= k { p.push(String::new()) } p[k] = v }); }
-                                on:blur=move |_| push() /> }.into_any()
+            {move || picks().into_iter().enumerate().map(|(k, i)| {
+                let num_s = (k + 1).to_string();
+                let pl_fallback = i18n::t_args("cast.player_lower_num", &[("num", num_s.as_str())]);
+                view! {
+                    <div class=move || format!("slot {}", if cur(i) { "cur" } else { "" })>
+                        {move || match hero_at(i) {
+                            Some(h) => view! { <Portrait hero=h size=46 tone=if side == Side::Blue { Tone::Blue } else { Tone::Red } /> }.into_any(),
+                            None => view! { <span class="av none" /> }.into_any(),
                         }}
+                        <div class="info">
+                            <div class=move || format!("hero {}", if hero_at(i).is_some() { "" } else { "none" })>
+                                {move || hero_at(i).map(|h| dim.with(|x| x.label(&h))).unwrap_or_else(|| if cur(i) { i18n::t("cast.picking") } else { "—".to_string() })}
+                            </div>
+                            {move || if locked.get() {
+                                let n = team().players.get(k).cloned().unwrap_or_default();
+                                view! { <div class="pl ro" title=i18n::t("cast.edit_in_rail")>{if n.is_empty() { pl_fallback.clone() } else { n }}</div> }.into_any()
+                            } else {
+                                view! { <input class="pl" placeholder=pl_fallback.clone()
+                                    prop:value=move || players.with(|p| p.get(k).cloned().unwrap_or_default())
+                                    on:input=move |e| { let v = event_target_value(&e); players.update(|p| { while p.len() <= k { p.push(String::new()) } p[k] = v }); }
+                                    on:blur=move |_| push() /> }.into_any()
+                            }}
+                        </div>
                     </div>
-                </div>
+                }
             }).collect_view()}
         </div>
     }
@@ -260,6 +282,7 @@ fn Console(
         let from_server: Vec<String> = match ordered.get() {
             Some(Ok(Value::Object(m))) => m
                 .values()
+                // i18n-ignore
                 .filter_map(|h| h.get("role").and_then(Value::as_str))
                 .filter(|r| !r.is_empty())
                 .map(str::to_string)
@@ -304,6 +327,7 @@ fn Console(
         post(
             bus,
             "/unavailable",
+            // i18n-ignore
             Some(json!({ "hero": name, "value": on })),
         );
     };
@@ -314,6 +338,7 @@ fn Console(
                 return;
             }
             if !used(&name) && d.with_untracked(|x| x.cursor < x.steps.len()) {
+                // i18n-ignore
                 post(bus, "/action", Some(json!({ "hero": name })));
             }
         }
@@ -324,8 +349,9 @@ fn Console(
         post(bus, "/config", Some(c));
     };
     let cur_side = move || d.with(|x| x.steps.get(x.cursor).map(|s| side_of_step(x, s)));
+    // i18n-ignore
     let phase_class = move || cur_side().map_or("done", side_id);
-    let team_name = move |side: Side, fallback: &'static str| {
+    let team_name = move |side: Side, fallback: String| {
         d.with(|x| {
             let n = if side == Side::Blue {
                 &x.blue.name
@@ -333,7 +359,7 @@ fn Console(
                 &x.red.name
             };
             if n.is_empty() {
-                fallback.to_string()
+                fallback
             } else {
                 n.clone()
             }
@@ -343,118 +369,163 @@ fn Console(
 
     move || {
         if !ready.get() {
-            return view! { <div class="ds-page"><LoadingBlock label=storm_web_core::i18n::t("loading.draft") shape=Shape::Cards /></div> }.into_any();
+            return view! { <div class="ds-page"><LoadingBlock label=i18n::t("loading.draft") shape=Shape::Cards /></div> }.into_any();
         }
         view! {
             <div class="draftc ds-page">
                 <header class="ds-cover dcover">
-                    <div class="ds-kicker">"Draft · live"</div>
+                    <div class="ds-kicker">{i18n::t("cast.draft_live_kicker")}</div>
                     <h1 class="ds-title" style="cursor: default; font-size: clamp(40px, 6vw, 76px)">
-                        <span class="tb">{move || team_name(Side::Blue, "Blue")}</span>" "<i>"vs"</i>" "<span class="tr">{move || team_name(Side::Red, "Red")}</span>
+                        <span class="tb">{move || team_name(Side::Blue, i18n::t("side.blue"))}</span>" "<i>{i18n::t("cast.vs_lower")}</i>" "<span class="tr">{move || team_name(Side::Red, i18n::t("side.red"))}</span>
                     </h1>
                     <div class="ds-subtitle" style="cursor: default">
-                        {move || d.with(|x| format!("{} · {} · Bo{} · series {}–{}", maps.with(|ml| ml.label(&x.map)), FORMATS.iter().find(|f| f.0 == x.format).map_or("", |f| f.1), x.bo, x.score.0, x.score.1))}
+                        {move || d.with(|x| {
+                            let map_lbl = maps.with(|ml| ml.label(&x.map));
+                            let fmt_lbl = FORMATS.iter().find(|f| f.0 == x.format).map(|f| i18n::tk(f.1)).unwrap_or_default();
+                            let bo_s = x.bo.to_string();
+                            let b_s = x.score.0.to_string();
+                            let r_s = x.score.1.to_string();
+                            i18n::t_args(
+                                "cast.draft_subtitle",
+                                &[
+                                    ("map", map_lbl.as_str()),
+                                    ("format", fmt_lbl.as_str()),
+                                    ("bo", bo_s.as_str()),
+                                    ("blue", b_s.as_str()),
+                                    ("red", r_s.as_str()),
+                                ],
+                            )
+                        })}
                     </div>
                     <div class="ds-cover-foot">
-                        <button type="button" class="olink linkbtn" on:click=move |_| on_replay.run(())>"Draft from a replay →"</button>
+                        <button type="button" class="olink linkbtn" on:click=move |_| on_replay.run(())>{i18n::t("cast.draft_from_replay_link")}</button>
                     </div>
                 </header>
 
                 <div class="bar">
-                    <Field label="Format">
-                        <select disabled=move || locked.get() title=move || locked.get().then_some("Fixed by the active series")
+                    <Field label=i18n::t("cast.format")>
+                        <select disabled=move || locked.get() title=move || locked.get().then(|| i18n::t("cast.fixed_by_series"))
+                            // i18n-ignore
                             on:change=move |e| { let v = event_target_value(&e); config(&|c| c["format"] = json!(v)) }>
-                            {FORMATS.iter().map(|(v, label)| { let v = *v; view! { <option value=v selected=move || (if locked.get() { series_format.get() } else { d.with(|x| x.format.clone()) }) == v>{*label}</option> } }).collect_view()}
+                            {FORMATS.iter().map(|(v, label)| { let (v, label) = (*v, *label); view! { <option value=v selected=move || (if locked.get() { series_format.get() } else { d.with(|x| x.format.clone()) }) == v>{i18n::tk(label)}</option> } }).collect_view()}
                         </select>
                     </Field>
-                    <Field label="Map">
+                    <Field label=i18n::t("cast.map_label")>
+                        // i18n-ignore
                         <select on:change=move |e| { let v = event_target_value(&e); config(&|c| c["map"] = json!(v)) }>
                             {CAST_MAPS.iter().map(|m| { let m = *m; view! { <option value=m selected=move || d.with(|x| x.map == m)>{move || maps.with(|ml| ml.label(m))}</option> } }).collect_view()}
                         </select>
                     </Field>
-                    <Field label="First pick">
+                    <Field label=i18n::t("cast.first_pick")>
                         <div class="seg">
                             {[Side::Blue, Side::Red].into_iter().map(|sd| view! {
                                 <button class=move || format!("{} {}", if first_pick() == sd { "on" } else { "" }, side_id(sd))
-                                    on:click=move |_| config(&|c| c["first_pick"] = json!(side_id(sd)))>{if sd == Side::Blue { "Blue" } else { "Red" }}</button>
+                                    // i18n-ignore
+                                    on:click=move |_| config(&|c| c["first_pick"] = json!(side_id(sd)))>{if sd == Side::Blue { i18n::t("side.blue") } else { i18n::t("side.red") }}</button>
                             }).collect_view()}
                         </div>
                     </Field>
-                    <Field label="Series">
+                    <Field label=i18n::t("cast.scene_series")>
                         {move || if locked.get() {
-                            view! { <span class="ro" title="Edit in the series rail">{format!("Bo{}", d.with(|x| x.bo))}</span> }.into_any()
+                            let bo_s = d.with(|x| x.bo).to_string();
+                            view! { <span class="ro" title=i18n::t("cast.edit_in_rail")>{i18n::t_args("cast.bo_n", &[("n", bo_s.as_str())])}</span> }.into_any()
                         } else {
                             view! {
+                                // i18n-ignore
                                 <select on:change=move |e| { let v: u32 = event_target_value(&e).parse().unwrap_or(1); config(&|c| c["bo"] = json!(v)) }>
-                                    {[1u32, 3, 5, 7].into_iter().map(|b| view! { <option value=b.to_string() selected=move || d.with(|x| x.bo == b)>{format!("Bo{b}")}</option> }).collect_view()}
+                                    {[1u32, 3, 5, 7].into_iter().map(|b| {
+                                        let bs = b.to_string();
+                                        let lbl = i18n::t_args("cast.bo_n", &[("n", bs.as_str())]);
+                                        view! { <option value=bs selected=move || d.with(|x| x.bo == b)>{lbl}</option> }
+                                    }).collect_view()}
                                 </select>
                             }.into_any()
                         }}
                     </Field>
-                    <Field label="Score">
+                    <Field label=i18n::t("cast.score_label")>
                         {move || if locked.get() {
                             view! {
-                                <div class="score" title="Edit in the series rail">
+                                <div class="score" title=i18n::t("cast.edit_in_rail")>
                                     <span class="v blue">{move || d.with(|x| x.score.0)}</span><span class="dash">"–"</span><span class="v red">{move || d.with(|x| x.score.1)}</span>
                                 </div>
                             }.into_any()
                         } else {
                             view! {
                                 <div class="score">
+                                    // i18n-ignore
                                     <Stepper v=Signal::derive(move || d.with(|x| x.score.0)) side="blue" on=Callback::new(move |n| { let r = d.with_untracked(|x| x.score.1); post(bus, "/score", Some(json!({ "blue": n, "red": r }))) }) />
                                     <span class="dash">"–"</span>
+                                    // i18n-ignore
                                     <Stepper v=Signal::derive(move || d.with(|x| x.score.1)) side="red" on=Callback::new(move |n| { let b = d.with_untracked(|x| x.score.0); post(bus, "/score", Some(json!({ "blue": b, "red": n }))) }) />
                                 </div>
                             }.into_any()
                         }}
                     </Field>
                     <div class="spacer"></div>
-                    <button class="ds-btn" on:click=move |_| post(bus, "/series/next", None)>"Next game ›"</button>
+                    <button class="ds-btn" on:click=move |_| post(bus, "/series/next", None)>{i18n::t("cast.next_game")}</button>
                     <button class="ds-btn primary" disabled=move || locked.get()
-                        title=move || locked.get().then_some("The active series is managed from the series rail (New series there resets the draft too)")
-                        on:click=move |_| { if net::confirm("Start a new series? (clears the fearless history)") { post(bus, "/series/new", None) } }>"New series"</button>
+                        title=move || locked.get().then(|| i18n::t("cast.series_managed_in_rail"))
+                        on:click=move |_| { if net::confirm(&i18n::t("cast.new_series_confirm")) { post(bus, "/series/new", None) } }>{i18n::t("cast.new_series")}</button>
                 </div>
 
                 <div class=move || format!("phase {}", phase_class())>
                     {move || {
                         let x = d.get();
                         match x.steps.get(x.cursor).map(|st| (side_of_step(&x, st), st.action)) {
-                            Some((sd, action)) => view! {
-                                <span class=format!("dot {}", side_id(sd))></span>
-                                <span class="who">{if sd == Side::Blue { x.blue.name.clone() } else { x.red.name.clone() }}</span>
-                                <span class=format!("ds-tag {}", if action == DraftAction::Ban { "loss" } else { "win" })>{if action == DraftAction::Ban { "Ban" } else { "Pick" }}</span>
-                                <span class="step">{format!("step {} / {}", x.cursor + 1, x.steps.len())}</span>
-                                <span class="prog"><span style=format!("width: {}%", x.cursor as f64 / (x.steps.len().max(1)) as f64 * 100.0)></span></span>
-                            }.into_any(),
-                            None => view! {
-                                <span class="dot done"></span><span class="who">"Draft complete"</span><span class="step">{format!("{} steps", x.steps.len())}</span>
-                            }.into_any(),
+                            Some((sd, action)) => {
+                                let cur_s = (x.cursor + 1).to_string();
+                                let tot_s = x.steps.len().to_string();
+                                let step_lbl = i18n::t_args("cast.step_of", &[("current", cur_s.as_str()), ("total", tot_s.as_str())]);
+                                view! {
+                                    <span class=format!("dot {}", side_id(sd))></span>
+                                    <span class="who">{if sd == Side::Blue { x.blue.name.clone() } else { x.red.name.clone() }}</span>
+                                    <span class=format!("ds-tag {}", if action == DraftAction::Ban { "loss" } else { "win" })>{if action == DraftAction::Ban { i18n::t("cast.action_ban") } else { i18n::t("cast.action_pick") }}</span>
+                                    <span class="step">{step_lbl}</span>
+                                    <span class="prog"><span style=format!("width: {}%", x.cursor as f64 / (x.steps.len().max(1)) as f64 * 100.0)></span></span>
+                                }.into_any()
+                            }
+                            None => {
+                                let c = x.steps.len();
+                                let cs = c.to_string();
+                                let steps_lbl = i18n::t_plural("cast.draft_steps", c as i64, &[("count", cs.as_str())]);
+                                view! {
+                                    <span class="dot done"></span><span class="who">{i18n::t("cast.draft_complete")}</span><span class="step">{steps_lbl}</span>
+                                }.into_any()
+                            }
                         }
                     }}
                     <span class="acts">
-                        <button class="ds-btn" on:click=move |_| post(bus, "/undo", None)>"↶ Undo"</button>
-                        <button class="ds-btn" on:click=move |_| post(bus, "/reset", None)>"⟲ Reset"</button>
+                        <button class="ds-btn" on:click=move |_| post(bus, "/undo", None)>{i18n::t("cast.undo")}</button>
+                        <button class="ds-btn" on:click=move |_| post(bus, "/reset", None)>{i18n::t("cast.reset_icon")}</button>
                     </span>
                 </div>
 
                 <div class="series">
                     <div class="lab">
-                        {move || format!("Manual pre-bans (competition / missed game) · {}", d.with(|x| x.manual_unavailable.len()))}
-                        <span>" — switch the picker to "<b>"Pre-ban"</b>" and click heroes, or click a portrait here to remove it"</span>
+                        {move || {
+                            let cs = d.with(|x| x.manual_unavailable.len()).to_string();
+                            i18n::t_args("cast.manual_prebans", &[("count", cs.as_str())])
+                        }}
+                        <span>{i18n::t("cast.preban_hint_before")}<b>{i18n::t("cast.preban_label")}</b>{i18n::t("cast.preban_hint_after")}</span>
                     </div>
                     <div class="pool">
-                        {move || d.with(|x| x.manual_unavailable.is_empty()).then(|| view! { <span class="none">"none"</span> })}
+                        {move || d.with(|x| x.manual_unavailable.is_empty()).then(|| view! { <span class="none">{i18n::t("cast.none")}</span> })}
                         {move || d.with(|x| x.manual_unavailable.clone()).into_iter().map(|h| {
                             let h_lbl = dim.with(|d| d.label(&h));
-                            let (h2, title) = (h.clone(), { let h = h_lbl; format!("remove {h}") });
+                            let (h2, title) = (h.clone(), i18n::t_args("cast.remove_hero", &[("hero", h_lbl.as_str())]));
+                            // i18n-ignore
                             view! { <button class="si rm" title=title on:click=move |_| post(bus, "/unavailable", Some(json!({ "hero": h2, "value": false })))><Portrait hero=h size=30 tone=Tone::Ban /></button> }
                         }).collect_view()}
                     </div>
                 </div>
 
+                // i18n-ignore
                 {move || (d.with(|x| x.format == "fearless" && !x.series_bans.is_empty())).then(|| view! {
                     <div class="series">
-                        <div class="lab">{move || format!("Series bans — fearless (automatic, previous games) · {}", d.with(|x| x.series_bans.len()))}</div>
+                        <div class="lab">{move || {
+                            let cs = d.with(|x| x.series_bans.len()).to_string();
+                            i18n::t_args("cast.series_bans_fearless", &[("count", cs.as_str())])
+                        }}</div>
                         <div class="pool">{move || d.with(|x| x.series_bans.clone()).into_iter().map(|h| { let t = dim.with(|d| d.label(&h)); view! { <span class="si" title=t><Portrait hero=h size=30 tone=Tone::Ban /></span> } }).collect_view()}</div>
                     </div>
                 })}
@@ -463,14 +534,18 @@ fn Console(
                     <TeamColumn d=d side=Side::Blue locked=locked />
                     <div class="picker">
                         <div class="ptop">
-                            <input type="text" placeholder="Search a hero…" prop:value=move || search.get() on:input=move |e| search.set(event_target_value(&e)) />
-                            <div class="seg" title="Pick = assign to the current step · Pre-ban = manually (un)ban">
-                                <button class=move || if pre_ban.get() { "" } else { "on" } on:click=move |_| pre_ban.set(false)>"Pick"</button>
-                                <button class=move || if pre_ban.get() { "on red" } else { "" } on:click=move |_| pre_ban.set(true)>"Pre-ban"</button>
+                            <input type="text" placeholder=i18n::t("cast.search_hero") prop:value=move || search.get() on:input=move |e| search.set(event_target_value(&e)) />
+                            <div class="seg" title=i18n::t("cast.picker_mode_title")>
+                                <button class=move || if pre_ban.get() { "" } else { "on" } on:click=move |_| pre_ban.set(false)>{i18n::t("cast.action_pick")}</button>
+                                <button class=move || if pre_ban.get() { "on red" } else { "" } on:click=move |_| pre_ban.set(true)>{i18n::t("cast.preban_label")}</button>
                             </div>
                         </div>
                         <div class="tabs">
-                            {move || roles.get().into_iter().map(|r| { let (r1, r2, r3) = (r.clone(), r.clone(), r.clone()); view! { <button class=move || if role.get() == r1 { "on" } else { "" } on:click=move |_| role.set(r2.clone())>{r3}</button> } }).collect_view()}
+                            {move || roles.get().into_iter().map(|r| {
+                                let (r1, r2) = (r.clone(), r.clone());
+                                let lbl = if r == ALL { i18n::t("cast.role_all") } else { role_label(&r) };
+                                view! { <button class=move || if role.get() == r1 { "on" } else { "" } on:click=move |_| role.set(r2.clone())>{lbl}</button> }
+                            }).collect_view()}
                         </div>
                         <div class="grid">
                             <For each=move || filtered.get() key=|n| n.clone() children=move |name| {
@@ -497,7 +572,7 @@ fn Console(
                                 }
                             } />
                         </div>
-                        <p class="hint"><b>"Pick"</b>" mode: click = assign to the current step. "<b>"Pre-ban"</b>" mode: click = manually (un)ban. Right-click = quick toggle in both modes."</p>
+                        <p class="hint"><b>{i18n::t("cast.action_pick")}</b>{i18n::t("cast.picker_hint_pick")}<b>{i18n::t("cast.preban_label")}</b>{i18n::t("cast.picker_hint_preban")}</p>
                     </div>
                     <TeamColumn d=d side=Side::Red locked=locked />
                 </div>
@@ -614,6 +689,7 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
             .target()
             .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok())
         {
+            // i18n-ignore
             if matches!(t.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA") {
                 return;
             }
@@ -622,12 +698,14 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
             return;
         }
         match e.code().as_str() {
+            // i18n-ignore
             "Space" => {
                 e.prevent_default();
                 if !complete() {
                     call("/next", None)
                 }
             }
+            // i18n-ignore
             "Backspace" => {
                 e.prevent_default();
                 call("/back", None)
@@ -641,10 +719,11 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
     view! {
         <div class="drp ds-page">
             <header class="ds-cover">
-                <div class="ds-kicker">"Draft simulator · replay mode"</div>
-                <h1 class="ds-title" style="cursor: default; font-size: clamp(34px, 5vw, 60px)">"Draft from a replay"</h1>
+                <div class="ds-kicker">{i18n::t("cast.replay_kicker")}</div>
+                <h1 class="ds-title" style="cursor: default; font-size: clamp(34px, 5vw, 60px)">{i18n::t("cast.draft_from_replay_title")}</h1>
                 <div class="ds-subtitle" style="cursor: default">
-                    "Load custom-game replays, then reveal the draft step by step on the OBS overlay"{" "}
+                    {i18n::t("cast.draft_from_replay_sub")}{" "}
+                    // i18n-ignore
                     <a href=storm_web_core::route::app_href("/draft/overlay") target="_blank" rel="noopener noreferrer" class="olink">"/draft/overlay ↗"</a>
                 </div>
             </header>
@@ -653,41 +732,59 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
 
             <div class="grid2">
                 <section class="card">
-                    <div class="lab">"Replays · custom games only"</div>
+                    <div class="lab">{i18n::t("cast.replays_custom_only")}</div>
                     <div class="drop" on:dragover=move |e: ev::DragEvent| e.prevent_default()
                         on:drop=move |e: ev::DragEvent| { e.prevent_default(); let f = files_of(e.data_transfer().and_then(|t| t.files())); if !f.is_empty() { upload(f) } }
                         on:click=move |_| if let Some(i) = file_input.get() { i.click() }>
-                        <b>{move || if busy.get() { "reading…" } else { "Drop one or more .StormReplay files" }}</b>
-                        <small>"added to the queue in order · nothing is saved to the match database"</small>
+                        <b>{move || if busy.get() { i18n::t("cast.reading_lower") } else { i18n::t("cast.drop_replays_draft") }}</b>
+                        <small>{i18n::t("cast.drop_replays_draft_sub")}</small>
                         <input node_ref=file_input type="file" accept=".StormReplay" multiple hidden
                             on:change=move |e| { let i = event_target::<web_sys::HtmlInputElement>(&e); let f = files_of(i.files()); i.set_value(""); if !f.is_empty() { upload(f) } } />
                     </div>
                 </section>
 
                 <section class="card">
-                    <div class="lab">{move || format!("Queue · series ({})", rs.with(|r| r.queue.len()))}</div>
-                    {move || rs.with(|r| r.queue.is_empty()).then(|| view! { <div class="hint">"no replay loaded"</div> })}
+                    <div class="lab">{move || {
+                        let cs = rs.with(|r| r.queue.len()).to_string();
+                        i18n::t_args("cast.queue_series", &[("count", cs.as_str())])
+                    }}</div>
+                    {move || rs.with(|r| r.queue.is_empty()).then(|| view! { <div class="hint">{i18n::t("cast.no_replay_loaded")}</div> })}
                     {move || {
                         let r = rs.get();
                         let n = r.queue.len();
                         r.queue.into_iter().enumerate().map(|(i, g)| {
                             let is_cur = r.current == Some(i);
-                            let prog = if is_cur { format!(" · phase {}", progress(&d.get())) } else { String::new() };
+                            let prog = if is_cur {
+                                let p = progress(&d.get());
+                                i18n::t_args("cast.phase_progress", &[("progress", p.as_str())])
+                            } else {
+                                String::new()
+                            };
                             view! {
                                 <div class=format!("q {}", if is_cur { "cur" } else { "" })>
-                                    <button class="n" title="prepare this game" on:click=move |_| call("/select", Some(json!({ "index": i })))>{i + 1}</button>
+                                    // i18n-ignore
+                                    <button class="n" title=i18n::t("cast.prepare_game_title") on:click=move |_| call("/select", Some(json!({ "index": i })))>{i + 1}</button>
                                     <div class="t"><b>{if g.map.is_empty() { "—".to_string() } else { map_labels.with(|ml| ml.label(&g.map)) }}</b><span>{format!("{}{prog}", g.source)}</span></div>
-                                    <button class="x" disabled=i == 0 title="move up" on:click=move |_| call("/queue/move", Some(json!({ "from": i, "to": i.saturating_sub(1) })))>"↑"</button>
-                                    <button class="x" disabled=i + 1 == n title="move down" on:click=move |_| call("/queue/move", Some(json!({ "from": i, "to": i + 1 })))>"↓"</button>
-                                    <button class="x" title="remove" on:click=move |_| run(Box::pin(api::draft_replay_remove(i)))>"✕"</button>
+                                    // i18n-ignore
+                                    <button class="x" disabled=i == 0 title=i18n::t("cast.move_up") on:click=move |_| call("/queue/move", Some(json!({ "from": i, "to": i.saturating_sub(1) })))>"↑"</button>
+                                    // i18n-ignore
+                                    <button class="x" disabled=i + 1 == n title=i18n::t("cast.move_down") on:click=move |_| call("/queue/move", Some(json!({ "from": i, "to": i + 1 })))>"↓"</button>
+                                    <button class="x" title=i18n::t("cast.remove_lower") on:click=move |_| run(Box::pin(api::draft_replay_remove(i)))>"✕"</button>
                                 </div>
                             }
                         }).collect_view()
                     }}
                     <label class="tog">
+                        // i18n-ignore
                         <input type="checkbox" prop:checked=move || rs.with(|r| r.fearless) on:change=move |e| call("/fearless", Some(json!({ "value": event_target_checked(&e) }))) />
-                        "Fearless — picks of earlier games are unavailable"
-                        {move || { let n = d.with(|x| x.series_bans.len()); (ready.get() && n > 0).then(|| view! { <span class="hint">{format!(" ({n} heroes)")}</span> }) }}
+                        {i18n::t("cast.fearless_toggle")}
+                        {move || {
+                            let n = d.with(|x| x.series_bans.len());
+                            (ready.get() && n > 0).then(|| {
+                                let ns = n.to_string();
+                                view! { <span class="hint">{i18n::t_plural("cast.fearless_heroes", n as i64, &[("count", ns.as_str())])}</span> }
+                            })
+                        }}
                     </label>
                 </section>
             </div>
@@ -697,7 +794,8 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
                 let phases = phases_of(&x.steps);
                 let cur_ph = current_phase(&phases, x.cursor);
                 let cols = format!("grid-template-columns: repeat({}, minmax(0, 1fr))", phases.len());
-                let title = format!("Draft — {} phases · unrevealed heroes stay hidden", phases.len());
+                let ph_s = phases.len().to_string();
+                let title = i18n::t_plural("cast.draft_phases", phases.len() as i64, &[("count", ph_s.as_str())]);
                 view! {
                     <section class="card">
                         <div class="lab">{title}</div>
@@ -710,7 +808,7 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
                                     <div class=format!("ph {} {} {}", side_id(side), if done { "done" } else { "" }, if cur_ph == Some(i) { "cur" } else { "" })>
                                         <b>{format!("{} · {}", i + 1, phase_label(p))}</b>
                                         {if done {
-                                            heroes.into_iter().map(|h| view! { <span class="hh">{h.map(|k| dim.with(|x| x.label(&k))).unwrap_or_else(|| "no ban".to_string())}</span> }).collect_view().into_any()
+                                            heroes.into_iter().map(|h| view! { <span class="hh">{h.map(|k| dim.with(|x| x.label(&k))).unwrap_or_else(|| i18n::t("cast.no_ban"))}</span> }).collect_view().into_any()
                                         } else {
                                             view! { <span class="hh hid">"••••"</span> }.into_any()
                                         }}
@@ -723,22 +821,27 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
             })}
 
             <section class="card ctl">
-                <button class="ds-btn" disabled=move || !is_ready() || d.with(|x| x.cursor == 0) on:click=move |_| call("/back", None)>"↶ Back "<kbd>"⌫"</kbd></button>
-                <button class="ds-btn primary big" disabled=move || !is_ready() || complete() on:click=move |_| call("/next", None)>"Next "<kbd>"Space"</kbd></button>
-                <button class="ds-btn" disabled=move || !is_ready() on:click=move |_| call("/reset", None)>"⟲ Reset"</button>
+                <button class="ds-btn" disabled=move || !is_ready() || d.with(|x| x.cursor == 0) on:click=move |_| call("/back", None)>{i18n::t("cast.back_btn")}<kbd>"⌫"</kbd></button>
+                <button class="ds-btn primary big" disabled=move || !is_ready() || complete() on:click=move |_| call("/next", None)>{i18n::t("cast.next_btn")}<kbd>{i18n::t("cast.key_space")}</kbd></button>
+                <button class="ds-btn" disabled=move || !is_ready() on:click=move |_| call("/reset", None)>{i18n::t("cast.reset_icon")}</button>
                 <span class="sep"></span>
                 {move || if playing() {
-                    view! { <button class="ds-btn big" on:click=move |_| call("/play", Some(json!({ "playing": false })))>"❚❚ Pause"</button> }.into_any()
+                    // i18n-ignore
+                    view! { <button class="ds-btn big" on:click=move |_| call("/play", Some(json!({ "playing": false })))>{i18n::t("cast.pause_btn")}</button> }.into_any()
                 } else {
                     view! { <button class="ds-btn big go" disabled=move || !is_ready() || complete()
-                        on:click=move |_| call("/play", Some(json!({ "playing": true, "interval_ms": secs.get_untracked().max(1) * 1000 })))>"▶ Auto"</button> }.into_any()
+                        // i18n-ignore
+                        on:click=move |_| call("/play", Some(json!({ "playing": true, "interval_ms": secs.get_untracked().max(1) * 1000 })))>{i18n::t("cast.auto_btn")}</button> }.into_any()
                 }}
-                <span class="hint">"every"</span>
+                <span class="hint">{i18n::t("cast.every_lower")}</span>
                 <input class="dur" type="number" min="1" max="3600" prop:value=move || secs.get().to_string() disabled=playing
                     on:input=move |e| secs.set(event_target_value(&e).parse().unwrap_or(30)) />
-                <span class="hint">"s per phase"</span>
-                {move || playing().then(|| view! { <span class="cd">{format!("next phase in {}s", seconds_left(rs.with(|r| r.next_at_ms), now.get()))}</span> })}
-                {move || (is_ready() && complete()).then(|| view! { <span class="cd done">"draft complete"</span> })}
+                <span class="hint">{i18n::t("cast.sec_per_phase")}</span>
+                {move || playing().then(|| {
+                    let s_left = seconds_left(rs.with(|r| r.next_at_ms), now.get()).to_string();
+                    view! { <span class="cd">{i18n::t_args("cast.next_phase_in", &[("seconds", s_left.as_str())])}</span> }
+                })}
+                {move || (is_ready() && complete()).then(|| view! { <span class="cd done">{i18n::t("cast.draft_complete_lower")}</span> })}
             </section>
         </div>
     }

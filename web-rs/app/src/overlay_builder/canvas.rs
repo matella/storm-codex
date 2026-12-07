@@ -8,7 +8,7 @@ use leptos::{
 use serde::{Deserialize, Serialize};
 use storm_web_app::overlay_builder_model::{snap_delta, Rect};
 use storm_web_core::{
-    net,
+    i18n, net,
     overlay_layout::{
         simulation::{Kind, Simulations, MESSAGE},
         WidgetInstance, WidgetSettings, WidgetType, GRID_COLS, GRID_ROWS, MAX_WIDGETS,
@@ -16,19 +16,20 @@ use storm_web_core::{
     route::app_href,
 };
 
+// i18n-ignore
 const DRAG_TYPE: &str = "application/x-storm-widget";
 
-pub(super) fn label(kind: WidgetType) -> &'static str {
+pub(super) fn label(kind: WidgetType) -> String {
     match kind {
-        WidgetType::Ticker => "Ticker",
-        WidgetType::Widget => "Scorecard",
-        WidgetType::Queue => "Queue",
-        WidgetType::Recap => "Session recap",
-        WidgetType::StreamPool => "Stream hero pool",
-        WidgetType::PatchBanner => "Patch banner",
-        WidgetType::RecordFlash => "Record flash",
-        WidgetType::Nemesis => "Nemesis",
-        WidgetType::Goal => "Daily goal",
+        WidgetType::Ticker => i18n::t("builder.widget_ticker"),
+        WidgetType::Widget => i18n::t("builder.widget_scorecard"),
+        WidgetType::Queue => i18n::t("builder.widget_queue"),
+        WidgetType::Recap => i18n::t("builder.widget_recap"),
+        WidgetType::StreamPool => i18n::t("builder.widget_stream_pool"),
+        WidgetType::PatchBanner => i18n::t("builder.widget_patch_banner"),
+        WidgetType::RecordFlash => i18n::t("builder.widget_record_flash"),
+        WidgetType::Nemesis => i18n::t("builder.widget_nemesis"),
+        WidgetType::Goal => i18n::t("admin.goal_title"),
     }
 }
 
@@ -90,6 +91,7 @@ fn PreviewFrame(
             .ok()
             .and_then(|s| s.as_string());
         let ready_event = message.and_then(|s| serde_json::from_str::<Ready>(&s).ok());
+        // i18n-ignore
         if ready_event.is_some_and(|r| r.kind == "storm-overlay-preview-ready" && r.version == 1) {
             ready.update(|n| *n = n.saturating_add(1));
         }
@@ -107,6 +109,7 @@ fn PreviewFrame(
         };
         let sent = widgets.with(|items| {
             let json = serde_json::to_string(&Preview {
+                // i18n-ignore
                 kind: "storm-overlay-preview",
                 version: 1,
                 widgets: items,
@@ -133,6 +136,7 @@ fn PreviewFrame(
         };
         let state = simulate.get();
         let sent = Kind::ALL.into_iter().all(|kind| {
+            // i18n-ignore
             let message = serde_json::json!({"type": MESSAGE, "kind": kind.wire(), "active": state.active(kind)});
             js_sys::JSON::parse(&message.to_string()).is_ok_and(|msg| {
                 origin.with_value(|target| window.post_message(&msg, target)).is_ok()
@@ -144,12 +148,12 @@ fn PreviewFrame(
     let settled = move || ready.get() > 0 && !failed();
     view! {
         <iframe node_ref=frame src=format!("{}?preview=1", app_href(CUSTOM))
-            title="Live overlay preview" aria-hidden="true" tabindex="-1" />
+            title=i18n::t("builder.preview_title") aria-hidden="true" tabindex="-1" />
         <span class="ob-preview-status" role="status" hidden=settled>
             {move || if failed() {
-                "Could not update live preview.".into_any()
+                i18n::t("builder.preview_failed").into_any()
             } else {
-                view! { <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.preview") /> }.into_any()
+                view! { <crate::loading::ActivityText label=i18n::t("loading.preview") /> }.into_any()
             }}
         </span>
     }
@@ -167,6 +171,7 @@ pub(super) fn Canvas(editor: Editor) -> impl IntoView {
             move || {
                 let scale = f64::from(canvas.client_width()) / 1920.0;
                 let _ = web_sys::HtmlElement::style(&canvas)
+                    // i18n-ignore
                     .set_property("--ob-scale", &scale.to_string());
             }
         };
@@ -191,37 +196,43 @@ pub(super) fn Canvas(editor: Editor) -> impl IntoView {
             .unwrap_or_default();
         if added {
             editor.selected.set(Some(id));
-            editor.notice.set("");
+            editor.notice.set(String::new());
         } else {
             editor.notice.set(if full() {
-                "This layout already has 100 widgets."
+                i18n::t("builder.max_widgets")
             } else {
-                "No free room for that widget. Move, resize, or remove a widget first."
+                i18n::t("builder.no_free_room")
             });
         }
     };
     view! {
-        <section aria-label="Widget editor">
-            <div class="ob-palette" role="group" aria-label="Widget palette">
-                {WidgetType::ALL.into_iter().enumerate().map(|(index, kind)| view! {
-                    <button class="btn" type="button" aria-label=format!("Add {}", label(kind))
-                        draggable=move || !editor.busy.get() && !full() disabled=full
-                        on:click=move |_| add(kind, 0, 0)
-                        on:dragstart=move |event: web_sys::DragEvent| {
-                            if let Some(data) = event.data_transfer() {
-                                data.set_effect_allowed("copy");
-                                let _ = data.set_data(DRAG_TYPE, &index.to_string());
-                            }
-                        }>{label(kind)}</button>
+        <section aria-label=i18n::t("builder.widget_editor_aria")>
+            <div class="ob-palette" role="group" aria-label=i18n::t("builder.widget_palette_aria")>
+                {WidgetType::ALL.into_iter().enumerate().map(|(index, kind)| {
+                    let lbl = label(kind);
+                    let aria = i18n::t_args("builder.add_widget_aria", &[("widget", lbl.as_str())]);
+                    view! {
+                        <button class="btn" type="button" aria-label=aria
+                            draggable=move || !editor.busy.get() && !full() disabled=full
+                            on:click=move |_| add(kind, 0, 0)
+                            on:dragstart=move |event: web_sys::DragEvent| {
+                                if let Some(data) = event.data_transfer() {
+                                    // i18n-ignore
+                                    data.set_effect_allowed("copy");
+                                    let _ = data.set_data(DRAG_TYPE, &index.to_string());
+                                }
+                            }>{lbl}</button>
+                    }
                 }).collect_view()}
             </div>
-            <p class="ob-hint">"Drag a widget onto the grid, or click to add it. Arrow keys move or resize a focused handle by one cell."</p>
+            <p class="ob-hint">{i18n::t("builder.canvas_hint")}</p>
             <div class="ob-canvas" node_ref=canvas
                 on:click=move |_| editor.selected.set(None)
                 on:dragover=move |event: web_sys::DragEvent| {
                     if let Some(data) = event.data_transfer() {
                         if !editor.busy.get_untracked() && data.types().includes(&DRAG_TYPE.into(), 0) {
                             event.prevent_default();
+                            // i18n-ignore
                             data.set_drop_effect("copy");
                         }
                     }
@@ -262,7 +273,7 @@ fn Handles(editor: Editor, canvas: NodeRef<html::Div>, id: String) -> impl IntoV
     let name = placement.with_untracked(|p| {
         p.as_ref()
             .map(|p| label(kind(&p.settings)))
-            .unwrap_or("Widget")
+            .unwrap_or_else(|| i18n::t("builder.widget_fallback"))
     });
     view! {
         <div class="ob-handles" class:ob-selected=selected style=move || placement.with(|p| p.as_ref().map(|p| {
@@ -270,7 +281,7 @@ fn Handles(editor: Editor, canvas: NodeRef<html::Div>, id: String) -> impl IntoV
             format!("left:{}%;top:{}%;width:{}%;height:{}%;z-index:{}", pct(p.grid_x, GRID_COLS), pct(p.grid_y, GRID_ROWS),
                 pct(p.grid_w, GRID_COLS), pct(p.grid_h, GRID_ROWS), if selected.get() { 101 } else { p.z_order + 1 })
         }).unwrap_or_default())>
-            <Handle editor=editor id=id canvas=canvas name=name resize=false />
+            <Handle editor=editor id=id canvas=canvas name=name.clone() resize=false />
             <Handle editor=editor id=id canvas=canvas name=name resize=true />
         </div>
     }
@@ -289,7 +300,7 @@ fn Handle(
     editor: Editor,
     id: StoredValue<String>,
     canvas: NodeRef<html::Div>,
-    name: &'static str,
+    name: String,
     resize: bool,
 ) -> impl IntoView {
     let button = NodeRef::<html::Button>::new();
@@ -321,9 +332,14 @@ fn Handle(
             });
         }
     };
+    let handle_aria = if resize {
+        i18n::t_args("builder.resize_widget_aria", &[("name", name.as_str())])
+    } else {
+        i18n::t_args("builder.move_widget_aria", &[("name", name.as_str())])
+    };
     view! {
         <button node_ref=button type="button" class=if resize { "ob-resize" } else { "ob-move" }
-            aria-label=format!("{} {name}", if resize { "Resize" } else { "Move" })
+            aria-label=handle_aria
             aria-pressed=move || (!resize).then(|| id.with_value(|id| editor.selected.with(|s| s.as_ref() == Some(id))).to_string())
             on:click=move |event| { event.stop_propagation(); select(); }
             on:pointerdown=move |event: web_sys::PointerEvent| {
@@ -344,6 +360,7 @@ fn Handle(
             }
             on:lostpointercapture=move |_| gesture.set(None)
             on:keydown=move |event: web_sys::KeyboardEvent| {
+                // i18n-ignore
                 if matches!(event.key().as_str(), "Backspace" | "Delete") {
                     event.prevent_default();
                     // Acts on the current selection only (click or the inspector's "Selected
@@ -359,7 +376,7 @@ fn Handle(
                 select();
                 if let Some(rect) = rect() { transform(rect, dx, dy); }
             }>
-            {if resize { "" } else { name }}
+            {if resize { String::new() } else { name }}
         </button>
     }
 }

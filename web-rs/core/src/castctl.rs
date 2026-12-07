@@ -1,24 +1,39 @@
 //! Pure logic of the cast control room (`/cast`): the parts of `castState.ts`, `draftReplay.ts` and the cast
 //! components that the overlay does not need. The overlay's own helpers are in `logic.rs` and `scenes.rs`.
 
+use crate::i18n::{t, t_args, t_key, tk, Key};
 use crate::model::{CastSeries, DraftAction, DraftOrder, DraftStep, Scene, Side, Team};
 
 /// Curated battleground keys for the cast rail and draft console; never shown raw — display labels
 /// come from [`crate::maps::MapLabels`].
 pub const CAST_MAPS: [&str; 14] = [
+    // i18n-ignore
     "Alterac Pass",
+    // i18n-ignore
     "Battlefield of Eternity",
+    // i18n-ignore
     "Braxis Holdout",
+    // i18n-ignore
     "Blackheart's Bay",
+    // i18n-ignore
     "Cursed Hollow",
+    // i18n-ignore
     "Dragon Shire",
+    // i18n-ignore
     "Garden of Terror",
+    // i18n-ignore
     "Hanamura Temple",
+    // i18n-ignore
     "Infernal Shrines",
+    // i18n-ignore
     "Sky Temple",
+    // i18n-ignore
     "Tomb of the Spider Queen",
+    // i18n-ignore
     "Towers of Doom",
+    // i18n-ignore
     "Volskaya Foundry",
+    // i18n-ignore
     "Warhead Junction",
 ];
 
@@ -28,26 +43,38 @@ pub fn cast_map_options(labels: &crate::maps::MapLabels) -> Vec<(&'static str, S
     CAST_MAPS.iter().map(|&m| (m, labels.label(m))).collect()
 }
 
-/// Scene tabs: `(scene, wire id, label)`.
-pub const SCENES: [(Scene, &str, &str); 5] = [
-    (Scene::Lineups, "lineups", "Lineups"),
-    (Scene::Series, "series", "Series"),
-    (Scene::Draft, "draft", "Draft"),
-    (Scene::Ingame, "ingame", "In-game"),
-    (Scene::Hide, "hide", "Hide"),
+/// Scene tabs: `(scene, wire id, label key)`.
+pub const SCENES: [(Scene, &str, Key); 5] = [
+    // i18n-ignore
+    (Scene::Lineups, "lineups", t_key("cast.scene_lineups")),
+    // i18n-ignore
+    (Scene::Series, "series", t_key("cast.scene_series")),
+    // i18n-ignore
+    (Scene::Draft, "draft", t_key("cast.scene_draft")),
+    // i18n-ignore
+    (Scene::Ingame, "ingame", t_key("cast.scene_ingame")),
+    // i18n-ignore
+    (Scene::Hide, "hide", t_key("cast.scene_hide")),
 ];
 
 pub fn scene_id(s: Scene) -> &'static str {
+    // i18n-ignore
     SCENES.iter().find(|x| x.0 == s).map_or("hide", |x| x.1)
 }
 
-pub fn scene_label(s: Scene) -> &'static str {
-    SCENES.iter().find(|x| x.0 == s).map_or("", |x| x.2)
+pub fn scene_label(s: Scene) -> String {
+    SCENES
+        .iter()
+        .find(|x| x.0 == s)
+        .map(|x| tk(x.2))
+        .unwrap_or_default()
 }
 
 pub fn side_id(s: Side) -> &'static str {
     match s {
+        // i18n-ignore
         Side::Blue => "blue",
+        // i18n-ignore
         Side::Red => "red",
     }
 }
@@ -55,6 +82,7 @@ pub fn side_id(s: Side) -> &'static str {
 /// Local scene requested by `?scene=` (target of the `/draft` redirect); anything else is ignored.
 pub fn scene_from_search(search: &str) -> Option<Scene> {
     let q = search.strip_prefix('?').unwrap_or(search);
+    // i18n-ignore
     let v = q.split('&').find_map(|kv| kv.strip_prefix("scene="))?;
     SCENES.iter().find(|x| x.1 == v).map(|x| x.0)
 }
@@ -129,29 +157,41 @@ pub fn interval_seconds(raw: &str) -> Option<i64> {
     Some((v.round() as i64).clamp(INTERVAL_MIN, INTERVAL_MAX))
 }
 
-pub const SLIDE_NAMES: [&str; 5] = ["Maps", "Hero damage", "Healing", "Siege", "Takedowns"];
+pub const SLIDE_NAMES: [Key; 5] = [
+    t_key("nav.maps"),
+    t_key("stat.hero_damage"),
+    t_key("stat.healing"),
+    t_key("cast.slide_siege"),
+    t_key("stat.takedowns"),
+];
 
 /// Slide label in the console: `(text, title)`, with the "auto" reminder while the rotation runs.
 pub fn slide_label(s: &CastSeries, tick: usize) -> (String, String) {
     let n = crate::logic::slide_count(s);
     let i = crate::logic::slide_index(s, tick);
-    let name = SLIDE_NAMES.get(i).copied().unwrap_or("");
+    let name = SLIDE_NAMES.get(i).copied().map(tk).unwrap_or_default();
     if s.slide.auto && n > 1 {
+        let cur_s = (i + 1).to_string();
+        let tot_s = n.to_string();
+        let secs = ((s.slide.interval_ms as f64 / 1000.0).round() as i64).to_string();
         (
-            format!("{} / {n} · auto", i + 1),
-            format!(
-                "{name}. Rotation every {} s, driven by the server: the preview and the OBS source show the same slide.",
-                (s.slide.interval_ms as f64 / 1000.0).round() as i64
+            t_args(
+                "cast.slide_auto_counter",
+                &[("current", cur_s.as_str()), ("total", tot_s.as_str())],
+            ),
+            t_args(
+                "cast.slide_auto_tooltip",
+                &[("name", name.as_str()), ("seconds", secs.as_str())],
             ),
         )
     } else {
-        (format!("{} / {n}", i + 1), name.to_string())
+        (format!("{} / {n}", i + 1), name)
     }
 }
 
 /// Note shown after an upload: a forced swap contradicts the linked players.
-pub fn replay_note(forced_against_evidence: bool) -> Option<&'static str> {
-    forced_against_evidence.then_some("Sides swapped against the evidence: the linked players say this replay was NOT swapped. Check the winner and the player rows.")
+pub fn replay_note(forced_against_evidence: bool) -> Option<String> {
+    forced_against_evidence.then(|| t("cast.replay_forced_swap"))
 }
 
 /// Import order of a batch: ascending game date, undated last, ties in drop order. Indices in import order.
@@ -191,35 +231,32 @@ pub fn tab_key_target(i: usize, key: &str, n: usize) -> Option<usize> {
     match key {
         "ArrowRight" => Some((i + 1) % n),
         "ArrowLeft" => Some((i + n - 1) % n),
+        // i18n-ignore
         "Home" => Some(0),
+        // i18n-ignore
         "End" => Some(n - 1),
         _ => None,
     }
 }
 
 /// Text of a mode-A player in the preview, from the state of the recent-heroes query.
-pub fn mode_a_hint(
-    linked: bool,
-    heroes: usize,
-    loading: bool,
-    error: bool,
-) -> Option<&'static str> {
+pub fn mode_a_hint(linked: bool, heroes: usize, loading: bool, error: bool) -> Option<String> {
     if !linked {
-        Some("hidden (unlinked)")
+        Some(t("cast.mode_a_unlinked"))
     } else if loading {
-        Some("loading…")
+        Some(t("common.loading"))
     } else if error {
-        Some("recent heroes unavailable (error)")
+        Some(t("cast.mode_a_error"))
     } else if heroes > 0 {
         None
     } else {
-        Some("hidden (under 5 recent games)")
+        Some(t("cast.mode_a_few_games"))
     }
 }
 
 pub struct SetupStep {
     pub id: &'static str,
-    pub label: &'static str,
+    pub label: String,
     pub done: bool,
 }
 
@@ -230,30 +267,35 @@ pub fn setup_steps(s: &CastSeries) -> Vec<SetupStep> {
     let teams_ready = ready(&s.blue) && ready(&s.red);
     vec![
         SetupStep {
+            // i18n-ignore
             id: "series",
-            label: "Series",
+            label: t("cast.scene_series"),
             done: s.active,
         },
         SetupStep {
+            // i18n-ignore
             id: "teams",
-            label: "Teams & players",
+            label: t("cast.step_teams"),
             done: s.active && teams_ready,
         },
         SetupStep {
+            // i18n-ignore
             id: "games",
-            label: "Maps & games",
+            label: t("cast.step_games"),
             done: !s.games.is_empty(),
         },
     ]
 }
 
 /// What is left to do, in one sentence; `None` when everything is done.
-pub fn next_hint(s: &CastSeries) -> Option<&'static str> {
+pub fn next_hint(s: &CastSeries) -> Option<String> {
     let step = setup_steps(s).into_iter().find(|x| !x.done)?;
     Some(match step.id {
-        "series" => "Next: choose the map pool and Best-of, then press New series.",
-        "teams" => "Next: name both teams and fill in the five players of each (Save teams).",
-        _ => "Next: pick a map from the pool and press Start game.",
+        // i18n-ignore
+        "series" => t("cast.hint_series"),
+        // i18n-ignore
+        "teams" => t("cast.hint_teams"),
+        _ => t("cast.hint_games"),
     })
 }
 
@@ -293,14 +335,14 @@ pub fn current_phase(phases: &[Phase], cursor: usize) -> Option<usize> {
 
 pub fn phase_label(p: &Phase) -> String {
     let a = if p.action == DraftAction::Ban {
-        "ban"
+        t("cast.action_ban_lower")
     } else {
-        "pick"
+        t("cast.action_pick_lower")
     };
     if p.len > 1 {
-        format!("{a} ×{}", p.len)
+        format!("{} ×{}", a, p.len)
     } else {
-        a.to_string()
+        a
     }
 }
 
@@ -312,13 +354,15 @@ pub fn seconds_left(next_at_ms: Option<f64>, now_ms: f64) -> i64 {
 /// Line shown for a draft replay the server refused: the file name, then the error in the UI language
 /// (`api_error::error_text`; a transport error is prose and is shown as written).
 pub fn load_error_line(file: &str, code: &str) -> String {
-    format!("{file} — {}", crate::api_error::error_text(code, &[]))
+    format!("{} — {}", file, crate::api_error::error_text(code, &[]))
 }
 
+// i18n-ignore
 pub const OBS_SKINS: [&str; 4] = ["nexus", "glass", "tactical", "mono"];
 
 /// URL of the OBS browser source for an origin and a skin.
 pub fn obs_overlay_url(origin: &str, skin: &str) -> String {
+    // i18n-ignore
     format!("{origin}/cast/overlay?skin={skin}")
 }
 

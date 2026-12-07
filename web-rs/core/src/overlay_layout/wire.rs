@@ -69,6 +69,7 @@ impl TryFrom<String> for PlayerName {
         if valid_text(&name) {
             Ok(Self(name))
         } else {
+            // i18n-ignore
             Err("me must contain at most 120 characters and no control characters")
         }
     }

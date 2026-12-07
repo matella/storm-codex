@@ -18,19 +18,4 @@ web-rs/app/src/card.rs  @permanent  # canvas API keywords and developer error st
 web-rs/core/src/api_error.rs  @permanent  # server error codes, reason prefixes and error-body field names: wire data matched against the server, not UI text (every message is a catalog key). NOTE: permanent for the whole file, so a genuine UI message added here later would never be linted: put UI text in the catalog, not in this file
 web-rs/core/src/i18n.rs  @permanent  # catalog-loader diagnostics and CLDR plural category names: developer-facing, cannot be translated. NOTE: permanent for the whole file, so a genuine default UI message added here later would never be linted: put UI text in the catalog, not in this file
 
-# --- WORK QUEUE (shrinks as each area is extracted) ---
-web-rs/app/src/overlay_builder/canvas.rs  # app overlay builder: canvas
-web-rs/app/src/overlay_builder/inspector.rs  # app overlay builder: inspector
-web-rs/app/src/overlay_builder/mod.rs  # app overlay builder: mod
-web-rs/app/src/pages/cast/api.rs  # app cast page: api
-web-rs/app/src/pages/cast/draft.rs  # app cast page: draft
-web-rs/app/src/pages/cast/mod.rs  # app cast page: mod
-web-rs/app/src/pages/cast/pool.rs  # app cast page: pool
-web-rs/app/src/pages/cast/rail.rs  # app cast page: rail
-web-rs/app/src/pages/cast/workspace.rs  # app cast page: workspace
-web-rs/app/src/pages/scouting.rs  # app page: scouting
-web-rs/app/src/pages/scouting_report.rs  # app page: scouting_report
-web-rs/core/src/castctl.rs  # core castctl
-web-rs/core/src/overlay_layout/wire.rs  # core wire
-web-rs/core/src/reportexport.rs  # core reportexport
-web-rs/core/src/scouting.rs  # core scouting
+# --- WORK QUEUE (empty — all UI files extracted) ---

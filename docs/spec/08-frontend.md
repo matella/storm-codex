@@ -572,8 +572,7 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   `(english_key, display_label)` options through `maps::display_option_label` and `maps::resolve_option_key` so users pick
   and type localized names while URLs and API queries keep English keys; `patchnotes::filter_heroes_labeled` and the Draft
   picker match both the English key and the localized label. `CAST_MAPS` keeps the 14 curated English map keys so the cast
-  rail and draft console still work with reference sync disabled. Note: `sources` and `overlay` do not yet read `?lang=`
-  (planned in plan 4, D-L4), so `dim_url` fetches English there until that wiring lands.
+  rail and draft console still work with reference sync disabled. Both OBS bundles (`sources` and `overlay`) resolve `?lang=` / storage before mounting, so `dim_url` fetches localized game vocabulary there as well.
 - **Navigation labels** (`core/src/route.rs`). `TABS`, `NAV`, `NAV_STATS` and `NAV_TOOLS` are `const` tables, but
   `t()` returns a `String` resolved at runtime, so a table cannot hold a translation: it holds the **catalog key**, written
   `t_key("nav.matches")` (`i18n::t_key`, a `const fn`). It returns an **opaque `i18n::Key`** (private field, no `Display`,
@@ -587,8 +586,7 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   not reported as prose and the key is checked against `en.json`. Keys follow `nav.<slug>` (`nav.patches`,
   `nav.scouting_report`); English values are the former labels verbatim. A native test
   (`every_nav_and_title_key_is_in_the_english_catalog`, using the test-only `Key::as_str`) fails on a key missing from
-  `en.json`, because a lookup of an unknown key renders the key itself. Not extracted yet: the other
-  literals of `layout.rs` (brand, "Overlay Builder" and "Import" links, the help and online strings), still on the work queue.
+  `en.json`, because a lookup of an unknown key renders the key itself. All remaining literals in `layout.rs` and every other UI file were extracted during Plan 4.
   The scanner also ignores the lowercase CSS edge names and the `{k}:{v}px` template of `route.rs`'s inline-style builder
   (filter class 6), and `scripts/prose-baseline-check.py` compares the committed baseline with the live inventory and
   `en.json`: it exits non-zero when a baseline string is in neither (strings the scanner no longer calls prose are listed as reclassified, not lost).
@@ -671,7 +669,11 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   supporting core modules (`aggregates.rs`, `dashboard.rs`, `herodetail.rs`, `heroes.rs`, `insights.rs`, `players.rs`;
   20 files removed, leaving **27** entries); Plan 4 PR 5 extracted match detail, match insights, 2D replay viewer, live
   game, patch notes, and 5 supporting core modules (`matchdetail.rs`, `livegame.rs`, `replay2d.rs`, `patchnotes.rs`,
-  `card.rs`; 12 files removed, leaving **15** entries).
+  `card.rs`; 12 files removed, leaving **15** entries); Plan 4 PR 6 extracted the Cast control room, Scouting,
+  Overlay Builder, and 4 supporting core modules (`castctl.rs`, `scouting.rs`, `reportexport.rs`, `overlay_layout/wire.rs`;
+  15 files removed, emptying the work queue to **0** entries — only the 4 `@permanent` entries remain). Measured
+  bundles after full UI extraction (`en.json` 1,843 keys): `app` **1,258,328 bytes br** (cap 1,350,000), `sources`
+  **279,102 bytes gzip** (cap 300,000), `overlay` **231,661 bytes gzip** (cap 300,000).
 - **Fonts per script** (`web-rs/app/fonts.css`, `web-rs/app/fonts/`). Each script is more `@font-face` rules under the
   **existing** `font-family` names (`Figtree`, `Big Shoulders Display`, `JetBrains Mono`) with its own `unicode-range`, next to
   the latin and latin-ext rules. The browser downloads a face only when the page contains a character in its range, so an
