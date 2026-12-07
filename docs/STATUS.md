@@ -1,5 +1,23 @@
 # STATUS — read first, update last
 
+## Universal macOS app — PR 2: dual-platform release workflow & GitHub Pages download site (2026-12-07, branch `feat/macos-universal-release`)
+
+Approved spec: `docs/specs/2026-12-07-macos-universal-app-design.md` (target release: `0.3.0`, PR 2 of 3).
+
+Shipped:
+- **Release pipeline (`.github/workflows/release-desktop.yml`)**: refactored into 3 jobs (`build-windows`, `build-macos`, `publish`), scoping `contents: write` strictly to `publish`. Added SHA-256-pinned macOS prebuilt Trunk (`0.22.2`) and Tauri CLI (`2.13.0`), universal `storm-codex-server` (`aarch64-apple-darwin` + `x86_64-apple-darwin` via `lipo` + ad-hoc `codesign` + `check-macho-imports.sh`), `cargo tauri build --target universal-apple-darwin --config tauri.macos.bundle.conf.json` (with ad-hoc signing fallback `APPLE_SIGNING_IDENTITY=-` when optional Apple Developer ID secrets are unset, plus universal/codesign verification), and unified `latest.json` (`windows-x86_64`, `darwin-aarch64`, `darwin-x86_64`).
+- **Download site (`scripts/build-pages.py`, `scripts/test_build_pages.py`, `site/index.html`, `site/style.css`)**: backwards-compatible with Windows-only releases (`0.2.0`) and dual-platform Windows + Universal macOS releases (`0.3.0+`), validating minisign signatures across all published targets and rendering both download buttons with Gatekeeper/SmartScreen notes.
+- **Docs**: `docs/spec/09-operations.md` (Rule no. 0) and `docs/STATUS.md`.
+
+**Checks passed locally**:
+- Ruby Psych YAML parse + `bash -n` on all `build-macos` and `publish` workflow steps.
+- `python3 -m unittest discover -s scripts -p 'test_build_pages.py'` (9/9 passed).
+- `python3 -m unittest discover -s scripts -p 'test_release_notes.py'` (16/16 passed).
+- `python3 scripts/prose-baseline-check.py` (`lost: []`).
+- Live `python3 scripts/build-pages.py --repo matella/storm-codex --out /tmp/test-pages-check` against published `desktop-v0.2.0` (backward-compatibility verified).
+
+**Next step**: Merge PR 2 once CI is green, bump desktop version to `0.3.0` (PR 3), and run a signed `workflow_dispatch` draft release dry-run to verify both Windows `.exe` and Universal macOS `.dmg` before asking the operator to approve the live `desktop-v0.3.0` tag.
+
 ## Universal macOS app — PR 1: runtime, universal Postgres fetcher, icons and CI (2026-12-07, branch `feat/macos-universal-foundation`)
 
 Approved spec: `docs/specs/2026-12-07-macos-universal-app-design.md` (target release: `0.3.0`, PR 1 of 3).

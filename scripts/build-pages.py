@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build the GitHub Pages download site (docs/specs/2026-11-19-github-pages-download.md).
+"""Build the GitHub Pages download site (docs/specs/2026-11-19-github-pages-download.md,
+extended by docs/specs/2026-12-07-macos-universal-app-design.md).
 
 Selects the highest published stable desktop version from GitHub Releases, renders
 site/index.html, and mirrors the release's desktop updater manifest. If the download
@@ -46,6 +47,8 @@ class Stable:
     size_bytes: int
     published: str  # YYYY-MM-DD
     notes_url: str
+    macos_url: str | None = None
+    macos_size_bytes: int | None = None
 
 
 def fetch_latest(repo: str, token: str | None) -> dict | None:
@@ -94,7 +97,30 @@ def read_asset(url: str, cap: int) -> bytes:
     return data
 
 
-def validate_manifest(manifest: dict, stable: Stable, signature: str) -> None:
+def _validate_minisign(signature: str) -> None:
+    try:
+        header, payload, comment, seal = base64.b64decode(signature, validate=True).splitlines()
+        packet = base64.b64decode(payload, validate=True)
+        global_signature = base64.b64decode(seal, validate=True)
+    except ValueError as error:
+        raise BuildError("installer signature is malformed") from error
+    if (
+        not header.startswith(b"untrusted comment: ")
+        or not comment.startswith(b"trusted comment: ")
+        or len(packet) != 74
+        or packet[:2] not in (b"ED", b"Ed")
+        or len(global_signature) != 64
+    ):
+        raise BuildError("installer signature is malformed")
+
+
+def validate_manifest(
+    manifest: dict,
+    stable: Stable,
+    signature: str,
+    macos_tar_url: str | None = None,
+    macos_signature: str | None = None,
+) -> None:
     if manifest.get("version") != stable.version:
         raise BuildError("updater manifest does not match the installer version")
     platforms = manifest.get("platforms")
@@ -104,38 +130,67 @@ def validate_manifest(manifest: dict, stable: Stable, signature: str) -> None:
     for target in ("windows-x86_64", "windows-x86_64-nsis"):
         if target in platforms:
             platform = platforms[target]
-            if not isinstance(platform, dict) or platform.get("url") != stable.url or platform.get("signature") != signature:
+            if (
+                not isinstance(platform, dict)
+                or platform.get("url") != stable.url
+                or platform.get("signature") != signature
+            ):
                 raise BuildError(f"updater target {target} does not match the published installer and signature")
-    try:
-        header, payload, comment, seal = base64.b64decode(signature, validate=True).splitlines()
-        packet = base64.b64decode(payload, validate=True)
-        global_signature = base64.b64decode(seal, validate=True)
-    except ValueError as error:
-        raise BuildError("installer signature is malformed") from error
-    if (not header.startswith(b"untrusted comment: ") or not comment.startswith(b"trusted comment: ")
-            or len(packet) != 74 or packet[:2] not in (b"ED", b"Ed") or len(global_signature) != 64):
-        raise BuildError("installer signature is malformed")
+    _validate_minisign(signature)
+
+    has_macos_platform = any(t in platforms for t in ("darwin-aarch64", "darwin-x86_64"))
+    if stable.macos_url is not None or has_macos_platform:
+        if not macos_tar_url or not macos_signature:
+            raise BuildError("updater manifest or release is missing macOS updater metadata")
+        for target in ("darwin-aarch64", "darwin-x86_64"):
+            if target not in platforms:
+                raise BuildError(f"updater manifest is missing {target}")
+            platform = platforms[target]
+            if (
+                not isinstance(platform, dict)
+                or platform.get("url") != macos_tar_url
+                or platform.get("signature") != macos_signature
+            ):
+                raise BuildError(f"updater target {target} does not match the published macOS archive and signature")
+        _validate_minisign(macos_signature)
 
 
 def fetch_manifest(repo: str, release: dict, stable: Stable) -> dict:
     base = f"https://github.com/{repo}/releases/download/desktop-v{stable.version}/"
-    name = f"StormCodex_{stable.version}_x64-setup.exe"
+    win_name = f"StormCodex_{stable.version}_x64-setup.exe"
     assets = release.get("assets") or []
-    for asset_name in (name, name + ".sig", "latest.json"):
+    required = [win_name, win_name + ".sig", "latest.json"]
+    macos_tar_name: str | None = None
+    if stable.macos_url is not None:
+        macos_tar_name = f"StormCodex_{stable.version}_universal.app.tar.gz"
+        required.extend(
+            [
+                f"StormCodex_{stable.version}_universal.dmg",
+                macos_tar_name,
+                macos_tar_name + ".sig",
+            ]
+        )
+    for asset_name in required:
         urls = [asset.get("browser_download_url") for asset in assets if asset.get("name") == asset_name]
         if urls != [base + asset_name]:
             raise BuildError(f"unexpected or missing release asset {asset_name}")
     try:
-        signature = read_asset(base + name + ".sig", 8192).decode("ascii").strip()
+        signature = read_asset(base + win_name + ".sig", 8192).decode("ascii").strip()
+        macos_tar_url = (base + macos_tar_name) if macos_tar_name else None
+        macos_sig = (
+            read_asset(base + macos_tar_name + ".sig", 8192).decode("ascii").strip()
+            if macos_tar_name
+            else None
+        )
         manifest = json.loads(read_asset(base + "latest.json", 65536))
-        validate_manifest(manifest, stable, signature)
+        validate_manifest(manifest, stable, signature, macos_tar_url, macos_sig)
     except (UnicodeError, ValueError, AttributeError) as error:
         raise BuildError("invalid desktop updater metadata") from error
     return manifest
 
 
 def select_stable(release: dict | None) -> tuple[Stable | None, str]:
-    """The installer to offer, or None with the reason it is not offered."""
+    """The installer(s) to offer, or None with the reason it is not offered."""
     if release is None:
         return None, "no published release"
     if release.get("draft") or release.get("prerelease"):
@@ -144,14 +199,30 @@ def select_stable(release: dict | None) -> tuple[Stable | None, str]:
     if not m:
         return None, f"latest release tag {release.get('tag_name')!r} is not desktop-vX.Y.Z"
     version = m.group(1)
-    name = f"StormCodex_{version}_x64-setup.exe"
-    assets = [a for a in release.get("assets") or [] if a.get("name") == name]
-    if len(assets) != 1:
-        return None, f"expected exactly one asset {name}, found {len(assets)}"
-    asset = assets[0]
-    url = str(asset.get("browser_download_url", ""))
+    all_assets = release.get("assets") or []
+    win_name = f"StormCodex_{version}_x64-setup.exe"
+    win_assets = [a for a in all_assets if a.get("name") == win_name]
+    if len(win_assets) != 1:
+        return None, f"expected exactly one asset {win_name}, found {len(win_assets)}"
+    win = win_assets[0]
+    url = str(win.get("browser_download_url", ""))
     if not url.startswith("https://github.com/"):
         return None, f"unexpected installer URL {url!r}"
+
+    mac_name = f"StormCodex_{version}_universal.dmg"
+    mac_assets = [a for a in all_assets if a.get("name") == mac_name]
+    if len(mac_assets) > 1:
+        return None, f"expected at most one asset {mac_name}, found {len(mac_assets)}"
+    macos_url: str | None = None
+    macos_size: int | None = None
+    if len(mac_assets) == 1:
+        mac = mac_assets[0]
+        candidate = str(mac.get("browser_download_url", ""))
+        if not candidate.startswith("https://github.com/"):
+            return None, f"unexpected macOS installer URL {candidate!r}"
+        macos_url = candidate
+        macos_size = int(mac.get("size") or 0)
+
     published = str(release.get("published_at") or "")
     try:
         day = datetime.strptime(published[:10], "%Y-%m-%d").strftime("%Y-%m-%d")
@@ -161,9 +232,11 @@ def select_stable(release: dict | None) -> tuple[Stable | None, str]:
         Stable(
             version=version,
             url=url,
-            size_bytes=int(asset.get("size") or 0),
+            size_bytes=int(win.get("size") or 0),
             published=day,
             notes_url=str(release.get("html_url") or ""),
+            macos_url=macos_url,
+            macos_size_bytes=macos_size,
         ),
         "ok",
     )
@@ -175,18 +248,30 @@ def render(template: str, repo: str, stable: Stable | None) -> str:
     releases_url = f"{repo_url}/releases"
     if stable is None:
         block = (
-            '<p class="status">No stable Windows installer is published yet.</p>\n'
+            '<p class="status">No stable desktop installer is published yet.</p>\n'
             f'      <p class="meta">Follow <a href="{esc(releases_url)}">GitHub Releases</a> '
             "for the first public build.</p>"
         )
     else:
-        mb = stable.size_bytes / 1_000_000
+        win_mb = stable.size_bytes / 1_000_000
         notes = stable.notes_url if stable.notes_url.startswith("https://github.com/") else releases_url
-        block = (
-            f'<a class="download" href="{esc(stable.url)}">Download for Windows (x64)</a>\n'
-            f'      <p class="meta">Version {esc(stable.version)} · {esc(stable.published)} · {mb:.0f} MB · '
-            f'<a href="{esc(notes)}">Release notes</a></p>'
-        )
+        if stable.macos_url is not None and stable.macos_size_bytes is not None:
+            mac_mb = stable.macos_size_bytes / 1_000_000
+            block = (
+                '<div class="cta-buttons">\n'
+                f'        <a class="download" href="{esc(stable.url)}">Download for Windows (x64)</a>\n'
+                f'        <a class="download secondary" href="{esc(stable.macos_url)}">Download for macOS (Universal)</a>\n'
+                "      </div>\n"
+                f'      <p class="meta">Version {esc(stable.version)} · {esc(stable.published)} · '
+                f'Windows {win_mb:.0f} MB · macOS {mac_mb:.0f} MB · '
+                f'<a href="{esc(notes)}">Release notes</a></p>'
+            )
+        else:
+            block = (
+                f'<a class="download" href="{esc(stable.url)}">Download for Windows (x64)</a>\n'
+                f'      <p class="meta">Version {esc(stable.version)} · {esc(stable.published)} · {win_mb:.0f} MB · '
+                f'<a href="{esc(notes)}">Release notes</a></p>'
+            )
     return (
         template.replace("{{DOWNLOAD}}", block)
         .replace("{{REPO_URL}}", esc(repo_url))
@@ -212,7 +297,11 @@ def build(repo: str, out: Path, release: dict | None, manifest: dict | None = No
     else:
         feed.unlink(missing_ok=True)
     (out / ".nojekyll").write_text("", encoding="utf-8")
-    return f"offering {stable.version}: {stable.url}" if stable else f"no download button: {reason}"
+    if not stable:
+        return f"no download button: {reason}"
+    if stable.macos_url:
+        return f"offering {stable.version}: {stable.url} + {stable.macos_url}"
+    return f"offering {stable.version}: {stable.url}"
 
 
 def main(argv: list[str]) -> int:

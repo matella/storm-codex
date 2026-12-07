@@ -135,18 +135,22 @@ setting: Pages source **GitHub Actions** (no `gh-pages` branch).
   `scripts/build-pages.py` selects the highest published stable `desktop-vX.Y.Z` from paginated GitHub
   Releases and copies `desktop/icons/128x128.png` as `icon.png`. A keyboard-friendly three-moment
   replay sample uses captured frames of the committed Industrial District replay dated 2026-06-09.
-  The Windows requirements and Mac/Linux self-hosting entry remain visible beside the sample.
+  The Windows & macOS requirements and Linux/self-hosting entry remain visible beside the sample.
   The page exposes banner, main and content-info landmarks, prioritizes the logo and keeps the download
   button text at WCAG AA contrast in default and hover/focus states.
-- **Stable release rule**: tag `desktop-vX.Y.Z` and exactly one asset `StormCodex_X.Y.Z_x64-setup.exe` with an
-  `https://github.com/` URL. Then the page shows a **Download for Windows (x64)** button linking that asset (the
-  installer is never copied to Pages), with version, date, size and release-notes link. Otherwise it says no
-  stable installer is published and shows no button. An invalid selected release or API error
-  fails the live build before deployment. It checks the selected manifest's version, exact
-  installer URL, and signature against the release artifacts, including any NSIS-specific
-  target that Windows would prefer. The tag must use canonical version numbers and the
-  signature must contain both complete minisign packets before Pages publishes a copy at
-  `desktop/latest.json`. The installer bytes still come from GitHub Releases.
+- **Stable release rule**: tag `desktop-vX.Y.Z` and exactly one Windows asset `StormCodex_X.Y.Z_x64-setup.exe`
+  with an `https://github.com/` URL (plus, on dual-platform releases `0.3.0+`, exactly one macOS Universal
+  DMG `StormCodex_X.Y.Z_universal.dmg` and updater archive `StormCodex_X.Y.Z_universal.app.tar.gz` + `.sig`).
+  Then the page shows a **Download for Windows (x64)** button and, when published on the release, a
+  **Download for macOS (Universal)** button linking the GitHub Releases assets (installers are never copied
+  to Pages), with version, date, sizes and release-notes link. Otherwise it says no stable installer is
+  published and shows no button. An invalid selected release or API error fails the live build before
+  deployment. It checks the selected manifest's version, exact installer/updater URLs, and signatures
+  against the release artifacts — `windows-x86_64` (including any NSIS-specific target that Windows would
+  prefer) and, when macOS assets are present on the release, both `darwin-aarch64` and `darwin-x86_64`.
+  The tag must use canonical version numbers and every signature must contain both complete minisign
+  packets before Pages publishes a copy at `desktop/latest.json`. The installer bytes still come from
+  GitHub Releases.
 - **Updates, no manual edit**: `pages.yml` runs on site changes pushed to `main`, after every successful
   `release-desktop` run (`workflow_run`: the release is created with `GITHUB_TOKEN`, which emits no `release`
   event), on manual release changes (`release` events) and manually (Actions → `pages` → Run workflow). It always
@@ -838,23 +842,24 @@ so it can misbehave or be edited without any risk to the signed, user-facing pip
 secrets. Cutting a real release (below) is unaffected and still requires a human pushing a
 `desktop-vX.Y.Z` tag.
 
-**Supply-chain rules of the release job** (it holds `contents: write` and the signing key):
+**Supply-chain rules of the release workflow** (3 jobs: `build-windows`, `build-macos`, `publish`; only `publish` holds `contents: write`, and only the build jobs hold the signing keys):
 - every action pinned to a full commit SHA with the version in a comment (`actions/checkout`
-  v7.0.1, Node 24; `dtolnay/rust-toolchain` at the commit of its `stable` branch tip on 2026-11-15 — the
+  v7.0.1, `actions/upload-artifact` v7.0.2, `actions/download-artifact` v8.0.2, all Node 24;
+  `dtolnay/rust-toolchain` at the commit of its `stable` branch tip on 2026-11-15 — the
   compiler for the release and preview builds is pinned to `1.100.1` via `RUST_TOOLCHAIN`). Bumping an action = resolve the new tag's commit
   (`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`, which dereferences an annotated tag) and replace
   SHA and comment together (Dependabot does it for tagged actions);
 - **no build cache** (no `rust-cache`): a restored `~/.cargo/bin` or `target/` could supply a
   `cargo-tauri` or a build output to the step that holds the key. Clean build, releases are rare.
-- tauri-cli and Trunk are the projects' official prebuilt Windows binaries, each checked against a
-  SHA-256 **committed** in the workflow (`TAURI_CLI_SHA256` next to `TAURI_CLI_VERSION`,
-  equal to the digest GitHub lists for `cargo-tauri-x86_64-pc-windows-msvc.zip`; `TRUNK_SHA256` next
-  to `TRUNK_VERSION`, both verified against the release asset digests on 2026-12-03), and `cargo tauri --version` must
-  print the pinned version. Bump each version and hash together. The prebuilt tauri-cli replaced a
-  `cargo install --locked --force` that compiled it from source (~11 of the run's ~33 min,
-  measured 2026-11-18);
+- tauri-cli and Trunk are the projects' official prebuilt Windows (`x86_64-pc-windows-msvc`) and macOS
+  (`aarch64-apple-darwin`) binaries, each checked against a SHA-256 **committed** in the workflow
+  (`TAURI_CLI_WIN_SHA256` / `TAURI_CLI_MAC_SHA256` next to `TAURI_CLI_VERSION`; `TRUNK_WIN_SHA256` /
+  `TRUNK_MAC_SHA256` next to `TRUNK_VERSION`, all verified against the GitHub release asset digests),
+  and `cargo tauri --version` must print the pinned version. Bump each version and its hashes together.
+  The prebuilt tauri-cli replaced a `cargo install --locked --force` that compiled it from source
+  (~11 of the run's ~33 min, measured 2026-11-18);
 - `actions/checkout` with `persist-credentials: false` (the token is not left in `.git/config`;
-  `gh` gets it through `GH_TOKEN`) and `fetch-depth: 0` (history and tags, for the release notes);
+  `gh` gets it through `GH_TOKEN`) and `fetch-depth: 0` on `build-windows` (history and tags, for the release notes);
 - event values (`github.ref_name`, `github.event_name`, `github.sha`, `github.repository`) reach the
   scripts through `env:`, never interpolated inside `run:` (a tag name can contain `$(…)`).
 `ci.yml` (no signing key; only `publish` writes) is SHA-pinned too (2026-11-19, see "Action pins" in the CI
@@ -887,26 +892,37 @@ then `python3 scripts/release-notes.py --repo matella/storm-codex --version X.Y.
    `storm-codex-desktop` entry in `desktop/Cargo.lock` in sync. Commit and push.
 2. `git tag desktop-vX.Y.Z && git push origin desktop-vX.Y.Z` (the tag must equal the config
    version, else the workflow fails).
-3. The workflow (windows-latest): refuses a placeholder updater pubkey or a missing signing secret;
-   fetches pinned Postgres 17 (SHA-256 checked);
-   installs pinned tools (Rust `1.100.1` + `wasm32-unknown-unknown`; Trunk prebuilt `0.22.2`,
-   SHA-256 checked against the committed `TRUNK_SHA256`; tauri-cli `2.13.0` prebuilt, checked against
-   TAURI_CLI_SHA256`; NSIS is downloaded by the Tauri bundler itself); builds the three `web-rs` bundles,
-   runs the compression test and the same Node compression script as Docker using the runner's Node,
-   then `cargo build --release --locked -p
-   storm-codex-server`, then `cargo tauri build --config tauri.bundle.conf.json` with the signing
-   secrets in the environment (gives `…-setup.exe` and its `.sig`).
-4. It publishes, with `gh release create --latest` and the generated release notes as body, the release `desktop-vX.Y.Z` with
-   `StormCodex_X.Y.Z_x64-setup.exe` (renamed: no spaces, so the URL is stable), its `.sig` and
-   `latest.json`:
-   `{"version": "X.Y.Z", "notes": "<generated plain-text notes>", "pub_date": "<RFC 3339>", "platforms": {"windows-x86_64":
-   {"signature": "<content of the .sig>", "url": "https://github.com/<repo>/releases/download/desktop-vX.Y.Z/StormCodex_X.Y.Z_x64-setup.exe"}}}`
-   (static updater manifest: `version`, `platforms.<target>.url` and `.signature` required; the
-   signature is the file's content, not a path). Installed apps read
-   `releases/latest/download/latest.json`, so the desktop release must stay the repository's
-   **latest** release (the repository had no GitHub Release on 2026-11-14; any other release, the
-   dataset releases live in the HotsPatchNotes repository, not here).
-5. The job summary prints the installer size.
+3. Two build jobs run in parallel:
+   - `build-windows` (`windows-latest`): refuses a placeholder updater pubkey or missing signing secret;
+     generates release notes; fetches pinned Windows Postgres 17 (SHA-256 checked + VC++ runtime);
+     installs pinned tools (Rust `1.100.1` + `wasm32-unknown-unknown`; Trunk prebuilt `0.22.2`,
+     SHA-256 checked against `TRUNK_WIN_SHA256`; tauri-cli `2.13.0` prebuilt, checked against
+     `TAURI_CLI_WIN_SHA256`; NSIS is downloaded by the Tauri bundler itself); builds and precompresses
+     the three `web-rs` bundles; builds `storm-codex-server` with static CRT; verifies PE imports;
+     runs `cargo tauri build --config tauri.bundle.conf.json` (producing `StormCodex_X.Y.Z_x64-setup.exe`
+     and its `.sig`); and uploads `windows-assets`.
+   - `build-macos` (`macos-latest`): refuses a placeholder updater pubkey or missing signing secret;
+     fetches pinned universal macOS Postgres 17 (`scripts/fetch-postgres-macos.sh`, SHA-256 + Mach-O
+     checked); installs pinned tools (Rust `1.100.1` + `wasm32-unknown-unknown`, `aarch64-apple-darwin`,
+     `x86_64-apple-darwin`; Trunk prebuilt `0.22.2` checked against `TRUNK_MAC_SHA256`; tauri-cli
+     `2.13.0` prebuilt checked against `TAURI_CLI_MAC_SHA256`); builds and precompresses the three
+     `web-rs` bundles; compiles `storm-codex-server` for both `aarch64-apple-darwin` and
+     `x86_64-apple-darwin` (`MACOSX_DEPLOYMENT_TARGET=12.0`), merges them with `lipo`, ad-hoc signs
+     the universal binary and verifies Mach-O imports (`scripts/check-macho-imports.sh`); runs
+     `cargo tauri build --target universal-apple-darwin --config tauri.macos.bundle.conf.json`
+     (ad-hoc signing with `APPLE_SIGNING_IDENTITY=-` unless optional Apple Developer ID secrets
+     `APPLE_CERTIFICATE` / `APPLE_SIGNING_IDENTITY` / `APPLE_API_*` are configured); verifies the
+     resulting `.app` is universal and validly signed; and uploads `macos-assets`
+     (`StormCodex_X.Y.Z_universal.dmg`, `StormCodex_X.Y.Z_universal.app.tar.gz`, and `.sig`).
+4. `publish` (`ubuntu-latest`, `needs: [build-windows, build-macos]`, the only job with `contents: write`)
+   downloads both artifacts, assembles one unified `latest.json` covering `windows-x86_64`,
+   `darwin-aarch64`, and `darwin-x86_64` (both macOS targets point to the same signed universal
+   `.app.tar.gz`), and publishes `desktop-vX.Y.Z` with `gh release create --latest` (or `--draft` on
+   `workflow_dispatch`) and all six assets (`StormCodex_X.Y.Z_x64-setup.exe` + `.sig`,
+   `StormCodex_X.Y.Z_universal.dmg`, `StormCodex_X.Y.Z_universal.app.tar.gz` + `.sig`, and `latest.json`).
+   Installed apps read `releases/latest/download/latest.json`, so the desktop release must stay the
+   repository's **latest** release.
+5. Each build job's summary prints its installer/DMG size.
 
 **Measurements** (no cap, per the spec):
 
