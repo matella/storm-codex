@@ -1,0 +1,7 @@
+# Postgres 17 macOS universal (x86_64 + arm64) binaries bundled by the standalone desktop app.
+# Read by scripts/fetch-postgres-macos.sh. Upgrade = change both lines in the same commit.
+# Source: EnterpriseDB binaries page (https://www.enterprisedb.com/download-postgresql-binaries).
+# EDB publishes no checksum for this archive: the SHA-256 below was computed on first download
+# (2026-12-07, 448842681 bytes) and is pinned trust-on-first-use.
+url=https://get.enterprisedb.com/postgresql/postgresql-17.12-2-osx-binaries.zip
+sha256=4b7e66ece32a349efc2bb3f72d0596694486f4fea779520665091b4a45b1f034

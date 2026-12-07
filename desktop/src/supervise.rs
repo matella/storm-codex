@@ -33,14 +33,15 @@ const PASSWORD_FILE: &str = "pg-password";
 /// reaches it.
 /// - `SystemRoot`, `windir`: Windows system components (Winsock, CNG/crypto, COM) locate
 ///   their files through them; networking fails without `SystemRoot`.
-/// - `TEMP`, `TMP`, `USERPROFILE`: `std::env::temp_dir()` (`GetTempPath2`) reads them in
-///   this order; the server extracts the referential and decodes cast replays there.
-///   Without them it would fall back to the Windows folder, which a user cannot write.
-/// - `PATH`: the system DLL search order and any helper a dependency launches.
+/// - `TEMP`, `TMP`, `USERPROFILE` (Windows) / `HOME`, `TMPDIR` (Unix/macOS): `std::env::temp_dir()`
+///   and `dirs::{data_dir,document_dir}` resolve temporary folders and local HotS replay folders
+///   through them.
+/// - `PATH`: the system DLL/binary search order and any helper a dependency launches.
 /// - `RUST_LOG`: log level for diagnosis (a log filter, no secret).
 ///
-/// Not passed: `LOCALAPPDATA`/`APPDATA` (every data path is given explicitly; the replay
-/// folders come from the Documents known-folder API, which does not read the environment).
+/// Not passed: `LOCALAPPDATA`/`APPDATA` (every data path is given explicitly; on Windows the
+/// replay folders come from the Documents known-folder API, which does not read the environment).
+#[cfg(windows)]
 pub const SERVER_ENV_PASSTHROUGH: &[&str] = &[
     "SystemRoot",
     "windir",
@@ -50,6 +51,9 @@ pub const SERVER_ENV_PASSTHROUGH: &[&str] = &[
     "PATH",
     "RUST_LOG",
 ];
+
+#[cfg(not(windows))]
+pub const SERVER_ENV_PASSTHROUGH: &[&str] = &["HOME", "TMPDIR", "PATH", "RUST_LOG"];
 
 /// How long `/api/health` may take to answer 200 after the server is spawned.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(60);
@@ -1463,6 +1467,44 @@ mod tests {
                     .iter()
                     .any(|k| k.eq_ignore_ascii_case(&name))
                 || cmd_own.contains(&name.as_str());
+            assert!(allowed, "unlisted variable reached the child: {name}");
+        }
+    }
+
+    /// Unix counterpart: run `/usr/bin/env` with the exact allow-listed child environment while
+    /// the test process holds secrets in its own environment.
+    #[cfg(unix)]
+    #[test]
+    fn child_process_inherits_no_unlisted_variable_unix() {
+        use std::process::Stdio;
+        for k in ["ADMIN_TOKEN", "AZURE_PUSH_TOKEN", "STORM_CODEX_LEAK_PROBE"] {
+            std::env::set_var(k, "leaked-secret");
+        }
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let data = DataDir::new(tmp.path().to_path_buf());
+        let cmd = ServerCommand {
+            exe: PathBuf::from("/usr/bin/env"),
+            env: server_env(
+                Path::new("/res"),
+                &data,
+                8088,
+                "postgres://storm:pw@127.0.0.1:1/storm_codex".into(),
+                |name| std::env::var_os(name),
+            ),
+            cwd: tmp.path().to_path_buf(),
+            log: tmp.path().join("unused.log"),
+        };
+        let out = server_command(&cmd)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .expect("run /usr/bin/env");
+        assert!(out.status.success());
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(!text.contains("leaked-secret"), "{text}");
+        for line in text.lines().filter(|l| !l.is_empty()) {
+            let name = line.split('=').next().unwrap_or_default();
+            let allowed = CONTRACT.contains(&name) || SERVER_ENV_PASSTHROUGH.contains(&name);
             assert!(allowed, "unlisted variable reached the child: {name}");
         }
     }

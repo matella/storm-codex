@@ -76,6 +76,10 @@ app" below. `pages.yml` deploys the download page: see "Download page (GitHub Pa
   under a key derived from `desktop/postgres-pin.txt`). So the real-Postgres tests of the
   supervisor and the shell's export → import roundtrip run on every push/PR. Not a `publish` gate
   (the Docker image does not contain the shell).
+- `desktop-macos` (macos-latest): the same desktop shell and real-Postgres tests of `desktop` and
+  `storm-codex-supervisor`, running against the pinned macOS universal (`x86_64` + `arm64`) Postgres
+  17 binaries (`desktop/postgres-macos-pin.txt`, `scripts/fetch-postgres-macos.sh`, verified by
+  `scripts/check-macho-imports.sh` and cached per pin). Not a `publish` gate.
 - `audit`: `cargo audit` (RustSec database) across all three workspace lockfiles (`Cargo.lock`,
   `web-rs/Cargo.lock`, and `desktop/Cargo.lock`). Ignored advisories are listed in
   `.cargo/audit.toml`, each with its reason; only crates that are in a lockfile but compiled for
@@ -192,16 +196,34 @@ import needs attention or is still running. The installer and Windows taskbar us
 The offline startup window and web app use the same Nexus D activity CSS. Replay
 import progress is reported after the app mounts using the existing job status.
 
-Design: `docs/specs/2026-11-12-standalone-installer-design.md`. The Windows app bundles its own
-Postgres; the supervisor crate `crates/storm-codex-supervisor` drives it.
+Design: `docs/specs/2026-11-12-standalone-installer-design.md` (Windows) and
+`docs/specs/2026-12-07-macos-universal-app-design.md` (Universal macOS `x86_64` + `arm64`). Both
+desktop apps bundle their own Postgres 17; the supervisor crate `crates/storm-codex-supervisor`
+drives it.
 
 **Bundled Postgres binaries.** `desktop/postgres-pin.txt` pins the EnterpriseDB Windows x64
-Postgres 17 binaries zip (`url=`, `sha256=`). `pwsh scripts/fetch-postgres.ps1 [-Destination
-<dir>] [-ZipPath <zip>]` downloads it (or takes a local copy), refuses it unless the SHA-256
-matches, and extracts only `bin/`, `lib/`, `share/` and `server_license.txt` into `<dir>`
-(default `target/postgres`). It installs nothing, creates no service and leaves `PATH` alone.
-EDB publishes no checksum: the pin was computed on first download (trust-on-first-use).
-Upgrading the minor version = change both lines in the same commit; the major stays **17**.
+Postgres 17 binaries zip (`url=`, `sha256=`), and `desktop/postgres-macos-pin.txt` pins the matching
+EnterpriseDB macOS universal (`x86_64` + `arm64`) Postgres 17 binaries zip. On Windows,
+`pwsh scripts/fetch-postgres.ps1 [-Destination <dir>] [-ZipPath <zip>]` downloads it, verifies
+SHA-256, and extracts `bin/`, `lib/`, `share/` and `server_license.txt` into `target/postgres`. On
+macOS, `bash scripts/fetch-postgres-macos.sh [--dest <dir>] [--zip <zip>]` verifies SHA-256 and
+safe archive/symlink paths, extracts `bin/`, `lib/`, `share/` and `server_license.txt` into
+`target/postgres-macos`, removes build-only static archives (`lib/*.a`, `pgxs`) and unused
+LanguagePack extension dylibs (`plperl`/`plpython3`/`pltcl`), and runs
+`scripts/check-macho-imports.sh` to verify that every Mach-O binary/dylib is universal (`x86_64` +
+`arm64`) and links only to macOS system libraries or `@rpath`/`@loader_path` libraries present in
+`lib/` (no Homebrew or external path leaks). Neither script installs anything, creates a service, or
+touches `PATH`. EDB publishes no checksum: both pins are computed on first download
+(trust-on-first-use). Upgrading the minor version = change both lines in the same commit; the major
+stays **17**.
+
+**macOS runtime specifics.** On macOS, `storm-codex-watcher` scans
+`~/Library/Application Support/Blizzard/Heroes of the Storm/Accounts` (falling back to `Documents`),
+`desktop/src/supervise.rs` passes `HOME` and `TMPDIR` in the Unix `SERVER_ENV_PASSTHROUGH`
+allow-list, `desktop/src/main.rs` installs a minimal macOS app/Edit menu (`Cmd+Q` and `WKWebView`
+clipboard shortcuts), handles `RunEvent::Reopen` so clicking the Dock icon restores a hidden window,
+and stops the stack cleanly on explicit `Cmd+Q` / Quit while keeping window-close hidden in the menu
+bar for OBS. Packaging uses `desktop/icons/icon.icns` and `desktop/tauri.macos.bundle.conf.json`.
 
 **VC++ runtime (app-local).** The EDB binaries import the Visual C++ runtime: every `bin/` and
 `lib/` binary imports `VCRUNTIME140.dll` (some `VCRUNTIME140_1.dll`), the ICU libraries also
