@@ -1,5 +1,19 @@
 # STATUS — read first, update last
 
+## Internationalisation — best-effort sweep 8 & programme completion (2026-12-07, branch `i18n-sweep-8`)
+
+Translated the 3 final `/setup` keys added by PR #142 (`setup.change_later_desktop`, `setup.change_later_web`, `setup.show_me_around`) into all ten `best-effort` catalogs (`de`, `es`, `es-MX`, `it`, `pl`, `pt-BR`, `ru`, `ko`, `zh-Hans`, `zh-Hant`), bringing all twelve shipped UI languages to **100%** coverage (`1,846/1,846` keys) with an empty allowlist work queue (**0** entries; only the 4 `@permanent` entries remain). All ten best-effort catalogs remain machine-translated and **unreviewed**.
+
+**Checks passed**:
+- `scripts/prose-scan.py --mode lint` (`i18n lint: ok`, all 10 best-effort catalogs at `1846/1846 (100%)`).
+- `scripts/prose-scan.py --mode emit-obs-catalogs --manifest web-rs/i18n/manifest.json --out web-rs/i18n-obs` (zero drift).
+- `scripts/prose-baseline-check.py` (`lost: []`).
+- `web-rs/`: `cargo test` (309 passed, 0 failed — includes runtime JSON parser checks on all 12 full catalogs and all 24 OBS subset catalogs).
+
+**Not run locally**: full Trunk builds, Postgres DB tests, `cargo audit`, Windows `desktop` job (catalog-only change; verified in PR CI).
+
+**Next step**: Merge `i18n-sweep-8` once CI is green, then report full i18n programme completion (Plans 1–5) to the operator and confirm before closing tracking issue `#107` (plus manual Windows gaming-PC installer + live OBS acceptance).
+
 ## Internationalisation — plan 5: first-run setup wizard alignment (2026-12-07, branch `i18n-5-first-run-wizard`)
 
 Plan `docs/plans/2026-12-07-i18n-5-first-run-wizard.md`, closing the three operator-approved D7/D8 gaps on `/setup` plus two Plan 4 browser-verified fixes, built on `origin/main` (`8721112`, PR #141).
