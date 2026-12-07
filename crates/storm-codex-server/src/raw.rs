@@ -74,9 +74,13 @@ pub async fn get_raw(
     let Some(stream) = STREAMS.iter().copied().find(|s| *s == q.stream) else {
         return unknown_stream(&q.stream).into_response();
     };
-    // archived file of an upload that produced this match
-    let archived: Option<String> = match sqlx::query_scalar(
-        "SELECT archived_path FROM uploads WHERE match_id = $1 AND status = 'parsed'
+    if id <= 0 {
+        return archive_not_found();
+    }
+    // archived file of an upload that produced this match; select match_id too so the cache
+    // file name derives from the DB-verified row rather than the raw path parameter.
+    let row: Option<(i64, String)> = match sqlx::query_as(
+        "SELECT match_id, archived_path FROM uploads WHERE match_id = $1 AND status = 'parsed'
          AND archived_path IS NOT NULL LIMIT 1",
     )
     .bind(id)
@@ -89,11 +93,15 @@ pub async fn get_raw(
             return failure(StatusCode::INTERNAL_SERVER_ERROR, code!("db"));
         }
     };
-    let Some(file) = archived.map(|a| s.cfg.archived_file(&a)) else {
+    let Some((match_id, archived)) = row else {
         return archive_not_found();
     };
+    let file = s.cfg.archived_file(&archived);
 
-    let cache = s.cfg.raw_cache_dir.join(format!("{id}-{stream}.json"));
+    let cache = s
+        .cfg
+        .raw_cache_dir
+        .join(format!("{match_id}-{stream}.json"));
     // hit: we touch the file (LRU by access mtime) and serve it
     if let Ok(bytes) = tokio::fs::read(&cache).await {
         touch_mtime_bg(cache);
