@@ -4,8 +4,11 @@ use super::{
 };
 use leptos::{prelude::*, web_sys};
 use storm_web_app::overlay_builder_model::Rect;
-use storm_web_core::overlay_layout::{
-    simulation::Kind, PlayerName, WidgetPlacement, WidgetSettings, GRID_COLS, GRID_ROWS,
+use storm_web_core::{
+    i18n,
+    overlay_layout::{
+        simulation::Kind, PlayerName, WidgetPlacement, WidgetSettings, GRID_COLS, GRID_ROWS,
+    },
 };
 
 #[component]
@@ -20,17 +23,21 @@ pub(super) fn Inspector(editor: Editor) -> impl IntoView {
         })
     });
     view! {
-        <section class="ob-inspector" aria-label="Widget settings">
-            <label for="ob-field-selected-widget">"Selected widget"</label>
+        <section class="ob-inspector" aria-label=i18n::t("builder.widget_settings_aria")>
+            <label for="ob-field-selected-widget">{i18n::t("builder.selected_widget")}</label>
             <select id="ob-field-selected-widget" on:change=move |event| {
                 let id = event_target_value(&event);
                 editor.selected.set((!id.is_empty()).then_some(id));
             }>
-                <option value="" selected=move || editor.selected.with(Option::is_none)>"Select a widget"</option>
-                {move || items.get().into_iter().enumerate().rev().map(|(index, (id, label))| view! {
-                    <option value=id.clone() selected=move || editor.selected.with(|s| s.as_ref() == Some(&id))>
-                        {format!("Layer {} — {label}", index + 1)}
-                    </option>
+                <option value="" selected=move || editor.selected.with(Option::is_none)>{i18n::t("builder.select_widget")}</option>
+                {move || items.get().into_iter().enumerate().rev().map(|(index, (id, label))| {
+                    let num_s = (index + 1).to_string();
+                    let opt = i18n::t_args("builder.layer_label", &[("num", num_s.as_str()), ("label", label.as_str())]);
+                    view! {
+                        <option value=id.clone() selected=move || editor.selected.with(|s| s.as_ref() == Some(&id))>
+                            {opt}
+                        </option>
+                    }
                 }).collect_view()}
             </select>
             {move || editor.selected.get().map(|id| view! { <Options editor=editor id=id /> })}
@@ -78,7 +85,16 @@ fn Options(editor: Editor, id: String) -> impl IntoView {
     };
     view! {
         <div class="ob-fields">
-            {[("X (cells)", "ob-field-x", false), ("Y (cells)", "ob-field-y", false), ("Width (cells)", "ob-field-w", true), ("Height (cells)", "ob-field-h", true)]
+            {[
+                // i18n-ignore
+                (i18n::t("builder.field_x"), "ob-field-x", false),
+                // i18n-ignore
+                (i18n::t("builder.field_y"), "ob-field-y", false),
+                // i18n-ignore
+                (i18n::t("builder.field_w"), "ob-field-w", true),
+                // i18n-ignore
+                (i18n::t("builder.field_h"), "ob-field-h", true),
+            ]
                 .into_iter().enumerate().map(|(index, (label, field_id, resize))| {
                     let value = move || placement.with(|p| p.as_ref().map(field_values).unwrap_or_default()[index]);
                     let horizontal = index % 2 == 0;
@@ -104,8 +120,8 @@ fn Options(editor: Editor, id: String) -> impl IntoView {
                     }
                 }).collect_view()}
             {(widget == Some(storm_web_core::overlay_layout::WidgetType::Widget)).then(|| view! {
-                <label for="ob-field-me">"Player name (me)"</label>
-                <input id="ob-field-me" type="text" maxlength="120" placeholder="Configured operator"
+                <label for="ob-field-me">{i18n::t("builder.field_me")}</label>
+                <input id="ob-field-me" type="text" maxlength="120" placeholder=i18n::t("builder.configured_operator")
                     prop:value=move || player_name(placement) on:input=edit_name />
             })}
         </div>
@@ -116,15 +132,15 @@ fn Options(editor: Editor, id: String) -> impl IntoView {
                     <button type="button" class="btn" class:primary=active
                         aria-pressed=move || active().to_string()
                         on:click=move |_| editor.simulate.update(|state| state.set(kind, !state.active(kind)))>
-                        "Simulate"
+                        {i18n::t("builder.simulate")}
                     </button>
                 }
             })}
             <button type="button" class="btn" disabled=move || placement.with(|p| p.as_ref().is_none_or(|p| p.z_order == 0))
-                on:click=move |_| editor.draft.update(|draft| id.with_value(|id| draft.layer(id, -1)))>"Move layer back"</button>
+                on:click=move |_| editor.draft.update(|draft| id.with_value(|id| draft.layer(id, -1)))>{i18n::t("builder.move_layer_back")}</button>
             <button type="button" class="btn" disabled=move || placement.with(|p| p.as_ref().is_none_or(|p| editor.draft.with(|draft| p.z_order as usize + 1 >= draft.widgets.len())))
-                on:click=move |_| editor.draft.update(|draft| id.with_value(|id| draft.layer(id, 1)))>"Move layer forward"</button>
-            <button type="button" class="btn" on:click=move |_| editor.remove_selected()>"Remove widget"</button>
+                on:click=move |_| editor.draft.update(|draft| id.with_value(|id| draft.layer(id, 1)))>{i18n::t("builder.move_layer_forward")}</button>
+            <button type="button" class="btn" on:click=move |_| editor.remove_selected()>{i18n::t("builder.remove_widget")}</button>
         </div>
     }
 }

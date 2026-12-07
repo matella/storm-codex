@@ -1,5 +1,27 @@
 # STATUS — read first, update last
 
+## Internationalisation — plan 4 PR 6: cast control room, scouting and overlay builder extraction (2026-12-07, branch `i18n-4-cast-scouting-builder`)
+
+Plan `docs/plans/2026-12-06-i18n-4-extraction.md` (PR 6 of 6 — **final Plan 4 extraction PR**), built on `origin/main` (`5c81220`, PR #139).
+
+Shipped:
+- **Cast control room, Scouting & Overlay Builder extraction** (`web-rs/app/src/pages/cast/{api,mod,pool,workspace,rail,draft}.rs`, `web-rs/app/src/pages/{scouting,scouting_report}.rs`, `web-rs/app/src/overlay_builder/{mod,canvas,inspector}.rs`, `web-rs/core/src/{castctl,scouting,reportexport,overlay_layout/wire}.rs`):
+  - Extracted 441 UI keys (including 12 CLDR plural bases: `cast.{games,replays,maps_selected,rotating_slides,import_replays,auto_replay_count,auto_game_count,draft_games}.*`, `scouting.{replays_count,excluded_replays,roster_count}.*`, `builder.hidden_count.*`) into `web-rs/i18n/en.json` and `web-rs/i18n/fr.json` (`en.json` now **1,843 keys**).
+  - Converted `castctl::SCENES` and `SLIDE_NAMES` to `i18n::Key`, localized `castctl::{scene_label,replay_note,mode_a_hint,next_hint,phase_label}` and `scouting::{ReportStatus::label,upload_label}`, moved `t()`/`t_args()` directly into `core::reportexport`, and kept `overlay_layout/wire.rs`'s server-shared serde validation message annotated with `// i18n-ignore`.
+  - Replaced English string-matching state machines with locale-independent enums (`UploadState` in `scouting_report.rs`, `CopyState` in `cast/mod.rs`), and localized `cast/draft.rs` role tabs via `heroes::role_label` while keeping canonical English filter keys.
+  - Emptied the `web-rs/i18n-allowlist.txt` work queue from 15 → **0** entries (only the 4 `@permanent` entries remain across the entire front-end workspace) and recorded audited non-UI / CLDR-plural-replaced literals in `web-rs/tests/prose-reclassified.txt`.
+- **Docs**: `docs/spec/08-frontend.md` (updated allowlist completion status, bundle sizes, and cleared stale pre-Plan-4 notes) and `docs/STATUS.md`.
+
+Measured bundle sizes: `overlay` **231,661 B gzip** (cap 300,000); `sources` **279,102 B gzip** (cap 300,000); `app` **1,258,328 B br** (cap 1,350,000 — 91,672 B headroom remaining).
+
+**Checks passed**:
+- Python & i18n: `prose-scan.py --mode lint` (`i18n lint: ok`, 0 work-queue files left; best-effort catalogs `1402/1843 (76%)` pending Sweep 7), `prose-baseline-check.py` (`lost: []`), `emit-obs-catalogs` clean (zero diff in `web-rs/i18n-obs/`), `test_prose_scan.py` (67 OK), `test_gen_pseudo_locale.py` (10 OK), `test_prose_baseline_check.py` (10 OK), `test_build_pages.py` (7 OK), `test_release_notes.py` (16 OK).
+- Frontend (`web-rs/`): `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo clippy --target wasm32-unknown-unknown --workspace -- -D warnings`, `cargo test` (306 passed, 0 failed), `trunk build --release` (`overlay`, `sources`, `app`) + all 3 `scripts/check-web-rs-size.sh` gates.
+
+**Not run locally**: root server tests/clippy, `cargo audit`, Windows `desktop` job (server and desktop untouched; verified in PR CI).
+
+**Next step**: Open and squash-merge PR 6 once CI is green, open and merge Sweep 7 (`i18n-sweep-7`, all 10 locales staged → 1,843/1,843 = 100%), run Plan 4 browser verification across `en`/`fr`/`de`/`pl`, then implement Plan 5 (`/setup` D7/D8 alignment).
+
 ## Internationalisation — best-effort sweep 6: match detail, insights, replay, live and patch notes keys (2026-12-07, branch `i18n-sweep-6`)
 
 Translated the 307 keys added by PR #138 (including 11 CLDR plural bases) into all ten `best-effort` catalogs (`de`, `es`, `es-MX`, `it`, `pl`, `pt-BR`, `ru`, `ko`, `zh-Hans`, `zh-Hant`). All ten remain machine-translated and **unreviewed**.

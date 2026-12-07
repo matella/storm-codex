@@ -1,6 +1,7 @@
 //! Scouting reports: types of `/api/scouting/*` and the pure display helpers. Port of `web/src/scouting.ts` and of
 //! `humanize` / `compactEvidence` from `web/src/reportHtml.ts`.
 
+use crate::i18n::{t, t_args};
 use serde::Deserialize;
 use std::collections::HashMap;
 
@@ -17,18 +18,22 @@ pub enum ReportStatus {
 impl ReportStatus {
     pub fn class(self) -> &'static str {
         match self {
+            // i18n-ignore
             Self::Empty => "empty",
+            // i18n-ignore
             Self::Ready => "ready",
+            // i18n-ignore
             Self::Analyzed => "analyzed",
+            // i18n-ignore
             Self::Stale => "stale",
         }
     }
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Empty => "no replays",
-            Self::Ready => "pack ready",
-            Self::Analyzed => "draft plan ready",
-            Self::Stale => "plan outdated",
+            Self::Empty => t("scouting.status_empty"),
+            Self::Ready => t("scouting.status_ready"),
+            Self::Analyzed => t("scouting.status_analyzed"),
+            Self::Stale => t("scouting.status_stale"),
         }
     }
 }
@@ -423,6 +428,7 @@ pub fn map_anchor(map: &str) -> String {
             dash = true;
         }
     }
+    // i18n-ignore
     format!("map-{}", slug.trim_matches('-'))
 }
 
@@ -433,12 +439,21 @@ pub fn upload_label(
     target_team: Option<i64>,
 ) -> String {
     match status {
-        Some("added") if target_team.is_none() => "added · team not found".to_string(),
-        Some("added") => "added".to_string(),
-        Some("duplicate") => "already in this report".to_string(),
-        Some("parse_failed") => format!("could not read ({})", error_class.unwrap_or("error")),
+        // i18n-ignore
+        Some("added") if target_team.is_none() => t("scouting.upload_added_missing"),
+        // i18n-ignore
+        Some("added") => t("scouting.upload_added"),
+        // i18n-ignore
+        Some("duplicate") => t("scouting.upload_duplicate"),
+        // i18n-ignore
+        Some("parse_failed") => {
+            let err = error_class
+                .map(str::to_string)
+                .unwrap_or_else(|| t("scouting.upload_error"));
+            t_args("scouting.upload_parse_failed", &[("error", err.as_str())])
+        }
         Some(other) => other.to_string(),
-        None => "error".to_string(),
+        None => t("scouting.upload_error"),
     }
 }
 
@@ -580,7 +595,7 @@ pub fn compact_evidence(
         .trim()
         .to_string();
     if let Some(m) = map.filter(|m| !m.is_empty()) {
-        let prefix = format!("{m} — ");
+        let prefix = format!("{} — ", m);
         if let Some(rest) = label.strip_prefix(&prefix) {
             label = rest.to_string();
         }

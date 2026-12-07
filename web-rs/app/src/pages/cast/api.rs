@@ -14,7 +14,9 @@ use storm_web_core::{
 fn error_code(status: u16, body: &str) -> String {
     serde_json::from_str::<Value>(body)
         .ok()
+        // i18n-ignore
         .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string))
+        // i18n-ignore
         .unwrap_or_else(|| format!("http_{status}"))
 }
 
@@ -38,6 +40,7 @@ async fn send_raw(
     file: &web_sys::File,
 ) -> Result<Value, String> {
     let (s, t) = net::write_raw(
+        // i18n-ignore
         "POST",
         url,
         Some(content_type),
@@ -55,6 +58,7 @@ async fn send_raw(
 
 fn post(url: &str, body: Value) -> impl Future<Output = Result<Value, String>> {
     let (url, body) = (url.to_string(), body.to_string());
+    // i18n-ignore
     async move { send("POST", &url, Some(body)).await }
 }
 
@@ -66,8 +70,10 @@ pub async fn series(body: Value) -> Result<Value, String> {
 
 pub async fn teams(blue: &Team, red: &Team) -> Result<Value, String> {
     send(
+        // i18n-ignore
         "PUT",
         "/api/cast/teams",
+        // i18n-ignore
         Some(json!({ "blue": blue, "red": red }).to_string()),
     )
     .await
@@ -75,32 +81,38 @@ pub async fn teams(blue: &Team, red: &Team) -> Result<Value, String> {
 
 /// `status`: available | banned | picked | decider; `by` only for banned / picked.
 pub async fn mark_map(name: &str, status: &str, by: Option<Side>) -> Result<Value, String> {
+    // i18n-ignore
     let mut b = json!({ "name": name, "status": status });
     if let Some(s) = by {
+        // i18n-ignore
         b["by"] = json!(side_id(s));
     }
     post("/api/cast/pool/map", b).await
 }
 
 pub async fn start_game(map: &str) -> Result<Value, String> {
+    // i18n-ignore
     post("/api/cast/games/start", json!({ "map": map })).await
 }
 
 pub async fn winner(n: u32, side: Side) -> Result<Value, String> {
     post(
         &format!("/api/cast/games/{n}/winner"),
+        // i18n-ignore
         json!({ "side": side_id(side) }),
     )
     .await
 }
 
 pub async fn remove_game(n: u32) -> Result<Value, String> {
+    // i18n-ignore
     send("DELETE", &format!("/api/cast/games/{n}"), None).await
 }
 
 /// `None` = back to the computed score.
 pub async fn score(s: Option<(u32, u32)>) -> Result<Value, String> {
     let body = match s {
+        // i18n-ignore
         Some((b, r)) => json!({ "blue": b, "red": r }),
         None => Value::Null,
     };
@@ -108,10 +120,12 @@ pub async fn score(s: Option<(u32, u32)>) -> Result<Value, String> {
 }
 
 pub async fn scene(s: Scene) -> Result<Value, String> {
+    // i18n-ignore
     post("/api/cast/scene", json!({ "scene": scene_id(s) })).await
 }
 
 pub async fn lineup_mode(mode: &str) -> Result<Value, String> {
+    // i18n-ignore
     post("/api/cast/lineup-mode", json!({ "mode": mode })).await
 }
 
@@ -132,9 +146,11 @@ pub async fn logo_upload(side: Side, file: &web_sys::File) -> Result<Value, Stri
 
 /// Custom replay of game `n` → summary (nothing is written to the database).
 pub async fn game_replay(n: u32, file: &web_sys::File, swap: bool) -> Result<Value, String> {
+    // i18n-ignore
     let q = if swap { "?swap=1" } else { "" };
     send_raw(
         &format!("/api/cast/games/{n}/replay{q}"),
+        // i18n-ignore
         "application/octet-stream",
         &[],
         file,
@@ -146,6 +162,7 @@ pub async fn game_replay(n: u32, file: &web_sys::File, swap: bool) -> Result<Val
 pub async fn replay_inspect(file: &web_sys::File) -> Result<Value, String> {
     send_raw(
         "/api/cast/replays/inspect",
+        // i18n-ignore
         "application/octet-stream",
         &[],
         file,
@@ -162,13 +179,16 @@ pub async fn replay_import(
 ) -> Result<Value, String> {
     let enc = storm_web_core::route::uri_component;
     let q = format!(
+        // i18n-ignore
         "map={}&series_id={}{}",
         enc(map),
         enc(series_id),
+        // i18n-ignore
         if swap { "&swap=1" } else { "" }
     );
     send_raw(
         &format!("/api/cast/replays/import?{q}"),
+        // i18n-ignore
         "application/octet-stream",
         &[],
         file,
@@ -180,6 +200,7 @@ pub async fn replay_import(
 
 pub async fn draft_post(path: &str, body: Option<Value>) -> Result<Value, String> {
     send(
+        // i18n-ignore
         "POST",
         &format!("/api/draft{path}"),
         body.map(|b| b.to_string()),
@@ -188,6 +209,7 @@ pub async fn draft_post(path: &str, body: Option<Value>) -> Result<Value, String
 }
 
 pub async fn draft_replay_remove(i: usize) -> Result<Value, String> {
+    // i18n-ignore
     send("DELETE", &format!("/api/draft/replay/queue/{i}"), None).await
 }
 
@@ -195,7 +217,9 @@ pub async fn draft_replay_load(file: &web_sys::File) -> Result<Value, String> {
     let name = storm_web_core::route::uri_component(&file.name());
     send_raw(
         "/api/draft/replay/load",
+        // i18n-ignore
         "application/octet-stream",
+        // i18n-ignore
         &[("X-Filename", &name)],
         file,
     )

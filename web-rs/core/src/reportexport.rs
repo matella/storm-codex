@@ -33,9 +33,13 @@ pub fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
+            // i18n-ignore
             '&' => o.push_str("&amp;"),
+            // i18n-ignore
             '<' => o.push_str("&lt;"),
+            // i18n-ignore
             '>' => o.push_str("&gt;"),
+            // i18n-ignore
             '"' => o.push_str("&quot;"),
             '\'' => o.push_str("&#39;"),
             c => o.push(c),
@@ -106,6 +110,7 @@ pub fn deaccent(c: char) -> char {
 pub fn export_file_name(title: &str) -> String {
     let plain: String = title.to_lowercase().chars().map(deaccent).collect();
     let s = slug(&plain);
+    // i18n-ignore
     format!("scouting-{}.html", if s.is_empty() { "report" } else { &s })
 }
 
@@ -190,9 +195,13 @@ enum Tone {
 impl Tone {
     fn name(self) -> &'static str {
         match self {
+            // i18n-ignore
             Tone::Ban => "ban",
+            // i18n-ignore
             Tone::Pick => "pick",
+            // i18n-ignore
             Tone::Them => "them",
+            // i18n-ignore
             Tone::Plain => "plain",
         }
     }
@@ -212,6 +221,7 @@ fn safe_ring(raw: &str) -> &str {
     if valid {
         raw
     } else {
+        // i18n-ignore
         "#afa9ec"
     }
 }
@@ -220,6 +230,7 @@ fn portrait(hero: &str, a: &ExportAssets, size: u32, tone: Tone) -> String {
     let ring = a
         .ring
         .get(hero)
+        // i18n-ignore
         .map_or("#afa9ec", |r| safe_ring(r.as_str()));
     let has = a.hero.get(hero).is_some_and(|u| !u.is_empty());
     let inner = if has {
@@ -228,6 +239,7 @@ fn portrait(hero: &str, a: &ExportAssets, size: u32, tone: Tone) -> String {
         format!(r#"<span class="ini">{}</span>"#, esc(&initials(hero)))
     };
     let img = if has {
+        // i18n-ignore
         format!(" {}", cls("h-", hero))
     } else {
         String::new()
@@ -246,12 +258,15 @@ fn portrait(hero: &str, a: &ExportAssets, size: u32, tone: Tone) -> String {
 
 /// `data:image/…;base64,…` (raster formats only, never SVG).
 fn safe_data_uri(u: &str) -> bool {
+    // i18n-ignore
     let Some(rest) = u.strip_prefix("data:image/") else {
         return false;
     };
+    // i18n-ignore
     let Some((kind, b64)) = rest.split_once(";base64,") else {
         return false;
     };
+    // i18n-ignore
     matches!(kind, "png" | "jpeg" | "jpg" | "webp" | "gif" | "avif")
         && !b64.is_empty()
         && b64
@@ -265,11 +280,13 @@ fn asset_css(a: &ExportAssets) -> String {
         .hero
         .iter()
         .filter(|(_, u)| safe_data_uri(u))
+        // i18n-ignore
         .map(|(h, u)| format!(".{}{{background-image:url('{u}')}}", cls("h-", h)));
     let maps = a
         .map
         .iter()
         .filter(|(_, u)| safe_data_uri(u))
+        // i18n-ignore
         .map(|(m, u)| format!(".{}{{--img:url('{u}')}}", cls("m-", m)));
     heroes.chain(maps).collect::<Vec<_>>().join("\n")
 }
@@ -298,6 +315,7 @@ fn evidence_line(ev: &[Evidence], unsupported: bool, ctx: Ctx) -> String {
             format!(
                 "<span{}>{} <b>{}</b></span>",
                 if e.low.unwrap_or(false) {
+                    // i18n-ignore
                     r#" class="low""#
                 } else {
                     ""
@@ -313,6 +331,7 @@ fn evidence_line(ev: &[Evidence], unsupported: bool, ctx: Ctx) -> String {
 fn pips(games: &[&crate::scouting::GameRow]) -> String {
     let items: String = games
         .iter()
+        // i18n-ignore
         .map(|g| format!(r#"<i class="{}"></i>"#, if g.won { "w" } else { "l" }))
         .collect();
     format!(r#"<span class="pips">{items}</span>"#)
@@ -320,20 +339,22 @@ fn pips(games: &[&crate::scouting::GameRow]) -> String {
 
 fn meter(conf: Option<&str>) -> String {
     let lv = match conf {
+        // i18n-ignore
         Some("high") => 3,
+        // i18n-ignore
         Some("medium") => 2,
+        // i18n-ignore
         Some("low") => 1,
         _ => 0,
     };
     if lv == 0 {
         return String::new();
     }
-    let key = match lv {
-        3 => "report_export.confidence_high",
-        2 => "report_export.confidence_medium",
-        _ => "report_export.confidence_low",
+    let level = match lv {
+        3 => t("report_export.confidence_high"),
+        2 => t("report_export.confidence_medium"),
+        _ => t("report_export.confidence_low"),
     };
-    let level = t(key);
     let title = esc(&t_args(
         "report_export.confidence_title",
         &[("level", &level)],
@@ -342,6 +363,7 @@ fn meter(conf: Option<&str>) -> String {
         "report_export.confidence_level",
         &[("level", &level)],
     ));
+    // i18n-ignore
     let on = |n: i32| if lv >= n { "on" } else { "" };
     format!(
         r#"<span class="meter" title="{title}"><i class="{}"></i><i class="{}"></i><i class="{}"></i><em>{caption}</em></span>"#,
@@ -359,12 +381,14 @@ fn call_card(
     map: Option<&str>,
 ) -> String {
     let tag = if tone == Tone::Ban {
-        let key = match h.phase.as_deref() {
-            Some("mid") => "report_export.mid_ban_tag",
-            Some("first") => "report_export.first_ban_tag",
-            _ => "report_export.ban_tag",
+        let label = match h.phase.as_deref() {
+            // i18n-ignore
+            Some("mid") => t("report_export.mid_ban_tag"),
+            // i18n-ignore
+            Some("first") => t("report_export.first_ban_tag"),
+            _ => t("report_export.ban_tag"),
         };
-        format!(r#"<span class="tag tag-ban">{}</span>"#, esc(&t(key)))
+        format!(r#"<span class="tag tag-ban">{}</span>"#, esc(&label))
     } else if tone == Tone::Them && h.player.as_deref().is_some_and(|p| !p.is_empty()) {
         let p = h.player.as_deref().unwrap_or_default();
         format!(
@@ -475,6 +499,7 @@ fn cover(r: &ScoutingReport, f: Option<&Facts>, a: &ExportAssets, generated_at: 
     let o = f.map(|f| &f.overview);
     let bg_map = f.and_then(|f| f.maps.first()).map(|m| m.map.as_str());
     let bg = match bg_map {
+        // i18n-ignore
         Some(m) if a.map.get(m).is_some_and(|u| !u.is_empty()) => cls("m-", m),
         _ => String::new(),
     };
@@ -483,6 +508,7 @@ fn cover(r: &ScoutingReport, f: Option<&Facts>, a: &ExportAssets, generated_at: 
     let n_games = o.map_or(0, |o| o.games);
     let low = n_games < 5;
     let wl = o.map_or("—".to_string(), |o| {
+        // i18n-ignore
         format!("{}<span>–</span>{}", o.record.k, o.record.n - o.record.k)
     });
     let first_pick = f.map(|f| f.draft.first_pick);
@@ -505,14 +531,12 @@ fn cover(r: &ScoutingReport, f: Option<&Facts>, a: &ExportAssets, generated_at: 
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "?".to_string());
     let sample = if low {
-        let warning = t_args(
-            if n_games == 1 {
-                "report_export.small_one"
-            } else {
-                "report_export.small_many"
-            },
-            &[("count", &n_games.to_string())],
-        );
+        let count_s = n_games.to_string();
+        let warning = if n_games == 1 {
+            t_args("report_export.small_one", &[("count", count_s.as_str())])
+        } else {
+            t_args("report_export.small_many", &[("count", count_s.as_str())])
+        };
         format!(r#"<div class="sample">{}</div>"#, esc(&warning))
     } else {
         String::new()
@@ -659,18 +683,20 @@ fn map_choice(r: &ScoutingReport, a: &ExportAssets, names: &Names) -> String {
       <p>{why}</p>
       {ev}
     </a>"##,
+            // i18n-ignore
             kind = if go { "go" } else { "no" },
             img = if has {
+                // i18n-ignore
                 format!(" {}", cls("m-", &m.map))
             } else {
                 String::new()
             },
             anchor = map_anchor(&m.map),
-            badge = esc(&t(if go {
-                "report_export.pick_tag"
+            badge = esc(&if go {
+                t("report_export.pick_tag")
             } else {
-                "report_export.avoid_tag"
-            })),
+                t("report_export.avoid_tag")
+            }),
             map = esc(&m.map),
             why = esc(&humanize(&m.why, names)),
             ev = evidence_line(
@@ -714,6 +740,7 @@ fn map_board(
 
     let games: Vec<&crate::scouting::GameRow> = f.games.iter().filter(|g| g.map == map).collect();
     let img = if a.map.get(map).is_some_and(|u| !u.is_empty()) {
+        // i18n-ignore
         cls("m-", map)
     } else {
         String::new()
@@ -780,21 +807,24 @@ fn map_board(
       {consider}"#,
                 lane(
                     &t("report_export.we_ban"),
+                    // i18n-ignore
                     "l-ban",
                     &cards(&p.bans, Tone::Ban),
-                    &t("report_export.no_ban")
+                    &t("report_export.no_ban"),
                 ),
                 lane(
                     &t("report_export.we_pick"),
+                    // i18n-ignore
                     "l-pick",
                     &cards(&p.picks, Tone::Pick),
-                    &t("report_export.no_pick")
+                    &t("report_export.no_pick"),
                 ),
                 lane(
                     &t("report_export.likely_pick"),
+                    // i18n-ignore
                     "l-them",
                     &cards(&p.their_picks, Tone::Them),
-                    "—"
+                    "—",
                 ),
             )
         }
@@ -877,15 +907,17 @@ fn general(r: &ScoutingReport, a: &ExportAssets, names: &Names) -> String {
   </section>"#,
         lane(
             &t("report_export.we_ban"),
+            // i18n-ignore
             "l-ban",
             &cards(&g.bans, Tone::Ban),
-            "—"
+            "—",
         ),
         lane(
             &t("report_export.we_pick"),
+            // i18n-ignore
             "l-pick",
             &cards(&g.picks, Tone::Pick),
-            "—"
+            "—",
         ),
     )
 }
@@ -915,6 +947,7 @@ fn players(f: &Facts, a: &ExportAssets) -> String {
                         esc(&h.hero),
                         js_round(h.picks.k as f64 * 100.0 / max as f64),
                         h.picks.k,
+                        // i18n-ignore
                         pct(Some(h.record)).map_or("null".to_string(), |v| v.to_string()),
                     )
                 })
@@ -971,7 +1004,9 @@ fn faced(f: &Facts, a: &ExportAssets) -> String {
         .map(|h| {
             let p = pct(Some(h.record)).unwrap_or(0);
             let class = match p {
+                // i18n-ignore
                 0 => "fc-hot",
+                // i18n-ignore
                 100 => "fc-cold",
                 _ => "",
             };
@@ -1038,8 +1073,13 @@ fn games_log(f: &Facts, a: &ExportAssets, names: &Names) -> String {
       <div class="gl-side"><label>{opponent}</label>{theirs}<div class="gl-bans"><label>{bans_label}</label>{b2}</div></div>
     </div>"#,
                 first = esc(&first),
+                // i18n-ignore
                 cls = if g.won { "gl-w" } else { "gl-l" },
-                res = esc(&t(if g.won { "report_export.game_win" } else { "report_export.game_loss" })),
+                res = esc(&if g.won {
+                    t("report_export.game_win")
+                } else {
+                    t("report_export.game_loss")
+                }),
                 map = esc(&g.map),
                 date = day(g.date.as_deref()),
                 len = fmt_len(Some(g.length_s)),
@@ -1082,6 +1122,7 @@ pub fn render_report_html(r: &ScoutingReport, a: &ExportAssets, generated_at: &s
                 .map(|(i, x)| map_board(&x.map, x.facts.as_ref(), x.plan.as_ref(), f, a, &names, i))
                 .collect();
             format!(
+                // i18n-ignore
                 r#"{}
        {}
        <section class="sec" id="maps">
@@ -1142,25 +1183,37 @@ pub fn render_report_html(r: &ScoutingReport, a: &ExportAssets, generated_at: &s
 <main>{body}</main>
 <footer>{footer}{plan_note}.<br>{evidence_note}</footer>
 </body></html>"#,
-        target = esc(r.target_name.as_deref().unwrap_or("Scouting")),
+        target = esc(&r.target_name.clone().unwrap_or_else(|| t("nav.scouting"))),
         title = esc(&r.title),
         lang = active().bcp47(),
         css = CSS,
         mark_css = MARK_CSS,
         assets = asset_css(a),
         cover = cover(r, f, a, generated_at),
-        footer = esc(&t_args(
+        footer = esc(&{
+            let count_s = n.to_string();
+            let id_s = r.id.to_string();
+            let ver_s = r.facts_version.to_string();
             if n == 1 {
-                "report_export.source_one"
+                t_args(
+                    "report_export.source_one",
+                    &[
+                        ("count", count_s.as_str()),
+                        ("id", id_s.as_str()),
+                        ("version", ver_s.as_str()),
+                    ],
+                )
             } else {
-                "report_export.source_many"
-            },
-            &[
-                ("count", &n.to_string()),
-                ("id", &r.id.to_string()),
-                ("version", &r.facts_version.to_string())
-            ]
-        )),
+                t_args(
+                    "report_export.source_many",
+                    &[
+                        ("count", count_s.as_str()),
+                        ("id", id_s.as_str()),
+                        ("version", ver_s.as_str()),
+                    ],
+                )
+            }
+        }),
         evidence_note = esc(&t("report_export.evidence_note")),
     )
 }

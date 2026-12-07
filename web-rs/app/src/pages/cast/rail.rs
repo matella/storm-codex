@@ -14,6 +14,7 @@ use storm_web_core::{
         next_hint, propose_imports, reconcile_team, replay_import_order, replay_note, resync_team,
         setup_steps, toggle_pool, CAST_MAPS,
     },
+    i18n::{self, t_key, Key},
     logic::{series_score, startable_maps},
     model::{CastSeries, Side, Team},
     net,
@@ -23,7 +24,14 @@ use storm_web_core::{
 use super::api::{self, Runner};
 
 const BOS: [u32; 4] = [1, 3, 5, 7];
-const FORMATS: [&str; 3] = ["fearless", "standard", "normal"];
+const FORMATS: [(&str, Key); 3] = [
+    // i18n-ignore
+    ("fearless", t_key("cast.format_fearless")),
+    // i18n-ignore
+    ("standard", t_key("cast.format_standard")),
+    // i18n-ignore
+    ("normal", t_key("cast.format_normal")),
+];
 
 fn first_file(e: &ev::Event) -> Option<web_sys::File> {
     let input = event_target::<web_sys::HtmlInputElement>(e);
@@ -85,16 +93,16 @@ fn PlayerPicker(team: RwSignal<Team>, i: usize, label: String) -> impl IntoView 
         })
     };
     let (l_name, l_find, l_unlink, l_results) = (
-        format!("{label} name"),
-        format!("{label} find player"),
-        format!("{label} unlink"),
-        format!("{label} results"),
+        i18n::t_args("cast.picker_name_aria", &[("label", label.as_str())]),
+        i18n::t_args("cast.picker_find_aria", &[("label", label.as_str())]),
+        i18n::t_args("cast.picker_unlink_aria", &[("label", label.as_str())]),
+        i18n::t_args("cast.picker_results_aria", &[("label", label.as_str())]),
     );
     let seq2 = seq.clone();
     view! {
         <div class="cr-picker">
             <div class="cr-pk-row">
-                <input class="ds-input" placeholder="pseudo" aria-label=l_name prop:value=name
+                <input class="ds-input" placeholder=i18n::t("cast.pseudo_placeholder") aria-label=l_name prop:value=name
                     on:input=move |e| {
                         // retyping a name breaks the link (never a stale toon) and invalidates any search in flight
                         seq2.fetch_add(1, Ordering::SeqCst);
@@ -102,37 +110,44 @@ fn PlayerPicker(team: RwSignal<Team>, i: usize, label: String) -> impl IntoView 
                         let v = event_target_value(&e);
                         edit(&|p| { p.name = v.clone(); p.toon = None; });
                     }
+                    // i18n-ignore
                     on:keydown=move |e| if e.key() == "Enter" { search.run(()) } />
                 <button type="button" class="ds-btn small" disabled=move || !can_search() aria-label=l_find
-                    on:click=move |_| search.run(())>"Find"</button>
+                    on:click=move |_| search.run(())>{i18n::t("compare.find")}</button>
             </div>
             <div class=move || format!("cr-pk-st{}", if toon().is_some() { " on" } else { "" })>
-                {move || if toon().is_some() { "linked" } else { "unlinked" }}
+                {move || if toon().is_some() { i18n::t("cast.linked") } else { i18n::t("cast.unlinked") }}
                 {
                     let l_unlink = l_unlink.clone();
                     move || toon().is_some().then(|| view! {
                         <button type="button" class="ds-btn small" aria-label=l_unlink.clone()
-                            on:click=move |_| { edit(&|p| p.toon = None); found.set(Found::Nothing); }>"unlink"</button>
+                            on:click=move |_| { edit(&|p| p.toon = None); found.set(Found::Nothing); }>{i18n::t("cast.unlink")}</button>
                     })
                 }
             </div>
             {move || match found.get() {
                 Found::Nothing => ().into_any(),
-                Found::Loading => view! { <div class="cr-note" role="status"><crate::loading::ActivityText label=storm_web_core::i18n::t("loading.players") /></div> }.into_any(),
-                Found::Failed => view! { <div class="cr-note">{format!("search failed — the player stays {}", if toon().is_some() { "linked" } else { "unlinked" })}</div> }.into_any(),
-                Found::Hits(q, hits) if hits.is_empty() => view! { <div class="cr-note">{format!("No player found for \"{q}\" — stays unlinked (typed name kept).")}</div> }.into_any(),
+                Found::Loading => view! { <div class="cr-note" role="status"><crate::loading::ActivityText label=i18n::t("loading.players") /></div> }.into_any(),
+                Found::Failed => {
+                    let st = if toon().is_some() { i18n::t("cast.linked") } else { i18n::t("cast.unlinked") };
+                    view! { <div class="cr-note">{i18n::t_args("cast.search_failed", &[("state", st.as_str())])}</div> }.into_any()
+                }
+                Found::Hits(q, hits) if hits.is_empty() => view! { <div class="cr-note">{i18n::t_args("cast.no_player_found", &[("query", q.as_str())])}</div> }.into_any(),
                 Found::Hits(_, hits) => view! {
                     <ul class="cr-pk-list" aria-label=l_results.clone()>
                         {hits.into_iter().map(|h| {
                             let shown = h.name.clone().unwrap_or_else(|| h.matched_name.clone());
                             let pick = (h.toon.clone(), shown.clone());
+                            let gs = h.games.to_string();
+                            let seen = net::fmt_time(h.last_seen.as_deref());
+                            let games_seen = i18n::t_plural("cast.player_games_seen", h.games, &[("count", gs.as_str()), ("date", seen.as_str())]);
                             view! {
                                 <li>
                                     <button type="button" class="cr-pk-hit"
                                         on:click=move |_| { let (t, n) = pick.clone(); edit(&|p| { p.toon = Some(t.clone()); p.name = n.clone(); }); found.set(Found::Nothing); }>
                                         <b>{shown}</b>
-                                        {h.matched_old.then(|| view! { <i>{format!(" was {}", h.matched_name)}</i> })}
-                                        <span>{format!("{} games · {}", h.games, net::fmt_time(h.last_seen.as_deref()))}</span>
+                                        {h.matched_old.then(|| view! { <i>{i18n::t_args("cast.was_name", &[("name", h.matched_name.as_str())])}</i> })}
+                                        <span>{games_seen}</span>
                                     </button>
                                 </li>
                             }
@@ -154,15 +169,25 @@ fn TeamEditor(
     on_upload: Callback<web_sys::File>,
     on_logo_typed: Callback<()>,
 ) -> impl IntoView {
+    // i18n-ignore
     let sid = if side == Side::Blue { "blue" } else { "red" };
+    let side_lbl = if side == Side::Blue {
+        i18n::t("side.blue")
+    } else {
+        i18n::t("side.red")
+    };
+    let team_name_aria = i18n::t_args("cast.team_name_aria", &[("side", side_lbl.as_str())]);
+    let logo_file_aria = i18n::t_args("cast.logo_file_aria", &[("side", side_lbl.as_str())]);
+    let logo_url_aria = i18n::t_args("cast.logo_url_aria", &[("side", side_lbl.as_str())]);
+    let record_aria = i18n::t_args("cast.record_aria", &[("side", side_lbl.as_str())]);
     // URL of a logo that could not be shown (another URL retries by itself)
     let bad_logo = RwSignal::new(None::<String>);
     let n = Memo::new(move |_| team.with(|t| t.players.len()));
     let logo = move || team.with(|t| t.logo.clone());
     view! {
         <fieldset class=format!("cr-team tone-{sid}")>
-            <legend>{if side == Side::Blue { "Blue" } else { "Red" }}</legend>
-            <input class="ds-input" placeholder=if side == Side::Blue { "Team Blue" } else { "Team Red" } aria-label=format!("{sid} team name")
+            <legend>{side_lbl.clone()}</legend>
+            <input class="ds-input" placeholder=if side == Side::Blue { i18n::t("cast.team_blue") } else { i18n::t("cast.team_red") } aria-label=team_name_aria
                 prop:value=move || team.with(|t| t.name.clone())
                 on:input=move |e| { let v = event_target_value(&e); team.update(|t| t.name = v); } />
             <div class="cr-logo">
@@ -171,38 +196,43 @@ fn TeamEditor(
                         let l2 = l.clone();
                         view! { <img src=l alt="" on:error=move |_| bad_logo.set(Some(l2.clone())) /> }.into_any()
                     }
-                    _ => view! { <span class="cr-nologo">"no logo"</span> }.into_any(),
+                    _ => view! { <span class="cr-nologo">{i18n::t("cast.no_logo")}</span> }.into_any(),
                 }}
-                <input type="file" accept="image/png,image/jpeg,image/webp" aria-label=format!("{sid} logo file")
+                <input type="file" accept="image/png,image/jpeg,image/webp" aria-label=logo_file_aria
                     on:change=move |e| if let Some(f) = first_file(&e) { on_upload.run(f) } />
             </div>
-            <input class="ds-input" placeholder="logo URL (optional)" aria-label=format!("{sid} logo URL")
+            <input class="ds-input" placeholder=i18n::t("cast.logo_url_placeholder") aria-label=logo_url_aria
                 prop:value=move || logo().unwrap_or_default()
                 on:input=move |e| {
                     on_logo_typed.run(());
                     let v = event_target_value(&e);
                     team.update(|t| t.logo = if v.trim().is_empty() { None } else { Some(v) });
                 } />
-            <input class="ds-input" placeholder="record (e.g. 4-1)" aria-label=format!("{sid} record")
+            <input class="ds-input" placeholder=i18n::t("cast.record_placeholder") aria-label=record_aria
                 prop:value=move || team.with(|t| t.record.clone())
                 on:input=move |e| { let v = event_target_value(&e); team.update(|t| t.record = v); } />
-            {move || (0..n.get()).map(|i| {
-                let label = format!("{sid} player {}", i + 1);
-                let tagline = move || team.with(|t| t.players.get(i).map(|p| p.tagline.clone()).unwrap_or_default());
-                let captain = move || team.with(|t| t.captain == Some(i));
-                view! {
-                    <div class="cr-player">
-                        <PlayerPicker team=team i=i label=label.clone() />
-                        <div class="cr-pl2">
-                            <input class="ds-input" placeholder="tagline" aria-label=format!("{label} tagline") prop:value=tagline
-                                on:input=move |e| { let v = event_target_value(&e); team.update(|t| if let Some(p) = t.players.get_mut(i) { p.tagline = v }); } />
-                            <button type="button" class=move || format!("ds-btn small{}", if captain() { " on" } else { "" }) title="Captain"
-                                aria-pressed=move || captain().to_string()
-                                on:click=move |_| team.update(|t| t.captain = if t.captain == Some(i) { None } else { Some(i) })>"C"</button>
+            {move || {
+                let side_lbl = side_lbl.clone();
+                (0..n.get()).map(move |i| {
+                    let num_s = (i + 1).to_string();
+                    let label = i18n::t_args("cast.side_player_num", &[("side", side_lbl.as_str()), ("num", num_s.as_str())]);
+                    let tagline_aria = i18n::t_args("cast.tagline_aria", &[("label", label.as_str())]);
+                    let tagline = move || team.with(|t| t.players.get(i).map(|p| p.tagline.clone()).unwrap_or_default());
+                    let captain = move || team.with(|t| t.captain == Some(i));
+                    view! {
+                        <div class="cr-player">
+                            <PlayerPicker team=team i=i label=label />
+                            <div class="cr-pl2">
+                                <input class="ds-input" placeholder=i18n::t("cast.tagline_placeholder") aria-label=tagline_aria prop:value=tagline
+                                    on:input=move |e| { let v = event_target_value(&e); team.update(|t| if let Some(p) = t.players.get_mut(i) { p.tagline = v }); } />
+                                <button type="button" class=move || format!("ds-btn small{}", if captain() { " on" } else { "" }) title=i18n::t("cast.captain_title")
+                                    aria-pressed=move || captain().to_string()
+                                    on:click=move |_| team.update(|t| t.captain = if t.captain == Some(i) { None } else { Some(i) })>{i18n::t("cast.captain_short")}</button>
+                            </div>
                         </div>
-                    </div>
-                }
-            }).collect_view()}
+                    }
+                }).collect_view()
+            }}
         </fieldset>
     }
 }
@@ -236,10 +266,11 @@ fn sum_str(it: &Item, k: &str) -> Option<String> {
 fn when(iso: Option<String>) -> String {
     match iso {
         Some(s) => format!(
+            // i18n-ignore
             "{} UTC",
             s.replace('T', " ").chars().take(16).collect::<String>()
         ),
-        None => "date unknown".to_string(),
+        None => i18n::t("cast.date_unknown"),
     }
 }
 
@@ -315,6 +346,7 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                 let props = propose_imports(
                     &added
                         .iter()
+                        // i18n-ignore
                         .map(|i| (sum_str(i, "map"), sum_str(i, "played_at")))
                         .collect::<Vec<_>>(),
                     &free,
@@ -344,9 +376,17 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
 
     let import_all = move |_| {
         run.run(async move {
-            let Some(series_id) = batch_series.get_untracked() else { return Ok(()) };
+            let Some(series_id) = batch_series.get_untracked() else {
+                return Ok(());
+            };
             let snapshot = items.get_untracked();
-            let order = replay_import_order(&snapshot.iter().map(|i| sum_str(i, "played_at")).collect::<Vec<_>>());
+            let order = replay_import_order(
+                &snapshot
+                    .iter()
+                    // i18n-ignore
+                    .map(|i| sum_str(i, "played_at"))
+                    .collect::<Vec<_>>(),
+            );
             busy.set(true);
             for i in order {
                 let it = snapshot[i].clone();
@@ -357,16 +397,28 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                 patch(it.key, &|x| x.state = St::Importing);
                 match api::replay_import(&map, &it.file, it.swap, &series_id).await {
                     Ok(res) => {
-                        let note = if res.get("orientation").and_then(Value::as_str) == Some("assumed") {
-                            Some("no linked player to tell the sides apart: check Blue/Red in the Series tab".to_string())
-                        } else {
-                            replay_note(res.get("forced_against_evidence").and_then(Value::as_bool) == Some(true)).map(str::to_string)
-                        };
-                        patch(it.key, &|x| { x.state = St::Done; x.note = note.clone(); });
+                        let note =
+                            // i18n-ignore
+                            if res.get("orientation").and_then(Value::as_str) == Some("assumed") {
+                                Some(i18n::t("cast.assumed_orientation"))
+                            } else {
+                                replay_note(
+                                    // i18n-ignore
+                                    res.get("forced_against_evidence").and_then(Value::as_bool)
+                                        == Some(true),
+                                )
+                            };
+                        patch(it.key, &|x| {
+                            x.state = St::Done;
+                            x.note = note.clone();
+                        });
                     }
                     Err(e) => {
                         let error = error_text(&e, &[]);
-                        patch(it.key, &|x| { x.state = St::Failed; x.error = Some(error.clone()); });
+                        patch(it.key, &|x| {
+                            x.state = St::Failed;
+                            x.error = Some(error.clone());
+                        });
                     }
                 }
             }
@@ -385,13 +437,13 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
     };
 
     view! {
-        <section class="cr-box" aria-label="Batch replay import">
-            <div class="cr-k">"Replays · batch import"</div>
+        <section class="cr-box" aria-label=i18n::t("cast.batch_import_aria")>
+            <div class="cr-k">{i18n::t("cast.batch_import_title")}</div>
             {move || candidates.with(Vec::is_empty).then(|| view! {
-                <div class="cr-note">"Mark the maps of this series as picked or decider in the pool first: a replay becomes a game of a picked map."</div>
+                <div class="cr-note">{i18n::t("cast.batch_no_candidates")}</div>
             })}
             <label class="ds-btn small">
-                {move || if busy.get() { "Reading…" } else { "Add .StormReplay files" }}
+                {move || if busy.get() { i18n::t("cast.reading") } else { i18n::t("cast.add_replays") }}
                 <input type="file" accept=".StormReplay" multiple hidden disabled=move || busy.get()
                     on:change=move |e| {
                         let input = event_target::<web_sys::HtmlInputElement>(&e);
@@ -412,45 +464,79 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                     };
                     let sel = it.map.clone();
                     let summary_line = it.summary.as_ref().map(|sm| {
+                        // i18n-ignore
                         let td = sm.get("takedowns").and_then(Value::as_array);
                         let g = |i: usize| td.and_then(|a| a.get(i)).and_then(Value::as_i64).unwrap_or(0);
-                        format!("{} · {} · {} won · {}–{}", when(sum_str(it, "played_at")),
-                            sum_str(it, "map").map(|m| map_labels.with(|ml| ml.label(&m))).unwrap_or_else(|| "unknown map".to_string()),
-                            sm.get("winner").and_then(Value::as_str).unwrap_or(""), g(0), g(1))
+                        // i18n-ignore
+                        let w_str = when(sum_str(it, "played_at"));
+                        // i18n-ignore
+                        let m_str = sum_str(it, "map").map(|m| map_labels.with(|ml| ml.label(&m))).unwrap_or_else(|| i18n::t("cast.unknown_map"));
+                        // i18n-ignore
+                        let win_raw = sm.get("winner").and_then(Value::as_str).unwrap_or("");
+                        let win_s = match win_raw {
+                            // i18n-ignore
+                            "blue" => i18n::t("match.chat_side_blue_lower"),
+                            // i18n-ignore
+                            "red" => i18n::t("match.chat_side_red_lower"),
+                            other => other.to_string(),
+                        };
+                        let b_s = g(0).to_string();
+                        let r_s = g(1).to_string();
+                        i18n::t_args(
+                            "cast.batch_summary_line",
+                            &[
+                                ("when", w_str.as_str()),
+                                ("map", m_str.as_str()),
+                                ("winner", win_s.as_str()),
+                                ("blue", b_s.as_str()),
+                                ("red", r_s.as_str()),
+                            ],
+                        )
                     });
-                    let (n1, n2) = (name.clone(), name.clone());
+                    let game_for_aria = i18n::t_args("cast.game_for_aria", &[("name", name.as_str())]);
+                    let swap_for_aria = i18n::t_args("cast.swap_sides_for_aria", &[("name", name.as_str())]);
                     view! {
                         <li class="cr-game">
-                            <b>{name.clone()}</b>{" "}
+                            <b>{name}</b>{" "}
                             {summary_line.map(|l| view! { <span class="cr-note">{l}</span> })}
                             {it.error.clone().map(|e| view! { <span class="cr-note cr-warn">{e}</span> })}
                             {(it.summary.is_some() && matches!(it.state, St::Ready | St::Failed)).then(|| view! {
-                                <label class="cr-note">{" "}"Game"{" "}
-                                    <select class="ds-input" aria-label=format!("Game for {n1}") disabled=move || busy.get()
+                                <label class="cr-note">{" "}{i18n::t("cast.game_label")}{" "}
+                                    <select class="ds-input" aria-label=game_for_aria disabled=move || busy.get()
                                         on:change=move |e| { let v = event_target_value(&e); patch(key, &|x| { x.map = if v.is_empty() { None } else { Some(v.clone()) }; reready(x); }); }>
-                                        <option value="" selected=sel.is_none()>"skip"</option>
+                                        <option value="" selected=sel.is_none()>{i18n::t("cast.skip")}</option>
                                         {options.iter().map(|m| {
                                             let label = map_labels.with(|ml| ml.label(m));
                                             view! { <option value=m.clone() selected=sel.as_deref() == Some(m.as_str())>{label}</option> }
                                         }).collect_view()}
                                     </select>
                                 </label>
-                                <label class="cr-note" title="The series' Blue team played as the replay's second team">
-                                    <input type="checkbox" prop:checked=it.swap disabled=move || busy.get() aria-label=format!("Swap sides for {n2}")
-                                        on:change=move |e| { let v = event_target_checked(&e); patch(key, &|x| { x.swap = v; reready(x); }); } />" Swap sides"
+                                <label class="cr-note" title=i18n::t("cast.swap_sides_title")>
+                                    <input type="checkbox" prop:checked=it.swap disabled=move || busy.get() aria-label=swap_for_aria
+                                        on:change=move |e| { let v = event_target_checked(&e); patch(key, &|x| { x.swap = v; reready(x); }); } />{i18n::t("cast.swap_sides")}
                                 </label>
                             })}
-                            {(it.state == St::Importing).then(|| view! { <span class="cr-note"><crate::loading::ActivityText label=storm_web_core::i18n::t("loading.upload") /></span> })}
-                            {(it.state == St::Done).then(|| view! { <span class="cr-note" role="status">{format!("imported{}", it.note.as_ref().map(|n| format!(" · {n}")).unwrap_or_default())}</span> })}
-                            {(it.state == St::Failed).then(|| view! { <span class="cr-note cr-warn" role="alert">{format!("failed · {}", it.error.clone().unwrap_or_default())}</span> })}
+                            {(it.state == St::Importing).then(|| view! { <span class="cr-note"><crate::loading::ActivityText label=i18n::t("loading.upload") /></span> })}
+                            {(it.state == St::Done).then(|| {
+                                let note_s = it.note.as_ref().map(|n| format!(" · {n}")).unwrap_or_default();
+                                view! { <span class="cr-note" role="status">{i18n::t_args("cast.imported_status", &[("note", note_s.as_str())])}</span> }
+                            })}
+                            {(it.state == St::Failed).then(|| {
+                                let err_s = it.error.clone().unwrap_or_default();
+                                view! { <span class="cr-note cr-warn" role="alert">{i18n::t_args("cast.failed_status", &[("error", err_s.as_str())])}</span> }
+                            })}
                         </li>
                     }
                 }).collect_view();
-                view! { <ol class="cr-games" aria-label="Replays to import">{rows}</ol> }.into_any()
+                view! { <ol class="cr-games" aria-label=i18n::t("cast.replays_to_import_aria")>{rows}</ol> }.into_any()
             }}
             {move || (!items.with(Vec::is_empty)).then(|| view! {
                 <button type="button" class="ds-btn primary cr-wide" disabled=move || busy.get() || importable() == 0 on:click=import_all>
-                    {move || { let n = importable(); format!("Import {n} replay{} as game{}", if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }) }}
+                    {move || {
+                        let n = importable();
+                        let ns = n.to_string();
+                        i18n::t_plural("cast.import_replays", n as i64, &[("count", ns.as_str())])
+                    }}
                 </button>
             })}
         </section>
@@ -525,12 +611,11 @@ pub fn SeriesRail(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
         })
     };
     let new_series = move |_| {
-        if s.get_untracked().active
-            && !net::confirm("Replace the running series? Games and score are reset.")
-        {
+        if s.get_untracked().active && !net::confirm(&i18n::t("cast.replace_series_confirm")) {
             return;
         }
         let (b, r) = current();
+        // i18n-ignore
         let body = json!({ "blue": b, "red": r, "bo": bo.get_untracked(), "format": format.get_untracked(), "pool": pool.get_untracked() });
         // one call: complete teams + series (no intermediate state on air)
         run.run(async move {
@@ -555,30 +640,38 @@ pub fn SeriesRail(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
 
     view! {
         <aside class="cr-rail">
-            <div class="cr-k">"Series"</div>
-            <ol class="cr-steps" aria-label="Setup steps">
+            <div class="cr-k">{i18n::t("cast.scene_series")}</div>
+            <ol class="cr-steps" aria-label=i18n::t("cast.setup_steps_aria")>
                 {move || setup_steps(&s.get()).into_iter().enumerate().map(|(i, st)| view! {
                     <li class=if st.done { "done" } else { "" }>{format!("{}. {}{}", i + 1, st.label, if st.done { " ✓" } else { "" })}</li>
                 }).collect_view()}
             </ol>
             {move || next_hint(&s.get()).map(|h| view! { <div class="cr-note cr-hint">{h}</div> })}
             <div class="cr-score">
-                <span class="tone-blue">{move || { let n = blue.with(|t| t.name.trim().to_string()); if n.is_empty() { "Blue".to_string() } else { n } }}</span><b>{move || score().0}</b>
-                <b>{move || score().1}</b><span class="tone-red">{move || { let n = red.with(|t| t.name.trim().to_string()); if n.is_empty() { "Red".to_string() } else { n } }}</span>
+                <span class="tone-blue">{move || { let n = blue.with(|t| t.name.trim().to_string()); if n.is_empty() { i18n::t("side.blue") } else { n } }}</span><b>{move || score().0}</b>
+                <b>{move || score().1}</b><span class="tone-red">{move || { let n = red.with(|t| t.name.trim().to_string()); if n.is_empty() { i18n::t("side.red") } else { n } }}</span>
             </div>
             <div class="cr-row">
-                <label>"Best of"
+                <label>{i18n::t("cast.best_of")}
                     <select class="ds-input" on:change=move |e| bo.set(event_target_value(&e).parse().unwrap_or(5))>
-                        {BOS.iter().map(|n| { let n = *n; view! { <option value=n.to_string() selected=move || bo.get() == n>{format!("Bo{n}")}</option> } }).collect_view()}
+                        {BOS.iter().map(|n| {
+                            let n = *n;
+                            let ns = n.to_string();
+                            let lbl = i18n::t_args("cast.bo_n", &[("n", ns.as_str())]);
+                            view! { <option value=ns selected=move || bo.get() == n>{lbl}</option> }
+                        }).collect_view()}
                     </select>
                 </label>
-                <label>"Format"
+                <label>{i18n::t("cast.format")}
                     <select class="ds-input" on:change=move |e| format.set(event_target_value(&e))>
-                        {FORMATS.iter().map(|f| { let f = *f; view! { <option selected=move || format.get() == f>{f}</option> } }).collect_view()}
+                        {FORMATS.iter().map(|(f, k)| {
+                            let (f, k) = (*f, *k);
+                            view! { <option value=f selected=move || format.get() == f>{i18n::tk(k)}</option> }
+                        }).collect_view()}
                     </select>
                 </label>
             </div>
-            <div class="cr-poolpick" role="group" aria-label="Map pool">
+            <div class="cr-poolpick" role="group" aria-label=i18n::t("cast.map_pool_aria")>
                 {CAST_MAPS.iter().map(|m| {
                     let m = *m;
                     let on = move || pool.with(|p| p.iter().any(|n| n == m));
@@ -590,27 +683,32 @@ pub fn SeriesRail(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                 }).collect_view()}
             </div>
             <button type="button" class="ds-btn primary cr-wide" disabled=move || pool.with(Vec::is_empty) on:click=new_series>
-                {move || format!("New series ({} maps)", pool.with(Vec::len))}
+                {move || {
+                    let c = pool.with(Vec::len);
+                    let cs = c.to_string();
+                    i18n::t_plural("cast.new_series_maps", c as i64, &[("count", cs.as_str())])
+                }}
             </button>
-            {move || pool.with(Vec::is_empty).then(|| view! { <div class="cr-note">"Tick at least one map to create a series."</div> })}
-            {move || unsaved().then(|| view! { <div class="cr-note">"Unsaved team changes will be sent with the new series."</div> })}
-            <label class="cr-note">"Replays"{" "}
-                <select class="ds-input" aria-label="Replay loading" on:change=move |e| batch.set(event_target_value(&e) == "batch")>
-                    <option value="manual" selected=move || !batch.get()>"Per game (one file each)"</option>
-                    <option value="batch" selected=move || batch.get()>"Batch import (all the series' files)"</option>
+            {move || pool.with(Vec::is_empty).then(|| view! { <div class="cr-note">{i18n::t("cast.tick_one_map")}</div> })}
+            {move || unsaved().then(|| view! { <div class="cr-note">{i18n::t("cast.unsaved_teams_note")}</div> })}
+            <label class="cr-note">{i18n::t("cast.replays")}{" "}
+                // i18n-ignore
+                <select class="ds-input" aria-label=i18n::t("cast.replay_loading_aria") on:change=move |e| batch.set(event_target_value(&e) == "batch")>
+                    <option value="manual" selected=move || !batch.get()>{i18n::t("cast.replay_per_game")}</option>
+                    <option value="batch" selected=move || batch.get()>{i18n::t("cast.replay_batch")}</option>
                 </select>
             </label>
             {move || batch.get().then(|| if s.with(|x| x.active) {
                 view! { <ReplayImport s=s run=run /> }.into_any()
             } else {
-                view! { <div class="cr-note">"Create the series first, then add its replays here."</div> }.into_any()
+                view! { <div class="cr-note">{i18n::t("cast.create_series_first")}</div> }.into_any()
             })}
 
-            <div class="cr-k">"Teams & lineups"</div>
+            <div class="cr-k">{i18n::t("cast.teams_lineups")}</div>
             <TeamEditor side=Side::Blue team=blue on_upload=Callback::new(move |f| upload(Side::Blue, f)) on_logo_typed=Callback::new(move |()| logo_touched.0.set(true)) />
             <TeamEditor side=Side::Red team=red on_upload=Callback::new(move |f| upload(Side::Red, f)) on_logo_typed=Callback::new(move |()| logo_touched.1.set(true)) />
             <button type="button" class="ds-btn cr-wide" disabled=move || !unsaved() on:click=save_teams>
-                {move || if unsaved() { "Save teams" } else { "Teams saved" }}
+                {move || if unsaved() { i18n::t("cast.save_teams") } else { i18n::t("cast.teams_saved") }}
             </button>
         </aside>
     }
