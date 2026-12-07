@@ -1,5 +1,11 @@
 # STATUS — read first, update last
 
+## Archive spike removal & unused i18n key retirement (2026-12-07, branch `chore/remove-spikes-and-unused-i18n-keys`)
+
+Operator-approved cleanup follow-up to PR #151:
+- **Removed `spike/`** (`spike/frontend-rust/`, `spike/bench-dotnet/`, `spike/storm-decode/`, benchmark scripts) and updated workspace excludes/ignores/docs (`Cargo.toml`, `desktop/Cargo.toml`, `.gitignore`, `.dockerignore`, `docs/spec/{README,01-architecture,09-operations}.md`).
+- **Retired 3 unused i18n keys** (`nav.tools`, `standalone.exporting`, `standalone.importing`) from all 12 `web-rs/i18n/*.json` catalogs (`en.json`: 1,846 → 1,843 keys) and removed their 3 retired strings from `web-rs/tests/prose-baseline.txt` (`2,391 → 2,388`).
+
 ## Dead-code & slop cleanup (2026-12-07, branch `chore/cleanup-dead-code`)
 
 Audited all 30 PostgreSQL tables, Cargo dependencies across all 3 workspaces, i18n catalogs, and internal Rust public APIs:

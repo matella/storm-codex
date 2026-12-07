@@ -49,11 +49,10 @@ behaviour, and to **update in the same commit** as the change.
 | `crates/storm-codex-server` | server (API + front-end + overlays) + migrations; standalone mode (`standalone/`) | active |
 | `crates/storm-codex-supervisor` | bundled Postgres lifecycle, data folders, port and disk checks (desktop app) | active |
 | `crates/storm-codex-watcher` | replay folder detection, upload ledger, backfill, live watch (in-process in standalone mode) | active |
-| `desktop/` | Tauri v2 Windows shell (supervision, tray, updater, export/import, NSIS packaging); not a workspace member | active |
+| `desktop/` | Tauri v2 desktop shell for Windows & Universal macOS (supervision, tray, updater, export/import, NSIS & DMG packaging); not a workspace member | active |
 | `web-rs/` | Rust front-end (Leptos → wasm, Trunk): app + OBS sources, built into `web-rs/dist` | active |
 | `tools/` | `protocol_gen.py` (protocol tables), `crosscheck_streams.py` (decoding parity), `parity-harness/` (stats parity vs hots-parser) | tooling — required for evidence |
 | `corpus/` | real test replays (`spike50` bench, `stats` parity) — **not committed** (gitignored, NAS/box) | local data |
-| `spike/` | milestone 0 (go/no-go decoding spike, .NET/Python benches) | archive — do not touch |
-| `scripts/` | `backup.sh` (pg_dump + retention), `check-migrations.sh`, `check-web-rs-size.sh`, desktop release input `fetch-postgres.ps1` (the reference bundle is built by `storm-codex-server refdata trim`) | active |
-| `.github/workflows/` | `ci.yml` (clippy + Rust/web tests, service Postgres, `desktop` job, then the Docker image → ghcr.io on `main`) · `release-desktop.yml` (signed Windows installer on a `desktop-v*` tag or a draft dry run) | active |
+| `scripts/` | `backup.sh` (pg_dump + retention), `check-migrations.sh`, `check-web-rs-size.sh`, desktop Postgres fetchers (`fetch-postgres.ps1`, `fetch-postgres-macos.sh`) | active |
+| `.github/workflows/` | `ci.yml` (clippy + Rust/web tests, service Postgres, `desktop` & `desktop-macos` jobs, then the Docker image → ghcr.io on `main`) · `release-desktop.yml` (signed Windows installer + Universal macOS DMG on a `desktop-v*` tag or a draft dry run) | active |
 | `docs/` | see documentation map above | — |

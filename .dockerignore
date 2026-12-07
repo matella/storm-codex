@@ -3,7 +3,6 @@ target/
 **/node_modules/
 .git/
 corpus/
-spike/
 tools/
 docs/
 .archive/
