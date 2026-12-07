@@ -8,7 +8,10 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use crate::session::{fmt_dur, to_fixed1};
+use crate::{
+    i18n::{t, t_args, t_key, t_plural, Key},
+    session::{fmt_dur, to_fixed1},
+};
 
 static NULL: Value = Value::Null;
 
@@ -70,6 +73,7 @@ pub fn js_round(x: f64) -> f64 {
 /// `fmtK`: `1.2k` from a thousand, the rounded number below.
 pub fn fmt_k(n: f64) -> String {
     if n >= 1000.0 {
+        // i18n-ignore
         format!("{}k", to_fixed1(n / 1000.0))
     } else {
         format!("{}", js_round(n))
@@ -88,16 +92,19 @@ pub fn fmt_clock(sec: f64) -> String {
 }
 
 /// `announceLabel` of a callout message.
-pub fn announce_label(a: &Value) -> &'static str {
+pub fn announce_label(a: &Value) -> String {
     match a
         .as_object()
         .and_then(|o| o.keys().next())
         .map(String::as_str)
     {
-        Some("Ability") => "ability callout",
-        Some("Vitals") => "vitals callout (help)",
-        Some("Behavior") => "behavior callout",
-        _ => "callout",
+        // i18n-ignore
+        Some("Ability") => t("match.announce_ability"),
+        // i18n-ignore
+        Some("Vitals") => t("match.announce_vitals"),
+        // i18n-ignore
+        Some("Behavior") => t("match.announce_behavior"),
+        _ => t("match.announce_other"),
     }
 }
 
@@ -106,18 +113,18 @@ pub const MSG_PING: i64 = 1;
 pub const MSG_ANNOUNCE: i64 = 5;
 
 /// Recipient of a chat message or ping.
-pub fn target(recipient: &Value) -> Option<&'static str> {
+pub fn target(recipient: &Value) -> Option<String> {
     match recipient.as_f64() {
-        Some(0.0) => Some("all"),
-        Some(1.0) => Some("allies"),
-        Some(4.0) => Some("obs"),
+        Some(0.0) => Some(t("match.target_all")),
+        Some(1.0) => Some(t("match.target_allies")),
+        Some(4.0) => Some(t("match.target_obs")),
         _ => None,
     }
 }
 
 /// Scoreboard column: where the value comes from and how it is shown.
 pub struct Col {
-    pub label: &'static str,
+    pub label: Key,
     /// Key of `gameStats` (`None` for APM, read from the player).
     pub key: Option<&'static str>,
     /// Extended columns, hidden by default.
@@ -130,77 +137,79 @@ pub struct Col {
 
 pub const COLS: [Col; 11] = [
     Col {
-        label: "Hero dmg",
+        label: t_key("match.col_hero_dmg"),
         key: Some("HeroDamage"),
         adv: false,
         total: true,
         bar: true,
     },
     Col {
-        label: "Siege",
+        label: t_key("match.col_siege"),
         key: Some("SiegeDamage"),
         adv: false,
         total: true,
         bar: true,
     },
     Col {
-        label: "Healing",
+        label: t_key("stat.healing"),
+        // i18n-ignore
         key: Some("Healing"),
         adv: false,
         total: true,
         bar: true,
     },
     Col {
-        label: "XP",
+        label: t_key("stat.xp"),
         key: Some("ExperienceContribution"),
         adv: false,
         total: true,
         bar: true,
     },
     Col {
-        label: "Lvl",
+        label: t_key("match.col_lvl"),
+        // i18n-ignore
         key: Some("Level"),
         adv: false,
         total: false,
         bar: false,
     },
     Col {
-        label: "APM",
+        label: t_key("stat.apm"),
         key: None,
         adv: false,
         total: false,
         bar: false,
     },
     Col {
-        label: "Spell",
+        label: t_key("match.col_spell"),
         key: Some("SpellDamage"),
         adv: true,
         total: true,
         bar: true,
     },
     Col {
-        label: "Taken",
+        label: t_key("match.col_taken"),
         key: Some("DamageTaken"),
         adv: true,
         total: true,
         bar: true,
     },
     Col {
-        label: "Self-heal",
+        label: t_key("match.col_self_heal"),
         key: Some("SelfHealing"),
         adv: true,
         total: true,
         bar: false,
     },
     Col {
-        label: "CC s",
+        label: t_key("match.col_cc_s"),
         key: Some("TimeCCdEnemyHeroes"),
         adv: true,
         total: true,
         bar: false,
     },
     Col {
-        label: "Mercs",
+        label: t_key("match.col_mercs"),
         key: Some("MercCampCaptures"),
         adv: true,
         total: true,
@@ -212,6 +221,7 @@ pub const COLS: [Col; 11] = [
 pub fn col_value(c: &Col, g: &Value, p: &Value) -> f64 {
     match c.key {
         Some(k) => num(get(g, k)),
+        // i18n-ignore
         None => num(get(p, "apm")),
     }
 }
@@ -235,30 +245,46 @@ pub fn bar_width(v: f64, max: f64) -> f64 {
 
 /// `Assists ?? Takedowns` of the K/D/A cell.
 pub fn assists(g: &Value) -> f64 {
+    // i18n-ignore
     if some(get(g, "Assists")) {
+        // i18n-ignore
         num(get(g, "Assists"))
     } else {
+        // i18n-ignore
         num(get(g, "Takedowns"))
     }
 }
 
 /// Objective noun by map (the `objective.type` field is the map name).
-fn objective_noun(map: &str) -> &'static str {
+fn objective_noun(map: &str) -> String {
     match map {
-        "Dragon Shire" => "Dragon Knight",
-        "Garden of Terror" => "Garden Terror",
-        "Cursed Hollow" => "Curse",
-        "Battlefield of Eternity" => "Immortal",
-        "Tomb of the Spider Queen" => "Webweaver",
-        "Sky Temple" => "Temple",
-        "Towers of Doom" => "Altar",
-        "Braxis Holdout" => "Zerg wave",
-        "Volskaya Foundry" => "Triglav",
-        "Infernal Shrines" => "Punisher",
-        "Hanamura Temple" => "Payload",
-        "Blackheart's Bay" => "Cannons",
-        "Alterac Pass" => "Cavalry",
-        _ => "Objective",
+        // i18n-ignore
+        "Dragon Shire" => t("match.obj_dragon_knight"),
+        // i18n-ignore
+        "Garden of Terror" => t("match.obj_garden_terror"),
+        // i18n-ignore
+        "Cursed Hollow" => t("match.obj_curse"),
+        // i18n-ignore
+        "Battlefield of Eternity" => t("match.obj_immortal"),
+        // i18n-ignore
+        "Tomb of the Spider Queen" => t("match.obj_webweaver"),
+        // i18n-ignore
+        "Sky Temple" => t("match.obj_temple"),
+        // i18n-ignore
+        "Towers of Doom" => t("match.obj_altar"),
+        // i18n-ignore
+        "Braxis Holdout" => t("match.obj_zerg_wave"),
+        // i18n-ignore
+        "Volskaya Foundry" => t("match.obj_triglav"),
+        // i18n-ignore
+        "Infernal Shrines" => t("match.obj_punisher"),
+        // i18n-ignore
+        "Hanamura Temple" => t("match.obj_payload"),
+        // i18n-ignore
+        "Blackheart's Bay" => t("match.obj_cannons"),
+        // i18n-ignore
+        "Alterac Pass" => t("match.obj_cavalry"),
+        _ => t("match.obj_generic"),
     }
 }
 
@@ -281,28 +307,37 @@ pub enum EvKind {
 
 /// Timed objective events: `results` (Battlefield) or the `0` / `1` buckets.
 fn objective_events(m: &Value) -> Vec<Ev> {
+    // i18n-ignore
     let o = get(m, "objective");
     if !o.is_object() {
         return Vec::new();
     }
+    // i18n-ignore
     let noun = objective_noun(text(get(o, "type")).unwrap_or(""));
     let mut out = Vec::new();
     let ev = |t: f64, team: i64| Ev {
         t,
         kind: EvKind::Obj,
         team,
-        label: noun.to_string(),
+        label: noun.clone(),
         hero: None,
     };
+    // i18n-ignore
     for r in arr(get(o, "results")) {
+        // i18n-ignore
         let w = get(r, "winner");
+        // i18n-ignore
         if some(get(r, "time")) && (is_num(w, 0.0) || is_num(w, 1.0)) {
+            // i18n-ignore
             out.push(ev(num(get(r, "time")), num(w) as i64));
         }
     }
     for k in ["0", "1"] {
+        // i18n-ignore
         for e in arr(get(get(o, k), "events")) {
+            // i18n-ignore
             if some(get(e, "time")) {
+                // i18n-ignore
                 out.push(ev(num(get(e, "time")), k.parse().unwrap_or(0)));
             }
         }
@@ -313,12 +348,23 @@ fn objective_events(m: &Value) -> Vec<Ev> {
 /// Kills, destroyed structures and objectives in time order (stable).
 pub fn timeline_events(m: &Value, players: &Value) -> Vec<Ev> {
     let mut evs = Vec::new();
+    // i18n-ignore
     for td in arr(get(m, "takedowns")) {
+        // i18n-ignore
         let victim = get(td, "victim");
+        // i18n-ignore
         let team = text(get(victim, "player")).map(|t| get(get(players, t), "team"));
+        // i18n-ignore
         let killers = arr(get(td, "killers")).len();
+        // i18n-ignore
         let hero = text(get(victim, "hero")).map(str::to_string);
+        let mult = if killers > 1 {
+            format!(" ×{killers}")
+        } else {
+            String::new()
+        };
         evs.push(Ev {
+            // i18n-ignore
             t: num(get(td, "time")),
             kind: EvKind::Kill,
             team: if team.is_some_and(|t| is_num(t, 0.0)) {
@@ -326,28 +372,32 @@ pub fn timeline_events(m: &Value, players: &Value) -> Vec<Ev> {
             } else {
                 0
             },
-            label: format!(
-                "{} killed{}",
-                hero.as_deref().unwrap_or("?"),
-                if killers > 1 {
-                    format!(" ×{killers}")
-                } else {
-                    String::new()
-                }
+            label: t_args(
+                "match.event_killed",
+                &[
+                    ("hero", hero.as_deref().unwrap_or("?")),
+                    ("mult", mult.as_str()),
+                ],
             ),
             hero,
         });
     }
+    // i18n-ignore
     if let Some(structs) = get(m, "structures").as_object() {
         for s in structs.values() {
+            // i18n-ignore
             if !some(get(s, "destroyed")) {
                 continue;
             }
+            // i18n-ignore
+            let name = text(get(s, "name")).unwrap_or("undefined");
             evs.push(Ev {
+                // i18n-ignore
                 t: num(get(s, "destroyed")),
                 kind: EvKind::Struct,
+                // i18n-ignore
                 team: if is_num(get(s, "team"), 0.0) { 1 } else { 0 },
-                label: format!("{} destroyed", text(get(s, "name")).unwrap_or("undefined")),
+                label: t_args("match.event_destroyed", &[("name", name)]),
                 hero: None,
             });
         }
@@ -375,6 +425,7 @@ pub fn xp_lines(data: &[Value]) -> Option<(String, String)> {
     let sum = |b: &Value| -> f64 {
         b.as_object().map_or(0.0, |o| {
             o.iter()
+                // i18n-ignore
                 .filter(|(k, v)| v.is_number() && !k.to_lowercase().contains("time"))
                 .map(|(_, v)| num(v))
                 .sum()
@@ -382,7 +433,9 @@ pub fn xp_lines(data: &[Value]) -> Option<(String, String)> {
     };
     let mut series: [Vec<(f64, f64)>; 2] = [Vec::new(), Vec::new()];
     for d in data {
+        // i18n-ignore
         let t = if is_num(get(d, "team"), 0.0) { 0 } else { 1 };
+        // i18n-ignore
         series[t].push((num(get(d, "time")), sum(get(d, "breakdown"))));
     }
     for s in &mut series {
@@ -390,8 +443,10 @@ pub fn xp_lines(data: &[Value]) -> Option<(String, String)> {
     }
     let max_xp = data
         .iter()
+        // i18n-ignore
         .map(|d| sum(get(d, "breakdown")))
         .fold(1.0, f64::max);
+    // i18n-ignore
     let max_t = data.iter().map(|d| num(get(d, "time"))).fold(1.0, f64::max);
     let line = |pts: &[(f64, f64)]| {
         pts.iter()
@@ -445,45 +500,53 @@ pub fn level_adv(
     let mut pts = vec![(0.0, mid)];
     for s in timeline {
         let y = mid - sgn * num(get(s, "levelDiff")) * k;
+        // i18n-ignore
         pts.push(((num(get(s, "start")) / length) * w, y));
+        // i18n-ignore
         pts.push(((num(get(s, "end")) / length) * w, y));
     }
     pts.push((w, mid));
     let d = format!(
+        // i18n-ignore
         "M{}",
         pts.iter()
             .map(|(x, y)| format!("{},{}", to_fixed1(*x), to_fixed1(*y)))
             .collect::<Vec<_>>()
+            // i18n-ignore
             .join(" L")
     );
     let mut ticks = Vec::new();
-    let mut t = 120.0;
-    while t < length {
-        ticks.push((t / length) * w);
-        t += 120.0;
+    let mut t_mark = 120.0;
+    while t_mark < length {
+        ticks.push((t_mark / length) * w);
+        t_mark += 120.0;
     }
     let rects = timeline
         .iter()
         .map(|s| {
             let (start, end, diff) = (
+                // i18n-ignore
                 num(get(s, "start")),
+                // i18n-ignore
                 num(get(s, "end")),
                 num(get(s, "levelDiff")),
             );
             let what = if diff == 0.0 {
-                "even".to_string()
+                t("match.level_even")
             } else {
-                format!(
-                    "{} level{} {}",
-                    diff.abs(),
-                    if diff.abs() > 1.0 { "s" } else { "" },
-                    if sgn * diff > 0.0 { "ahead" } else { "behind" }
-                )
+                let abs = diff.abs();
+                let count_s = abs.to_string();
+                let n = abs.round() as i64;
+                if sgn * diff > 0.0 {
+                    t_plural("match.levels_ahead", n, &[("count", count_s.as_str())])
+                } else {
+                    t_plural("match.levels_behind", n, &[("count", count_s.as_str())])
+                }
             };
             (
                 (start / length) * w,
                 (((end - start) / length) * w).max(1.0),
-                format!("{}–{} · {what}", fmt_dur(Some(start)), fmt_dur(Some(end))),
+                format!("{}–{} · {}", fmt_dur(Some(start)), fmt_dur(Some(end)), what),
             )
         })
         .collect();
@@ -522,21 +585,27 @@ pub struct ScoreRow {
 pub fn score_rows(players: &[&Value], team: i64) -> Vec<ScoreRow> {
     players
         .iter()
+        // i18n-ignore
         .filter(|p| is_num(get(p, "team"), team as f64))
         .map(|p| {
             let g = get(p, "gameStats");
             ScoreRow {
                 toon: text(get(p, "ToonHandle")).unwrap_or_default().to_string(),
+                // i18n-ignore
                 hero: text(get(p, "hero")).unwrap_or_default().to_string(),
+                // i18n-ignore
                 name: text(get(p, "name")).unwrap_or_default().to_string(),
+                // i18n-ignore
                 award: arr(get(g, "awards"))
                     .first()
                     .and_then(|a| text(a))
                     .map(str::to_string),
                 kills: num(get(g, "SoloKill")),
+                // i18n-ignore
                 deaths: num(get(g, "Deaths")),
                 assists: assists(g),
                 vals: COLS.iter().map(|c| col_value(c, g, p)).collect(),
+                // i18n-ignore
                 talents: some(get(p, "talents")).then(|| talent_picks(get(p, "talents"))),
             }
         })
@@ -548,6 +617,7 @@ pub fn score_rows(players: &[&Value], team: i64) -> Vec<ScoreRow> {
 pub fn ban_hero(ban: &Value, attrs: &std::collections::HashMap<String, String>) -> Option<String> {
     let code = match ban {
         Value::String(s) => s.as_str(),
+        // i18n-ignore
         v => text(get(v, "hero"))?,
     };
     if code.is_empty() {
@@ -557,15 +627,16 @@ pub fn ban_hero(ban: &Value, attrs: &std::collections::HashMap<String, String>) 
 }
 
 /// Phase of a ban: `MID` / `1ST` for the ordered ones, `BAN` for a bare code.
-pub fn ban_phase(ban: &Value) -> &'static str {
+pub fn ban_phase(ban: &Value) -> String {
     if ban.is_object() {
+        // i18n-ignore
         if is_num(get(ban, "order"), 2.0) {
-            "MID"
+            t("match.ban_mid")
         } else {
-            "1ST"
+            t("match.ban_first")
         }
     } else {
-        "BAN"
+        t("match.ban_generic")
     }
 }
 
@@ -591,6 +662,7 @@ pub fn count(v: &Value) -> usize {
 pub fn pings(messages: &Value, toon: &str) -> usize {
     arr(messages)
         .iter()
+        // i18n-ignore
         .filter(|x| text(get(x, "player")) == Some(toon) && num_eq(get(x, "type"), MSG_PING))
         .count()
 }
@@ -599,6 +671,7 @@ pub fn pings(messages: &Value, toon: &str) -> usize {
 pub fn chat_count(messages: &Value) -> usize {
     arr(messages)
         .iter()
+        // i18n-ignore
         .filter(|x| num_eq(get(x, "type"), MSG_CHAT))
         .count()
 }
@@ -608,7 +681,9 @@ pub fn chat_count(messages: &Value) -> usize {
 pub fn chat_counts_by_toon(messages: &Value) -> HashMap<String, usize> {
     let mut by: HashMap<String, usize> = HashMap::new();
     for x in arr(messages) {
+        // i18n-ignore
         if num_eq(get(x, "type"), MSG_CHAT) {
+            // i18n-ignore
             if let Some(t) = text(get(x, "player")) {
                 *by.entry(t.to_string()).or_insert(0) += 1;
             }
@@ -628,14 +703,23 @@ pub fn fold(s: &str) -> String {
         .chars()
         .map(crate::reportexport::deaccent)
         .flat_map(|c| match c {
+            // i18n-ignore
             'ł' => Folded::from("l"),
+            // i18n-ignore
             'ø' => Folded::from("o"),
+            // i18n-ignore
             'đ' | 'ð' => Folded::from("d"),
+            // i18n-ignore
             'ħ' => Folded::from("h"),
+            // i18n-ignore
             'ı' => Folded::from("i"),
+            // i18n-ignore
             'ß' => Folded::from("ss"),
+            // i18n-ignore
             'æ' => Folded::from("ae"),
+            // i18n-ignore
             'œ' => Folded::from("oe"),
+            // i18n-ignore
             'þ' => Folded::from("th"),
             c => Folded::One(c),
         })
@@ -701,6 +785,7 @@ impl ChatFilter {
 /// A text search hides pings and callouts on purpose: they carry no text, so keeping them would put
 /// lines that cannot match in the middle of the results.
 pub fn chat_matches(msg: &Value, f: &ChatFilter) -> bool {
+    // i18n-ignore
     let ty = get(msg, "type");
     let kind = num_eq(ty, MSG_CHAT)
         || (f.pings && num_eq(ty, MSG_PING))
@@ -708,16 +793,19 @@ pub fn chat_matches(msg: &Value, f: &ChatFilter) -> bool {
     if !kind {
         return false;
     }
+    // i18n-ignore
     if f.team.is_some_and(|t| !is_num(get(msg, "team"), t as f64)) {
         return false;
     }
     if !f.players.is_empty() {
+        // i18n-ignore
         let who = text(get(msg, "player")).unwrap_or("");
         if !f.players.iter().any(|p| p == who) {
             return false;
         }
     }
     if f.recipient
+        // i18n-ignore
         .is_some_and(|r| !is_num(get(msg, "recipient"), r as f64))
     {
         return false;
@@ -727,6 +815,7 @@ pub fn chat_matches(msg: &Value, f: &ChatFilter) -> bool {
         return true;
     }
     let needle = fold(q);
+    // i18n-ignore
     text(get(msg, "text")).is_some_and(|t| fold(t).contains(&needle))
 }
 
@@ -736,6 +825,7 @@ pub fn chat_shown<'a>(messages: &'a Value, f: &ChatFilter) -> Vec<&'a Value> {
         .iter()
         .filter(|m| chat_matches(m, f))
         .collect();
+    // i18n-ignore
     shown.sort_by(|a, b| num(get(a, "loop")).total_cmp(&num(get(b, "loop"))));
     shown
 }
@@ -743,25 +833,37 @@ pub fn chat_shown<'a>(messages: &'a Value, f: &ChatFilter) -> Vec<&'a Value> {
 /// One transcript line: `[12:04] Player (Samuro): text`. A ping or a callout has no text, so its
 /// label stands in, in brackets.
 fn transcript_line(msg: &Value, players: &Value) -> String {
+    // i18n-ignore
     let toon = text(get(msg, "player")).unwrap_or("");
     let p = get(players, toon);
+    // i18n-ignore
     let name = text(get(p, "name")).unwrap_or(toon);
+    // i18n-ignore
     let hero = text(get(p, "hero")).unwrap_or("");
     let who = if hero.is_empty() {
         name.to_string()
     } else {
         format!("{name} ({hero})")
     };
+    // i18n-ignore
     let ty = get(msg, "type");
     let body = if num_eq(ty, MSG_CHAT) {
+        // i18n-ignore
         text(get(msg, "text")).unwrap_or("").to_string()
     } else if num_eq(ty, MSG_PING) {
-        let to = target(get(msg, "recipient")).unwrap_or("");
-        format!("[{}]", format!("ping {to}").trim())
+        // i18n-ignore
+        let label = match target(get(msg, "recipient")) {
+            Some(to) => t_args("match.ping_target", &[("target", to.as_str())]),
+            None => t("match.ping_plain"),
+        };
+        format!("[{}]", label)
     } else {
+        // i18n-ignore
         format!("[{}]", announce_label(get(msg, "announcement")))
     };
-    format!("[{}] {who}: {body}", fmt_clock(num(get(msg, "time"))))
+    // i18n-ignore
+    let clock = fmt_clock(num(get(msg, "time")));
+    format!("[{}] {}: {}", clock, who, body)
 }
 
 /// The shown messages as a transcript to paste elsewhere (Discord, a forum, a ticket).
@@ -782,7 +884,9 @@ pub fn chat_transcript(
         .collect();
     let body = lines.join("\n");
     match markdown {
+        // i18n-ignore
         true if header.is_empty() => format!("```\n{body}\n```\n"),
+        // i18n-ignore
         true => format!("**{header}**\n\n```\n{body}\n```\n"),
         false if header.is_empty() => format!("{body}\n"),
         false => format!("{header}\n\n{body}\n"),
@@ -897,7 +1001,7 @@ mod tests {
             announce_label(&json!({"Vitals": {}})),
             "vitals callout (help)"
         );
-        assert_eq!(target(&json!(4)), Some("obs"));
+        assert_eq!(target(&json!(4)).as_deref(), Some("obs"));
         assert_eq!(target(&json!(9)), None);
     }
 

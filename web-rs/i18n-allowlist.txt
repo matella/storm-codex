@@ -28,21 +28,9 @@ web-rs/app/src/pages/cast/mod.rs  # app cast page: mod
 web-rs/app/src/pages/cast/pool.rs  # app cast page: pool
 web-rs/app/src/pages/cast/rail.rs  # app cast page: rail
 web-rs/app/src/pages/cast/workspace.rs  # app cast page: workspace
-web-rs/app/src/pages/hero_changes.rs  # app page: hero_changes
-web-rs/app/src/pages/live.rs  # app page: live
-web-rs/app/src/pages/match_detail.rs  # app page: match_detail
-web-rs/app/src/pages/match_insights.rs  # app page: match_insights
-web-rs/app/src/pages/patch.rs  # app page: patch
-web-rs/app/src/pages/patches.rs  # app page: patches
 web-rs/app/src/pages/scouting.rs  # app page: scouting
 web-rs/app/src/pages/scouting_report.rs  # app page: scouting_report
-web-rs/app/src/replay.rs  # app shell: replay
-web-rs/core/src/card.rs  # core card
 web-rs/core/src/castctl.rs  # core castctl
-web-rs/core/src/livegame.rs  # core livegame
-web-rs/core/src/matchdetail.rs  # core matchdetail
 web-rs/core/src/overlay_layout/wire.rs  # core wire
-web-rs/core/src/patchnotes.rs  # core patchnotes
-web-rs/core/src/replay2d.rs  # core replay2d
 web-rs/core/src/reportexport.rs  # core reportexport
 web-rs/core/src/scouting.rs  # core scouting

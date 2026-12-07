@@ -77,6 +77,7 @@ fn load_icon(url: &str, on_load: impl Fn() + 'static) -> Option<web_sys::HtmlIma
 
 /// A CSS `var(--x)` as a computed colour (the canvas does not understand custom properties); literal colours pass through.
 fn resolve_color(v: &str) -> String {
+    // i18n-ignore
     let Some(name) = v.strip_prefix("var(").and_then(|r| r.strip_suffix(')')) else {
         return v.to_string();
     };
@@ -93,6 +94,7 @@ fn resolve_color(v: &str) -> String {
         .map(|s| s.trim().to_string())
         .unwrap_or_default();
     if value.is_empty() {
+        // i18n-ignore
         "#afa9ec".to_string()
     } else {
         COLOR_CACHE.with(|c| {
@@ -166,6 +168,7 @@ fn draw(ctx: &web_sys::CanvasRenderingContext2d, w: f64, h: f64, s: &Scene) {
             s.data
                 .structures
                 .iter()
+                // i18n-ignore
                 .find(|st| st.kind == "core" && st.team == team)
         };
         if let (Some(cal), Some(blue), Some(red)) = (&s.anchor, core(0), core(1)) {
@@ -183,12 +186,14 @@ fn draw(ctx: &web_sys::CanvasRenderingContext2d, w: f64, h: f64, s: &Scene) {
             });
         }
         let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(&bg.img, 0.0, 0.0, w, h);
+        // i18n-ignore
         ctx.set_fill_style_str("rgba(12,14,22,0.30)");
         ctx.fill_rect(0.0, 0.0, w, h);
     }
 
     // minions and camps go below structures and heroes: discreet dots, ±5 s window
     if s.show_minions {
+        // i18n-ignore
         let neutral = resolve_color("var(--muted-2)");
         ctx.set_global_alpha(0.55);
         for m in minions_near(&s.data.minions, t) {
@@ -207,19 +212,23 @@ fn draw(ctx: &web_sys::CanvasRenderingContext2d, w: f64, h: f64, s: &Scene) {
 
     // structures first (under the heroes): team squares, the core larger; destroyed → grey with a cross
     for st in &s.data.structures {
+        // i18n-ignore
         if st.kind == "other" {
             continue;
         }
         let (cx, cy) = project(st.x, st.y);
         let destroyed = st.destroyed_at.is_some_and(|d| t >= d);
+        // i18n-ignore
         let size = if st.kind == "core" { 9.0 } else { 5.0 };
         ctx.set_fill_style_str(if destroyed {
+            // i18n-ignore
             "#5a5d6b"
         } else {
             &s.team_color[usize::from(st.team == 1)]
         });
         ctx.fill_rect(cx - size / 2.0, cy - size / 2.0, size, size);
         if destroyed {
+            // i18n-ignore
             ctx.set_stroke_style_str("#e8eaf2");
             ctx.set_line_width(1.0);
             ctx.begin_path();
@@ -268,9 +277,13 @@ fn draw(ctx: &web_sys::CanvasRenderingContext2d, w: f64, h: f64, s: &Scene) {
             ctx.set_fill_style_str(&s.team_color[team]);
             ctx.fill();
             if let Some(h) = hero {
+                // i18n-ignore
                 ctx.set_fill_style_str("#0b0c11");
+                // i18n-ignore
                 ctx.set_font("bold 8px sans-serif");
+                // i18n-ignore
                 ctx.set_text_align("center");
+                // i18n-ignore
                 ctx.set_text_baseline("middle");
                 let _ = ctx.fill_text(&crate::ui::initials(h), cx, cy);
             }
@@ -287,10 +300,12 @@ fn draw(ctx: &web_sys::CanvasRenderingContext2d, w: f64, h: f64, s: &Scene) {
         if flash > 0.0 {
             circle(ctx, cx, cy, HERO_R + 5.0);
             ctx.set_line_width(2.0);
+            // i18n-ignore
             ctx.set_stroke_style_str(&format!("rgba(255, 255, 255, {flash})"));
             ctx.stroke();
         }
         if !alive {
+            // i18n-ignore
             ctx.set_stroke_style_str("#e8eaf2");
             ctx.set_line_width(1.5);
             ctx.begin_path();
@@ -306,14 +321,20 @@ fn draw(ctx: &web_sys::CanvasRenderingContext2d, w: f64, h: f64, s: &Scene) {
         {
             let (bx, by) = (cx + HERO_R + 2.0, cy - HERO_R - 2.0);
             circle(ctx, bx, by, 6.0);
+            // i18n-ignore
             ctx.set_fill_style_str("#f5c542");
             ctx.fill();
+            // i18n-ignore
             ctx.set_stroke_style_str("#1a1500");
             ctx.set_line_width(1.0);
             ctx.stroke();
+            // i18n-ignore
             ctx.set_fill_style_str("#1a1500");
+            // i18n-ignore
             ctx.set_font("bold 8px sans-serif");
+            // i18n-ignore
             ctx.set_text_align("center");
+            // i18n-ignore
             ctx.set_text_baseline("middle");
             let _ = ctx.fill_text("↑", bx, by + 0.5);
         }
@@ -367,17 +388,25 @@ fn TalentStrip2D(
     Some(view! {
         <div style="margin-top: 10px">
             <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px">
-                <p class="cap" style="margin: 0">"Talents"</p>
+                <p class="cap" style="margin: 0">{i18n::t("replay.talents")}</p>
                 <span style="font-size: 11px">
-                    <span class="tm-blue">{move || format!("Blue lvl {}", team_level(0))}</span>
+                    <span class="tm-blue">{move || {
+                        let lvl = team_level(0).to_string();
+                        i18n::t_args("replay.blue_lvl", &[("level", lvl.as_str())])
+                    }}</span>
                     <span class="muted">" · "</span>
-                    <span class="tm-red">{move || format!("Red lvl {}", team_level2(1))}</span>
+                    <span class="tm-red">{move || {
+                        let lvl = team_level2(1).to_string();
+                        i18n::t_args("replay.red_lvl", &[("level", lvl.as_str())])
+                    }}</span>
                 </span>
             </div>
             <div style="display: grid; grid-template-columns: 110px repeat(7, 1fr); gap: 3px; font-size: 10px; align-items: center">
                 {rows.into_iter().map(|(h, p)| {
                     let team = usize::from(p.as_ref().and_then(|p| p.team) == Some(1));
+                    // i18n-ignore
                     let team_class = if team == 0 { "tm-blue" } else { "tm-red" };
+                    // i18n-ignore
                     let team_var = if team == 0 { "var(--tm-blue)" } else { "var(--tm-red)" };
                     let hero = p.as_ref().and_then(|p| p.hero.clone());
                     let name = p.as_ref().and_then(|p| p.name.clone());
@@ -393,21 +422,27 @@ fn TalentStrip2D(
                                 let (h2, hero2, name2) = (h.clone(), hero.clone(), name.clone());
                                 let taken = Memo::new(move |_| h2.talents.iter().any(|tp| tp.tier == tier && tp.t <= t.get()));
                                 let lvl = *lvl;
-                                let label = move || if taken.get() {
-                                    name2
-                                        .as_ref()
-                                        .and_then(|n| {
-                                            talent_names.with(|map| map.get(&(n.clone(), tier)).cloned())
-                                        })
-                                        .unwrap_or_else(|| format!("Tier {tier}"))
-                                } else {
-                                    format!("Tier {tier} not taken yet (level {lvl})")
+                                let label = move || {
+                                    let tier_s = tier.to_string();
+                                    if taken.get() {
+                                        name2
+                                            .as_ref()
+                                            .and_then(|n| {
+                                                talent_names.with(|map| map.get(&(n.clone(), tier)).cloned())
+                                            })
+                                            .unwrap_or_else(|| i18n::t_args("match.tier_label", &[("tier", tier_s.as_str())]))
+                                    } else {
+                                        let lvl_s = lvl.to_string();
+                                        i18n::t_args("replay.tier_not_taken", &[("tier", tier_s.as_str()), ("level", lvl_s.as_str())])
+                                    }
                                 };
                                 let label2 = label.clone();
                                 view! {
                                     <div role="img" aria-label=move || {
-                                        let hero_txt = hero2.as_deref().map_or_else(|| "hero".to_string(), |h| dim.with(|d| d.label(h)));
-                                        format!("{hero_txt}, tier {tier}: {}", label())
+                                        let hero_txt = hero2.as_deref().map_or_else(|| i18n::t("replay.hero_fallback"), |h| dim.with(|d| d.label(h)));
+                                        let tier_s = tier.to_string();
+                                        let lbl = label();
+                                        i18n::t_args("replay.talent_aria", &[("hero", hero_txt.as_str()), ("tier", tier_s.as_str()), ("label", lbl.as_str())])
                                     } title=label2
                                         style=move || format!("height: 14px; border-radius: 3px; background: {}; opacity: {}", if taken.get() { team_var } else { "var(--hairline-strong)" }, if taken.get() { "1" } else { "0.35" })></div>
                                 }
@@ -443,8 +478,8 @@ pub(crate) fn Replay2D(#[prop(into)] id: String, clock: ReplayClock) -> impl Int
 
     move || {
         match model.get() {
-        None => view! { <crate::loading::LoadingBlock label=storm_web_core::i18n::t("loading.replay") shape=crate::loading::Shape::Replay /> }.into_any(),
-        Some(Err(_)) => view! { <div class="empty">"replay unavailable"</div> }.into_any(),
+        None => view! { <crate::loading::LoadingBlock label=i18n::t("loading.replay") shape=crate::loading::Shape::Replay /> }.into_any(),
+        Some(Err(_)) => view! { <div class="empty">{i18n::t("replay.unavailable")}</div> }.into_any(),
         Some(Ok(data)) => {
             view! { <Viewer id=id.clone() data=Arc::new(data) match_data=match_data settings=settings talents=talents dim=dim clock=clock /> }.into_any()
         }
@@ -475,6 +510,7 @@ fn Viewer(
             settings.with(|res| {
                 res.as_ref()
                     .and_then(|r| r.as_ref().ok())
+                    // i18n-ignore
                     .and_then(|s| s.get("minimap_anchors").and_then(|a| a.get(&slug)))
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
             })
@@ -503,9 +539,11 @@ fn Viewer(
         ));
         let win = js_sys::global();
         hook.with_value(|c| {
+            // i18n-ignore
             let _ = js_sys::Reflect::set(&win, &"__cal".into(), c.as_ref());
         });
         on_cleanup(move || {
+            // i18n-ignore
             let _ = js_sys::Reflect::delete_property(&js_sys::global(), &"__cal".into());
             let _ = hook;
         });
@@ -554,6 +592,7 @@ fn Viewer(
         ];
         edit_anchors.update(|a| {
             if let Some(a) = a {
+                // i18n-ignore
                 if color == "blue" {
                     a.blue = pos
                 } else {
@@ -571,6 +610,7 @@ fn Viewer(
             let mut all: serde_json::Map<String, Value> = settings
                 .get_untracked()
                 .and_then(Result::ok)
+                // i18n-ignore
                 .and_then(|s| s.get("minimap_anchors").and_then(Value::as_object).cloned())
                 .unwrap_or_default();
             all.insert(
@@ -579,14 +619,15 @@ fn Viewer(
             );
             let body = Value::Object(all).to_string();
             spawn_local(async move {
+                // i18n-ignore
                 match net::write("PUT", "/api/admin/minimap-anchors", Some(body), None).await {
                     Ok((s, _)) if (200..300).contains(&s) => {
                         settings.refetch();
                         calibrating.set(false);
                         dragging.set(None);
-                        cal_saved.set("saved ✓".to_string());
+                        cal_saved.set(i18n::t("replay.cal_saved"));
                     }
-                    _ => cal_saved.set("save failed (admin token?)".to_string()),
+                    _ => cal_saved.set(i18n::t("replay.cal_save_failed")),
                 }
             });
         }
@@ -599,18 +640,22 @@ fn Viewer(
             let Some(Ok(m)) = res.as_ref() else {
                 return;
             };
+            // i18n-ignore
             let Some(players) = m.get("players").and_then(Value::as_object) else {
                 return;
             };
             talents.with(|dim_talents| {
                 for p in players.values() {
                     let (Some(name), Some(picked)) = (
+                        // i18n-ignore
                         p.get("name").and_then(Value::as_str),
+                        // i18n-ignore
                         p.get("talents").and_then(Value::as_object),
                     ) else {
                         continue;
                     };
                     for tier in 1..=7 {
+                        // i18n-ignore
                         let key = format!("Tier{tier}Choice");
                         if let Some(tree) = picked.get(&key).and_then(Value::as_str) {
                             if let Some(dt) = dim_talents.get(tree) {
@@ -645,7 +690,9 @@ fn Viewer(
     let recording = RwSignal::new(false);
 
     let team_color: [String; 2] = [
+        // i18n-ignore
         resolve_color("var(--tm-blue)"),
+        // i18n-ignore
         resolve_color("var(--tm-red)"),
     ];
     let players: HashMap<i64, PlayerMeta> = data
@@ -727,6 +774,7 @@ fn Viewer(
     let copy_state = RwSignal::new(None::<Result<(), String>>);
     let copy_moment = move |_| {
         let moment = format!(
+            // i18n-ignore
             "{}?moment={:.2}",
             moment_base.get_value(),
             t.get_untracked()
@@ -781,16 +829,20 @@ fn Viewer(
             let by_team = |team: Option<i64>| match team {
                 Some(1) => tc[1].clone(),
                 Some(0) => tc[0].clone(),
+                // i18n-ignore
                 _ => "var(--muted-2)".to_string(),
             };
             match row {
                 FeedRow::Objective(o) => by_team(o.team),
+                // i18n-ignore
                 FeedRow::Event(e) if e.kind == "takedown" => by_team(
                     players
                         .get(&e.victim_player_id.unwrap_or(-1))
                         .and_then(|p| p.team),
                 ),
+                // i18n-ignore
                 FeedRow::Event(e) if e.kind == "structure" => by_team(e.team),
+                // i18n-ignore
                 FeedRow::Event(_) => "var(--muted-2)".to_string(),
             }
         }
@@ -875,6 +927,7 @@ fn Viewer(
                                 let _ = clip::download_blob(
                                     &blob,
                                     &format!(
+                                        // i18n-ignore
                                         "replay-{id}-{}-{}.webm",
                                         cs.round() as i64,
                                         ce.round() as i64
@@ -907,6 +960,7 @@ fn Viewer(
                 return;
             };
             let Some(ctx) = canvas
+                // i18n-ignore
                 .get_context("2d")
                 .ok()
                 .flatten()
@@ -1014,7 +1068,9 @@ fn Viewer(
                 let on = hl.get() == Some(i);
                 format!(
                     "display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; font-family: inherit; font-size: 11px; padding: 4px 6px; border-radius: 6px; border: 1px solid transparent; border-color: {}; background: {}; color: inherit; cursor: pointer",
+                    // i18n-ignore
                     if on { c2.as_str() } else { "transparent" },
+                    // i18n-ignore
                     if on { "var(--hairline-strong)" } else { "transparent" }
                 )
             };
@@ -1032,7 +1088,7 @@ fn Viewer(
             {(!warnings.is_empty()).then(|| view! {
                 <div style="margin-bottom: 10px">
                     {warnings.iter().map(|w| view! {
-                        <div style="font-size: 11px; color: var(--muted-2); background: var(--hairline-strong); border-radius: 6px; padding: 5px 8px; margin-bottom: 4px">{format!("⚠️ {w}")}</div>
+                        <div style="font-size: 11px; color: var(--muted-2); background: var(--hairline-strong); border-radius: 6px; padding: 5px 8px; margin-bottom: 4px">{format!("⚠️ {}", w)}</div>
                     }).collect_view()}
                 </div>
             })}
@@ -1041,66 +1097,69 @@ fn Viewer(
                     <div node_ref=cal_ref on:pointermove=on_cal_move on:pointerup=move |_| dragging.set(None) on:pointerleave=move |_| dragging.set(None)
                         style=move || { let (w, h) = canvas_dims(); format!("position: relative; width: min(100%, 560px); aspect-ratio: {w} / {h}; border-radius: 8px; overflow: hidden; background: linear-gradient(135deg, #1a1d2a, #232636)") }>
                         <canvas node_ref=canvas_ref width=move || canvas_dims().0 height=move || canvas_dims().1 style="position: absolute; inset: 0; width: 100%; height: 100%"></canvas>
+                        // i18n-ignore
                         {move || (calibrating.get() && edit_anchors.get().is_some()).then(|| ["blue", "red"].into_iter().map(|color| {
-                            let title = format!("core {color} — glisser sur la base {}", if color == "blue" { "bleue" } else { "rouge" });
-                            let pos = move || edit_anchors.get().map(|a| if color == "blue" { a.blue } else { a.red }).unwrap_or([0.0, 0.0]);
+                            // i18n-ignore
+                            let is_blue = color == "blue";
+                            let title = if is_blue { i18n::t("replay.cal_core_blue") } else { i18n::t("replay.cal_core_red") };
+                            let pos = move || edit_anchors.get().map(|a| if is_blue { a.blue } else { a.red }).unwrap_or([0.0, 0.0]);
                             view! {
                                 <div title=title on:pointerdown=move |e: ev::PointerEvent| { e.prevent_default(); dragging.set(Some(color)); }
                                     style=move || format!("position: absolute; left: {}%; top: {}%; transform: translate(-50%, -50%); width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; background: {}; box-shadow: 0 0 0 2px rgba(0,0,0,.55); cursor: {}; z-index: 5; touch-action: none",
-                                        pos()[0] * 100.0, pos()[1] * 100.0, if color == "blue" { "var(--tm-blue)" } else { "var(--tm-red)" },
+                                        pos()[0] * 100.0, pos()[1] * 100.0, if is_blue { "var(--tm-blue)" } else { "var(--tm-red)" },
                                         if dragging.get() == Some(color) { "grabbing" } else { "grab" })></div>
                             }
                         }).collect_view())}
                     </div>
                     <div style="margin-top: 6px; display: flex; gap: 8px; align-items: center; font-size: 11px; flex-wrap: wrap">
                         {move || if !calibrating.get() {
-                            view! { <button type="button" class="pill" aria-label="calibrer la minimap" on:click=enter_calibration.clone()>"Calibrate map"</button> }.into_any()
+                            view! { <button type="button" class="pill" aria-label=i18n::t("replay.cal_aria") on:click=enter_calibration.clone()>{i18n::t("replay.cal_button")}</button> }.into_any()
                         } else {
                             let save = save_calibration.clone();
                             view! {
-                                <span class="muted">"Drag the blue/red dots onto the two bases; adjust vertical to fix stretch."</span>
+                                <span class="muted">{i18n::t("replay.cal_hint")}</span>
                                 <label style="display: flex; align-items: center; gap: 5px">
-                                    "vertical"
-                                    <input type="range" min="0.5" max="1.6" step="0.02" aria-label="échelle verticale de la carte" style="width: 100px"
+                                    {i18n::t("replay.cal_vertical")}
+                                    <input type="range" min="0.5" max="1.6" step="0.02" aria-label=i18n::t("replay.cal_vertical_aria") style="width: 100px"
                                         prop:value=move || edit_anchors.get().and_then(|a| a.vscale).unwrap_or(1.0).to_string()
                                         on:input=move |e| { let v = event_target_value(&e).parse::<f64>().unwrap_or(1.0); edit_anchors.update(|a| if let Some(a) = a { a.vscale = Some(v) }); } />
                                     <span class="mono">{move || format!("{:.2}", edit_anchors.get().and_then(|a| a.vscale).unwrap_or(1.0))}</span>
                                 </label>
-                                <button type="button" class="pill on" aria-label="enregistrer la calibration" on:click=save>"Save"</button>
-                                <button type="button" class="pill" aria-label="annuler la calibration" on:click=move |_| { calibrating.set(false); dragging.set(None); }>"Cancel"</button>
+                                <button type="button" class="pill on" aria-label=i18n::t("replay.cal_save_aria") on:click=save>{i18n::t("common.save")}</button>
+                                <button type="button" class="pill" aria-label=i18n::t("replay.cal_cancel_aria") on:click=move |_| { calibrating.set(false); dragging.set(None); }>{i18n::t("replay.cancel")}</button>
                             }.into_any()
                         }}
                         {move || { let s = cal_saved.get(); (!s.is_empty()).then(|| view! { <span class="muted">{s}</span> }) }}
                     </div>
                 </div>
                 <div style="min-width: 180px; flex: 0 0 200px">
-                    <p class="cap" style="margin: 0 0 8px">"Players"</p>
-                    <div style="margin-bottom: 10px"><span class="tm-blue" style="font-size: 10px">"Blue team"</span>{blue_rows}</div>
-                    <div style="margin-bottom: 10px"><span class="tm-red" style="font-size: 10px">"Red team"</span>{red_rows}</div>
+                    <p class="cap" style="margin: 0 0 8px">{i18n::t("nav.players")}</p>
+                    <div style="margin-bottom: 10px"><span class="tm-blue" style="font-size: 10px">{i18n::t("card.blue_team")}</span>{blue_rows}</div>
+                    <div style="margin-bottom: 10px"><span class="tm-red" style="font-size: 10px">{i18n::t("card.red_team")}</span>{red_rows}</div>
                 </div>
                 <div style="min-width: 200px; flex: 1 1 220px; max-width: 280px">
-                    <p class="cap" style="margin: 0 0 8px">"Kill feed"</p>
+                    <p class="cap" style="margin: 0 0 8px">{i18n::t("replay.kill_feed")}</p>
                     <div node_ref=feed_ref style="max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px">{feed_buttons}</div>
                 </div>
             </div>
             <div style="display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap">
-                <button type="button" class="pill on" aria-label=move || if playing.get() { "pause" } else { "play" } disabled=move || recording.get()
+                <button type="button" class="pill on" aria-label=move || if playing.get() { i18n::t("replay.pause") } else { i18n::t("replay.play") } disabled=move || recording.get()
                     on:click=move |_| playing.update(|p| *p = !*p)
                     style="min-width: 28px; text-align: center; font-family: inherit; line-height: inherit">{move || if playing.get() { "⏸" } else { "▶" }}</button>
-                <select aria-label="playback speed" disabled=move || recording.get()
+                <select aria-label=i18n::t("replay.speed_aria") disabled=move || recording.get()
                     style="font-size: 11px; background: transparent; color: var(--muted-2); border: 1px solid var(--hairline-strong); border-radius: 12px; padding: 3px 6px"
                     on:change=move |e| speed.set(event_target_value(&e).parse().unwrap_or(1.0))>
                     {SPEEDS.iter().map(|s| { let s = *s; view! { <option value=s.to_string() selected=move || speed.get() == s>{format!("{s}×")}</option> } }).collect_view()}
                 </select>
-                <input type="range" min="0" max=duration.to_string() step="0.1" aria-label="replay time" style="flex: 1 1 100px; min-width: 0" disabled=move || recording.get()
+                <input type="range" min="0" max=duration.to_string() step="0.1" aria-label=i18n::t("replay.time_aria") style="flex: 1 1 100px; min-width: 0" disabled=move || recording.get()
                     aria-valuetext=move || fmt_clock(t.get())
                     prop:value=move || t.get().to_string()
                     on:input=move |e| { playing.set(false); t.set(event_target_value(&e).parse().unwrap_or(0.0)); } />
                 <span class="mono muted" style="font-size: 11px; min-width: 90px; text-align: right">{move || format!("{} / {}", fmt_clock(t.get()), fmt_clock(duration))}</span>
                 <label style="display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted-2); cursor: pointer">
-                    <input type="checkbox" aria-label="Minions / camps" disabled=move || recording.get() prop:checked=move || show_minions.get()
+                    <input type="checkbox" aria-label=i18n::t("replay.minions_camps") disabled=move || recording.get() prop:checked=move || show_minions.get()
                         on:change=move |e| show_minions.set(event_target_checked(&e)) />
-                    "Minions / camps"
+                    {i18n::t("replay.minions_camps")}
                 </label>
             </div>
             <div style="display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap">
@@ -1111,28 +1170,35 @@ fn Viewer(
                 <button type="button" class="pill" on:click=copy_moment>{i18n::t("replay.copy_moment")}</button>
                 <a class="pill" href=move || format!("{cast_href}{}", t.get())>{i18n::t("nexus.cast_review")}</a>
                 <span role="status" class="muted">{move || copy_state.with(|copy| copy.as_ref().map(|copied| {
-                    i18n::t(if copied.is_ok() { "replay.copied_moment" } else { "replay.copy_failed" })
+                    if copied.is_ok() {
+                        i18n::t("replay.copied_moment")
+                    } else {
+                        i18n::t("replay.copy_failed")
+                    }
                 }))}</span>
                 {move || copy_state.get().and_then(Result::err).map(|url| view! {
                     <input readonly class="ds-input" aria-label=i18n::t("replay.moment_url") value=url />
                 })}
             </div>
             <div style="display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap">
-                <span class="cap" style="font-size: 10px">"Clip export"</span>
-                <button type="button" class="pill" aria-label="Set clip in point to current time" disabled=move || recording.get() on:click=move |_| clip_start.set(Some(t.get_untracked()))>"Set in"</button>
-                <button type="button" class="pill" aria-label="Set clip out point to current time" disabled=move || recording.get() on:click=move |_| clip_end.set(Some(t.get_untracked()))>"Set out"</button>
+                <span class="cap" style="font-size: 10px">{i18n::t("replay.clip_export")}</span>
+                <button type="button" class="pill" aria-label=i18n::t("replay.clip_in_aria") disabled=move || recording.get() on:click=move |_| clip_start.set(Some(t.get_untracked()))>{i18n::t("replay.clip_in")}</button>
+                <button type="button" class="pill" aria-label=i18n::t("replay.clip_out_aria") disabled=move || recording.get() on:click=move |_| clip_end.set(Some(t.get_untracked()))>{i18n::t("replay.clip_out")}</button>
                 <span class="mono muted" style="font-size: 11px">
-                    {move || match (clip_start.get(), clip_end.get()) { (Some(a), Some(b)) => format!("{}–{}", fmt_clock(a), fmt_clock(b)), _ => "no range selected".to_string() }}
+                    {move || match (clip_start.get(), clip_end.get()) { (Some(a), Some(b)) => format!("{}–{}", fmt_clock(a), fmt_clock(b)), _ => i18n::t("replay.clip_no_range") }}
                 </span>
                 {move || match (clip_start.get(), clip_end.get()) {
-                    (Some(a), Some(b)) if a < b => Some(view! { <span class="muted" style="font-size: 10px">{format!("{} frames @30fps", clip_frames(a, b, 30.0))}</span> }),
+                    (Some(a), Some(b)) if a < b => {
+                        let fs = clip_frames(a, b, 30.0).to_string();
+                        Some(view! { <span class="muted" style="font-size: 10px">{i18n::t_args("replay.clip_frames", &[("count", fs.as_str())])}</span> })
+                    }
                     _ => None,
                 }}
-                <button type="button" class="pill on" aria-label="Export clip to webm" disabled=move || !can_export() on:click=export_clip
-                    title=if clip::supported() { None } else { Some("Clip export isn't supported in this browser (missing MediaRecorder / captureStream)") }>"Export clip"</button>
+                <button type="button" class="pill on" aria-label=i18n::t("replay.clip_export_aria") disabled=move || !can_export() on:click=export_clip
+                    title=if clip::supported() { None } else { Some(i18n::t("replay.clip_unsupported")) }>{i18n::t("replay.clip_export_btn")}</button>
                 {move || recording.get().then(|| view! {
-                    <span role="status" aria-label="Recording clip" style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: #e5484d">
-                        <crate::loading::ActivityText label=storm_web_core::i18n::t("loading.clip") />
+                    <span role="status" aria-label=i18n::t("replay.clip_recording_aria") style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: #e5484d">
+                        <crate::loading::ActivityText label=i18n::t("loading.clip") />
                     </span>
                 })}
             </div>

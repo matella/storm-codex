@@ -3,16 +3,39 @@
 
 use std::collections::HashMap;
 
+use crate::i18n;
 use serde::Deserialize;
 
 /// `ptagClass`: class of the classification pill (`BUFF`, `NERF`, `MIXED`, `BUGFIX`; anything else is an update).
 pub fn ptag_class(c: Option<&str>) -> &'static str {
     match c.unwrap_or("").to_uppercase().as_str() {
+        // i18n-ignore
         "BUFF" => "buff",
+        // i18n-ignore
         "NERF" => "nerf",
+        // i18n-ignore
         "MIXED" => "mixed",
+        // i18n-ignore
         "BUGFIX" => "fix",
+        // i18n-ignore
         _ => "upd",
+    }
+}
+
+/// Localized display label for a patch change classification (`BUFF`, `NERF`, `REWORK`, `MIXED`, `BUGFIX`).
+pub fn class_label(c: &str) -> String {
+    match c.to_uppercase().as_str() {
+        // i18n-ignore
+        "BUFF" => i18n::t("patch.class_buff"),
+        // i18n-ignore
+        "NERF" => i18n::t("patch.class_nerf"),
+        // i18n-ignore
+        "REWORK" => i18n::t("patch.class_rework"),
+        // i18n-ignore
+        "MIXED" => i18n::t("patch.class_mixed"),
+        // i18n-ignore
+        "BUGFIX" => i18n::t("patch.class_bugfix"),
+        other => other.to_string(),
     }
 }
 
@@ -116,6 +139,7 @@ pub struct PatchDetail {
 pub fn toc(d: &PatchDetail) -> Vec<&TocEntry> {
     d.table_of_contents
         .iter()
+        // i18n-ignore
         .filter(|t| t.section_type != "Section")
         .collect()
 }
@@ -124,12 +148,14 @@ pub fn toc(d: &PatchDetail) -> Vec<&TocEntry> {
 pub fn hero_classes(d: &PatchDetail) -> HashMap<&str, &str> {
     d.sections
         .iter()
+        // i18n-ignore
         .filter(|s| s.section_type == "Hero")
         .map(|s| (s.anchor.as_str(), s.classification.as_str()))
         .collect()
 }
 
 /// The classes of the Hero changes filter.
+// i18n-ignore
 pub const CLASSES: [&str; 4] = ["BUFF", "NERF", "REWORK", "MIXED"];
 
 /// Page size of the timeline.

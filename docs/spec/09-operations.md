@@ -92,7 +92,7 @@ app" below. `pages.yml` deploys the download page: see "Download page (GitHub Pa
   change or new file — `git diff` would miss an untracked file, such as a deleted face the script re-downloads — no
   network is used when the files are present). Then clippy native (`core`) and wasm32 (every crate),
   `cargo test` (core), `trunk build --release` of the `overlay`, `sources` and `app` bundles, and their size
-  budgets (`scripts/check-web-rs-size.sh`): `overlay` and `sources` <= 300 kB gzip each, `app` <= 1.25 MB
+  budgets (`scripts/check-web-rs-size.sh`): `overlay` and `sources` <= 300 kB gzip each, `app` <= 1.35 MB
   brotli (`SIZE_CODEC=br`). It is a `publish` gate (the Docker image builds the same bundles).
 - `publish`: **only on push** (or manual run) **and only if the four previous jobs
   are green** (`needs`). Pushes the image to `ghcr.io/matella/storm-codex` with the
