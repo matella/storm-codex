@@ -232,7 +232,8 @@ pub fn is_app_route(base: &str, pathname: &str) -> bool {
     !under("/api") && !under("/images") && page_of(path).is_none()
 }
 
-/// Startup may redirect a plain entry or a language-only link. Preserve locale overrides across reloads.
+/// Startup may redirect a plain entry or a language-only link. Preserve locale overrides across reloads,
+/// including when `to` already carries a query parameter (such as `/setup?step=folders`).
 pub fn startup_redirect(to: &str, search: &str, hash: &str) -> Option<String> {
     if !hash.is_empty() {
         return None;
@@ -241,8 +242,20 @@ pub fn startup_redirect(to: &str, search: &str, hash: &str) -> Option<String> {
     if query.is_empty() {
         return Some(to.to_owned());
     }
-    let destination = [to, "?", query].concat();
+    let sep = if to.contains('?') { "&" } else { "?" };
+    let destination = [to, sep, query].concat();
     (crate::i18n::href_without_lang(&destination).as_deref() == Some(to)).then_some(destination)
+}
+
+/// Whether first-run setup is still pending given the presence of the new (`setup_done`) and legacy
+/// (`onboarding_done`) completion flags across persistent and session storage.
+pub fn first_run_pending_from(
+    setup_done_local: bool,
+    onboarding_done_local: bool,
+    setup_done_session: bool,
+    onboarding_done_session: bool,
+) -> bool {
+    !(setup_done_local || onboarding_done_local || setup_done_session || onboarding_done_session)
 }
 
 /// A replay clock position in a shared URL. The viewer clamps it to the available replay data.
@@ -700,5 +713,36 @@ mod tests {
         assert_eq!(uri_component("The Lost Vikings"), "The%20Lost%20Vikings");
         assert_eq!(uri_component("Blackheart's Bay"), "Blackheart's%20Bay");
         assert_eq!(uri_component("Lúcio#1/2"), "L%C3%BAcio%231%2F2");
+    }
+
+    #[test]
+    fn startup_redirect_preserves_lang_even_when_target_has_query() {
+        assert_eq!(startup_redirect("/setup", "", ""), Some("/setup".into()));
+        assert_eq!(
+            startup_redirect("/setup", "?lang=fr", ""),
+            Some("/setup?lang=fr".into())
+        );
+        assert_eq!(
+            startup_redirect("/setup?step=folders", "", ""),
+            Some("/setup?step=folders".into())
+        );
+        assert_eq!(
+            startup_redirect("/setup?step=folders", "?lang=fr", ""),
+            Some("/setup?step=folders&lang=fr".into())
+        );
+        assert_eq!(startup_redirect("/setup?step=folders", "?s=1", ""), None);
+        assert_eq!(
+            startup_redirect("/setup?step=folders", "?lang=fr", "#msg-1"),
+            None
+        );
+    }
+
+    #[test]
+    fn first_run_accepts_new_or_legacy_completion_flag() {
+        assert!(first_run_pending_from(false, false, false, false));
+        assert!(!first_run_pending_from(true, false, false, false));
+        assert!(!first_run_pending_from(false, true, false, false));
+        assert!(!first_run_pending_from(false, false, true, false));
+        assert!(!first_run_pending_from(false, false, false, true));
     }
 }
