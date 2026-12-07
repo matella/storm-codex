@@ -1,5 +1,19 @@
 # STATUS — read first, update last
 
+## Internationalisation — best-effort sweep 7: cast control room, scouting and overlay builder keys (2026-12-07, branch `i18n-sweep-7`)
+
+Translated the 441 keys added by PR #140 (including 12 CLDR plural bases) into all ten `best-effort` catalogs (`de`, `es`, `es-MX`, `it`, `pl`, `pt-BR`, `ru`, `ko`, `zh-Hans`, `zh-Hant`), bringing all twelve shipped UI languages to **100%** coverage across the entire front-end (`1,843/1,843`). All ten best-effort catalogs remain machine-translated and **unreviewed**.
+
+**Checks passed**:
+- `scripts/prose-scan.py --mode lint` (`i18n lint: ok`, all 10 best-effort catalogs at `1843/1843 (100%)`).
+- `scripts/prose-scan.py --mode emit-obs-catalogs --manifest web-rs/i18n/manifest.json --out web-rs/i18n-obs` (zero drift).
+- `scripts/prose-baseline-check.py` (`lost: []`).
+- `web-rs/`: `cargo test` (306 passed, 0 failed — includes runtime JSON parser checks on all 12 full catalogs and all 24 OBS subset catalogs).
+
+**Not run locally**: full Trunk builds and server/desktop CI (catalog-only change; verified in PR CI).
+
+**Next step**: Merge `i18n-sweep-7` once CI is green, run Plan 4 browser verification across `en`/`fr`/`de`/`pl`, then implement Plan 5 (`/setup` D7/D8 alignment).
+
 ## Internationalisation — plan 4 PR 6: cast control room, scouting and overlay builder extraction (2026-12-07, branch `i18n-4-cast-scouting-builder`)
 
 Plan `docs/plans/2026-12-06-i18n-4-extraction.md` (PR 6 of 6 — **final Plan 4 extraction PR**), built on `origin/main` (`5c81220`, PR #139).
