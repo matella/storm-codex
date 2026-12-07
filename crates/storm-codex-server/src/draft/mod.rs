@@ -158,9 +158,6 @@ impl DraftState {
     pub fn current_step(&self) -> Option<Step> {
         self.steps.get(self.cursor).copied()
     }
-    pub fn active_side(&self) -> Option<Side> {
-        self.current_step().map(|s| self.side_of(s.order))
-    }
     pub fn is_complete(&self) -> bool {
         self.cursor >= self.steps.len()
     }
@@ -203,9 +200,6 @@ impl DraftState {
         } else {
             self.manual_unavailable.remove(hero);
         }
-    }
-    pub fn seed_series(&mut self, heroes: &[String]) {
-        self.series_bans = heroes.iter().cloned().collect();
     }
     /// Closes the current game: archives its picks and starts a new game whose series
     /// bans (fearless) accumulate all the picks of the previous games. Keeps the config + the score.
@@ -330,7 +324,7 @@ mod tests {
     #[test]
     fn fearless_seed_blocks_series_heroes() {
         let mut d = DraftState::new(Format::Fearless, Side::Blue, "Sky Temple".into());
-        d.seed_series(&["Jaina".into()]);
+        d.series_bans.insert("Jaina".into());
         assert_eq!(d.apply("Jaina"), Err(DraftError::Unavailable));
     }
 
@@ -347,9 +341,15 @@ mod tests {
     fn first_pick_is_independent_of_side() {
         // first_pick = Red: the First role is played by the red SIDE.
         let d = DraftState::new(Format::Standard, Side::Red, "Sky Temple".into());
-        assert_eq!(d.active_side(), Some(Side::Red));
+        assert_eq!(
+            d.current_step().map(|s| d.side_of(s.order)),
+            Some(Side::Red)
+        );
         let d2 = DraftState::new(Format::Standard, Side::Blue, "Sky Temple".into());
-        assert_eq!(d2.active_side(), Some(Side::Blue));
+        assert_eq!(
+            d2.current_step().map(|s| d2.side_of(s.order)),
+            Some(Side::Blue)
+        );
     }
 
     #[test]

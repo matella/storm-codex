@@ -147,8 +147,7 @@ pub(crate) struct Ctx {
     pub attributes: J,
     pub tracker: Vec<J>,
     pub tags: Vec<J>,
-    // game/message events decoded on demand (large streams) — consumed from T6 onwards
-    #[allow(dead_code)]
+    // game/message events decoded on demand (large streams)
     pub replay: Replay,
 }
 

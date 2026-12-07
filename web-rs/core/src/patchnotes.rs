@@ -161,11 +161,6 @@ pub const CLASSES: [&str; 4] = ["BUFF", "NERF", "REWORK", "MIXED"];
 /// Page size of the timeline.
 pub const PAGE: usize = 60;
 
-/// Heroes whose name contains `q` (case-insensitive); all of them when `q` is empty.
-pub fn filter_heroes<'a>(rows: &'a [HeroChangeSummary], q: &str) -> Vec<&'a HeroChangeSummary> {
-    filter_heroes_labeled(rows, q, str::to_string)
-}
-
 /// Heroes whose English key or localized label contains `q` (case-insensitive); all of them when `q` is empty.
 pub fn filter_heroes_labeled<'a>(
     rows: &'a [HeroChangeSummary],
@@ -235,8 +230,11 @@ mod tests {
             ..Default::default()
         };
         let rows = [h("Abathur"), h("Li-Ming"), h("The Lost Vikings")];
-        assert_eq!(filter_heroes(&rows, "").len(), 3);
-        assert_eq!(filter_heroes(&rows, "ING")[0].hero_name, "Li-Ming");
+        assert_eq!(filter_heroes_labeled(&rows, "", str::to_string).len(), 3);
+        assert_eq!(
+            filter_heroes_labeled(&rows, "ING", str::to_string)[0].hero_name,
+            "Li-Ming"
+        );
         let label = |k: &str| match k {
             "The Lost Vikings" => "Les Vikings perdus".to_string(),
             other => other.to_string(),
