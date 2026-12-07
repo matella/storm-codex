@@ -119,7 +119,7 @@ a specific version with `:sha-…`) instead of a local build — the box's curre
 
 ### Dependency updates and security
 
-Dependabot checks active Cargo workspaces, GitHub Actions, Docker and the npm parity harness weekly. Review its PRs normally; do not auto-merge them or bypass CI. Leave archived spikes out of routine updates. Keep the RustSec audit in CI and preserve the full-commit SHA pins of every workflow (see "Action pins" above). Review manually pinned tools, binary checksums and reference snapshots separately; a Dependabot PR does not update those as a unit.
+Dependabot checks active Cargo workspaces, GitHub Actions, Docker and the npm parity harness weekly. Review its PRs normally; do not auto-merge them or bypass CI. Keep the RustSec audit in CI and preserve the full-commit SHA pins of every workflow (see "Action pins" above). Review manually pinned tools, binary checksums and reference snapshots separately; a Dependabot PR does not update those as a unit.
 
 GitHub private vulnerability reports, dependency and secret alerts, and CodeQL findings are triaged by the maintainer. Do not paste sensitive findings or secrets into public work items. Use [SECURITY.md](../../SECURITY.md) for disclosure.
 

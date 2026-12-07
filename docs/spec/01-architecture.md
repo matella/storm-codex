@@ -27,7 +27,7 @@ desktop/ (Tauri v2 shell, one instance, tray)
 ```
 
 Same binary and same pages as the box; only the process supervision differs. `desktop/` is
-**not** part of the Cargo workspace (own `Cargo.lock`, like `spike/*`); its process logic is in
+**not** part of the Cargo workspace (own `Cargo.lock`); its process logic is in
 `crates/storm-codex-supervisor` (workspace member) and `desktop/src/supervise.rs`. Operations:
 [09-operations.md](09-operations.md) "Standalone desktop app".
 Design: `docs/specs/2026-11-12-standalone-installer-design.md`.

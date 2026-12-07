@@ -418,7 +418,6 @@ Export clip
 Export clip to webm
 Export failed
 Export my data
-Exporting…
 Extended stats, team totals, XP curve, awards by type (emoji).
 FIRST PICK
 FORTS · KEEPS
@@ -515,7 +514,6 @@ Import failed
 Import of the LLM analysis: each claim shows the numbers behind it, claims without evidence are flagged.
 Import {n} replay{} as game{}
 Importing your replays: {} of {}. You can already browse what is imported.
-Importing…
 In 
 In the main roster
 In-game
@@ -1092,7 +1090,6 @@ Tonight's best, on {map} no less — hard to top.
 Tonight's games
 Tonight's personal best, sir.
 Too many deaths, sir. Let's breathe before the next one.
-Tools
 Top 3 recent heroes per linked player (before any game)
 Top 5 per stat across every game here. Click a game to open it.
 Tough night
