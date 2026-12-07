@@ -567,7 +567,10 @@ fn ReviewSection(r: Review) -> impl IntoView {
     view! {
         <section class="ds-sec">
             <SecHead num=1 title=i18n::t("session.review_title") sub=sub />
-            {b.small_sample.then(|| view! { <div class="ds-empty">{i18n::t_plural("common.small_sample_hint", i64::from(b.games), &[])}</div> })}
+            {b.small_sample.then(|| {
+                let count = b.games.to_string();
+                view! { <div class="ds-empty">{i18n::t_plural("common.small_sample_hint", i64::from(b.games), &[("count", count.as_str())])}</div> }
+            })}
             <div class="ds-statline">
                 <div class="ds-stat"><span class="ds-label">{i18n::t("session.win_rate_vs_usual")}</span>
                     <strong>{session_rate}<span>"%"</span></strong>

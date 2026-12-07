@@ -15,9 +15,9 @@ use storm_web_core::{
     standalone::{
         autostart_args, autostart_error, backup_outcome, check_now_message, error_message,
         extras_with, extras_without, human_bytes, parse_autostart, parse_update_status, poll_ms,
-        redirects_to_welcome, release_page_url, reloads_after, update_failed_message,
-        version_label, BackupAction, BackupOutcome, Status, StatusRequests, UpdateState,
-        UpdateStatus, GET_AUTOSTART, SET_AUTOSTART,
+        release_page_url, reloads_after, startup_target, update_failed_message, version_label,
+        BackupAction, BackupOutcome, Status, StatusRequests, UpdateState, UpdateStatus,
+        GET_AUTOSTART, SET_AUTOSTART,
     },
 };
 
@@ -58,16 +58,15 @@ pub fn provide_standalone() -> Standalone {
                 // one decision per session: redirected now, or ready -> never redirected again
                 net::session_set(WELCOME_DECIDED_KEY, "1");
                 let here = location.pathname.get_untracked();
-                if redirects_to_welcome(s.phase)
-                    && app_path(&here) == "/"
-                    && !crate::layout::first_run_pending()
-                {
-                    if let Some(destination) = startup_redirect(
-                        "/welcome",
-                        &location.search.get_untracked(),
-                        &location.hash.get_untracked(),
-                    ) {
-                        nav(&destination, Default::default());
+                if app_path(&here) == "/" && !crate::layout::first_run_pending() {
+                    if let Some(target) = startup_target(s.phase) {
+                        if let Some(destination) = startup_redirect(
+                            target,
+                            &location.search.get_untracked(),
+                            &location.hash.get_untracked(),
+                        ) {
+                            nav(&destination, Default::default());
+                        }
                     }
                 }
             }

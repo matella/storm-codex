@@ -270,6 +270,17 @@ pub fn redirects_to_welcome(phase: Phase) -> bool {
     )
 }
 
+/// Startup redirect target for standalone mode once first-run setup is complete:
+/// `NoFolders` opens `/setup?step=folders` so the user can add replay folders directly (D7),
+/// while import progress and disk-full phases go to `/welcome`.
+pub fn startup_target(phase: Phase) -> Option<&'static str> {
+    match phase {
+        Phase::NoFolders => Some("/setup?step=folders"),
+        Phase::Seeding | Phase::Importing | Phase::DiskFull => Some("/welcome"),
+        Phase::Ready | Phase::Error => None,
+    }
+}
+
 /// Status poll period: every second while the import moves, every 10 s otherwise.
 pub fn poll_ms(phase: Phase) -> u32 {
     if matches!(phase, Phase::Seeding | Phase::Importing) {
@@ -896,6 +907,19 @@ mod tests {
             "Update failed: signature mismatch"
         );
         assert_eq!(update_failed_message("  "), "Update failed: unknown error");
+    }
+
+    #[test]
+    fn startup_target_routes_no_folders_to_setup_step() {
+        assert_eq!(
+            startup_target(Phase::NoFolders),
+            Some("/setup?step=folders")
+        );
+        assert_eq!(startup_target(Phase::Seeding), Some("/welcome"));
+        assert_eq!(startup_target(Phase::Importing), Some("/welcome"));
+        assert_eq!(startup_target(Phase::DiskFull), Some("/welcome"));
+        assert_eq!(startup_target(Phase::Ready), None);
+        assert_eq!(startup_target(Phase::Error), None);
     }
 
     #[test]

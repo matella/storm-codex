@@ -280,7 +280,12 @@ pub fn Matches() -> impl IntoView {
                         let n = total().or_else(|| refreshing().then(|| {
                             retained.with(|old| old.as_ref().map(|(_, _, total)| *total))
                         }).flatten()).map_or(l.len(), |t| t as usize);
-                        let games_lbl = i18n::t_plural("common.games_count", n as i64, &[]);
+                        let n_s = n.to_string();
+                        let games_lbl = i18n::t_plural(
+                            "common.games_count",
+                            n as i64,
+                            &[("count", n_s.as_str())],
+                        );
                         let shown_lbl = if l.len() < n {
                             let shown = l.len().to_string();
                             i18n::t_args("matches.showing_suffix", &[("count", shown.as_str())])

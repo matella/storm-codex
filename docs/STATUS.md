@@ -1,5 +1,35 @@
 # STATUS — read first, update last
 
+## Internationalisation — plan 5: first-run setup wizard alignment (2026-12-07, branch `i18n-5-first-run-wizard`)
+
+Plan `docs/plans/2026-12-07-i18n-5-first-run-wizard.md`, closing the three operator-approved D7/D8 gaps on `/setup` plus two Plan 4 browser-verified fixes, built on `origin/main` (`8721112`, PR #141).
+
+Shipped:
+- **Step 1 non-blocking (`web-rs/app/src/pages/setup.rs`)**: Step 1 (`Language`) renders immediately without waiting behind `/api/standalone/status`; a lightweight `setup.detecting` status appears inline in the footer until detection resolves, and only deep links to later steps wait for `standalone.known`.
+- **`setup_done` with legacy `onboarding_done` compatibility (`web-rs/core/src/route.rs`, `web-rs/app/src/layout.rs`, `web-rs/app/src/pages/setup.rs`)**: Added `SETUP_DONE_KEY = "setup_done"` and pure `route::first_run_pending_from`; `first_run_pending()` and `WhatsNew` accept either `setup_done` or legacy `onboarding_done` so upgraders skip `/setup`, while completion/skip writes `setup_done`.
+- **Step 5 Ready CTA, change-later guidance & `NoFolders` redirect (`web-rs/core/src/{route,standalone}.rs`, `web-rs/app/src/{layout,standalone,pages/setup}.rs`)**:
+  - Exposed `TourTrigger(RwSignal<bool>)` from `Layout` and added **"Show me around first"** (`setup.show_me_around`) on Step 5 to complete setup, open `/`, and show the `<Onboarding />` guided-tour dialog.
+  - Added explicit change-later guidance (`setup.change_later_desktop` pointing to Admin → This PC, `setup.change_later_web` pointing to Admin).
+  - Added `standalone::startup_target` and query-aware `route::startup_redirect` so `Phase::NoFolders` redirects to `/setup?step=folders` (preserving `?lang=` when present) while import/disk-full phases open `/welcome`.
+- **Plan 4 browser-verified fixes**: Passed `&[("count", ...)]` to `t_plural` in `web-rs/app/src/pages/matches.rs` (`common.games_count`) and `web-rs/app/src/pages/session.rs` (`common.small_sample_hint`), and updated `scouting.kicker` in `web-rs/i18n/fr.json` to `"Storm Codex · repérage"`.
+- **Catalogs**: Added 3 keys (`setup.change_later_desktop`, `setup.change_later_web`, `setup.show_me_around`) to `web-rs/i18n/{en,fr}.json` (`en.json` now **1,846 keys**).
+- **Docs**: `docs/plans/2026-12-07-i18n-5-first-run-wizard.md`, `docs/spec/08-frontend.md`, and `docs/STATUS.md`.
+
+Measured final bundle sizes (deltas vs `46bd1dc`):
+- `overlay`: **231,668 B gzip** (cap 300,000; +13,911 B vs 217,757 B)
+- `sources`: **279,095 B gzip** (cap 300,000; +16,530 B vs 262,565 B)
+- `app`: **1,260,005 B br** (cap 1,350,000 — 89,995 B headroom; +141,994 B vs 1,118,011 B)
+
+**Checks passed**:
+- Python & i18n: `prose-scan.py --mode lint` (`i18n lint: ok`, 0 work-queue files; best-effort catalogs `1843/1846 (99%)` pending Sweep 8), `prose-baseline-check.py` (`lost: []`), `emit-obs-catalogs` clean, all 5 Python unit test suites (`test_prose_scan.py` 67 OK, `test_gen_pseudo_locale.py` 10 OK, `test_prose_baseline_check.py` 10 OK, `test_build_pages.py` 7 OK, `test_release_notes.py` 16 OK).
+- Frontend (`web-rs/`): `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo clippy --target wasm32-unknown-unknown --workspace -- -D warnings`, `cargo test` (309 passed, 0 failed), `trunk build --release` (`overlay`, `sources`, `app`) + all 3 `scripts/check-web-rs-size.sh` gates.
+- Root workspace: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (DB tests skipped locally without `DATABASE_URL`; verified in PR CI).
+- Browser check (static SPA at 1,024×800): clean storage `/` → `/setup` with Step 1 immediately rendered; French switch → `<html lang="fr-FR">`; Ready step shows change-later note + "Faire le tour d’abord"; clicking it opens `<Onboarding />` modal over `/` and persists `setup_done`; revisiting `/v2/?lang=fr` stays on `/`; `/v2/matches?lang=fr` renders `"0 partie · filtré"`; `/v2/scouting?lang=fr` renders `"STORM CODEX · REPÉRAGE"`.
+
+**Not run locally**: Postgres DB tests (no local Postgres; verified in PR CI), `cargo audit`, Windows `desktop` job (verified in PR CI), real Windows gaming-PC installer & live OBS check (manual operator acceptance).
+
+**Next step**: Open and squash-merge Plan 5 PR once CI is green, then open and squash-merge Sweep 8 (`i18n-sweep-8`, 3 keys already staged → all 12 languages at 1,846/1,846 = 100%) and report programme completion to the operator (asking before closing #107).
+
 ## Internationalisation — best-effort sweep 7: cast control room, scouting and overlay builder keys (2026-12-07, branch `i18n-sweep-7`)
 
 Translated the 441 keys added by PR #140 (including 12 CLDR plural bases) into all ten `best-effort` catalogs (`de`, `es`, `es-MX`, `it`, `pl`, `pt-BR`, `ru`, `ko`, `zh-Hans`, `zh-Hant`), bringing all twelve shipped UI languages to **100%** coverage across the entire front-end (`1,843/1,843`). All ten best-effort catalogs remain machine-translated and **unreviewed**.

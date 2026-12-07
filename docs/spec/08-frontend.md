@@ -134,10 +134,19 @@ Blue and red identify teams, green and red identify results, and gold identifies
 The [Nexus design](../specs/2026-12-03-nexus-interface-rollout.md) links to the approved mockups.
 
 `/setup` offers language and readiness on a server installation. It also offers in-game accounts,
-replay folders, and game data on Windows, using the existing controls. `/welcome` continues to show
-import progress. Settings and the navigation can reopen Setup. Existing setup state is recognised.
-First-run and import redirects preserve a language-only query. A session link or fragment opens
-its requested destination directly.
+replay folders, and game data on Windows, using the existing controls. Step 1 (`Language`) renders
+immediately without blocking on `/api/standalone/status` (an inline status appears in the footer
+until detection finishes; only deep links to later steps wait for detection). Completing or skipping
+setup writes `setup_done` to `localStorage` and `sessionStorage`; first-run gating and `WhatsNew`
+accept either `setup_done` or legacy `onboarding_done` so existing upgraders skip `/setup`. Step 5
+(`Ready`) notes that every setting can be changed later under Admin → This PC (desktop) or Admin
+(server) and offers a "Show me around first" button that completes setup, navigates to `/`, and
+opens the `<Onboarding />` guided-tour dialog. `/welcome` continues to show import progress; once
+setup is complete, a standalone startup in `Phase::NoFolders` redirects to `/setup?step=folders`
+while `Seeding`, `Importing`, and `DiskFull` open `/welcome`. Settings and the navigation can reopen
+Setup. First-run and import redirects preserve a language-only query (including when the target URL
+already has a query parameter such as `/setup?step=folders`). A session link or fragment opens its
+requested destination directly.
 
 `/match/:id?moment=<seconds>` opens Replay 2D at the requested time. The Session hero panel offers
 the detected fight with the largest takedown difference. Review in Cast carries the viewer's
@@ -672,8 +681,10 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   `card.rs`; 12 files removed, leaving **15** entries); Plan 4 PR 6 extracted the Cast control room, Scouting,
   Overlay Builder, and 4 supporting core modules (`castctl.rs`, `scouting.rs`, `reportexport.rs`, `overlay_layout/wire.rs`;
   15 files removed, emptying the work queue to **0** entries — only the 4 `@permanent` entries remain). Measured
-  bundles after full UI extraction (`en.json` 1,843 keys): `app` **1,258,328 bytes br** (cap 1,350,000), `sources`
-  **279,102 bytes gzip** (cap 300,000), `overlay` **231,661 bytes gzip** (cap 300,000).
+  bundles after full UI extraction and Plan 5 first-run wizard alignment (`en.json` 1,846 keys): `app`
+  **1,260,005 bytes br** (cap 1,350,000; +141,994 B vs `46bd1dc`'s 1,118,011 B), `sources` **279,095 bytes gzip**
+  (cap 300,000; +16,530 B vs `46bd1dc`'s 262,565 B), `overlay` **231,668 bytes gzip** (cap 300,000; +13,911 B vs
+  `46bd1dc`'s 217,757 B).
 - **Fonts per script** (`web-rs/app/fonts.css`, `web-rs/app/fonts/`). Each script is more `@font-face` rules under the
   **existing** `font-family` names (`Figtree`, `Big Shoulders Display`, `JetBrains Mono`) with its own `unicode-range`, next to
   the latin and latin-ext rules. The browser downloads a face only when the page contains a character in its range, so an

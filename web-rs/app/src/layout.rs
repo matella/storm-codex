@@ -8,8 +8,8 @@ use storm_web_core::{
     live::{effects, reopen_effects, Effects},
     net,
     route::{
-        app_base, app_href, app_path, is_app_route, page_title, rail_active, startup_redirect,
-        NavEntry, NAV,
+        app_base, app_href, app_path, first_run_pending_from, is_app_route, page_title,
+        rail_active, startup_redirect, NavEntry, NAV,
     },
     whatsnew::{entries_since, APP_VERSION},
 };
@@ -23,12 +23,23 @@ use crate::{
 use storm_web_core::standalone::Phase;
 
 // i18n-ignore
+pub(crate) const SETUP_DONE_KEY: &str = "setup_done";
+// i18n-ignore
 pub(crate) const ONBOARDING_KEY: &str = "onboarding_done";
 // i18n-ignore
 pub(crate) const WHATSNEW_KEY: &str = "whatsnew_seen";
 
+/// Trigger for opening the guided-tour `<Onboarding />` dialog from child pages (such as `/setup` Ready).
+#[derive(Clone, Copy)]
+pub(crate) struct TourTrigger(pub RwSignal<bool>);
+
 pub(crate) fn first_run_pending() -> bool {
-    net::storage_get(ONBOARDING_KEY).is_none() && net::session_get(ONBOARDING_KEY).is_none()
+    first_run_pending_from(
+        net::storage_get(SETUP_DONE_KEY).is_some(),
+        net::storage_get(ONBOARDING_KEY).is_some(),
+        net::session_get(SETUP_DONE_KEY).is_some(),
+        net::session_get(ONBOARDING_KEY).is_some(),
+    )
 }
 
 /// The signals pages read to know that data changed on the server (what `invalidateQueries` does in React): a page
@@ -199,6 +210,7 @@ pub fn Layout() -> impl IntoView {
     let flash_generation = RwSignal::new(0u32);
     let new_patch = RwSignal::new(false);
     let tour = RwSignal::new(false);
+    provide_context(TourTrigger(tour));
     let setup_done = RwSignal::new(false);
     provide_context(SetupDone(setup_done));
 
@@ -682,7 +694,7 @@ fn WhatsNew() -> impl IntoView {
     let seen = net::storage_get(WHATSNEW_KEY).unwrap_or_default();
     let entries = entries_since(&seen, false);
     let open = RwSignal::new(
-        net::storage_get(ONBOARDING_KEY).is_some()
+        (net::storage_get(SETUP_DONE_KEY).is_some() || net::storage_get(ONBOARDING_KEY).is_some())
             && seen.as_str() < APP_VERSION
             && !entries.is_empty(),
     );

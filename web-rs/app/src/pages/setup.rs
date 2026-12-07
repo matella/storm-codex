@@ -11,7 +11,7 @@ use storm_web_core::{
 
 use super::welcome::{use_first_replay, FirstReplay, ReplayLookup};
 use crate::{
-    layout::{first_run_pending, ONBOARDING_KEY, WHATSNEW_KEY},
+    layout::{first_run_pending, TourTrigger, SETUP_DONE_KEY, WHATSNEW_KEY},
     loading::ActivityMark,
     reference::ReferenceControls,
     standalone::{use_standalone, use_status_poll, FolderEditor, CSS},
@@ -29,6 +29,14 @@ enum Step {
     Reference,
     Ready,
 }
+
+const ALL_STEPS: [Step; 5] = [
+    Step::Language,
+    Step::Accounts,
+    Step::Folders,
+    Step::Reference,
+    Step::Ready,
+];
 
 impl Step {
     fn href(self) -> &'static str {
@@ -61,18 +69,20 @@ pub fn Setup() -> impl IntoView {
     let desktop = Memo::new(move |_| standalone.status.with(Option::is_some));
     let steps = move || {
         if desktop.get() {
-            &[
-                Step::Language,
-                Step::Accounts,
-                Step::Folders,
-                Step::Reference,
-                Step::Ready,
-            ][..]
+            &ALL_STEPS[..]
         } else {
             &[Step::Language, Step::Ready][..]
         }
     };
     let location = use_location();
+    let requested_non_language = Memo::new(move |_| {
+        let query = location.search.get();
+        let pairs = query.trim_start_matches('?').split('&');
+        ALL_STEPS.iter().copied().skip(1).any(|item| {
+            let (_, target) = item.href().split_once('?').unwrap_or_default();
+            pairs.clone().any(|pair| pair == target)
+        })
+    });
     let step = Memo::new(move |_| {
         let query = location.search.get();
         let pairs = query.trim_start_matches('?').split('&');
@@ -93,14 +103,21 @@ pub fn Setup() -> impl IntoView {
     };
     let go = use_navigate();
     let SetupDone(done) = expect_context::<SetupDone>();
+    let TourTrigger(tour) = expect_context::<TourTrigger>();
     let complete = move || {
         if first_run_pending() {
             net::storage_set(WHATSNEW_KEY, APP_VERSION);
         }
         done.set(true);
-        net::storage_set(ONBOARDING_KEY, "1");
-        net::session_set(ONBOARDING_KEY, "1");
+        net::storage_set(SETUP_DONE_KEY, "1");
+        net::session_set(SETUP_DONE_KEY, "1");
     };
+    let go_tour = go.clone();
+    let show_tour = Callback::new(move |_| {
+        complete();
+        tour.set(true);
+        go_tour("/", Default::default());
+    });
     let finish = move |_| {
         complete();
         let destination = if standalone.status.with(|status| {
@@ -127,16 +144,24 @@ pub fn Setup() -> impl IntoView {
             </div>
             <div class="nexus-setup-body">
                 <h1 class="ds-title">{i18n::t("nexus.first_run")}</h1>
-                <Show when=move || standalone.known.get() fallback=|| view! {
+                <Show when=move || standalone.known.get() || !requested_non_language.get() fallback=|| view! {
                     <div class="ds-activity" role="status"><ActivityMark />{i18n::t("setup.detecting")}</div>
                 }>
                     <ol class="nexus-setup-steps" aria-label=i18n::t("setup.progress")>
-                        {move || steps().iter().enumerate().map(|(index, item)| view! {
-                            <li aria-current=(index == position()).to_string()
-                                class:done=index < position()>{item.label()}</li>
-                        }).collect_view()}
+                        {move || {
+                            let visible_steps = if standalone.known.get() {
+                                steps()
+                            } else {
+                                &[Step::Language][..]
+                            };
+                            let current_pos = if standalone.known.get() { position() } else { 0 };
+                            visible_steps.iter().enumerate().map(|(index, item)| view! {
+                                <li aria-current=(index == current_pos).to_string()
+                                    class:done=index < current_pos>{item.label()}</li>
+                            }).collect_view()
+                        }}
                     </ol>
-                    {move || match step.get() {
+                    {move || match if standalone.known.get() { step.get() } else { Step::Language } {
                         Step::Accounts => view! { <section class="nexus-setup-panel">
                             <h2>{i18n::t("setup.accounts")}</h2>
                             <crate::pages::welcome::Identity />
@@ -153,10 +178,14 @@ pub fn Setup() -> impl IntoView {
                         Step::Ready => view! { <section class="nexus-setup-panel">
                             <h2>{i18n::t("setup.ready")}</h2>
                             <p>{if desktop.get() { i18n::t("setup.ready_desktop") } else { i18n::t("setup.ready_web") }}</p>
+                            <p class="muted">{if desktop.get() { i18n::t("setup.change_later_desktop") } else { i18n::t("setup.change_later_web") }}</p>
                             {desktop.get().then(|| view! { <FirstReplay lookup=lookup on_review=Callback::new(move |_| complete()) /> })}
-                            {(!desktop.get()).then(|| view! {
-                                <Link to="/admin" class="ds-btn">{i18n::t("setup.open_settings")}</Link>
-                            })}
+                            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
+                                <button type="button" class="ds-btn" on:click=move |_| show_tour.run(())>{i18n::t("setup.show_me_around")}</button>
+                                {(!desktop.get()).then(|| view! {
+                                    <Link to="/admin" class="ds-btn">{i18n::t("setup.open_settings")}</Link>
+                                })}
+                            </div>
                         </section> }.into_any(),
                         Step::Language => view! { <section class="nexus-setup-panel">
                             <h2>{i18n::t("setup.language")}</h2>
@@ -166,6 +195,9 @@ pub fn Setup() -> impl IntoView {
                 </Show>
                 <footer class="nexus-setup-actions">
                     <button type="button" class="ds-btn" on:click=finish.clone()>{i18n::t("setup.skip")}</button>
+                    <Show when=move || !standalone.known.get() && !requested_non_language.get()>
+                        <span class="ds-activity" role="status"><ActivityMark />{i18n::t("setup.detecting")}</span>
+                    </Show>
                     <Show when=move || standalone.known.get()>
                         {move || position().checked_sub(1).map(|previous| view! {
                             <Link to=steps()[previous].href() class="ds-btn">
@@ -176,7 +208,7 @@ pub fn Setup() -> impl IntoView {
                             <Link to=next.href() class="ds-btn primary">{i18n::t("setup.continue")}</Link>
                         })}
                     </Show>
-                    <Show when=move || step.get() == Step::Ready>
+                    <Show when=move || standalone.known.get() && step.get() == Step::Ready>
                         <button type="button" class="ds-btn primary" on:click=finish.clone()>{i18n::t("setup.finish")}</button>
                     </Show>
                 </footer>
