@@ -1166,14 +1166,15 @@ fn process_confirmed_dead(pid: u32) -> bool {
     // SAFETY: pid is a positive PID from parse_pid; signal 0 checks existence without
     // sending a signal.
     let result = unsafe { libc::kill(pid, 0) };
-    if result == -1 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
-        return true;
-    }
+    let esrch = result == -1 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
     #[cfg(target_os = "macos")]
-    if macos_process_is_zombie_or_gone(pid) {
-        return true;
+    {
+        esrch || macos_process_is_zombie_or_gone(pid)
     }
-    false
+    #[cfg(not(target_os = "macos"))]
+    {
+        esrch
+    }
 }
 
 /// On macOS, a terminated process waiting to be reaped (zombie, `SZOMB`) still answers
