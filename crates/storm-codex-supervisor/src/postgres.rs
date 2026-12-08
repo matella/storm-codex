@@ -751,7 +751,16 @@ impl Postgres {
         let ownership = sys
             .process(process_id)
             .map_or(PidFile::Unknown(pid), |process| {
-                self.classify_postmaster(pid, process.exe(), process.cmd())
+                // On Unix a terminated process waiting to be reaped (zombie/dead) still answers
+                // `kill(pid, 0) == 0` with empty exe/cmd; treat it as confirmed dead.
+                if matches!(
+                    process.status(),
+                    sysinfo::ProcessStatus::Zombie | sysinfo::ProcessStatus::Dead
+                ) {
+                    PidFile::Stale
+                } else {
+                    self.classify_postmaster(pid, process.exe(), process.cmd())
+                }
             });
         if ownership != PidFile::Stale && process_confirmed_dead(pid) {
             return Ok(PidFile::Stale);
@@ -1157,7 +1166,64 @@ fn process_confirmed_dead(pid: u32) -> bool {
     // SAFETY: pid is a positive PID from parse_pid; signal 0 checks existence without
     // sending a signal.
     let result = unsafe { libc::kill(pid, 0) };
-    result == -1 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+    let esrch = result == -1 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+    #[cfg(target_os = "macos")]
+    {
+        esrch || macos_process_is_zombie_or_gone(pid)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        esrch
+    }
+}
+
+/// On macOS, a terminated process waiting to be reaped (zombie, `SZOMB`) still answers
+/// `kill(pid, 0) == 0` while `sysinfo`/`proc_pidinfo` omit it. Querying `KERN_PROC_PID`
+/// reads `kinfo_proc.kp_proc.p_stat` directly even for zombies (and returns `size == 0` once
+/// reaped).
+#[cfg(target_os = "macos")]
+fn macos_process_is_zombie_or_gone(pid: libc::pid_t) -> bool {
+    /// Leading fields of Darwin 64-bit `struct extern_proc` (first field of `kinfo_proc` in
+    /// `<sys/sysctl.h>` / `<sys/proc.h>`): frozen LP64 XNU kernel ABI on x86_64 and arm64.
+    #[repr(C)]
+    struct ExternProcPrefix {
+        p_un: [usize; 2],
+        p_vmspace: usize,
+        p_sigacts: usize,
+        p_flag: libc::c_int,
+        p_stat: libc::c_char,
+    }
+
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, pid];
+    // `sizeof(struct kinfo_proc)` is 648 bytes on 64-bit macOS; oversize buffer avoids ENOMEM.
+    let mut buf = [0u8; 1024];
+    let mut size = buf.len();
+    // SAFETY: `mib` has 4 elements matching len 4; `buf` is writable for `size` bytes.
+    let ret = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            4,
+            buf.as_mut_ptr().cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if ret != 0 {
+        return false;
+    }
+    if size == 0 {
+        return true;
+    }
+    if size < std::mem::size_of::<ExternProcPrefix>() {
+        return false;
+    }
+    // SAFETY: `sysctl` succeeded and wrote at least `size_of::<ExternProcPrefix>()` bytes;
+    // `read_unaligned` handles arbitrary byte alignment safely.
+    let prefix = unsafe { buf.as_ptr().cast::<ExternProcPrefix>().read_unaligned() };
+    // `SZOMB` (5) in Darwin `<sys/proc.h>`.
+    const SZOMB: libc::c_char = 5;
+    prefix.p_stat == SZOMB
 }
 
 #[cfg(windows)]
@@ -1296,6 +1362,44 @@ mod tests {
             pg.classify_postmaster(42, Some(&postgres), &[]),
             PidFile::Unknown(42)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zombie_process_is_stale() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let pg = Postgres::new(tmp.path().join("bin"), tmp.path().to_path_buf(), 5432);
+        let mut child = Command::new("true")
+            .spawn()
+            .expect("spawn short-lived child");
+        let pid = child.id();
+        let pid_id = Pid::from_u32(pid);
+        let mut sys = System::new().expect("init sysinfo");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            sys.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&[pid_id]),
+                true,
+                ProcessRefreshKind::nothing(),
+            );
+            let exited = match sys.process(pid_id) {
+                None => true,
+                Some(p) => matches!(
+                    p.status(),
+                    sysinfo::ProcessStatus::Zombie | sysinfo::ProcessStatus::Dead
+                ),
+            };
+            if exited {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        let pid_file = tmp.path().join("postmaster.pid");
+        std::fs::write(&pid_file, format!("{pid}\n")).expect("write PID file");
+        pg.clean_stale().expect("clean stale zombie PID file");
+        assert!(!pid_file.exists());
+        let _ = child.wait();
     }
 
     #[cfg(windows)]
