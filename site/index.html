@@ -1,92 +1,94 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{LANG}}"{{ROOT_ATTR}}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="theme-color" content="#08090e">
   <meta name="referrer" content="no-referrer">
-  <title>Storm Codex — Heroes of the Storm replay stats on your PC</title>
-  <meta name="description" content="Storm Codex turns your Heroes of the Storm replays into a match history you can browse and analyze, stored on your PC.">
-  <link rel="icon" type="image/png" href="icon.png">
-  <link rel="stylesheet" href="style.css">
+  <title>{{TITLE}}</title>
+  <meta name="description" content="{{DESCRIPTION}}">
+{{HREFLANG_LINKS}}
+  <link rel="icon" type="image/png" href="{{ASSET_PREFIX}}icon.png">
+  <script src="{{ASSET_PREFIX}}platform.js"></script>
+  <link rel="stylesheet" href="{{ASSET_PREFIX}}style.css">
 </head>
 <body>
   <header class="site-top">
-    <a class="site-brand" href="./"><img src="icon.png" width="30" height="30" alt="">Storm Codex</a>
-    <nav aria-label="Project"><a href="{{RELEASES_URL}}">Releases</a><a href="{{REPO_URL}}">GitHub</a></nav>
+    <a class="site-brand" href="{{HOME_HREF}}"><img src="{{ASSET_PREFIX}}icon.png" width="30" height="30" alt="">Storm Codex</a>
+    <nav aria-label="{{NAV_LABEL}}"><a href="{{RELEASES_URL}}">{{NAV_RELEASES}}</a><a href="{{REPO_URL}}">GitHub</a>{{LANG_SWITCHER}}</nav>
   </header>
   <main>
     <section class="hero">
-      <div class="hero-copy">
-        <p class="kicker">Heroes of the Storm · Windows &amp; macOS</p>
-        <h1>Find the fight that turned the game.</h1>
-        <p class="lead">Turn your replays into a match history you can browse and analyze. Your replays and stats stay on your computer, with no account required.</p>
-        <div class="cta">{{DOWNLOAD}}</div>
-        <p class="install-requirements">Windows 64-bit or macOS 12+ (Apple Silicon &amp; Intel). Replays and stats stay local. First launch is unsigned: on Windows choose <strong>More info → Run anyway</strong>; on macOS use <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.</p>
-        <p class="platform-links"><a href="#replay-preview">Explore a sample</a> · <a href="#other-platforms">Linux or self-hosting?</a></p>
+      <div class="hero-copy{{DUAL_CLASS}}">
+        <p class="kicker">{{HERO_KICKER}}</p>
+        <h1>{{HERO_TITLE}}</h1>
+        <p class="lead">{{HERO_LEAD}}</p>
+        <div class="cta{{CTA_DUAL_CLASS}}">{{DOWNLOAD}}</div>
+        {{INSTALL_REQUIREMENTS}}
+        <p class="platform-links"><a href="#replay-preview">{{LINK_SAMPLE}}</a> · <a href="#other-platforms">{{LINK_OTHER_PLATFORMS}}</a></p>
       </div>
       <figure class="hero-art">
-        <img src="replay-preview/fight.png" width="470" height="470" alt="Replay 2D showing the two teams in a fight on Industrial District" fetchpriority="high">
-        <figcaption>Replay 2D · Industrial District</figcaption>
+        <img src="{{ASSET_PREFIX}}replay-preview/fight.jpg" width="640" height="443" alt="{{HERO_ART_ALT}}" fetchpriority="high">
+        <figcaption>{{HERO_ART_CAPTION}}</figcaption>
       </figure>
     </section>
 
     <section class="features">
       <div>
-        <h2>Import automatically</h2>
-        <p>Finds the game's replay folders and imports each completed match. Leave it running to pick up new games.</p>
+        <h2>{{FEAT_1_TITLE}}</h2>
+        <p>{{FEAT_1_BODY}}</p>
       </div>
       <div>
-        <h2>Review every match</h2>
-        <p>A 2D replay of the map with takedowns, objectives, camp captures and detected fights.</p>
+        <h2>{{FEAT_2_TITLE}}</h2>
+        <p>{{FEAT_2_BODY}}</p>
       </div>
       <div>
-        <h2>Spot your trends</h2>
-        <p>Compare players and see how your results vary by hero and battleground.</p>
+        <h2>{{FEAT_3_TITLE}}</h2>
+        <p>{{FEAT_3_BODY}}</p>
       </div>
     </section>
     <section class="sample" id="replay-preview" aria-labelledby="sample-title">
       <div class="sample-copy">
-        <h2 id="sample-title">Explore a replay</h2>
-        <p>Industrial District · ARAM</p>
-        <p>Use the timeline to see three moments in a real match. The blue and red markers show where each team was on the map.</p>
+        <h2 id="sample-title">{{SAMPLE_TITLE}}</h2>
+        <p>{{SAMPLE_SUBTITLE}}</p>
+        <p>{{SAMPLE_LEAD}}</p>
       </div>
       <fieldset class="sample-player">
-        <legend>Replay timeline</legend>
+        <legend>{{SAMPLE_LEGEND}}</legend>
         <input type="radio" name="moment" id="sample-start" checked>
-        <label for="sample-start">0:00 · Opening</label>
+        <label for="sample-start">{{SAMPLE_M1_LABEL}}</label>
         <input type="radio" name="moment" id="sample-takedown">
-        <label for="sample-takedown">1:20 · Takedown</label>
+        <label for="sample-takedown">{{SAMPLE_M2_LABEL}}</label>
         <input type="radio" name="moment" id="sample-fight">
-        <label for="sample-fight">5:40 · Team fight</label>
+        <label for="sample-fight">{{SAMPLE_M3_LABEL}}</label>
         <div class="sample-frames">
           <figure class="sample-start">
-            <img src="replay-preview/start.png" width="470" height="470" loading="lazy" alt="Replay 2D with both teams grouped near their starting positions">
-            <figcaption>Both teams start near their own core.</figcaption>
+            <img src="{{ASSET_PREFIX}}replay-preview/start.jpg" width="640" height="443" loading="lazy" alt="{{SAMPLE_M1_ALT}}">
+            <figcaption>{{SAMPLE_M1_CAPTION}}</figcaption>
           </figure>
           <figure class="sample-takedown">
-            <img src="replay-preview/takedown.png" width="470" height="470" loading="lazy" alt="Replay 2D with players spread along the lane after a takedown">
-            <figcaption>A takedown lands early in the lane.</figcaption>
+            <img src="{{ASSET_PREFIX}}replay-preview/takedown.jpg" width="640" height="443" loading="lazy" alt="{{SAMPLE_M2_ALT}}">
+            <figcaption>{{SAMPLE_M2_CAPTION}}</figcaption>
           </figure>
           <figure class="sample-fight">
-            <img src="replay-preview/fight.png" width="470" height="470" loading="lazy" alt="Replay 2D with blue and red heroes close together near midfield">
-            <figcaption>Both teams converge on the fight at 5:40.</figcaption>
+            <img src="{{ASSET_PREFIX}}replay-preview/fight.jpg" width="640" height="443" loading="lazy" alt="{{SAMPLE_M3_ALT}}">
+            <figcaption>{{SAMPLE_M3_CAPTION}}</figcaption>
           </figure>
         </div>
       </fieldset>
     </section>
 
     <section class="self-host" id="other-platforms">
-      <h2>Using Linux or self-hosting?</h2>
-      <p>Open the sample above in your browser, or run Storm Codex on a server with Docker and connect from any browser.</p>
-      <a href="{{REPO_URL}}#readme">Self-hosting instructions</a>
+      <h2>{{SELFHOST_TITLE}}</h2>
+      <p>{{SELFHOST_BODY}}</p>
+      <a href="{{REPO_URL}}#readme">{{SELFHOST_LINK}}</a>
     </section>
   </main>
 
   <footer>
-    <p><a href="{{RELEASES_URL}}">All releases</a> · <a href="{{REPO_URL}}">Source code</a> · MIT license</p>
-    <p class="fine">Heroes of the Storm is a trademark of Blizzard Entertainment, Inc. This project is not affiliated with Blizzard.</p>
+    <p><a href="{{RELEASES_URL}}">{{FOOTER_RELEASES}}</a> · <a href="{{REPO_URL}}">{{FOOTER_SOURCE}}</a> · {{FOOTER_LICENSE}}</p>
+    <p class="fine">{{FOOTER_TRADEMARK}}</p>
   </footer>
 </body>
 </html>
