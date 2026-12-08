@@ -13,9 +13,15 @@ on:
   workflow_dispatch: {}
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      desktop: ${{ steps.changes.outputs.desktop }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,14 +45,41 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_prose_baseline_check.py'
           python3 scripts/prose-baseline-check.py
       - name: existing migrations unchanged
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            sh scripts/check-migrations.sh "origin/${{ github.base_ref }}"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            sh scripts/check-migrations.sh "origin/$BASE_REF"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ]; then
+            sh scripts/check-migrations.sh "$BEFORE_SHA"
           else
-            sh scripts/check-migrations.sh "${{ github.event.before }}"
+            echo "no comparison base for event $EVENT_NAME: check skipped"
+          fi
+      - name: detect desktop-relevant changes (PRs only; main/tags/manual always run desktop jobs)
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="origin/$BASE_REF"
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "$(git merge-base "$base" HEAD)" HEAD | grep -Eq '^(desktop/|crates/storm-codex-supervisor/|crates/storm-codex-watcher/|crates/storm-codex-server/migrations/|scripts/fetch-postgres|scripts/check-pe-imports\.ps1|scripts/check-macho-imports\.sh|Cargo\.toml|Cargo\.lock|\.github/workflows/ci\.yml)'; then
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "desktop=false" >> "$GITHUB_OUTPUT"
           fi
   rust:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17
@@ -72,14 +105,21 @@ jobs:
       # The data files of the pinned HotsPatchNotes dataset release (desktop/referential-pin.txt): the refdata
       # full-release tests (counts, corpus talent-hero diff) run on them. The tests check every file against the
       # release manifest.
-      - name: reference dataset (pinned release)
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 (Node 24)
+        id: refdata
+        with:
+          path: ${{ runner.temp }}/dataset
+          key: refdata-${{ hashFiles('desktop/referential-pin.txt') }}
+      - name: reference dataset (pinned release, cached per pin)
         run: |
-          base="$(sed -n 's/^url=\(.*\/\)dataset\.tar\.gz$/\1/p' desktop/referential-pin.txt)"
-          test -n "$base"
-          mkdir -p "$RUNNER_TEMP/dataset"
-          for f in manifest.json game.json enus.json frfr.json patches.json assets.json; do
-            curl -fsSL --retry 3 -o "$RUNNER_TEMP/dataset/$f" "$base$f"
-          done
+          if [ "${{ steps.refdata.outputs.cache-hit }}" != "true" ]; then
+            base="$(sed -n 's/^url=\(.*\/\)dataset\.tar\.gz$/\1/p' desktop/referential-pin.txt)"
+            test -n "$base"
+            mkdir -p "$RUNNER_TEMP/dataset"
+            for f in manifest.json game.json enus.json frfr.json patches.json assets.json; do
+              curl -fsSL --retry 3 -o "$RUNNER_TEMP/dataset/$f" "$base$f"
+            done
+          fi
           echo "REFDATA_DATASET_DIR=$RUNNER_TEMP/dataset" >> "$GITHUB_ENV"
       - name: tests (unit + DB integration)
         run: cargo test --workspace
@@ -87,7 +127,10 @@ jobs:
   # real-Postgres tests of the supervisor and the shell. Those need the bundled Postgres 17 binaries (PG_BIN_DIR):
   # in the `rust` job they skip (supervisor) or stay ignored. Not a `publish` gate (the image does not ship them).
   desktop:
+    needs: [checks]
+    if: needs.checks.outputs.desktop == 'true'
     runs-on: windows-latest
+    timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
@@ -126,7 +169,10 @@ jobs:
   # Standalone desktop app (macOS universal): same Tauri shell + real-Postgres supervisor/desktop tests
   # verified against the pinned universal (x86_64 + arm64) Postgres 17 binaries.
   desktop-macos:
+    needs: [checks]
+    if: needs.checks.outputs.desktop == 'true'
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-15
@@ -160,6 +206,7 @@ jobs:
           PG_BIN_DIR: ${{ runner.temp }}/postgres-macos/bin
   audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
@@ -173,6 +220,7 @@ jobs:
   # Rust front-end (web-rs, Leptos → wasm): the only front-end; `publish` waits for it.
   web-rs:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-11-15
@@ -231,15 +279,14 @@ jobs:
       - name: size budget (sources <= 300 kB gzip)
         run: sh scripts/check-web-rs-size.sh web-rs/dist/sources 300000
       - name: size budget (app <= 1.35 MB brotli)
-        run: |
-          sudo apt-get install -y brotli
-          SIZE_CODEC=br sh scripts/check-web-rs-size.sh web-rs/dist/app 1350000
+        run: SIZE_CODEC=br sh scripts/check-web-rs-size.sh web-rs/dist/app 1350000
   # storm-codex image on ghcr.io: only on push (main or tag v*), only if everything is green.
   # Tags: `latest` (main), `sha-<commit>` (rollback possible), and the git tag name.
   publish:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs: [checks, rust, audit, web-rs]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write # push to ghcr.io (GITHUB_TOKEN is enough)

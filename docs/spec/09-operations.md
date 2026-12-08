@@ -56,13 +56,19 @@ app" below. `pages.yml` deploys the download page: see "Download page (GitHub Pa
   exceptions file (`08-frontend.md`, "Internationalisation");
   **frozen migrations** (`scripts/check-migrations.sh`):
   rejects any change, deletion or rename of a migration already present in the comparison base
-  (the target branch for a PR, the previous commit for a push). sqlx checks the
+  (the target branch for a PR, the previous commit for a push; skipped cleanly on `workflow_dispatch`, with
+  event refs passed through `env:`). sqlx checks the
   checksum of every applied migration: rewriting one makes startup fail
   (`VersionMismatch`) for every database that already applied it. A schema change = a
   **new** migration. Modifying a migration added in the same PR is still allowed.
+  `checks` also outputs `desktop=true/false` so PRs that do not touch desktop/supervisor/watcher/migration/Cargo
+  or `ci.yml` files skip the Windows/macOS desktop jobs (pushes to `main`, `v*` tags, and manual runs always
+  run both). `ci.yml` cancels superseded PR runs via `concurrency` while keeping `main`/tag runs intact, and
+  every job sets an explicit `timeout-minutes`.
 - `rust`: strict clippy (`-D warnings`) + `cargo test --workspace` against a **Postgres 17
   service** (DB-gated integration tests actually run; the `refdata` tests create and drop their own
-  throwaway databases on it). Before the tests it downloads six data files (`manifest.json`, `game.json`,
+  throwaway databases on it). Before the tests it restores (or downloads and caches per
+  `desktop/referential-pin.txt`) six data files (`manifest.json`, `game.json`,
   `enus.json`, `frfr.json`, `patches.json`, `assets.json`) of the HotsPatchNotes dataset release pinned
   in `desktop/referential-pin.txt` into `REFDATA_DATASET_DIR`, so the full-release `refdata` tests
   (counts, French hero/map labels, corpus talent-hero diff) run too. The supervisor's real-Postgres tests need
@@ -820,7 +826,8 @@ replaces `postgres\`; the uninstaller shows the "Delete the application data" bo
 keeps `%LOCALAPPDATA%\com.matella.stormcodex` when left unticked; the payload includes Postgres,
 web assets and minimaps but no `referential.tar.gz`; installer size and first start are measured.
 
-**Auto-draft preview** (`auto-draft-desktop.yml`, every push to `main`): a fully automatic version
+**Auto-draft preview** (`auto-draft-desktop.yml`, on code pushes to `main` — skips doc/site-only pushes via
+`paths-ignore`): a fully automatic version
 of the dry run above, so a near-next-version installer is one click away without a manual
 `workflow_dispatch`. Still never reaches users: it always publishes to the **fixed tag**
 `desktop-main-auto` (never `desktop-v*`), always as `--draft`, and before replacing that one
@@ -828,8 +835,8 @@ release it checks it's actually a draft (refuses to touch a non-draft at that ta
 deletes+recreates it, so it never accumulates and never collides with a real tag. **Unsigned on
 purpose** — it never receives `TAURI_SIGNING_PRIVATE_KEY`/`_PASSWORD` and forces
 `bundle.createUpdaterArtifacts` off for that run, so the production signing key's exposure isn't
-multiplied by every push to `main` (the preview is for installer mechanics and new features, not
-the updater chain — that stays covered by the manual dry run above). The previewed version is the
+multiplied by every push to `main` (and because it holds no signing secret and never ships to users,
+it safely uses `Swatinem/rust-cache` and a pinned `actions/cache` for Postgres binaries to stay fast). The previewed version is the
 higher of the committed `desktop/tauri.conf.json` version or one patch above the latest
 **published** `desktop-v*` release — applied only to that run's checkout
 (`desktop/tauri.conf.json`'s `version`, and `desktop/Cargo.toml`'s `[package]` version scoped so a
@@ -842,7 +849,7 @@ so it can misbehave or be edited without any risk to the signed, user-facing pip
 secrets. Cutting a real release (below) is unaffected and still requires a human pushing a
 `desktop-vX.Y.Z` tag.
 
-**Supply-chain rules of the release workflow** (3 jobs: `build-windows`, `build-macos`, `publish`; only `publish` holds `contents: write`, and only the build jobs hold the signing keys):
+**Supply-chain rules of the release workflow** (4 jobs: `build-web`, `build-windows`, `build-macos`, `publish`; only `publish` holds `contents: write`, and only the native build jobs hold the signing keys):
 - every action pinned to a full commit SHA with the version in a comment (`actions/checkout`
   v7.0.1, `actions/upload-artifact` v7.0.2, `actions/download-artifact` v8.0.2, all Node 24;
   `dtolnay/rust-toolchain` at the commit of its `stable` branch tip on 2026-11-15 — the
@@ -851,15 +858,13 @@ secrets. Cutting a real release (below) is unaffected and still requires a human
   SHA and comment together (Dependabot does it for tagged actions);
 - **no build cache** (no `rust-cache`): a restored `~/.cargo/bin` or `target/` could supply a
   `cargo-tauri` or a build output to the step that holds the key. Clean build, releases are rare.
-- tauri-cli and Trunk are the projects' official prebuilt Windows (`x86_64-pc-windows-msvc`) and macOS
-  (`aarch64-apple-darwin`) binaries, each checked against a SHA-256 **committed** in the workflow
-  (`TAURI_CLI_WIN_SHA256` / `TAURI_CLI_MAC_SHA256` next to `TAURI_CLI_VERSION`; `TRUNK_WIN_SHA256` /
-  `TRUNK_MAC_SHA256` next to `TRUNK_VERSION`, all verified against the GitHub release asset digests),
-  and `cargo tauri --version` must print the pinned version. Bump each version and its hashes together.
-  The prebuilt tauri-cli replaced a `cargo install --locked --force` that compiled it from source
-  (~11 of the run's ~33 min, measured 2026-11-18);
+- Trunk (`TRUNK_LINUX_SHA256` in `build-web` for `trunk-x86_64-unknown-linux-gnu.tar.gz`) and tauri-cli
+  (`TAURI_CLI_WIN_SHA256` / `TAURI_CLI_MAC_SHA256` in `build-windows` / `build-macos`) are the projects'
+  official prebuilt binaries, each checked against a SHA-256 **committed** in the workflow and verified
+  against GitHub release asset digests, and `cargo tauri --version` must print the pinned version. Bump
+  each version and its hashes together.
 - `actions/checkout` with `persist-credentials: false` (the token is not left in `.git/config`;
-  `gh` gets it through `GH_TOKEN`) and `fetch-depth: 0` on `build-windows` (history and tags, for the release notes);
+  `gh` gets it through `GH_TOKEN`) and `fetch-depth: 0` on `build-web` (history and tags, for the release notes);
 - event values (`github.ref_name`, `github.event_name`, `github.sha`, `github.repository`) reach the
   scripts through `env:`, never interpolated inside `run:` (a tag name can contain `$(…)`).
 `ci.yml` (no signing key; only `publish` writes) is SHA-pinned too (2026-11-19, see "Action pins" in the CI
@@ -892,37 +897,37 @@ then `python3 scripts/release-notes.py --repo matella/storm-codex --version X.Y.
    `storm-codex-desktop` entry in `desktop/Cargo.lock` in sync. Commit and push.
 2. `git tag desktop-vX.Y.Z && git push origin desktop-vX.Y.Z` (the tag must equal the config
    version, else the workflow fails).
-3. Two build jobs run in parallel:
-   - `build-windows` (`windows-latest`): refuses a placeholder updater pubkey or missing signing secret;
-     generates release notes; fetches pinned Windows Postgres 17 (SHA-256 checked + VC++ runtime);
-     installs pinned tools (Rust `1.100.1` + `wasm32-unknown-unknown`; Trunk prebuilt `0.22.2`,
-     SHA-256 checked against `TRUNK_WIN_SHA256`; tauri-cli `2.13.0` prebuilt, checked against
-     `TAURI_CLI_WIN_SHA256`; NSIS is downloaded by the Tauri bundler itself); builds and precompresses
-     the three `web-rs` bundles; builds `storm-codex-server` with static CRT; verifies PE imports;
-     runs `cargo tauri build --config tauri.bundle.conf.json` (producing `StormCodex_X.Y.Z_x64-setup.exe`
-     and its `.sig`); and uploads `windows-assets`.
-   - `build-macos` (`macos-latest`): refuses a placeholder updater pubkey or missing signing secret;
-     fetches pinned universal macOS Postgres 17 (`scripts/fetch-postgres-macos.sh`, SHA-256 + Mach-O
-     checked); installs pinned tools (Rust `1.100.1` + `wasm32-unknown-unknown`, `aarch64-apple-darwin`,
-     `x86_64-apple-darwin`; Trunk prebuilt `0.22.2` checked against `TRUNK_MAC_SHA256`; tauri-cli
-     `2.13.0` prebuilt checked against `TAURI_CLI_MAC_SHA256`); builds and precompresses the three
-     `web-rs` bundles; compiles `storm-codex-server` for both `aarch64-apple-darwin` and
-     `x86_64-apple-darwin` (`MACOSX_DEPLOYMENT_TARGET=12.0`), merges them with `lipo`, ad-hoc signs
-     the universal binary and verifies Mach-O imports (`scripts/check-macho-imports.sh`); runs
+3. `build-web` (`ubuntu-latest`, clean uncached build) validates `version` / tag match and refuses a
+   placeholder updater pubkey, generates release notes, installs pinned Rust `1.100.1`
+   (`wasm32-unknown-unknown`) and SHA-256-verified Linux Trunk `0.22.2` (`TRUNK_LINUX_SHA256`), builds
+   and precompresses the three `web-rs` bundles once, and uploads `web-dist` + `release-meta`.
+4. Two native build jobs then run in parallel (`needs: [build-web]`), downloading `web-dist` into
+   `web-rs/dist` instead of compiling WASM twice:
+   - `build-windows` (`windows-latest`): refuses missing signing secret; fetches pinned Windows
+     Postgres 17 (SHA-256 checked + VC++ runtime); installs pinned Rust `1.100.1` and tauri-cli
+     `2.13.0` (`TAURI_CLI_WIN_SHA256`); builds `storm-codex-server` with static CRT; verifies PE
+     imports; runs `cargo tauri build --config tauri.bundle.conf.json` (producing
+     `StormCodex_X.Y.Z_x64-setup.exe` and its `.sig`); and uploads `windows-assets`.
+   - `build-macos` (`macos-latest`): refuses missing signing secret; fetches pinned universal macOS
+     Postgres 17 (`scripts/fetch-postgres-macos.sh`, SHA-256 + Mach-O checked); installs pinned Rust
+     `1.100.1` (`aarch64-apple-darwin`, `x86_64-apple-darwin`) and tauri-cli `2.13.0`
+     (`TAURI_CLI_MAC_SHA256`); compiles `storm-codex-server` for both targets
+     (`MACOSX_DEPLOYMENT_TARGET=12.0`), merges them with `lipo`, ad-hoc signs the universal binary
+     and verifies Mach-O imports (`scripts/check-macho-imports.sh`); runs
      `cargo tauri build --target universal-apple-darwin --config tauri.macos.bundle.conf.json`
      (ad-hoc signing with `APPLE_SIGNING_IDENTITY=-` unless optional Apple Developer ID secrets
      `APPLE_CERTIFICATE` / `APPLE_SIGNING_IDENTITY` / `APPLE_API_*` are configured); verifies the
      resulting `.app` is universal and validly signed; and uploads `macos-assets`
      (`StormCodex_X.Y.Z_universal.dmg`, `StormCodex_X.Y.Z_universal.app.tar.gz`, and `.sig`).
-4. `publish` (`ubuntu-latest`, `needs: [build-windows, build-macos]`, the only job with `contents: write`)
-   downloads both artifacts, assembles one unified `latest.json` covering `windows-x86_64`,
-   `darwin-aarch64`, and `darwin-x86_64` (both macOS targets point to the same signed universal
-   `.app.tar.gz`), and publishes `desktop-vX.Y.Z` with `gh release create --latest` (or `--draft` on
-   `workflow_dispatch`) and all six assets (`StormCodex_X.Y.Z_x64-setup.exe` + `.sig`,
+5. `publish` (`ubuntu-latest`, `needs: [build-web, build-windows, build-macos]`, the only job with `contents: write`)
+   downloads `release-meta`, `windows-assets`, and `macos-assets`, assembles one unified `latest.json`
+   covering `windows-x86_64`, `darwin-aarch64`, and `darwin-x86_64` (both macOS targets point to the
+   same signed universal `.app.tar.gz`), and publishes `desktop-vX.Y.Z` with `gh release create --latest`
+   (or `--draft` on `workflow_dispatch`) and all six assets (`StormCodex_X.Y.Z_x64-setup.exe` + `.sig`,
    `StormCodex_X.Y.Z_universal.dmg`, `StormCodex_X.Y.Z_universal.app.tar.gz` + `.sig`, and `latest.json`).
    Installed apps read `releases/latest/download/latest.json`, so the desktop release must stay the
    repository's **latest** release.
-5. Each build job's summary prints its installer/DMG size.
+6. Each build job's summary prints its installer/DMG size.
 
 **Measurements** (no cap, per the spec):
 

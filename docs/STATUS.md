@@ -1,5 +1,21 @@
 # STATUS — read first, update last
 
+## CI & release pipeline fixes and optimizations (2026-12-08, branch `chore/optimize-ci-pipelines`)
+
+Audited and optimized all 4 GitHub Actions workflows (`.github/workflows/{ci,release-desktop,auto-draft-desktop,pages}.yml`):
+- **`ci.yml` + `scripts/check-web-rs-size.sh`**:
+  - Fixed `check-migrations.sh` failing on `workflow_dispatch` (empty `github.event.before`) and moved `github.base_ref`/`github.event.before` out of `run:` into `env:`.
+  - Added PR-only `concurrency` cancellation (preserving `main`/`v*` runs) and explicit `timeout-minutes` on every job.
+  - Added path-change detection in `checks` so Windows `desktop` and macOS `desktop-macos` run only when PRs touch desktop/supervisor/watcher/migration/Cargo/`ci.yml` files (and always run on `main`, `v*`, and `workflow_dispatch`).
+  - Cached the pinned HotsPatchNotes reference dataset in `rust` keyed on `desktop/referential-pin.txt`.
+  - Added Node `zlib.brotliCompressSync` fallback in `scripts/check-web-rs-size.sh`, eliminating `sudo apt-get install -y brotli` (~15–20 s saved per run).
+- **`release-desktop.yml`**:
+  - Extracted shared uncached `build-web` job on `ubuntu-latest` (SHA-256 verified Linux Trunk `0.22.2`), removing ~9 min of duplicate WASM builds from both `build-windows` and `build-macos` (saving ~85 macOS-weighted minutes per release while preserving zero build cache and all supply-chain rules).
+  - Added `timeout-minutes` on all 4 jobs.
+- **`auto-draft-desktop.yml` & `pages.yml`**:
+  - Added `paths-ignore` for doc/site-only pushes and Cargo/Postgres caches on the unsigned dev-only `auto-draft-desktop.yml` preview (~24 min → ~6–8 min), plus `timeout-minutes` on both workflows.
+- **Docs (Rule no. 0)**: Updated `docs/spec/09-operations.md` and `docs/STATUS.md`.
+
 ## Archive spike removal & unused i18n key retirement (2026-12-07, branch `chore/remove-spikes-and-unused-i18n-keys`)
 
 Operator-approved cleanup follow-up to PR #151:

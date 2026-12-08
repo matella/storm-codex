@@ -10,7 +10,15 @@ codec="${SIZE_CODEC:-gzip}"
 total=0
 for f in "$dir"/*; do
   [ -f "$f" ] || continue
-  if [ "$codec" = br ]; then n=$(brotli -q 11 -c "$f" | wc -c); else n=$(gzip -9 -c "$f" | wc -c); fi
+  if [ "$codec" = br ]; then
+    if command -v brotli >/dev/null 2>&1; then
+      n=$(brotli -q 11 -c "$f" | wc -c)
+    else
+      n=$(node -e 'const fs=require("fs"),zlib=require("zlib");const b=zlib.brotliCompressSync(fs.readFileSync(process.argv[1]),{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:11}});console.log(b.length)' "$f")
+    fi
+  else
+    n=$(gzip -9 -c "$f" | wc -c)
+  fi
   total=$((total + n))
 done
 echo "$dir: $total bytes $codec (limit $limit)"

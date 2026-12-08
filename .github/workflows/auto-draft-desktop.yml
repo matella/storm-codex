@@ -22,6 +22,12 @@ name: auto-draft-desktop
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "site/**"
+      - "*.md"
+      - "gads/**"
+      - "tools/**"
 permissions:
   contents: write # create/delete the draft release (GITHUB_TOKEN)
 concurrency:
@@ -37,6 +43,7 @@ env:
 jobs:
   draft:
     runs-on: windows-latest
+    timeout-minutes: 45
     defaults:
       run:
         shell: pwsh
@@ -113,8 +120,27 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
-      - name: Postgres 17 binaries (pinned, SHA-256 checked) + VC++ runtime (app-local)
-        run: ./scripts/fetch-postgres.ps1
+      # Preview builds are unsigned and hold no signing secrets, so Cargo + Postgres caching is safe here
+      # (unlike release-desktop.yml, which stays strictly uncached).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            desktop -> target
+            web-rs -> target
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 (Node 24)
+        id: pg
+        with:
+          path: ${{ runner.temp }}\postgres
+          key: postgres-${{ hashFiles('desktop/postgres-pin.txt', 'scripts/fetch-postgres.ps1', 'scripts/check-pe-imports.ps1') }}
+      - name: Postgres 17 binaries (pinned, SHA-256 checked; cached per pin) + VC++ runtime
+        run: |
+          if ("${{ steps.pg.outputs.cache-hit }}" -ne 'true') {
+            ./scripts/fetch-postgres.ps1 -Destination "$env:RUNNER_TEMP\postgres"
+          }
+          if (Test-Path target\postgres) { Remove-Item -Recurse -Force target\postgres }
+          New-Item -ItemType Directory -Path target -Force | Out-Null
+          Copy-Item -Recurse -Force "$env:RUNNER_TEMP\postgres" target\postgres
       - name: install Trunk (pinned prebuilt, committed SHA-256)
         run: |
           if ($env:TRUNK_SHA256 -notmatch '^[0-9a-f]{64}$') { throw "TRUNK_SHA256 is missing or not 64 lowercase hex characters" }
