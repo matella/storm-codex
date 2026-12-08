@@ -647,11 +647,14 @@ impl Host for RealHost {
         command
             .stdin(Stdio::piped())
             .env("STORM_PARENT_STDIN_EOF", "1");
-        let mut child = command.spawn()?;
         #[cfg(unix)]
-        let stdin = child.stdin.take();
+        let (child, stdin) = {
+            let mut child = command.spawn()?;
+            let stdin = child.stdin.take();
+            (child, stdin)
+        };
         #[cfg(not(unix))]
-        let stdin = None;
+        let (child, stdin) = (command.spawn()?, None);
         // Killed with the shell if the shell dies without stopping it (hard kill, crash).
         let job = crate::job::KillOnClose::adopt(&child);
         Ok(Box::new(RealChild {
