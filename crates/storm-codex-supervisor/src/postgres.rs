@@ -777,10 +777,16 @@ impl Postgres {
         let Some(exe) = exe.filter(|path| !path.as_os_str().is_empty()) else {
             return PidFile::Unknown(pid);
         };
-        let expected_exe = self
-            .bin_dir
-            .join(format!("postgres{}", std::env::consts::EXE_SUFFIX));
-        if !same_path(exe, &expected_exe) {
+        let expected_name = format!("postgres{}", std::env::consts::EXE_SUFFIX);
+        let expected_exe = self.bin_dir.join(&expected_name);
+        // Accept any `postgres` binary name before verifying `-D <data_dir>`, so an orphaned
+        // postmaster from a moved `.app` bundle (App Translocation or DMG move) is still
+        // recognized as ours instead of having its live `postmaster.pid` unlinked.
+        let is_postgres_exe = same_path(exe, &expected_exe)
+            || exe
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case(&expected_name));
+        if !is_postgres_exe {
             return PidFile::Stale;
         }
         // pg_ctl always starts our postmaster with -D. A missing argument can mean the
@@ -1361,6 +1367,29 @@ mod tests {
         assert_eq!(
             pg.classify_postmaster(42, Some(&postgres), &[]),
             PidFile::Unknown(42)
+        );
+        // An orphaned postgres from a moved bundle running against our data dir is still Ours.
+        let moved_postgres = tmp
+            .path()
+            .join("other-bundle")
+            .join(format!("postgres{}", std::env::consts::EXE_SUFFIX));
+        let cmd = vec![
+            std::ffi::OsString::from(&moved_postgres),
+            std::ffi::OsString::from("-D"),
+            pg.data_dir.as_os_str().to_os_string(),
+        ];
+        assert_eq!(
+            pg.classify_postmaster(42, Some(&moved_postgres), &cmd),
+            PidFile::Ours
+        );
+        let other_cmd = vec![
+            std::ffi::OsString::from(&moved_postgres),
+            std::ffi::OsString::from("-D"),
+            tmp.path().join("other-pg").as_os_str().to_os_string(),
+        ];
+        assert_eq!(
+            pg.classify_postmaster(42, Some(&moved_postgres), &other_cmd),
+            PidFile::Stale
         );
     }
 

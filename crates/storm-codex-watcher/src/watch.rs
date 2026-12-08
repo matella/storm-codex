@@ -62,11 +62,22 @@ pub fn start(dirs: &[PathBuf], tx: UnboundedSender<PathBuf>) -> Result<WatchHand
         })
         .map_err(|e| format!("failed to create the replay watcher: {e}"))?;
 
+    let mut watched = 0usize;
+    let mut last_err = None;
     for dir in dirs {
-        watcher
-            .watch(dir, RecursiveMode::Recursive)
-            .map_err(|e| format!("failed to watch {}: {e}", dir.display()))?;
-        tracing::info!(dir = %dir.display(), "watching replays");
+        match watcher.watch(dir, RecursiveMode::Recursive) {
+            Ok(()) => {
+                watched += 1;
+                tracing::info!(dir = %dir.display(), "watching replays");
+            }
+            Err(e) => {
+                tracing::warn!(dir = %dir.display(), error = %e, "failed to watch replay folder");
+                last_err = Some(format!("failed to watch {}: {e}", dir.display()));
+            }
+        }
+    }
+    if !dirs.is_empty() && watched == 0 {
+        return Err(last_err.unwrap_or_else(|| "no replay folders could be watched".into()));
     }
 
     let task = runtime.spawn(debounce(fs_rx, tx));

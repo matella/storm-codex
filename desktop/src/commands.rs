@@ -163,6 +163,12 @@ pub fn run_install(app: &AppHandle) -> Result<(), String> {
     });
     match &outcome {
         InstallOutcome::Refused(r) => Err(r.to_string()),
+        InstallOutcome::LoadFailed(e) => {
+            shell.log(&format!(
+                "update payload load failed (stack untouched): {e}"
+            ));
+            Err(e.clone())
+        }
         InstallOutcome::Installed => {
             shell.log("update installed, restarting");
             app.restart();

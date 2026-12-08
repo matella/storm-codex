@@ -173,6 +173,8 @@ pub enum InstallOutcome {
     Installed,
     /// Refused before anything was stopped.
     Refused(Refused),
+    /// Reading the cached installer failed before anything was stopped; the app can keep running.
+    LoadFailed(String),
     /// Shutdown could not be confirmed and the installer was not started.
     StopFailed(String),
     /// The stack was stopped, then the install failed: the app cannot go on as it is.
@@ -320,7 +322,7 @@ impl<U: UpdateSource> Updater<U> {
     /// Installs the ready update: refused unless `Ready` (one install at a time); otherwise
     /// `stop_stack` (server then Postgres, full budget), then the installer.
     pub fn install(&self, stop_stack: impl FnOnce() -> Result<(), String>) -> InstallOutcome {
-        let (version, pending, payload) = {
+        let (update, pending, payload) = {
             let mut phase = self.lock();
             match std::mem::replace(&mut *phase, Phase::None) {
                 Phase::Ready {
@@ -328,9 +330,8 @@ impl<U: UpdateSource> Updater<U> {
                     pending,
                     payload,
                 } => {
-                    let version = update.version.clone();
-                    *phase = Phase::Installing(update);
-                    (version, pending, payload)
+                    *phase = Phase::Installing(update.clone());
+                    (update, pending, payload)
                 }
                 Phase::Installing(v) => {
                     *phase = Phase::Installing(v);
@@ -342,9 +343,13 @@ impl<U: UpdateSource> Updater<U> {
                 }
             }
         };
+        let version = update.version.clone();
         let bytes = match payload.load() {
             Ok(bytes) => bytes,
-            Err(e) => return InstallOutcome::Failed(format!("installing {version} failed: {e}")),
+            Err(e) => {
+                *self.lock() = Phase::Failed(update);
+                return InstallOutcome::LoadFailed(format!("installing {version} failed: {e}"));
+            }
         };
         if let Err(e) = stop_stack() {
             return InstallOutcome::StopFailed(format!(
