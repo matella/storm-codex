@@ -282,14 +282,26 @@ pub fn tally_leads(games: &[LeadGame]) -> J {
 pub async fn early_leads(State(s): State<AppState>, Query(q): Query<AggQuery>) -> Resp {
     let date = |v: &Option<String>| -> Result<Option<DateTime<Utc>>, Err> {
         v.as_deref()
-            .map(|d| d.parse::<DateTime<Utc>>().map_err(|_| bad(code!("date"))))
+            .filter(|d| !d.is_empty())
+            .map(|d| {
+                d.parse::<DateTime<Utc>>()
+                    .ok()
+                    .or_else(|| {
+                        chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d")
+                            .ok()
+                            .and_then(|nd| nd.and_hms_opt(0, 0, 0))
+                            .map(|dt| dt.and_utc())
+                    })
+                    .ok_or_else(|| bad(code!("date")))
+            })
             .transpose()
     };
     let (from, to) = (date(&q.from)?, date(&q.to)?);
     let corpus = cache::corpus(&s.db).await.map_err(db_err)?;
     let ops = operator_names(&s.db).await.map_err(db_err)?;
     let toons = crate::standalone::operator_toons(&s).await;
-    let account = q.account.as_deref().map(str::to_lowercase);
+    let raw_account = q.account.as_deref().filter(|s| !s.is_empty());
+    let account = raw_account.map(str::to_lowercase);
     let restrict = q.mine || account.is_some();
     let games: Vec<LeadGame> = corpus
         .games
@@ -299,18 +311,25 @@ pub async fn early_leads(State(s): State<AppState>, Query(q): Query<AggQuery>) -
         .filter(|g| from.is_none_or(|f| g.played_at.is_some_and(|p| p >= f)))
         .filter(|g| to.is_none_or(|t| g.played_at.is_some_and(|p| p < t)))
         .filter_map(|g| {
-            let me = g.players.iter().find(|p| {
-                let n = p.name.as_deref().map(str::to_lowercase);
-                match &account {
-                    Some(a) => {
-                        n.as_deref() == Some(a.as_str())
-                            || (toons.contains(&p.toon)
-                                && q.account.as_deref().and_then(|a| a.strip_prefix("toon:"))
-                                    == Some(p.toon.as_str()))
+            let me = match raw_account {
+                Some(raw) => {
+                    if let Some(toon) = raw.strip_prefix("toon:") {
+                        g.players
+                            .iter()
+                            .find(|p| p.toon == toon && toons.contains(&p.toon))
+                    } else {
+                        let needle = account.as_deref().unwrap_or("");
+                        g.players.iter().find(|p| {
+                            p.name.as_deref().map(str::to_lowercase).as_deref() == Some(needle)
+                        })
                     }
-                    None => is_op(&ops, &toons, p),
                 }
-            });
+                None => g
+                    .players
+                    .iter()
+                    .find(|p| toons.contains(&p.toon))
+                    .or_else(|| g.players.iter().find(|p| is_op(&ops, &[], p))),
+            };
             if restrict && me.is_none() {
                 return None;
             }
@@ -376,21 +395,11 @@ pub async fn compare(State(s): State<AppState>, Query(q): Query<CompareQuery>) -
         return Err(bad(code!("same_player")));
     }
     let corpus = cache::corpus(&s.db).await.map_err(db_err)?;
-    let name = |t: &str| {
-        let t = t.to_string();
-        let db = s.db.clone();
-        async move {
-            sqlx::query_scalar::<_, Option<String>>(
-                "SELECT last_name FROM players WHERE toon_handle = $1",
-            )
-            .bind(t)
-            .fetch_optional(&db)
-            .await
-            .map(Option::flatten)
-        }
-    };
-    let pa = player_card(&corpus, &a, name(&a).await.map_err(db_err)?);
-    let pb = player_card(&corpus, &b, name(&b).await.map_err(db_err)?);
+    let names = crate::players::names::current_names_batch(&s.db, &[a.clone(), b.clone()])
+        .await
+        .map_err(db_err)?;
+    let pa = player_card(&corpus, &a, names.get(&a).cloned());
+    let pb = player_card(&corpus, &b, names.get(&b).cloned());
     let shared: J = sqlx::query_scalar(
         "SELECT COALESCE(jsonb_agg(t ORDER BY t.played_at DESC NULLS LAST), '[]'::jsonb) FROM (
            SELECT m.id AS match_id, m.map, m.mode, m.played_at, x.team = y.team AS together,

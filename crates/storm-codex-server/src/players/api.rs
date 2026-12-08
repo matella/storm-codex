@@ -68,7 +68,10 @@ pub async fn identity(State(s): State<AppState>, Path(toon): Path<String>) -> Re
             .map_err(db_err)?
             .flatten(),
     };
-    let suggestions = identity::suggest(&s.db, &toon).await.map_err(db_err)?;
+    let op_toons = crate::standalone::operator_toons(&s).await;
+    let suggestions = identity::suggest_for(&s.db, &toon, &op_toons)
+        .await
+        .map_err(db_err)?;
     let hotkey_profiles = profiles::history(&s.db, &toon).await.map_err(db_err)?;
     let links: Vec<(String, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
         "SELECT CASE WHEN toon_a = $1 THEN toon_b ELSE toon_a END, decided_at FROM player_links

@@ -108,7 +108,11 @@ pub async fn config(
         }
         d.score = prev.score;
         d.series_games = prev.series_games;
-        d.series_bans = prev.series_bans;
+        d.series_bans = if d.format == Format::Fearless {
+            prev.series_bans
+        } else {
+            Default::default()
+        };
         d.manual_unavailable = prev.manual_unavailable;
         // the replay queue survives a reconfiguration (current game deselected, playback stopped)
         d.replay = super::ReplayState {

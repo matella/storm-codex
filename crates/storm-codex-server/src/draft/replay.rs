@@ -167,6 +167,17 @@ impl DraftState {
         }
     }
 
+    fn recompute_replay_series_bans(&mut self) {
+        if self.format == Format::Fearless {
+            self.series_bans = match self.replay.current {
+                Some(c) => picks_of(&self.replay.queue[..c]),
+                None => BTreeSet::new(),
+            };
+        } else {
+            self.series_bans.clear();
+        }
+    }
+
     pub fn remove_game(&mut self, index: usize) -> Result<(), DraftError> {
         if index >= self.replay.queue.len() {
             return Err(DraftError::NoGame);
@@ -180,7 +191,10 @@ impl DraftState {
                 self.reset();
                 self.series_bans.clear();
             }
-            Some(c) if c > index => self.replay.current = Some(c - 1),
+            Some(c) if c > index => {
+                self.replay.current = Some(c - 1);
+                self.recompute_replay_series_bans();
+            }
             _ => {}
         }
         Ok(())
@@ -205,6 +219,7 @@ impl DraftState {
             } else {
                 c
             });
+            self.recompute_replay_series_bans();
         }
         Ok(())
     }
@@ -476,6 +491,26 @@ mod tests {
         d.remove_game(1).unwrap();
         assert_eq!(d.replay.current, None);
         assert_eq!(d.remove_game(9), Err(DraftError::NoGame));
+    }
+
+    #[test]
+    fn remove_and_move_recompute_fearless_series_bans() {
+        let mut d = loaded();
+        d.add_game(game(Side::Blue, "b"));
+        d.add_game(game(Side::Blue, "c"));
+        d.set_fearless(true);
+        d.select_game(2).unwrap();
+        assert!(d.series_bans.contains("ah4"));
+        assert!(d.series_bans.contains("bh4"));
+        // Removing game 0 clears its picks from series_bans.
+        d.remove_game(0).unwrap();
+        assert_eq!(d.replay.current, Some(1));
+        assert!(!d.series_bans.contains("ah4"));
+        assert!(d.series_bans.contains("bh4"));
+        // Moving the current game ahead of game 0 leaves no prior games -> empty series_bans.
+        d.move_game(1, 0).unwrap();
+        assert_eq!(d.replay.current, Some(0));
+        assert!(d.series_bans.is_empty());
     }
 
     #[test]

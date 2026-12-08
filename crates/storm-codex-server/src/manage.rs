@@ -326,6 +326,7 @@ pub async fn trends(State(s): State<AppState>) -> Result<Json<J>, (StatusCode, J
             LEFT JOIN LATERAL (
                 SELECT p.win FROM match_players p
                 WHERE p.match_id = m.id AND (lower(p.name) IN (SELECT name FROM ops) OR p.toon_handle = ANY($1::text[]))
+                ORDER BY (p.toon_handle = ANY($1::text[])) DESC, p.team, p.id
                 LIMIT 1
             ) mp ON true
             WHERE m.build IS NOT NULL

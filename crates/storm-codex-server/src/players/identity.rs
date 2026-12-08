@@ -101,13 +101,16 @@ pub async fn token_owners(db: &PgPool) -> Result<HashMap<i64, HashSet<String>>, 
     token_owners_with(db, TOKEN_MIN_MATCHES).await
 }
 
-/// Accounts one of whose nicknames matches `app_settings.operator_names`.
+/// Accounts one of whose nicknames matches `app_settings.operator_names`, plus any persisted
+/// confirmed standalone identity toons (`confirmed_identity`).
 pub async fn operator_toons(db: &PgPool) -> Result<HashSet<String>, sqlx::Error> {
     let toons: Vec<String> = sqlx::query_scalar(
         "SELECT p.toon_handle FROM players p
          WHERE EXISTS (
             SELECT 1 FROM jsonb_array_elements_text(p.names) n
-            WHERE lower(n) IN (SELECT lower(jsonb_array_elements_text(value)) FROM app_settings WHERE key = 'operator_names'))",
+            WHERE lower(n) IN (SELECT lower(jsonb_array_elements_text(value)) FROM app_settings WHERE key = 'operator_names'))
+         UNION
+         SELECT toon FROM confirmed_identity",
     )
     .fetch_all(db)
     .await?;
@@ -124,9 +127,16 @@ pub async fn excluded_toons(
     Ok(ex)
 }
 
-pub async fn suggest(db: &PgPool, target: &str) -> Result<Vec<Candidate>, sqlx::Error> {
+/// Suggestions excluding `extra_operator_toons` (standalone detected folders + confirmed toons)
+/// alongside manual `operator_names` and token owners.
+pub async fn suggest_for(
+    db: &PgPool,
+    target: &str,
+    extra_operator_toons: &[String],
+) -> Result<Vec<Candidate>, sqlx::Error> {
     let owners = token_owners(db).await?;
-    let excluded = excluded_toons(db, &owners).await?;
+    let mut excluded = excluded_toons(db, &owners).await?;
+    excluded.extend(extra_operator_toons.iter().cloned());
     suggest_with(db, target, &excluded, &owners).await
 }
 

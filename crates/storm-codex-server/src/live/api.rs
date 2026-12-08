@@ -75,7 +75,7 @@ pub async fn chunk(
         },
     };
 
-    let (outcome, new_session) = {
+    let (outcome, new_session, became_unreadable) = {
         let mut live = s.live.write().await;
         let new_session = live.as_ref().is_none_or(|l| l.id != session);
         if new_session {
@@ -96,11 +96,15 @@ pub async fn chunk(
                 Json(json!({ "status": "error" })),
             );
         };
-        (l.apply_chunk(kind, offset, &bytes), new_session)
+        let was_unreadable = matches!(l.status, Status::Unreadable(_));
+        let outcome = l.apply_chunk(kind, offset, &bytes);
+        let became_unreadable = !was_unreadable && matches!(l.status, Status::Unreadable(_));
+        (outcome, new_session, became_unreadable)
     };
 
-    let changed =
-        new_session || matches!(outcome, ChunkOutcome::Applied { events, .. } if events > 0);
+    let changed = new_session
+        || became_unreadable
+        || matches!(outcome, ChunkOutcome::Applied { events, .. } if events > 0);
     if changed {
         let _ = s
             .events
