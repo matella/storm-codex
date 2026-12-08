@@ -37,6 +37,7 @@ VERSION_PART = r"(?:0|[1-9][0-9]*)"
 TAG_RE = re.compile(rf"desktop-v({VERSION_PART}\.{VERSION_PART}\.{VERSION_PART})")
 PLACEHOLDER_RE = re.compile(r"\{\{[A-Z0-9_]+\}\}")
 API_TIMEOUT_S = 30
+SUPPORT_URL = "https://buymeacoffee.com/matella"
 
 # Mirrors web-rs/i18n/manifest.json in order. English is served at root (/);
 # the other 11 locales are pre-rendered under /<locale>/.
@@ -441,6 +442,7 @@ def render(
         "{{HOME_HREF}}": "./",
         "{{NAV_LABEL}}": esc(catalog["nav_label"]),
         "{{NAV_RELEASES}}": esc(catalog["nav_releases"]),
+        "{{NAV_SUPPORT}}": esc(catalog["nav_support"]),
         "{{LANG_SWITCHER}}": _render_lang_switcher(locale, asset_prefix, catalog["lang_label"]),
         "{{DUAL_CLASS}}": " has-dual" if has_dual else "",
         "{{CTA_DUAL_CLASS}}": " cta-dual" if has_dual else "",
@@ -477,10 +479,12 @@ def render(
         "{{SELFHOST_LINK}}": esc(catalog["selfhost_link"]),
         "{{FOOTER_RELEASES}}": esc(catalog["footer_releases"]),
         "{{FOOTER_SOURCE}}": esc(catalog["footer_source"]),
+        "{{FOOTER_SUPPORT}}": esc(catalog["footer_support"]),
         "{{FOOTER_LICENSE}}": esc(catalog["footer_license"]),
         "{{FOOTER_TRADEMARK}}": esc(catalog["footer_trademark"]),
         "{{REPO_URL}}": esc(repo_url),
         "{{RELEASES_URL}}": esc(releases_url),
+        "{{SUPPORT_URL}}": esc(SUPPORT_URL),
     }
 
     out = template

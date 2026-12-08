@@ -53,5 +53,7 @@
   "footer_releases": "모든 릴리스",
   "footer_source": "소스 코드",
   "footer_license": "MIT 라이선스",
-  "footer_trademark": "Heroes of the Storm은 Blizzard Entertainment, Inc.의 상표입니다. 이 프로젝트는 Blizzard와 제휴되어 있지 않습니다."
+  "footer_trademark": "Heroes of the Storm은 Blizzard Entertainment, Inc.의 상표입니다. 이 프로젝트는 Blizzard와 제휴되어 있지 않습니다.",
+  "nav_support": "커피 한 잔 후원",
+  "footer_support": "커피 한 잔 후원"
 }

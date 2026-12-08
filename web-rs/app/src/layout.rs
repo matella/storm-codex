@@ -436,7 +436,8 @@ pub fn Layout() -> impl IntoView {
                         <Show when=importing>
                             <RailLink to="/welcome" label=i18n::t("nexus.replay_import") />
                         </Show>
-                        <a href="https://matella.github.io/storm-codex/">{i18n::t("nexus.download")}</a>
+                        <a href="https://matella.github.io/storm-codex/" target="_blank" rel="noreferrer">{i18n::t("nexus.download")}</a>
+                        <a href="https://buymeacoffee.com/matella" target="_blank" rel="noreferrer">{i18n::t("nexus.support")}</a>
                     </nav>
                 </aside>
                 <div class="nexus-content">
@@ -658,7 +659,8 @@ fn Onboarding(force: RwSignal<bool>) -> impl IntoView {
         <dialog node_ref=dialog_ref class="sa-dialog" on:close=move |_| close() on:click=move |e| {
             let t: web_sys::Element = event_target(&e);
             if dialog_ref.get().is_some_and(|d| t == **d) { close(); }
-        } style="background: var(--surface); border: 1px solid var(--hairline-strong); border-radius: 14px; padding: 22px 26px; max-width: 560px; max-height: 82vh; overflow-y: auto; color: inherit; margin: auto; box-shadow: 0 20px 60px rgba(0,0,0,.6)">
+        } style="background: var(--surface); border: 1px solid var(--hairline-strong); border-radius: 14px; padding: 0; max-width: 560px; max-height: 82vh; overflow-y: auto; color: inherit; margin: auto; box-shadow: 0 20px 60px rgba(0,0,0,.6)">
+            <div style="padding: 22px 26px">
                     <div style="display: flex; align-items: baseline; gap: 10px; margin-bottom: 16px">
                         <h2 style="margin: 0">{i18n::t("onboarding.title")}</h2>
                         <button type="button" class="pill" style="margin-left: auto" on:click=move |_| close()>{i18n::t("onboarding.skip")}</button>
@@ -683,6 +685,7 @@ fn Onboarding(force: RwSignal<bool>) -> impl IntoView {
                     <div style="display: flex; justify-content: flex-end; margin-top: 8px">
                         <Link to="/admin" on:click=move |_| close() class="pill on">{i18n::t("onboarding.get_started")}</Link>
                     </div>
+            </div>
         </dialog>
     }
 }
@@ -717,7 +720,8 @@ fn WhatsNew() -> impl IntoView {
         <dialog node_ref=dialog_ref class="sa-dialog" on:close=move |_| close() on:click=move |e| {
             let t: web_sys::Element = event_target(&e);
             if dialog_ref.get().is_some_and(|d| t == **d) { close(); }
-        } style="background: var(--surface); border: 1px solid var(--hairline-strong); border-radius: 14px; padding: 20px 24px; max-width: 520px; max-height: 80vh; overflow-y: auto; color: inherit; margin: auto; box-shadow: 0 20px 60px rgba(0,0,0,.6)">
+        } style="background: var(--surface); border: 1px solid var(--hairline-strong); border-radius: 14px; padding: 0; max-width: 520px; max-height: 80vh; overflow-y: auto; color: inherit; margin: auto; box-shadow: 0 20px 60px rgba(0,0,0,.6)">
+            <div style="padding: 20px 24px">
                     <div style="display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px">
                         <h2 style="margin: 0">{i18n::t("whatsnew.title")}</h2>
                         <span class="mono muted" style="font-size: 11px">{APP_VERSION}</span>
@@ -734,6 +738,7 @@ fn WhatsNew() -> impl IntoView {
                             </div>
                         })
                         .collect_view()}
+            </div>
         </dialog>
     }
 }

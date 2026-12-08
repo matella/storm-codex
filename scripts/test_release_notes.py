@@ -104,7 +104,8 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn("pino", md)
         self.assertNotIn("Merge", md)
         self.assertNotIn("(standalone)", md)
-        self.assertTrue(md.rstrip().endswith("**Full changelog**: https://example/compare"))
+        self.assertIn("**Full changelog**: https://example/compare", md)
+        self.assertIn(f"[Buy Me a Coffee]({rn.SUPPORT_URL})", md)
 
     def test_markdown_caps_items_and_neutralises_mentions(self):
         many = [f"fix: thing {i} for @someone" for i in range(rn.MAX_BODY_ITEMS + 7)]
@@ -123,6 +124,7 @@ class RenderTest(unittest.TestCase):
         self.assertTrue(notes.startswith("New:\n- Download reference data"))
         self.assertIn("Fixed:\n- Keep standalone identity and replay import in sync", notes)
         self.assertNotIn("#", notes)
+        self.assertNotIn("buymeacoffee", notes)
         many = [f"feat: a fairly long feature description number {i} " + "x" * 60 for i in range(30)]
         notes = rn.render_plain(rn.collect(many))
         self.assertLessEqual(len(notes), rn.MAX_NOTES_CHARS)
