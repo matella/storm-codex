@@ -9,10 +9,14 @@ One public page, `https://matella.github.io/storm-codex/`, that says what Storm 
 
 ## Design
 
-- **Source**: `site/` holds a hand-written static template (`index.html`, `style.css`) using the Nexus Codex
-  palette (`web-rs/app/theme.css`) and the app icon (`desktop/icons/128x128.png`, copied at build time). No
-  JavaScript, no web fonts, no analytics, no third-party requests: the page works without scripts and leaks nothing
-  to anyone but GitHub.
+- **Source**: `site/` holds a hand-written static template (`index.html`, `style.css`), 12 locale catalogs
+  (`site/i18n/<locale>.json`), and a tiny same-origin helper (`site/platform.js`, `script-src 'self'`, no
+  inline scripts, no web fonts, no analytics, no third-party requests) using the Nexus Codex palette
+  (`web-rs/app/theme.css`) and the app icon (`desktop/icons/128x128.png`, copied at build time). The page
+  works without scripts (rendering both Windows and macOS download buttons and a `<details>` language
+  switcher); with scripts enabled, `platform.js` detects Windows/macOS before first paint to show a single
+  primary OS button + tailored install note + subtle other-OS link, and redirects first-time `/` visitors
+  to their browser locale under `/<locale>/`.
 - **Generator**: `scripts/build-pages.py` (Python stdlib only, no new dependency) reads
   `GET /repos/{repo}/releases/latest`. GitHub defines that endpoint as the most recent published release that is
   neither a draft nor a prerelease, so drafts (the dry runs) and prereleases are excluded by construction. The script

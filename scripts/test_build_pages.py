@@ -8,8 +8,8 @@ import sys
 import tempfile
 import unittest
 import urllib.error
-from email.message import Message
 from pathlib import Path
+from email.message import Message
 from unittest import mock
 
 _SPEC = importlib.util.spec_from_file_location("build_pages", Path(__file__).with_name("build-pages.py"))
@@ -67,33 +67,67 @@ def release(with_macos: bool = False, **over):
 class BuildPagesTest(unittest.TestCase):
     def build(self, rel):
         with tempfile.TemporaryDirectory() as d:
-            msg = bp.build(REPO, Path(d), rel)
-            page = (Path(d) / "index.html").read_text(encoding="utf-8")
-            files = sorted(p.name for p in Path(d).iterdir())
-        return msg, page, files
+            out = Path(d)
+            msg = bp.build(REPO, out, rel)
+            page = (out / "index.html").read_text(encoding="utf-8")
+            locale_pages = {
+                code: (out / code / "index.html").read_text(encoding="utf-8")
+                for code, _ in bp.LOCALES
+                if code != "en"
+            }
+            files = sorted(p.name for p in out.iterdir())
+        return msg, page, locale_pages, files
 
     def test_stable_release_offers_the_installer(self):
-        msg, page, files = self.build(release())
+        msg, page, locale_pages, files = self.build(release())
         self.assertIn("offering 0.1.2", msg)
         self.assertIn(f'class="download" href="{URL}"', page)
         self.assertIn("Version 0.1.2 · 2026-11-20 · 52 MB", page)
         self.assertIn("releases/tag/desktop-v0.1.2", page)
+        self.assertNotIn("has-dual", page)
+        self.assertNotIn("cta-dual", page)
+        self.assertIn('data-root="1"', page)
         self.assertNotIn("{{", page)
-        self.assertEqual(files, [".nojekyll", "battleground.jpg", "icon.png", "index.html", "replay-preview", "style.css"])
+        expected_files = sorted(
+            [".nojekyll", "battleground.jpg", "icon.png", "index.html", "platform.js", "replay-preview", "style.css"]
+            + [code for code, _ in bp.LOCALES if code != "en"]
+        )
+        self.assertEqual(files, expected_files)
+        self.assertEqual(len(locale_pages), 11)
+        for code, html_doc in locale_pages.items():
+            with self.subTest(locale=code):
+                self.assertIn(f'<html lang="{code}">', html_doc)
+                self.assertNotIn('data-root="1"', html_doc)
+                self.assertIn('src="../platform.js"', html_doc)
+                self.assertIn('href="../style.css"', html_doc)
+                self.assertIn('src="../replay-preview/fight.jpg"', html_doc)
+                self.assertIn(f'data-lang-pick="{code}" aria-current="page"', html_doc)
+                self.assertNotIn("{{", html_doc)
 
-    def test_dual_platform_release_offers_windows_and_macos(self):
-        msg, page, _ = self.build(release(with_macos=True))
+    def test_dual_platform_release_offers_os_aware_windows_and_macos(self):
+        msg, page, locale_pages, _ = self.build(release(with_macos=True))
         self.assertIn(URL, msg)
         self.assertIn(MAC_DMG_URL, msg)
-        self.assertIn(f'class="download" href="{URL}">Download for Windows (x64)</a>', page)
-        self.assertIn(f'class="download secondary" href="{MAC_DMG_URL}">Download for macOS (Universal)</a>', page)
+        self.assertIn('class="hero-copy has-dual"', page)
+        self.assertIn('class="cta cta-dual"', page)
+        self.assertIn(f'class="download dl-win" href="{URL}">Download for Windows (x64)</a>', page)
+        self.assertIn(f'class="download secondary dl-mac" href="{MAC_DMG_URL}">Download for macOS (Universal)</a>', page)
         self.assertIn("Version 0.1.2 · 2026-11-20 · Windows 52 MB · macOS 98 MB", page)
+        self.assertIn('class="meta meta-win">Version 0.1.2 · 2026-11-20 · 52 MB', page)
+        self.assertIn('class="meta meta-mac">Version 0.1.2 · 2026-11-20 · 98 MB', page)
+        self.assertIn(f'class="alt-os alt-os-mac">Also available for <a href="{MAC_DMG_URL}">macOS (Universal, 98 MB)</a>', page)
+        self.assertIn(f'class="alt-os alt-os-win">Also available for <a href="{URL}">Windows (x64, 52 MB)</a>', page)
+        self.assertIn('class="install-requirements req-win"', page)
+        self.assertIn('class="install-requirements req-mac"', page)
+        self.assertIn("Télécharger pour macOS (Universel)", locale_pages["fr"])
+        self.assertIn("하나무라 사원 · 폭풍 리그", locale_pages["ko"])
+        self.assertIn("Le temple d’Hanamura · Ligue des tempêtes", locale_pages["fr"])
 
     def test_no_release_renders_no_button(self):
-        msg, page, _ = self.build(None)
+        msg, page, _, _ = self.build(None)
         self.assertIn("no published release", msg)
         self.assertIn("No stable desktop installer is published yet.", page)
-        self.assertNotIn('class="download"', page)
+        self.assertNotIn('class="download', page)
 
     def test_rejected_releases_render_no_button(self):
         cases = {
@@ -116,8 +150,8 @@ class BuildPagesTest(unittest.TestCase):
         }
         for name, rel in cases.items():
             with self.subTest(name):
-                _, page, _ = self.build(rel)
-                self.assertNotIn('class="download"', page)
+                _, page, _, _ = self.build(rel)
+                self.assertNotIn('class="download', page)
                 self.assertIn("No stable desktop installer", page)
 
     def test_values_are_escaped(self):
@@ -133,6 +167,19 @@ class BuildPagesTest(unittest.TestCase):
         page = bp.render("{{DOWNLOAD}}", REPO, stable)
         self.assertNotIn("<script>", page)
         self.assertIn("&quot;&gt;&lt;script&gt;", page)
+
+    def test_catalog_validation_rejects_key_mismatch(self):
+        catalogs = bp.load_catalogs()
+        self.assertEqual(len(catalogs), 12)
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            for code, data in catalogs.items():
+                payload = dict(data)
+                if code == "fr":
+                    payload.pop("title")
+                (tmp / f"{code}.json").write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaises(bp.BuildError):
+                bp.load_catalogs(tmp)
 
     def test_desktop_release_ignores_newer_server_releases_and_prereleases(self):
         def response(items, link=""):

@@ -3,8 +3,9 @@
 extended by docs/specs/2026-12-07-macos-universal-app-design.md).
 
 Selects the highest published stable desktop version from GitHub Releases, renders
-site/index.html, and mirrors the release's desktop updater manifest. If the download
-or manifest metadata is inconsistent, the live build fails before publishing anything.
+localized static pages for all 12 supported locales from site/index.html and site/i18n/,
+and mirrors the release's desktop updater manifest. If the download, catalog, or manifest
+metadata is inconsistent, the live build fails before publishing anything.
 
 Usage: build-pages.py --repo OWNER/NAME --out DIR [--release-json FILE]
 Env: GITHUB_TOKEN (optional, raises the API rate limit).
@@ -29,11 +30,30 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE_DIR = ROOT / "site"
+I18N_DIR = SITE_DIR / "i18n"
 ICON = ROOT / "desktop" / "icons" / "128x128.png"
 BATTLEGROUND = ROOT / "assets" / "minimaps" / "dragon-shire.jpg"
 VERSION_PART = r"(?:0|[1-9][0-9]*)"
 TAG_RE = re.compile(rf"desktop-v({VERSION_PART}\.{VERSION_PART}\.{VERSION_PART})")
+PLACEHOLDER_RE = re.compile(r"\{\{[A-Z0-9_]+\}\}")
 API_TIMEOUT_S = 30
+
+# Mirrors web-rs/i18n/manifest.json in order. English is served at root (/);
+# the other 11 locales are pre-rendered under /<locale>/.
+LOCALES: tuple[tuple[str, str], ...] = (
+    ("en", "English"),
+    ("fr", "Français"),
+    ("de", "Deutsch"),
+    ("es", "Español"),
+    ("es-MX", "Español (Latinoamérica)"),
+    ("it", "Italiano"),
+    ("pl", "Polski"),
+    ("pt-BR", "Português (Brasil)"),
+    ("ru", "Русский"),
+    ("ko", "한국어"),
+    ("zh-Hans", "简体中文"),
+    ("zh-Hant", "繁體中文"),
+)
 
 
 class BuildError(Exception):
@@ -49,6 +69,37 @@ class Stable:
     notes_url: str
     macos_url: str | None = None
     macos_size_bytes: int | None = None
+
+
+def load_catalogs(i18n_dir: Path = I18N_DIR) -> dict[str, dict[str, str]]:
+    """Load and validate all 12 locale catalogs against en.json."""
+    catalogs: dict[str, dict[str, str]] = {}
+    for code, _ in LOCALES:
+        path = i18n_dir / f"{code}.json"
+        if not path.is_file():
+            raise BuildError(f"missing site i18n catalog {path.name}")
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise BuildError(f"invalid site i18n catalog {path.name}: {error}") from error
+        if not isinstance(raw, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in raw.items()
+        ):
+            raise BuildError(f"site i18n catalog {path.name} must map keys to non-empty strings")
+        catalogs[code] = raw
+
+    en_keys = set(catalogs["en"])
+    for code, cat in catalogs.items():
+        if code == "en":
+            continue
+        keys = set(cat)
+        missing = sorted(en_keys - keys)
+        extra = sorted(keys - en_keys)
+        if missing or extra:
+            raise BuildError(
+                f"site i18n catalog {code}.json key mismatch (missing={missing}, extra={extra})"
+            )
+    return catalogs
 
 
 def fetch_latest(repo: str, token: str | None) -> dict | None:
@@ -242,41 +293,203 @@ def select_stable(release: dict | None) -> tuple[Stable | None, str]:
     )
 
 
-def render(template: str, repo: str, stable: Stable | None) -> str:
+def _fmt_escaped(template: str, **values: str) -> str:
+    """Format a catalog template with every argument HTML-escaped."""
+    return html.escape(template).format(**{k: html.escape(v) for k, v in values.items()})
+
+
+def _fmt_strong(template: str, **strong_values: str) -> str:
+    """Format a catalog template wrapping named values in <strong> after HTML-escaping."""
+    return html.escape(template).format(
+        **{k: f"<strong>{html.escape(v)}</strong>" for k, v in strong_values.items()}
+    )
+
+
+def _render_hreflang(repo: str) -> str:
+    owner, _, name = repo.partition("/")
+    base = f"https://{owner.lower()}.github.io/{name}/"
     esc = html.escape
+    lines = []
+    for code, _ in LOCALES:
+        href = base if code == "en" else f"{base}{code}/"
+        lines.append(f'  <link rel="alternate" hreflang="{esc(code)}" href="{esc(href)}">')
+    lines.append(f'  <link rel="alternate" hreflang="x-default" href="{esc(base)}">')
+    return "\n".join(lines)
+
+
+def _render_lang_switcher(active: str, asset_prefix: str, label: str) -> str:
+    esc = html.escape
+    active_name = dict(LOCALES)[active]
+    items = []
+    for code, native_name in LOCALES:
+        href = (asset_prefix or "./") if code == "en" else f"{asset_prefix}{code}/"
+        current = ' aria-current="page"' if code == active else ""
+        items.append(
+            f'<li><a href="{esc(href)}" lang="{esc(code)}" data-lang-pick="{esc(code)}"{current}>'
+            f"{esc(native_name)}</a></li>"
+        )
+    return (
+        f'<details class="lang-menu">'
+        f'<summary aria-label="{esc(label)}">{esc(active_name)}</summary>'
+        f'<ul class="lang-list">{"".join(items)}</ul>'
+        f"</details>"
+    )
+
+
+def render(
+    template: str,
+    repo: str,
+    stable: Stable | None,
+    locale: str = "en",
+    catalog: dict[str, str] | None = None,
+) -> str:
+    esc = html.escape
+    if catalog is None:
+        catalog = load_catalogs()[locale]
     repo_url = f"https://github.com/{repo}"
     releases_url = f"{repo_url}/releases"
+    asset_prefix = "" if locale == "en" else "../"
+    root_attr = ' data-root="1"' if locale == "en" else ""
+    has_dual = bool(stable is not None and stable.macos_url is not None and stable.macos_size_bytes is not None)
+
     if stable is None:
+        empty_meta = html.escape(catalog["empty_meta"]).format(
+            releases_link=f'<a href="{esc(releases_url)}">{esc(catalog["github_releases"])}</a>'
+        )
         block = (
-            '<p class="status">No stable desktop installer is published yet.</p>\n'
-            f'      <p class="meta">Follow <a href="{esc(releases_url)}">GitHub Releases</a> '
-            "for the first public build.</p>"
+            f'<p class="status">{esc(catalog["empty_status"])}</p>\n'
+            f'      <p class="meta">{empty_meta}</p>'
         )
     else:
-        win_mb = stable.size_bytes / 1_000_000
+        win_mb = f"{stable.size_bytes / 1_000_000:.0f}"
         notes = stable.notes_url if stable.notes_url.startswith("https://github.com/") else releases_url
-        if stable.macos_url is not None and stable.macos_size_bytes is not None:
-            mac_mb = stable.macos_size_bytes / 1_000_000
+        notes_link = f'<a href="{esc(notes)}">{esc(catalog["release_notes"])}</a>'
+        if has_dual:
+            assert stable.macos_url is not None and stable.macos_size_bytes is not None
+            mac_mb = f"{stable.macos_size_bytes / 1_000_000:.0f}"
+            meta_all = _fmt_escaped(
+                catalog["meta_dual"],
+                version=stable.version,
+                published=stable.published,
+                win_mb=win_mb,
+                mac_mb=mac_mb,
+            )
+            meta_win = _fmt_escaped(
+                catalog["meta_single"],
+                version=stable.version,
+                published=stable.published,
+                size_mb=win_mb,
+            )
+            meta_mac = _fmt_escaped(
+                catalog["meta_single"],
+                version=stable.version,
+                published=stable.published,
+                size_mb=mac_mb,
+            )
+            alt_mac = html.escape(catalog["alt_for_macos"]).format(
+                link=f'<a href="{esc(stable.macos_url)}">{_fmt_escaped(catalog["alt_macos_link"], mac_mb=mac_mb)}</a>'
+            )
+            alt_win = html.escape(catalog["alt_for_windows"]).format(
+                link=f'<a href="{esc(stable.url)}">{_fmt_escaped(catalog["alt_windows_link"], win_mb=win_mb)}</a>'
+            )
             block = (
                 '<div class="cta-buttons">\n'
-                f'        <a class="download" href="{esc(stable.url)}">Download for Windows (x64)</a>\n'
-                f'        <a class="download secondary" href="{esc(stable.macos_url)}">Download for macOS (Universal)</a>\n'
+                f'        <a class="download dl-win" href="{esc(stable.url)}">{esc(catalog["download_windows"])}</a>\n'
+                f'        <a class="download secondary dl-mac" href="{esc(stable.macos_url)}">{esc(catalog["download_macos"])}</a>\n'
                 "      </div>\n"
-                f'      <p class="meta">Version {esc(stable.version)} · {esc(stable.published)} · '
-                f'Windows {win_mb:.0f} MB · macOS {mac_mb:.0f} MB · '
-                f'<a href="{esc(notes)}">Release notes</a></p>'
+                f'      <p class="meta meta-all">{meta_all} · {notes_link}</p>\n'
+                f'      <p class="meta meta-win">{meta_win} · {notes_link}</p>\n'
+                f'      <p class="meta meta-mac">{meta_mac} · {notes_link}</p>\n'
+                f'      <p class="alt-os alt-os-mac">{alt_mac}</p>\n'
+                f'      <p class="alt-os alt-os-win">{alt_win}</p>'
             )
         else:
-            block = (
-                f'<a class="download" href="{esc(stable.url)}">Download for Windows (x64)</a>\n'
-                f'      <p class="meta">Version {esc(stable.version)} · {esc(stable.published)} · {win_mb:.0f} MB · '
-                f'<a href="{esc(notes)}">Release notes</a></p>'
+            meta_single = _fmt_escaped(
+                catalog["meta_single"],
+                version=stable.version,
+                published=stable.published,
+                size_mb=win_mb,
             )
-    return (
-        template.replace("{{DOWNLOAD}}", block)
-        .replace("{{REPO_URL}}", esc(repo_url))
-        .replace("{{RELEASES_URL}}", esc(releases_url))
+            block = (
+                f'<a class="download" href="{esc(stable.url)}">{esc(catalog["download_windows"])}</a>\n'
+                f'      <p class="meta">{meta_single} · {notes_link}</p>'
+            )
+
+    req_all = _fmt_strong(
+        catalog["req_all"],
+        win_steps=catalog["req_win_steps"],
+        mac_steps=catalog["req_mac_steps"],
     )
+    if has_dual:
+        req_win = _fmt_strong(catalog["req_win"], win_steps=catalog["req_win_steps"])
+        req_mac = _fmt_strong(catalog["req_mac"], mac_steps=catalog["req_mac_steps"])
+        install_req = (
+            f'<p class="install-requirements req-all">{req_all}</p>\n'
+            f'        <p class="install-requirements req-win">{req_win}</p>\n'
+            f'        <p class="install-requirements req-mac">{req_mac}</p>'
+        )
+    else:
+        install_req = f'<p class="install-requirements req-all">{req_all}</p>'
+
+    replacements = {
+        "{{LANG}}": esc(locale),
+        "{{ROOT_ATTR}}": root_attr,
+        "{{TITLE}}": esc(catalog["title"]),
+        "{{DESCRIPTION}}": esc(catalog["description"]),
+        "{{HREFLANG_LINKS}}": _render_hreflang(repo),
+        "{{ASSET_PREFIX}}": esc(asset_prefix),
+        "{{HOME_HREF}}": "./",
+        "{{NAV_LABEL}}": esc(catalog["nav_label"]),
+        "{{NAV_RELEASES}}": esc(catalog["nav_releases"]),
+        "{{LANG_SWITCHER}}": _render_lang_switcher(locale, asset_prefix, catalog["lang_label"]),
+        "{{DUAL_CLASS}}": " has-dual" if has_dual else "",
+        "{{CTA_DUAL_CLASS}}": " cta-dual" if has_dual else "",
+        "{{HERO_KICKER}}": esc(catalog["hero_kicker"]),
+        "{{HERO_TITLE}}": esc(catalog["hero_title"]),
+        "{{HERO_LEAD}}": esc(catalog["hero_lead"]),
+        "{{DOWNLOAD}}": block,
+        "{{INSTALL_REQUIREMENTS}}": install_req,
+        "{{LINK_SAMPLE}}": esc(catalog["link_sample"]),
+        "{{LINK_OTHER_PLATFORMS}}": esc(catalog["link_other_platforms"]),
+        "{{HERO_ART_ALT}}": esc(catalog["hero_art_alt"]),
+        "{{HERO_ART_CAPTION}}": esc(catalog["hero_art_caption"]),
+        "{{FEAT_1_TITLE}}": esc(catalog["feat_1_title"]),
+        "{{FEAT_1_BODY}}": esc(catalog["feat_1_body"]),
+        "{{FEAT_2_TITLE}}": esc(catalog["feat_2_title"]),
+        "{{FEAT_2_BODY}}": esc(catalog["feat_2_body"]),
+        "{{FEAT_3_TITLE}}": esc(catalog["feat_3_title"]),
+        "{{FEAT_3_BODY}}": esc(catalog["feat_3_body"]),
+        "{{SAMPLE_TITLE}}": esc(catalog["sample_title"]),
+        "{{SAMPLE_SUBTITLE}}": esc(catalog["sample_subtitle"]),
+        "{{SAMPLE_LEAD}}": esc(catalog["sample_lead"]),
+        "{{SAMPLE_LEGEND}}": esc(catalog["sample_legend"]),
+        "{{SAMPLE_M1_LABEL}}": esc(catalog["sample_m1_label"]),
+        "{{SAMPLE_M2_LABEL}}": esc(catalog["sample_m2_label"]),
+        "{{SAMPLE_M3_LABEL}}": esc(catalog["sample_m3_label"]),
+        "{{SAMPLE_M1_ALT}}": esc(catalog["sample_m1_alt"]),
+        "{{SAMPLE_M1_CAPTION}}": esc(catalog["sample_m1_caption"]),
+        "{{SAMPLE_M2_ALT}}": esc(catalog["sample_m2_alt"]),
+        "{{SAMPLE_M2_CAPTION}}": esc(catalog["sample_m2_caption"]),
+        "{{SAMPLE_M3_ALT}}": esc(catalog["sample_m3_alt"]),
+        "{{SAMPLE_M3_CAPTION}}": esc(catalog["sample_m3_caption"]),
+        "{{SELFHOST_TITLE}}": esc(catalog["selfhost_title"]),
+        "{{SELFHOST_BODY}}": esc(catalog["selfhost_body"]),
+        "{{SELFHOST_LINK}}": esc(catalog["selfhost_link"]),
+        "{{FOOTER_RELEASES}}": esc(catalog["footer_releases"]),
+        "{{FOOTER_SOURCE}}": esc(catalog["footer_source"]),
+        "{{FOOTER_LICENSE}}": esc(catalog["footer_license"]),
+        "{{FOOTER_TRADEMARK}}": esc(catalog["footer_trademark"]),
+        "{{REPO_URL}}": esc(repo_url),
+        "{{RELEASES_URL}}": esc(releases_url),
+    }
+
+    out = template
+    for key, val in replacements.items():
+        out = out.replace(key, val)
+    leftover = PLACEHOLDER_RE.findall(out)
+    if leftover:
+        raise BuildError(f"unreplaced template placeholders for {locale}: {sorted(set(leftover))}")
+    return out
 
 
 def build(repo: str, out: Path, release: dict | None, manifest: dict | None = None) -> str:
@@ -284,9 +497,18 @@ def build(repo: str, out: Path, release: dict | None, manifest: dict | None = No
     template = (SITE_DIR / "index.html").read_text(encoding="utf-8")
     if "{{DOWNLOAD}}" not in template:
         raise BuildError("site/index.html has no {{DOWNLOAD}} placeholder")
+    catalogs = load_catalogs()
     out.mkdir(parents=True, exist_ok=True)
-    (out / "index.html").write_text(render(template, repo, stable), encoding="utf-8")
+    for code, _ in LOCALES:
+        rendered = render(template, repo, stable, locale=code, catalog=catalogs[code])
+        if code == "en":
+            (out / "index.html").write_text(rendered, encoding="utf-8")
+        else:
+            locale_dir = out / code
+            locale_dir.mkdir(parents=True, exist_ok=True)
+            (locale_dir / "index.html").write_text(rendered, encoding="utf-8")
     shutil.copyfile(SITE_DIR / "style.css", out / "style.css")
+    shutil.copyfile(SITE_DIR / "platform.js", out / "platform.js")
     shutil.copyfile(ICON, out / "icon.png")
     shutil.copyfile(BATTLEGROUND, out / "battleground.jpg")
     shutil.copytree(SITE_DIR / "replay-preview", out / "replay-preview", dirs_exist_ok=True)
@@ -300,8 +522,8 @@ def build(repo: str, out: Path, release: dict | None, manifest: dict | None = No
     if not stable:
         return f"no download button: {reason}"
     if stable.macos_url:
-        return f"offering {stable.version}: {stable.url} + {stable.macos_url}"
-    return f"offering {stable.version}: {stable.url}"
+        return f"offering {stable.version} ({len(LOCALES)} locales): {stable.url} + {stable.macos_url}"
+    return f"offering {stable.version} ({len(LOCALES)} locales): {stable.url}"
 
 
 def main(argv: list[str]) -> int:

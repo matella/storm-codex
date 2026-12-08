@@ -137,11 +137,18 @@ asset as the replay interface. The Pages build packages both locally with the st
 `https://matella.github.io/storm-codex/` (spec `docs/specs/2026-11-19-github-pages-download.md`). Repository
 setting: Pages source **GitHub Actions** (no `gh-pages` branch).
 
-- **Content**: `site/index.html` + `site/style.css`, static, no JavaScript, no web fonts, no analytics, strict CSP.
+- **Content**: `site/index.html` + `site/style.css` + `site/platform.js` + `site/i18n/<locale>.json` (12
+  locales matching `web-rs/i18n/manifest.json`), static, no web fonts, no analytics, no third-party
+  requests, strict CSP (`default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'`).
   `scripts/build-pages.py` selects the highest published stable `desktop-vX.Y.Z` from paginated GitHub
-  Releases and copies `desktop/icons/128x128.png` as `icon.png`. A keyboard-friendly three-moment
-  replay sample uses captured frames of the committed Industrial District replay dated 2026-06-09.
-  The Windows & macOS requirements and Linux/self-hosting entry remain visible beside the sample.
+  Releases, renders English at `/` and the other 11 locales under `/<locale>/` (sharing CSS, script, and
+  images), and copies `desktop/icons/128x128.png` as `icon.png`. `site/platform.js` runs in `<head>` with
+  zero layout shift to promote the visitor's OS (Windows or macOS) to the single primary download button
+  and tailored unsigned-launch instruction while keeping a 1-click link for the other OS (Linux, mobile,
+  and no-JS visitors fall back to both buttons), and performs a first-visit browser-language redirect on
+  `/` unless the visitor picked a locale from the `<details>` language switcher. A keyboard-friendly
+  three-moment replay sample uses captured frames of a real Storm League Hanamura Temple match rendered
+  with the battleground minimap and hero portraits (`site/replay-preview/*.jpg`).
   The page exposes banner, main and content-info landmarks, prioritizes the logo and keeps the download
   button text at WCAG AA contrast in default and hover/focus states.
 - **Stable release rule**: tag `desktop-vX.Y.Z` and exactly one Windows asset `StormCodex_X.Y.Z_x64-setup.exe`
