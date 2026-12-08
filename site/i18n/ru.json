@@ -53,5 +53,7 @@
   "footer_releases": "Все релизы",
   "footer_source": "Исходный код",
   "footer_license": "Лицензия MIT",
-  "footer_trademark": "Heroes of the Storm — товарный знак Blizzard Entertainment, Inc. Этот проект не связан с Blizzard."
+  "footer_trademark": "Heroes of the Storm — товарный знак Blizzard Entertainment, Inc. Этот проект не связан с Blizzard.",
+  "nav_support": "Угостить кофе",
+  "footer_support": "Угостить кофе"
 }

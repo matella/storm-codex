@@ -53,5 +53,7 @@
   "footer_releases": "Todas las versiones",
   "footer_source": "Código fuente",
   "footer_license": "Licencia MIT",
-  "footer_trademark": "Heroes of the Storm es una marca registrada de Blizzard Entertainment, Inc. Este proyecto no está afiliado con Blizzard."
+  "footer_trademark": "Heroes of the Storm es una marca registrada de Blizzard Entertainment, Inc. Este proyecto no está afiliado con Blizzard.",
+  "nav_support": "Invítame un café",
+  "footer_support": "Invítame un café"
 }

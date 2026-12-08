@@ -38,6 +38,7 @@ MAX_BODY_ITEMS = 25
 MAX_NOTES_ITEMS = 8
 MAX_NOTES_CHARS = 600
 EMPTY = "Maintenance release (no user-facing changes)."
+SUPPORT_URL = "https://buymeacoffee.com/matella"
 
 
 class NotesError(Exception):
@@ -149,6 +150,8 @@ def render_markdown(groups: dict, repo: str, compare_url: str | None, since: str
         lines.append(f"**Full changelog**: {compare_url}")
     else:
         lines.append(f"_{since}_")
+    lines.append("")
+    lines.append(f"Support Storm Codex on [Buy Me a Coffee]({SUPPORT_URL}).")
     return "\n".join(lines) + "\n"
 
 

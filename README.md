@@ -1,12 +1,12 @@
-**English** · [Français](README.fr.md)
+**English** · [Français](README.fr.md) · [Deutsch](README.de.md) · [Español (España)](README.es.md) · [Español (México)](README.es-MX.md) · [Italiano](README.it.md) · [Polski](README.pl.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md) · [한국어](README.ko.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md)
 
 # Storm Codex
 
-Storm Codex turns your Heroes of the Storm replays into a match history you can browse and analyze. Review a fight on the map, compare two players, or see how your results vary by hero and battleground. The Windows app stores your replays and stats on your PC, with no Storm Codex account required.
+Storm Codex turns your Heroes of the Storm replays into a match history you can browse and analyze. Review a fight on the map, compare two players, or see how your results vary by hero and battleground. The desktop app (Windows & macOS) stores your replays and stats on your computer, with no Storm Codex account required.
 
-## Run it on Windows
+## Run it on Windows or macOS
 
-Download the latest installer from the [Storm Codex download page](https://matella.github.io/storm-codex/) or `StormCodex_<version>_x64-setup.exe` from [GitHub Releases](https://github.com/matella/storm-codex/releases) when a public build is available. Maintainer-only draft builds do not appear there for other users. The installer bundles PostgreSQL and manages it for you.
+Download the latest installer from the [Storm Codex download page](https://matella.github.io/storm-codex/), or grab `StormCodex_<version>_x64-setup.exe` (Windows x64) or `StormCodex_<version>_universal.dmg` (macOS 12+, Apple Silicon & Intel) from [GitHub Releases](https://github.com/matella/storm-codex/releases) when a public build is available. Maintainer-only draft builds do not appear there for other users. The app bundles PostgreSQL and manages it for you.
 
 1. Launch Storm Codex. It looks for the game's standard replay folders and imports completed `.StormReplay` files.
 2. If you keep replays somewhere else, add the folder under **Admin → This PC**. Check **My identity** if the app hasn't picked up your account.
@@ -23,13 +23,13 @@ Use [storm-codex-suite](https://github.com/matella/storm-codex-suite) for the Do
 - [`storm-replay`](crates/storm-replay) decodes `.StormReplay` files using tables generated from [Blizzard's heroprotocol](https://github.com/Blizzard/heroprotocol).
 - [`storm-stats`](crates/storm-stats) turns decoded events into match stats.
 - [`storm-codex-server`](crates/storm-codex-server) provides replay ingestion and the API using Axum and PostgreSQL.
-- [`web-rs`](web-rs) contains the Leptos web app and OBS sources. [`desktop`](desktop) contains the Tauri Windows shell and installer configuration.
+- [`web-rs`](web-rs) contains the Leptos web app and OBS sources. [`desktop`](desktop) contains the Tauri desktop shell (Windows & macOS) and installer configuration.
 
-Start with the [technical documentation](docs/spec/README.md), [development workflow](docs/spec/10-developpement.md), or [Windows acceptance checklist](docs/standalone-acceptance.md). See [project status](docs/STATUS.md) for work in progress.
+Start with the [technical documentation](docs/spec/README.md), [development workflow](docs/spec/10-developpement.md), or [standalone acceptance checklist](docs/standalone-acceptance.md). See [project status](docs/STATUS.md) for work in progress.
 
 ## Help and contributing
 
-See [Support](SUPPORT.md) for bugs and setup questions, [Contributing](CONTRIBUTING.md) for changes, and the [security policy](SECURITY.md) to report vulnerabilities privately. Storm Codex is [MIT-licensed](LICENSE).
+See [Support](SUPPORT.md) for bugs and setup questions, [Contributing](CONTRIBUTING.md) for changes, and the [security policy](SECURITY.md) to report vulnerabilities privately. Storm Codex is [MIT-licensed](LICENSE). If you find Storm Codex useful, you can support the project on [Buy Me a Coffee](https://buymeacoffee.com/matella).
 
 ## Credits
 

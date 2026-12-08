@@ -84,6 +84,7 @@ class BuildPagesTest(unittest.TestCase):
         self.assertIn(f'class="download" href="{URL}"', page)
         self.assertIn("Version 0.1.2 · 2026-11-20 · 52 MB", page)
         self.assertIn("releases/tag/desktop-v0.1.2", page)
+        self.assertIn('href="https://buymeacoffee.com/matella"', page)
         self.assertNotIn("has-dual", page)
         self.assertNotIn("cta-dual", page)
         self.assertIn('data-root="1"', page)

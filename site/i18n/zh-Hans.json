@@ -53,5 +53,7 @@
   "footer_releases": "所有版本",
   "footer_source": "源代码",
   "footer_license": "MIT 许可证",
-  "footer_trademark": "Heroes of the Storm 是 Blizzard Entertainment, Inc. 的商标。本项目与 Blizzard 无关联。"
+  "footer_trademark": "Heroes of the Storm 是 Blizzard Entertainment, Inc. 的商标。本项目与 Blizzard 无关联。",
+  "nav_support": "请我喝杯咖啡",
+  "footer_support": "请我喝杯咖啡"
 }
