@@ -259,12 +259,16 @@ pub async fn progress(State(s): State<AppState>) -> (StatusCode, Json<Progress>)
         "WITH ops AS (
             SELECT lower(jsonb_array_elements_text(value)) AS name
             FROM app_settings WHERE key = 'operator_names'
+         ),
+         me AS (
+            SELECT DISTINCT ON (m.id) mp.win
+            FROM matches m
+            JOIN match_players mp ON mp.match_id = m.id
+            WHERE m.played_at >= $1 AND m.played_at < $2
+              AND (lower(mp.name) IN (SELECT name FROM ops) OR mp.toon_handle = ANY($3::text[]))
+            ORDER BY m.id, (mp.toon_handle = ANY($3::text[])) DESC, mp.team, mp.id
          )
-         SELECT count(*) FILTER (WHERE mp.win), count(*)
-         FROM matches m
-         JOIN match_players mp ON mp.match_id = m.id
-         WHERE m.played_at >= $1 AND m.played_at < $2
-           AND (lower(mp.name) IN (SELECT name FROM ops) OR mp.toon_handle = ANY($3::text[]))",
+         SELECT count(*) FILTER (WHERE win), count(*) FROM me",
     )
     .bind(start)
     .bind(end)

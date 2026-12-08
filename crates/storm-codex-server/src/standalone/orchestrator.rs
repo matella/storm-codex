@@ -134,10 +134,10 @@ impl Orchestrator {
             // appeared since the last resolution.
             Command::Rescan => self.resolve_current().await,
         };
-        if folders != self.folders {
-            self.folders = folders;
-            self.watch = None; // restarted on the new folders by `import`
-        }
+        self.folders = folders;
+        // Always restart the watcher on folder changes or explicit Rescan so deleted/recreated
+        // or previously missing folders regain live watching.
+        self.watch = None;
     }
 
     /// Detected HotS folders plus the saved extra folders, resolved off the runtime.
@@ -203,6 +203,7 @@ impl Orchestrator {
             }
 
             let empty = candidates.is_empty();
+            let mut deferred_recent: Vec<PathBuf> = Vec::new();
             let interrupted = if empty {
                 None
             } else {
@@ -212,14 +213,56 @@ impl Orchestrator {
                 };
                 let progress = Arc::new(Progress::new(candidates.len()));
                 self.st.start_run(progress.clone());
-                tokio::select! {
+                let all_candidates = candidates.clone();
+                let res = tokio::select! {
                     () = backfill::run_pending(candidates, uploader, ledger, &progress) => None,
                     command = self.commands.recv() => Some(command),
                     () = st.stopping() => Some(None),
+                };
+                if res.is_none() && progress.skipped() > 0 {
+                    // Files skipped only because their mtime was within the 2 s grace window won't
+                    // emit a watcher event if writing already finished before startup/Rescan.
+                    deferred_recent = all_candidates
+                        .into_iter()
+                        .filter(|p| {
+                            p.file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .is_some_and(|n| !n.is_empty() && !ledger.contains(&n))
+                        })
+                        .collect();
                 }
+                res
             };
             match interrupted {
                 None => {
+                    if !deferred_recent.is_empty() {
+                        let tx = self.events_tx.clone();
+                        let stop = st.clone();
+                        tokio::spawn(async move {
+                            tokio::select! {
+                                () = tokio::time::sleep(std::time::Duration::from_millis(2500)) => {}
+                                () = stop.stopping() => return,
+                            }
+                            for path in deferred_recent {
+                                let Ok(m1) = tokio::fs::metadata(&path).await else {
+                                    continue;
+                                };
+                                tokio::select! {
+                                    () = tokio::time::sleep(std::time::Duration::from_millis(500)) => {}
+                                    () = stop.stopping() => return,
+                                }
+                                let Ok(m2) = tokio::fs::metadata(&path).await else {
+                                    continue;
+                                };
+                                if m1.len() == m2.len()
+                                    && m1.modified().ok() == m2.modified().ok()
+                                    && m2.len() > 0
+                                {
+                                    let _ = tx.send(path);
+                                }
+                            }
+                        });
+                    }
                     if empty && !keep_ready {
                         self.st.finish_empty_run();
                     } else {
@@ -344,7 +387,7 @@ impl Orchestrator {
                 return;
             }
         };
-        if let Err(e) = ledger.record(&name, outcome) {
+        if let Err(e) = ledger.record_async(&name, outcome).await {
             tracing::warn!(error = %e, "could not persist the upload ledger");
         }
     }

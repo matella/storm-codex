@@ -75,16 +75,16 @@ async fn historiques(db: &PgPool, toons: &[String], owner_toons: &[String]) -> H
             -- game would be counted both together and against. `DISTINCT ON` freezes an
             -- arbitrary but unique choice per match — enough: the question asked is: did I
             -- cross this player in this match, on which side; not: which of my rows.
-            SELECT DISTINCT ON (mp.match_id) mp.match_id, mp.team
+            SELECT DISTINCT ON (mp.match_id) mp.match_id, mp.team, mp.win AS my_win
             FROM match_players mp
             WHERE lower(mp.name) IN (SELECT name FROM moi) OR mp.toon_handle = ANY($2::text[])
-            ORDER BY mp.match_id
+            ORDER BY mp.match_id, (mp.toon_handle = ANY($2::text[])) DESC, mp.team, mp.id
          ),
          cibles AS (
             SELECT DISTINCT toon_handle FROM UNNEST($1::text[]) AS toon_handle
          ),
          croisements AS (
-            SELECT mp.toon_handle, (mp.team = mes.team) AS ensemble, mp.win, m.played_at
+            SELECT mp.toon_handle, (mp.team = mes.team) AS ensemble, mes.my_win, m.played_at
             FROM match_players mp
             JOIN mes_parties mes ON mes.match_id = mp.match_id
             JOIN matches m ON m.id = mp.match_id
@@ -109,9 +109,9 @@ async fn historiques(db: &PgPool, toons: &[String], owner_toons: &[String]) -> H
              jsonb_build_object(
                 'toon', cibles.toon_handle,
                 'games_with', count(*) FILTER (WHERE cr.ensemble),
-                'wins_with', count(*) FILTER (WHERE cr.ensemble AND cr.win),
+                'wins_with', count(*) FILTER (WHERE cr.ensemble AND cr.my_win),
                 'games_against', count(*) FILTER (WHERE NOT cr.ensemble),
-                'wins_against', count(*) FILTER (WHERE NOT cr.ensemble AND cr.win),
+                'wins_against', count(*) FILTER (WHERE NOT cr.ensemble AND cr.my_win),
                 'last_seen', max(cr.played_at),
                 'top_heroes', COALESCE(
                     (SELECT th.heroes FROM top_heroes th WHERE th.toon_handle = cibles.toon_handle),

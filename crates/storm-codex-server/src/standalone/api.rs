@@ -55,26 +55,42 @@ fn not_found() -> Response {
     StatusCode::NOT_FOUND.into_response()
 }
 
-/// True for the `Origin` of the app's own pages: `http://` and an authority that passes
-/// [`is_local_host`] (loopback name, no port or the bound port). Another local web app on
-/// another port, `null` and any other site are refused.
+/// True for the `Origin` of the app's own pages: `http://` + loopback host + exact bound port
+/// (port-less loopback origins represent default port 80 and are only accepted when bound to 80 or
+/// unbound in tests). Another local web app on another port, `null` and any other site are refused.
 fn is_app_origin(origin: &str, bound: Option<u16>) -> bool {
-    origin
-        .strip_prefix("http://")
-        .is_some_and(|authority| is_local_host(authority, bound))
+    let Some(authority) = origin.strip_prefix("http://") else {
+        return false;
+    };
+    let (name, port) = split_host_port(authority);
+    if !matches!(name, "127.0.0.1" | "localhost" | "[::1]") {
+        return false;
+    }
+    match port.strip_prefix(':') {
+        None => port.is_empty() && matches!(bound, None | Some(80)),
+        Some(digits) => {
+            !digits.is_empty()
+                && digits.bytes().all(|b| b.is_ascii_digit())
+                && digits.parse::<u16>().ok().is_some_and(|p| Some(p) == bound)
+        }
+    }
+}
+
+fn split_host_port(host: &str) -> (&str, &str) {
+    if let Some(rest) = host.strip_prefix('[') {
+        match rest.split_once(']') {
+            Some((inner, after)) => (&host[..inner.len() + 2], after),
+            None => (host, ""),
+        }
+    } else {
+        host.split_at(host.find(':').unwrap_or(host.len()))
+    }
 }
 
 /// True for a `Host` (or HTTP/2 authority) naming the loopback server: exactly `127.0.0.1`,
 /// `localhost` or `[::1]` (case-sensitive, no suffix), with no port or exactly `bound`.
 fn is_local_host(host: &str, bound: Option<u16>) -> bool {
-    let (name, port) = if let Some(rest) = host.strip_prefix('[') {
-        let Some((inner, after)) = rest.split_once(']') else {
-            return false;
-        };
-        (&host[..inner.len() + 2], after)
-    } else {
-        host.split_at(host.find(':').unwrap_or(host.len()))
-    };
+    let (name, port) = split_host_port(host);
     if !matches!(name, "127.0.0.1" | "localhost" | "[::1]") {
         return false;
     }
@@ -275,6 +291,12 @@ async fn put_folders(State(state): State<AppState>, Json(body): Json<FoldersBody
         );
     }
     st.set_extra_folders(&saved);
+    st.set_folders(&folders);
+    st.set_phase(if folders.is_empty() {
+        super::Phase::NoFolders
+    } else {
+        super::Phase::Importing
+    });
     if !st.send(Command::SetFolders(folders)) {
         tracing::warn!("folders saved, but the import task is not running");
         return error(
@@ -360,7 +382,11 @@ mod tests {
         assert!(is_app_origin("http://127.0.0.1:8088", bound));
         assert!(is_app_origin("http://localhost:8088", bound));
         assert!(is_app_origin("http://[::1]:8088", bound));
-        // another local web app, another site, opaque origins
+        // another local web app (including port 80), another site, opaque origins
+        assert!(!is_app_origin("http://localhost", bound));
+        assert!(!is_app_origin("http://127.0.0.1", bound));
+        assert!(!is_app_origin("http://[::1]", bound));
+        assert!(is_app_origin("http://localhost", Some(80)));
         assert!(!is_app_origin("http://localhost:3000", bound));
         assert!(!is_app_origin("https://127.0.0.1:8088", bound));
         assert!(!is_app_origin("https://evil.example", bound));

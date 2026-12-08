@@ -154,7 +154,7 @@ pub async fn upload(
     let upload_id: i64 = match sqlx::query_scalar(
         "INSERT INTO uploads (token_id, filename, fingerprint, archived_path, status)
          VALUES ($1,$2,$3,$4,'pending')
-         ON CONFLICT (fingerprint) DO UPDATE SET status = 'pending'
+         ON CONFLICT (fingerprint) DO UPDATE SET status = 'pending', parse_attempts = 0
          WHERE uploads.status NOT IN ('pending', 'parsed', 'duplicate')
          RETURNING id",
     )
@@ -253,8 +253,13 @@ struct Outcome {
 }
 impl Outcome {
     fn into_response(self) -> (StatusCode, Json<UploadResponse>) {
+        let code = if self.status == "error" {
+            StatusCode::INTERNAL_SERVER_ERROR
+        } else {
+            StatusCode::OK
+        };
         (
-            StatusCode::OK,
+            code,
             Json(UploadResponse {
                 status: self.status,
                 match_id: self.match_id,

@@ -344,9 +344,31 @@ async fn shutdown_signal() {
     };
     #[cfg(not(unix))]
     let term = std::future::pending::<()>();
+    #[cfg(unix)]
+    let parent_eof = async {
+        if std::env::var_os("STORM_PARENT_STDIN_EOF").is_none() {
+            std::future::pending::<()>().await;
+        }
+        let _ = tokio::task::spawn_blocking(|| {
+            use std::io::Read;
+            let mut stdin = std::io::stdin();
+            let mut buf = [0u8; 16];
+            while let Ok(n) = stdin.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+            }
+        })
+        .await;
+    };
+    #[cfg(not(unix))]
+    let parent_eof = std::future::pending::<()>();
     tokio::select! {
         () = ctrl_c => {},
         () = term => {},
+        () = parent_eof => {
+            tracing::info!("parent stdin closed: initiating server shutdown");
+        },
     }
     tracing::info!("shutdown requested: finishing the ongoing requests");
 }
@@ -728,7 +750,11 @@ fn v2_page_handler(
                 [(axum::http::header::CACHE_CONTROL, "no-store")],
             );
             let path = uri.path().strip_prefix("/v2").unwrap_or(uri.path());
-            if path.rsplit('/').next().is_some_and(|s| s.contains('.')) {
+            // Hero routes such as `/hero/E.T.C.`, `/hero/D.Va`, `/hero/Sgt.%20Hammer` contain dots
+            // in the hero name and must still serve the SPA shell.
+            if !path.starts_with("/hero/")
+                && path.rsplit('/').next().is_some_and(|s| s.contains('.'))
+            {
                 return missing.into_response();
             }
             match tokio::fs::read_to_string(root.join(v2_page(path))).await {
@@ -2345,5 +2371,45 @@ pub(crate) mod api_tests {
             Some(serde_json::json!({"playing": false})),
         )
         .await;
+    }
+
+    #[tokio::test]
+    async fn v2_page_handler_serves_dotted_hero_routes_and_rejects_missing_assets() {
+        let dir = tempfile::tempdir().unwrap();
+        let app_dir = dir.path().join("app");
+        std::fs::create_dir_all(&app_dir).unwrap();
+        std::fs::write(app_dir.join("index.html"), "<html>app</html>").unwrap();
+
+        let router = Router::new().fallback_service(v2_page_handler(dir.path()).with_state(()));
+        for path in [
+            "/hero/E.T.C.",
+            "/hero/D.Va",
+            "/hero/Sgt.%20Hammer",
+            "/hero/Lt.%20Morales",
+            "/v2/hero/E.T.C.",
+        ] {
+            let resp = router
+                .clone()
+                .oneshot(Request::get(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::OK,
+                "expected SPA shell for {path}"
+            );
+        }
+        for path in ["/missing.wasm", "/v2/app/missing.js", "/robots.txt"] {
+            let resp = router
+                .clone()
+                .oneshot(Request::get(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::NOT_FOUND,
+                "expected 404 for dotted asset {path}"
+            );
+        }
     }
 }

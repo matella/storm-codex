@@ -146,6 +146,11 @@ pub async fn ingest(
     let joueurs = state.players.len();
     {
         let mut guard = s.lobby.write().await;
+        // Re-check under write lock so concurrent duplicate ingests cannot overwrite a newer
+        // lobby, linked `match_id`, or manual hero pick.
+        if decider(guard.as_ref(), &state) == Decision::Unchanged {
+            return (StatusCode::OK, Json(json!({ "status": "unchanged" })));
+        }
         if let Err(e) = store::save(&s.db, &state).await {
             tracing::error!("lobby save: {e}");
         }
@@ -159,14 +164,16 @@ pub async fn ingest(
     )
 }
 
-/// `GET /api/lobby` — the current enriched state, `204` if no lobby.
-pub async fn get(State(s): State<AppState>) -> (StatusCode, Json<J>) {
+/// `GET /api/lobby` — the current enriched state, `204` (empty body) if no lobby.
+pub async fn get(State(s): State<AppState>) -> axum::response::Response {
+    use axum::response::IntoResponse;
     match s.lobby.read().await.as_ref() {
-        None => (StatusCode::NO_CONTENT, Json(J::Null)),
+        None => StatusCode::NO_CONTENT.into_response(),
         Some(st) => (
             StatusCode::OK,
             Json(serde_json::to_value(st).unwrap_or(J::Null)),
-        ),
+        )
+            .into_response(),
     }
 }
 

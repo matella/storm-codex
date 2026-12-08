@@ -167,7 +167,7 @@ impl DraftState {
     }
     pub fn is_unavailable(&self, hero: &str) -> bool {
         self.manual_unavailable.contains(hero)
-            || self.series_bans.contains(hero)
+            || (self.format == Format::Fearless && self.series_bans.contains(hero))
             || self.is_used(hero)
     }
 
@@ -201,11 +201,15 @@ impl DraftState {
             self.manual_unavailable.remove(hero);
         }
     }
-    /// Closes the current game: archives its picks and starts a new game whose series
-    /// bans (fearless) accumulate all the picks of the previous games. Keeps the config + the score.
+    /// Closes the current game: archives its picks and starts a new game. In Fearless format,
+    /// series bans accumulate all picks from previous games; in Standard/Normal they stay empty.
     pub fn start_next_game(&mut self) {
         self.series_games.push(self.picked_heroes());
-        let seed: BTreeSet<String> = self.series_games.iter().flatten().cloned().collect();
+        let seed: BTreeSet<String> = if self.format == Format::Fearless {
+            self.series_games.iter().flatten().cloned().collect()
+        } else {
+            BTreeSet::new()
+        };
         self.reset();
         self.series_bans = seed;
     }
@@ -379,6 +383,26 @@ mod tests {
         d.new_series();
         assert!(d.series_games.is_empty());
         assert!(!d.is_unavailable(&picks[0]));
+    }
+
+    #[test]
+    fn start_next_game_does_not_ban_previous_picks_in_standard_or_normal() {
+        for format in [Format::Standard, Format::Normal] {
+            let mut d = DraftState::new(format, Side::Blue, "Sky Temple".into());
+            for i in 0..d.steps.len() {
+                d.apply(&format!("h{i}")).unwrap();
+            }
+            let picks = d.picked_heroes();
+            assert!(!picks.is_empty());
+            d.start_next_game();
+            assert!(d.series_bans.is_empty());
+            for h in &picks {
+                assert!(
+                    !d.is_unavailable(h),
+                    "{h} must stay available in {format:?}"
+                );
+            }
+        }
     }
 
     #[test]

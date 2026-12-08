@@ -338,6 +338,13 @@ async fn project_once(
         None
     };
 
+    // Acquire `ROW EXCLUSIVE` on `matches` before reading `dim_talents` so concurrent reference
+    // activation (`LOCK TABLE matches IN SHARE ROW EXCLUSIVE MODE` in `refdata/standalone.rs`)
+    // cannot commit and run `repair_reference_heroes` before a newly inserted match is visible.
+    sqlx::query("LOCK TABLE matches IN ROW EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+
     // Hero correction (see talent_hero): we resolve the played hero via dim_talents for all the
     // talents of the match in one query, BEFORE writing `matches.data` (which carries `takedowns`).
     // Best-effort — empty reference data → empty LUT → we keep the parser's hero.

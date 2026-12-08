@@ -102,9 +102,33 @@ pub(super) struct FolderIdentity {
     confirmed: bool,
 }
 
-/// Read it from the projection on demand: a restarted or no-op backfill needs no writes, and
-/// an asynchronously parsed upload (HTTP 202) becomes visible only after its projection commits.
-pub(super) async fn folder_identities(
+async fn toon_aliases(db: &PgPool, toon: &str) -> Result<Vec<String>, sqlx::Error> {
+    let mut aliases: Vec<String> = name_history(db, toon)
+        .await?
+        .into_iter()
+        .map(|span| span.name)
+        .filter(|name| !name.trim().is_empty())
+        .collect();
+    if aliases.is_empty() {
+        if let Some(Some(last)) = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT last_name FROM players WHERE toon_handle = $1",
+        )
+        .bind(toon)
+        .fetch_optional(db)
+        .await?
+        {
+            if !last.trim().is_empty() {
+                aliases.push(last);
+            }
+        }
+    }
+    Ok(aliases)
+}
+
+/// Live folder identities for the standalone UI: detected folder paths, their matched ToonHandle
+/// (if known), observed aliases, and confirmation state, followed by persisted confirmed toons
+/// whose folder is no longer scanned so they stay visible and removable.
+pub(crate) async fn folder_identities(
     db: &PgPool,
     st: &StandaloneState,
 ) -> Result<Vec<FolderIdentity>, sqlx::Error> {
@@ -113,6 +137,7 @@ pub(super) async fn folder_identities(
         confirmed_toons(db).await?.into_iter().collect();
     let mut aliases_by_toon = HashMap::<&str, Vec<String>>::new();
     let mut identities = Vec::with_capacity(folders.len());
+    let mut covered_toons = std::collections::HashSet::<String>::new();
     for folder in &folders {
         let candidate = folder_toon(folder);
         let mut aliases = Vec::new();
@@ -120,23 +145,43 @@ pub(super) async fn folder_identities(
             if let Some(existing) = aliases_by_toon.get(toon) {
                 aliases.clone_from(existing);
             } else {
-                aliases = name_history(db, toon)
-                    .await?
-                    .into_iter()
-                    .map(|span| span.name)
-                    .filter(|name| !name.trim().is_empty())
-                    .collect();
+                aliases = toon_aliases(db, toon).await?;
                 aliases_by_toon.insert(toon, aliases.clone());
             }
         }
         let name = aliases.first().cloned();
-        let toon = candidate.filter(|_| name.is_some()).map(str::to_owned);
+        let is_confirmed = candidate.is_some_and(|t| confirmed.contains(t));
+        // Keep the toon handle if we resolved a name OR if the user already confirmed it,
+        // so confirmed folders without match history yet stay on their own row (never duplicated).
+        let toon = candidate
+            .filter(|_| name.is_some() || is_confirmed)
+            .map(str::to_owned);
+        if let Some(t) = toon.as_deref() {
+            covered_toons.insert(t.to_owned());
+        }
         identities.push(FolderIdentity {
             folder: folder.to_string_lossy().into_owned(),
-            confirmed: toon.as_deref().is_some_and(|t| confirmed.contains(t)),
+            confirmed: is_confirmed,
             toon,
             name,
             aliases,
+        });
+    }
+    // Keep persisted confirmed toons visible and removable even after their folder is dropped.
+    let mut orphaned: Vec<String> = confirmed
+        .into_iter()
+        .filter(|t| !covered_toons.contains(t))
+        .collect();
+    orphaned.sort_unstable();
+    for toon in orphaned {
+        let aliases = toon_aliases(db, &toon).await?;
+        let name = aliases.first().cloned();
+        identities.push(FolderIdentity {
+            folder: String::new(),
+            toon: Some(toon),
+            name,
+            aliases,
+            confirmed: true,
         });
     }
     Ok(identities)

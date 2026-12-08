@@ -63,7 +63,7 @@ pub async fn list_matches(
 ) -> Result<axum::response::Response, (StatusCode, Json<J>)> {
     let toons = operator_toons(&s).await;
     let search = archive_search(&s, &f, &raw, &toons).await?;
-    let limit = f.limit.unwrap_or(50).clamp(1, 200);
+    let limit = f.limit.unwrap_or(50).clamp(1, 5000);
     let offset = f.offset.unwrap_or(0).max(0);
     // One statement gives the count and page the same snapshot, including for an empty page.
     // Materialize only the matching IDs and sort keys; expand players only after LIMIT/OFFSET.
@@ -146,6 +146,17 @@ async fn archive_search(
     toons: &[String],
 ) -> Result<filter::Search, (StatusCode, Json<J>)> {
     validate_dates(f)?;
+    if let Some(res) = f.result.as_deref().filter(|s| !s.is_empty()) {
+        if !matches!(res, "win" | "loss") {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                crate::api_error::body_with(
+                    code!("bad_filter"),
+                    &[("param", serde_json::json!("result"))],
+                ),
+            ));
+        }
+    }
     let search = filter::parse(raw).map_err(|filter::BadFilter(param)| {
         (
             StatusCode::BAD_REQUEST,
@@ -241,8 +252,9 @@ fn push_archive_from(
     search: &filter::Search,
     toons: &[String],
 ) {
-    let account = f.account.as_deref();
-    let needs_me = account.is_some() || f.result.is_some() || f.mvp || search.needs_perspective();
+    let account = f.account.as_deref().filter(|s| !s.is_empty());
+    let result = f.result.as_deref().filter(|s| !s.is_empty());
+    let needs_me = account.is_some() || result.is_some() || f.mvp || search.needs_perspective();
     qb.push(" FROM matches m");
     if needs_me {
         push_me_join(qb, account, toons, false);
@@ -269,9 +281,9 @@ fn push_archive_from(
     if account.is_some() {
         qb.push(" AND me.toon_handle IS NOT NULL");
     }
-    if let Some(result) = &f.result {
+    if let Some(result) = result {
         qb.push(" AND me.win = (")
-            .push_bind(result.clone())
+            .push_bind(result.to_string())
             .push(" = 'win')");
     }
     if f.mvp {
@@ -295,11 +307,26 @@ fn push_archive_from(
     search.push_where(qb);
 }
 
-/// GET /api/matches/{id} — complete detail (storm-stats `{match, players}` shape).
+/// GET /api/matches/{id} — complete detail (storm-stats `{match, players}` shape), plus
+/// `perspective_toon` when the operator played in the match (verified/confirmed toons first, then
+/// manual `operator_names`).
 pub async fn get_match(State(s): State<AppState>, Path(id): Path<i64>) -> Resp {
+    let toons = operator_toons(&s).await;
     let v: Option<J> = sqlx::query_scalar(
-        "SELECT jsonb_build_object(
+        "WITH ops AS (
+            SELECT lower(jsonb_array_elements_text(value)) AS name
+            FROM app_settings WHERE key = 'operator_names'
+         )
+         SELECT jsonb_build_object(
             'id', m.id, 'fingerprint', m.fingerprint, 'parser_version', m.parser_version,
+            'perspective_toon', (
+                SELECT p.toon_handle
+                FROM match_players p
+                WHERE p.match_id = m.id
+                  AND (lower(p.name) IN (SELECT name FROM ops) OR p.toon_handle = ANY($2::text[]))
+                ORDER BY (p.toon_handle = ANY($2::text[])) DESC, p.team, p.id
+                LIMIT 1
+            ),
             'match', m.data,
             'players', (SELECT jsonb_object_agg(mp.toon_handle,
                             mp.data || jsonb_build_object('apm', round(mp.apm::numeric, 1)))
@@ -307,6 +334,7 @@ pub async fn get_match(State(s): State<AppState>, Path(id): Path<i64>) -> Resp {
          FROM matches m WHERE m.id = $1",
     )
     .bind(id)
+    .bind(&toons)
     .fetch_optional(&s.db)
     .await
     .map_err(db_err)?;
@@ -319,8 +347,22 @@ pub async fn get_match(State(s): State<AppState>, Path(id): Path<i64>) -> Resp {
     }
 }
 
-/// GET /api/players/{toon} — player summary + hero pool.
+/// GET /api/players/{toon} — player summary + hero pool. `404 unknown_player` when unknown.
 pub async fn get_player(State(s): State<AppState>, Path(toon): Path<String>) -> Resp {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM players WHERE toon_handle = $1)
+             OR EXISTS (SELECT 1 FROM match_players WHERE toon_handle = $1)",
+    )
+    .bind(&toon)
+    .fetch_one(&s.db)
+    .await
+    .map_err(db_err)?;
+    if !exists {
+        return Err((
+            StatusCode::NOT_FOUND,
+            crate::api_error::body(code!("unknown_player")),
+        ));
+    }
     // Current nickname and nickname list come from the dated history (most recent first), not from
     // `players.last_name`/`names` (processing order). Fallback on the old behaviour if empty.
     let history = crate::players::names::name_history(&s.db, &toon)
@@ -466,8 +508,10 @@ pub async fn synergies(State(s): State<AppState>) -> Resp {
             SELECT lower(jsonb_array_elements_text(value)) AS name FROM app_settings WHERE key='operator_names'
          ),
          me AS (
-            SELECT mp.match_id, mp.team, mp.win FROM match_players mp
+            SELECT DISTINCT ON (mp.match_id) mp.match_id, mp.team, mp.win
+            FROM match_players mp
             WHERE (lower(mp.name) IN (SELECT name FROM ops) OR mp.toon_handle = ANY($1::text[]))
+            ORDER BY mp.match_id, (mp.toon_handle = ANY($1::text[])) DESC, mp.team, mp.id
          )
          SELECT jsonb_build_object(
             'teammates', (SELECT COALESCE(jsonb_agg(t ORDER BY t.games DESC), '[]'::jsonb) FROM (
@@ -644,6 +688,7 @@ pub async fn list_maps(State(s): State<AppState>, Query(f): Query<MatchFilter>) 
               WHERE p.match_id = m.id
                 AND (($5::text IS NOT NULL AND (lower(p.name) = lower($5) OR (p.toon_handle = ANY($6::text[]) AND 'toon:' || p.toon_handle = $5)))
                   OR ($5::text IS NULL     AND (lower(p.name) IN (SELECT name FROM ops) OR p.toon_handle = ANY($6::text[]))))
+              ORDER BY (p.toon_handle = ANY($6::text[])) DESC, p.team, p.id
               LIMIT 1
             ) me ON true
             WHERE m.map IS NOT NULL
@@ -786,7 +831,8 @@ pub async fn hero_patches(State(s): State<AppState>, Path(hero): Path<String>) -
             'liveDate', live_date, 'anchor', anchor, 'heroName', hero_name,
             'classification', classification, 'shortSummary', short_summary, 'content', content
          ) ORDER BY live_date DESC NULLS LAST), '[]'::jsonb)
-         FROM patch_hero_sections WHERE hero_key = $1",
+         FROM patch_hero_sections
+         WHERE hero_key = $1 AND channel IS DISTINCT FROM 'ptr'",
     )
     .bind(&key)
     .fetch_one(&s.db)

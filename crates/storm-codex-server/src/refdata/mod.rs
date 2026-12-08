@@ -831,9 +831,11 @@ fn build_patch(
         let verdict = classify::classify(g("text").unwrap_or_default());
         let (html, imgs) = patchimg::rewrite(g("html").unwrap_or_default());
         patch_images.extend(imgs);
+        let hero_name = hero.map(|h| canonical.get(h).cloned().unwrap_or_else(|| heading.clone()));
         toc.push(json!({
             "order": order, "headingLevel": level, "title": heading,
             "anchor": anchor, "sectionType": section_type,
+            "heroName": hero_name,
         }));
         detail_sections.push(json!({
             "classification": verdict.classification, "shortSummary": verdict.short_summary,

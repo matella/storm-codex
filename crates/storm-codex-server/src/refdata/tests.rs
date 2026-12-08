@@ -1350,7 +1350,14 @@ async fn endpoints_keep_their_shape_and_old_ids_resolve() {
     }
     assert_eq!(
         keys(&s["tableOfContents"][0]),
-        ["anchor", "headingLevel", "order", "sectionType", "title"]
+        [
+            "anchor",
+            "headingLevel",
+            "heroName",
+            "order",
+            "sectionType",
+            "title",
+        ]
     );
     assert_eq!(
         keys(&s["sections"][0]),

@@ -140,7 +140,7 @@ pub async fn reprocess(State(s): State<AppState>, headers: HeaderMap) -> (Status
     let targets: Vec<(i64, String)> = match sqlx::query_as(
         "SELECT id, archived_path FROM uploads
          WHERE archived_path IS NOT NULL
-           AND (status = 'parse_failed' OR (status = 'parsed' AND parser_version < $1))",
+           AND (status = 'parse_failed' OR (status = 'parsed' AND (parser_version < $1 OR error_class = 'reprocess_failed')))",
     )
     .bind(PARSER_VERSION)
     .fetch_all(&s.db)
@@ -260,11 +260,13 @@ pub(crate) async fn reprocess_one(state: &AppState, upload_id: i64, path: &str) 
 /// projection, and its `parser_version` is raised so it is not re-parsed at every start.
 /// `POST /api/admin/reprocess` (which selects every row) can still retry it.
 pub(crate) async fn mark_reprocess_failed(db: &sqlx::PgPool, upload_id: i64) {
-    if let Err(e) = sqlx::query("UPDATE uploads SET parser_version=$2 WHERE id=$1")
-        .bind(upload_id)
-        .bind(PARSER_VERSION)
-        .execute(db)
-        .await
+    if let Err(e) = sqlx::query(
+        "UPDATE uploads SET parser_version=$2, error_class='reprocess_failed' WHERE id=$1",
+    )
+    .bind(upload_id)
+    .bind(PARSER_VERSION)
+    .execute(db)
+    .await
     {
         tracing::error!("reprocess upload {upload_id}: failure not recorded: {e}");
     }
