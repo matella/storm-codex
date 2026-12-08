@@ -352,7 +352,7 @@ fn open_main_window(app: &AppHandle, shell: &Arc<Shell>, port: u16) -> Result<()
     // The IPC grant exists only from here on, for this exact origin.
     app.add_capability(commands::main_capability(MAIN, port))
         .map_err(|e| format!("IPC capability: {e}"))?;
-    let mut builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(url))
+    let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(url))
         .title(TITLE)
         .inner_size(1280.0, 800.0)
         .min_inner_size(800.0, 560.0)
@@ -371,11 +371,11 @@ fn open_main_window(app: &AppHandle, shell: &Arc<Shell>, port: u16) -> Result<()
             }
         });
     #[cfg(target_os = "macos")]
-    {
+    let builder = {
         // WKWebView cancels every `<a download>` when no download handler is registered.
         // Route downloads into the user's Downloads folder with a non-clobbering filename.
         let shell = shell.clone();
-        builder = builder.on_download(move |webview, event| {
+        builder.on_download(move |webview, event| {
             match event {
                 tauri::webview::DownloadEvent::Requested { destination, .. } => {
                     let dir = webview
@@ -404,8 +404,8 @@ fn open_main_window(app: &AppHandle, shell: &Arc<Shell>, port: u16) -> Result<()
                 _ => {}
             }
             true
-        });
-    }
+        })
+    };
     builder.build().map_err(|e| e.to_string())?;
     if let Some(loading) = loading {
         // `destroy`, not `close`: close is turned into hide by the window event handler.

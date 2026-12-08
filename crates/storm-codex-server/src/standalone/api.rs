@@ -291,12 +291,6 @@ async fn put_folders(State(state): State<AppState>, Json(body): Json<FoldersBody
         );
     }
     st.set_extra_folders(&saved);
-    st.set_folders(&folders);
-    st.set_phase(if folders.is_empty() {
-        super::Phase::NoFolders
-    } else {
-        super::Phase::Importing
-    });
     if !st.send(Command::SetFolders(folders)) {
         tracing::warn!("folders saved, but the import task is not running");
         return error(
