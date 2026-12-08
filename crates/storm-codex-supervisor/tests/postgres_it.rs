@@ -115,7 +115,22 @@ fn hard_kill(postmaster: u32) {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         sys.refresh_processes(ProcessesToUpdate::Some(&victims), true);
-        if victims.iter().all(|pid| sys.process(*pid).is_none()) {
+        let all_gone = victims.iter().all(|pid| {
+            let gone_from_sys = sys.process(*pid).is_none();
+            #[cfg(unix)]
+            let reaped = match libc::pid_t::try_from(pid.as_u32()) {
+                Ok(p) => {
+                    // SAFETY: signal 0 only checks kernel liveness without sending a signal.
+                    let res = unsafe { libc::kill(p, 0) };
+                    res == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+                }
+                Err(_) => true,
+            };
+            #[cfg(not(unix))]
+            let reaped = true;
+            gone_from_sys && reaped
+        });
+        if all_gone {
             return;
         }
         assert!(Instant::now() < deadline, "killed processes still alive");

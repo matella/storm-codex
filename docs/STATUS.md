@@ -14,6 +14,8 @@ Audited and optimized all 4 GitHub Actions workflows (`.github/workflows/{ci,rel
   - Added `timeout-minutes` on all 4 jobs.
 - **`auto-draft-desktop.yml` & `pages.yml`**:
   - Added `paths-ignore` for doc/site-only pushes and Cargo/Postgres caches on the unsigned dev-only `auto-draft-desktop.yml` preview (~24 min → ~6–8 min), plus `timeout-minutes` on both workflows.
+- **`storm-codex-supervisor` (macOS reliability)**:
+  - Fixed intermittent `UnknownPostmaster` race after a hard kill on macOS (`crates/storm-codex-supervisor/src/postgres.rs`, `tests/postgres_it.rs`): `inspect_postmaster` treats `Zombie`/`Dead` as stale, `process_confirmed_dead` checks macOS `sysctl KERN_PROC_PID` `SZOMB` for unreaped zombies (added unit test `zombie_process_is_stale`), and `hard_kill` waits for `ESRCH` on Unix.
 - **Docs (Rule no. 0)**: Updated `docs/spec/09-operations.md` and `docs/STATUS.md`.
 
 ## Archive spike removal & unused i18n key retirement (2026-12-07, branch `chore/remove-spikes-and-unused-i18n-keys`)

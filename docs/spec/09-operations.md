@@ -330,8 +330,9 @@ and `pg_restore`'s temporary `import.toc` is written in the private data directo
   `<bin>/postgres.exe` and was started with `-D <our pg dir>`. A confirmed dead PID or a PID
   confirmed to belong to another process is stale: the file is deleted and the process is
   never signalled. If required process metadata is missing or process existence cannot be
-  confirmed, ownership is unknown. On Windows an exited process can still have open handles.
-  A signalled process handle confirms exit, so a hard kill can leave a safely removable PID file.
+  confirmed, ownership is unknown. On Windows an exited process can still have open handles;
+  a signalled process handle confirms exit. On Unix a zombie/dead process waiting to be reaped
+  is likewise confirmed dead, so a hard kill leaves a safely removable PID file.
   Only the first line (PID) is read, as bytes: on Windows line 2 holds the data directory in the
   ANSI code page, which is not UTF-8 for accented paths.
 - `clean_stale`: deletes a stale `postmaster.pid`; preserves it when the process is ours or
