@@ -152,7 +152,7 @@ pub fn baked_anchor(slug: &str) -> Option<Anchor> {
         // i18n-ignore
         "volskaya-foundry" => ([0.06, 0.35], [0.93, 0.38]),
         // i18n-ignore
-        "hanamura-temple" => ([0.07, 0.45], [0.93, 0.45]),
+        "hanamura-temple" => ([0.198, 0.498], [0.818, 0.500]),
         // i18n-ignore
         "warhead-junction" => ([0.06, 0.32], [0.93, 0.32]),
         // i18n-ignore
