@@ -237,10 +237,16 @@ stays **17**.
 **macOS runtime specifics.** On macOS, `storm-codex-watcher` scans
 `~/Library/Application Support/Blizzard/Heroes of the Storm/Accounts` (falling back to `Documents`),
 `desktop/src/supervise.rs` passes `HOME` and `TMPDIR` in the Unix `SERVER_ENV_PASSTHROUGH`
-allow-list, `desktop/src/main.rs` installs a minimal macOS app/Edit menu (`Cmd+Q` and `WKWebView`
-clipboard shortcuts), handles `RunEvent::Reopen` so clicking the Dock icon restores a hidden window,
-and stops the stack cleanly on explicit `Cmd+Q` / Quit while keeping window-close hidden in the menu
-bar for OBS. Packaging uses `desktop/icons/icon.icns` and `desktop/tauri.macos.bundle.conf.json`.
+allow-list and keeps an open stdin pipe (`STORM_PARENT_STDIN_EOF=1`) to `storm-codex-server` so a
+crash or Force Quit closes the pipe and triggers graceful server shutdown (releasing port 8088),
+`desktop/src/main.rs` installs a minimal macOS app/Edit menu (`Cmd+Q` and `WKWebView`
+clipboard shortcuts), registers `.on_download(...)` so WKWebView exports save into the user's
+Downloads folder without clobbering existing files, handles `RunEvent::Reopen` so clicking the Dock
+icon restores a hidden window, and stops the stack cleanly on explicit `Cmd+Q` / Quit while
+keeping window-close hidden in the menu bar for OBS. `storm-codex-supervisor` recognizes orphaned
+`postgres` processes running against the same `-D <data_dir>` even if the `.app` bundle moved
+(App Translocation or DMG move). Packaging uses `desktop/icons/icon.icns` and
+`desktop/tauri.macos.bundle.conf.json`.
 
 **VC++ runtime (app-local).** The EDB binaries import the Visual C++ runtime: every `bin/` and
 `lib/` binary imports `VCRUNTIME140.dll` (some `VCRUNTIME140_1.dll`), the ICU libraries also

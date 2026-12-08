@@ -135,7 +135,10 @@ impl Uploader {
                 .send(&bytes[..])
                 .map_err(|e| format!("network error: {e}"))?;
             let status = response.status().as_u16();
-            let body = response.body_mut().read_to_string().unwrap_or_default();
+            let body = response
+                .body_mut()
+                .read_to_string()
+                .map_err(|e| format!("reading response body: {e}"))?;
             Ok((status, body))
         })
         .await;

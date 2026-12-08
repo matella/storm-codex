@@ -90,9 +90,10 @@ impl Ledger {
     }
 
     /// Records the outcome of `name` and persists the ledger atomically (write-through).
-    /// On a write error the entry is rolled back in memory.
+    /// On a write error the entry and dirty flag are rolled back in memory.
     pub fn record(&mut self, name: &str, outcome: Outcome) -> io::Result<()> {
         let previous = self.entries.insert(name.to_string(), outcome);
+        let was_dirty = self.dirty;
         self.dirty = true;
         let result = self.flush();
         if result.is_err() {
@@ -100,6 +101,24 @@ impl Ledger {
                 Some(old) => self.entries.insert(name.to_string(), old),
                 None => self.entries.remove(name),
             };
+            self.dirty = was_dirty;
+        }
+        result
+    }
+
+    /// Async version of [`Ledger::record`]: runs the disk flush on Tokio's blocking pool so live
+    /// replay recording never blocks an async worker thread.
+    pub async fn record_async(&mut self, name: &str, outcome: Outcome) -> io::Result<()> {
+        let previous = self.entries.insert(name.to_string(), outcome);
+        let was_dirty = self.dirty;
+        self.dirty = true;
+        let result = self.flush_async().await;
+        if result.is_err() {
+            match previous {
+                Some(old) => self.entries.insert(name.to_string(), old),
+                None => self.entries.remove(name),
+            };
+            self.dirty = was_dirty;
         }
         result
     }

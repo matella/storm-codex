@@ -352,7 +352,7 @@ fn open_main_window(app: &AppHandle, shell: &Arc<Shell>, port: u16) -> Result<()
     // The IPC grant exists only from here on, for this exact origin.
     app.add_capability(commands::main_capability(MAIN, port))
         .map_err(|e| format!("IPC capability: {e}"))?;
-    WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(url))
+    let mut builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(url))
         .title(TITLE)
         .inner_size(1280.0, 800.0)
         .min_inner_size(800.0, 560.0)
@@ -369,9 +369,44 @@ fn open_main_window(app: &AppHandle, shell: &Arc<Shell>, port: u16) -> Result<()
                 commands::open_outside(&shell, &url);
                 NewWindowResponse::Deny
             }
-        })
-        .build()
-        .map_err(|e| e.to_string())?;
+        });
+    #[cfg(target_os = "macos")]
+    {
+        // WKWebView cancels every `<a download>` when no download handler is registered.
+        // Route downloads into the user's Downloads folder with a non-clobbering filename.
+        let shell = shell.clone();
+        builder = builder.on_download(move |webview, event| {
+            match event {
+                tauri::webview::DownloadEvent::Requested { destination, .. } => {
+                    let dir = webview
+                        .app_handle()
+                        .path()
+                        .download_dir()
+                        .or_else(|_| webview.app_handle().path().desktop_dir())
+                        .unwrap_or_else(|_| std::env::temp_dir());
+                    let file_name = destination
+                        .file_name()
+                        .filter(|n| !n.is_empty())
+                        .map(|n| n.to_os_string())
+                        .unwrap_or_else(|| std::ffi::OsString::from("download"));
+                    *destination = unique_download_path(&dir, &file_name);
+                    shell.log(&format!("download started: {}", destination.display()));
+                }
+                tauri::webview::DownloadEvent::Finished { path, success, .. } => {
+                    if success {
+                        if let Some(p) = path {
+                            shell.log(&format!("download finished: {}", p.display()));
+                        }
+                    } else {
+                        shell.log("download failed");
+                    }
+                }
+                _ => {}
+            }
+            true
+        });
+    }
+    builder.build().map_err(|e| e.to_string())?;
     if let Some(loading) = loading {
         // `destroy`, not `close`: close is turned into hide by the window event handler.
         let _ = loading.destroy();
@@ -399,6 +434,30 @@ fn show_window(app: &AppHandle) {
 
 /// Minimal macOS application menu so standard Cmd+Q and WKWebView clipboard shortcuts
 /// (Cmd+C/V/X/A/Z) work out of the box.
+#[cfg(target_os = "macos")]
+fn unique_download_path(dir: &std::path::Path, file_name: &std::ffi::OsStr) -> PathBuf {
+    let candidate = dir.join(file_name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let path = std::path::Path::new(file_name);
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "download".into());
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    for i in 1..=9999u32 {
+        let next = dir.join(format!("{stem} ({i}){ext}"));
+        if !next.exists() {
+            return next;
+        }
+    }
+    candidate
+}
+
 #[cfg(target_os = "macos")]
 fn install_macos_menu(app: &AppHandle) -> tauri::Result<()> {
     let app_menu = SubmenuBuilder::new(app, TITLE)

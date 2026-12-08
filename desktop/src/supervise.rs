@@ -641,10 +641,24 @@ impl Host for RealHost {
         let err = out.try_clone()?;
         let mut command = server_command(cmd);
         command.stdout(out).stderr(err);
-        let child = command.spawn()?;
+        // On Unix (`KillOnClose` is Windows-only), keep a stdin pipe open to the server so a
+        // desktop crash or Force Quit closes the write end and triggers graceful server exit.
+        #[cfg(unix)]
+        command
+            .stdin(Stdio::piped())
+            .env("STORM_PARENT_STDIN_EOF", "1");
+        let mut child = command.spawn()?;
+        #[cfg(unix)]
+        let stdin = child.stdin.take();
+        #[cfg(not(unix))]
+        let stdin = None;
         // Killed with the shell if the shell dies without stopping it (hard kill, crash).
         let job = crate::job::KillOnClose::adopt(&child);
-        Ok(Box::new(RealChild { child, _job: job }))
+        Ok(Box::new(RealChild {
+            child,
+            _job: job,
+            _stdin: stdin,
+        }))
     }
     fn health_ok(&self, port: u16) -> bool {
         http_status(port, "GET", "/api/health", HEALTH_IO_TIMEOUT).is_ok_and(|s| s == 200)
@@ -739,6 +753,8 @@ struct RealChild {
     child: std::process::Child,
     /// Dropped after the child is reaped; closing it kills the process if still alive.
     _job: Option<crate::job::KillOnClose>,
+    /// Held open on Unix while the desktop shell is alive; EOF signals parent death to the server.
+    _stdin: Option<std::process::ChildStdin>,
 }
 
 impl ServerChild for RealChild {

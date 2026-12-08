@@ -149,6 +149,11 @@ fn list_files(dir: &Path) -> Result<Vec<String>, BackupError> {
                         path.display()
                     )));
                 };
+                // Skip in-flight atomic write temp files (`<hash>.tmp-<uuid>`) so an active
+                // replay upload cannot race with backup listing/reading.
+                if parts.last().is_some_and(|name| name.contains(".tmp-")) {
+                    continue;
+                }
                 out.push(parts.join("/"));
             }
             // Symbolic links are skipped: the archive only holds regular files.
