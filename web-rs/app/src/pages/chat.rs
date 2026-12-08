@@ -118,6 +118,12 @@ pub fn Chat() -> impl IntoView {
             .to_string()
     });
     let text = RwSignal::new(q.get_untracked());
+    Effect::new(move |_| {
+        let next = q.get();
+        if text.get_untracked().trim() != next {
+            text.set(next);
+        }
+    });
     // Debounce: the URL (and so the request) follows the typing after a short pause. Same shape as
     // the Players search, including the disposal guard.
     let generation = RwSignal::new(0u32);

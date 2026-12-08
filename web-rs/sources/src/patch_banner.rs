@@ -32,14 +32,21 @@ fn watch_patch_banner() -> Memo<Option<PatchItem>> {
     let fetch = move || {
         spawn_local(async move {
             if let Ok(list) = net::get_json::<PatchList>("/api/patches").await {
-                latest.set(list.items.into_iter().next());
+                let next = list.items.into_iter().next();
+                let changed = latest.with_untracked(|cur| {
+                    cur.as_ref().map(|p| p.internal_id.as_str())
+                        != next.as_ref().map(|p| p.internal_id.as_str())
+                });
+                if changed {
+                    latest.set(next);
+                }
             }
         })
     };
     fetch();
     net::start_live_events(move |ev| {
         // i18n-ignore
-        if ev == "patch.new" {
+        if matches!(ev, "patch.new" | "open" | "poll") {
             fetch()
         }
     });

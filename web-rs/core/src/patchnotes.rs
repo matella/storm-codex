@@ -110,6 +110,7 @@ pub struct TocEntry {
     pub title: String,
     pub anchor: String,
     pub section_type: String,
+    pub hero_name: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]

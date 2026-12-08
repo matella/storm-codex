@@ -105,7 +105,8 @@ pub fn Maps() -> impl IntoView {
                                 })}
                             }.into_any()
                         }
-                        _ => i18n::t("common.loading").into_any(),
+                        None => i18n::t("common.loading").into_any(),
+                        Some(Err(_)) => ().into_any(),
                     }}
                     {i18n::t("maps.subtitle_note")}
                 </div>
@@ -115,7 +116,7 @@ pub fn Maps() -> impl IntoView {
             <section class="ds-sec" style="margin-top: 26px">
                 {move || match data.get() {
                     None => view! { <LoadingBlock label=i18n::t("loading.maps") shape=Shape::Cards /> }.into_any(),
-                    Some(Err(_)) => ().into_any(),
+                    Some(Err(_)) => view! { <div class="ds-empty">{i18n::t("error.db")}</div> }.into_any(),
                     Some(Ok(d)) => view! {
                         {d.is_empty().then(|| view! { <div class="ds-empty">{i18n::t("maps.empty")}</div> })}
                         <div class="ds-mapts">

@@ -83,9 +83,11 @@ pub fn MatchInsightsSections(
     });
     let a_txt = RwSignal::new(String::new());
     let b_txt = RwSignal::new(String::new());
+    let clock_err = RwSignal::new(false);
     Effect::new(move |_| {
         a_txt.set(from.get().map(clock).unwrap_or_default());
         b_txt.set(to.get().map(clock).unwrap_or_default());
+        clock_err.set(false);
     });
     let who = StoredValue::new(who);
     // order: the operator's team first, else blue first
@@ -96,7 +98,13 @@ pub fn MatchInsightsSections(
             None => return view! { <section class="ds-sec"><LoadingBlock label=i18n::t("loading.fights") shape=Shape::Chart /></section> }.into_any(),
             Some(Err(e)) => return view! {
                 <section class="ds-sec"><div class="ds-empty">{i18n::t_args("insights.load_error", &[("error", e.as_str())])}
-                    <span class="ds-pill" on:click=move |_| set_window(None, None)>{i18n::t("insights.reset_window")}</span></div></section>
+                    <button type="button" class="ds-pill" on:click=move |_| {
+                        if from.get_untracked().is_some() || to.get_untracked().is_some() {
+                            set_window(None, None);
+                        } else {
+                            data.refetch();
+                        }
+                    }>{if from.get().is_some() || to.get().is_some() { i18n::t("insights.reset_window") } else { i18n::t("first_replay.retry") }}</button></div></section>
             }.into_any(),
             Some(Ok(d)) => d,
         };
@@ -253,15 +261,21 @@ pub fn MatchInsightsSections(
             <section class="ds-sec" id="sec-window">
                 <SecHead num=first + 1 title=i18n::t("insights.window_title") sub=i18n::t("insights.window_sub") />
                 <div class="ds-filterbar">
-                    <label>{i18n::t("filter.from")}<input class="ds-input" style="width: 70px" placeholder=i18n::t("insights.clock_placeholder") prop:value=move || a_txt.get() on:input=move |e| a_txt.set(event_target_value(&e)) /></label>
-                    <label>{i18n::t("filter.to")}<input class="ds-input" style="width: 70px" placeholder=i18n::t("insights.clock_placeholder") prop:value=move || b_txt.get() on:input=move |e| b_txt.set(event_target_value(&e)) /></label>
-                    <span class="ds-pill" on:click=move |_| {
+                    <label>{i18n::t("filter.from")}<input class="ds-input" style="width: 70px" placeholder=i18n::t("insights.clock_placeholder") prop:value=move || a_txt.get() on:input=move |e| { a_txt.set(event_target_value(&e)); clock_err.set(false); } /></label>
+                    <label>{i18n::t("filter.to")}<input class="ds-input" style="width: 70px" placeholder=i18n::t("insights.clock_placeholder") prop:value=move || b_txt.get() on:input=move |e| { b_txt.set(event_target_value(&e)); clock_err.set(false); } /></label>
+                    <button type="button" class="ds-pill" on:click=move |_| {
                         if let (Some(a), Some(b)) = (parse_clock(&a_txt.get_untracked()), parse_clock(&b_txt.get_untracked())) {
+                            clock_err.set(false);
                             set_window(Some(a), Some(b));
+                        } else {
+                            clock_err.set(true);
                         }
-                    }>{i18n::t("insights.show_button")}</span>
+                    }>{i18n::t("insights.show_button")}</button>
                     <Show when=move || from.get().is_some()>
-                        <span class="ds-pill" on:click=move |_| set_window(None, None)>{i18n::t("insights.clear_button")}</span>
+                        <button type="button" class="ds-pill" on:click=move |_| set_window(None, None)>{i18n::t("insights.clear_button")}</button>
+                    </Show>
+                    <Show when=move || clock_err.get()>
+                        <span class="sa-err" role="alert">{i18n::t("insights.clock_placeholder")}</span>
                     </Show>
                 </div>
                 {match window {

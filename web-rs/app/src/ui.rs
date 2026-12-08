@@ -112,12 +112,14 @@ pub fn use_interval(ms: u32, f: impl Fn() + Clone + 'static) {
 }
 
 /// Manual settings and verified folder identities have independent lifecycles: polling the
-/// latter never writes the former (including while an editor has a draft).
+/// latter never overwrites a draft or an in-flight confirm/remove write.
 #[derive(Clone, Copy)]
 struct Operator {
     manual: RwSignal<Vec<String>>,
     folders: RwSignal<Vec<storm_web_core::standalone::FolderIdentity>>,
     toons: Memo<Vec<String>>,
+    poll_epoch: RwSignal<u32>,
+    mutating: RwSignal<bool>,
 }
 
 pub fn provide_operator(standalone: crate::standalone::Standalone) {
@@ -131,10 +133,14 @@ pub fn provide_operator(standalone: crate::standalone::Standalone) {
             toons
         })
     });
+    let poll_epoch = RwSignal::new(0u32);
+    let mutating = RwSignal::new(false);
     provide_context(Operator {
         manual,
         folders,
         toons,
+        poll_epoch,
+        mutating,
     });
     spawn_local(async move {
         if let Ok(s) = net::fetch_settings().await {
@@ -144,9 +150,10 @@ pub fn provide_operator(standalone: crate::standalone::Standalone) {
     let present = Memo::new(move |_| standalone.status.with(Option::is_some));
     let pending = RwSignal::new(false);
     let refresh = move || {
-        if !present.get_untracked() || pending.get_untracked() {
+        if !present.get_untracked() || pending.get_untracked() || mutating.get_untracked() {
             return;
         }
+        let epoch = poll_epoch.get_untracked();
         pending.set(true);
         spawn_local(async move {
             if let Ok(next) = net::get_json::<Vec<storm_web_core::standalone::FolderIdentity>>(
@@ -154,7 +161,11 @@ pub fn provide_operator(standalone: crate::standalone::Standalone) {
             )
             .await
             {
-                if folders.with_untracked(|current| *current != next) {
+                // Discard any poll that started before a confirm/remove mutation began.
+                if !mutating.get_untracked()
+                    && poll_epoch.get_untracked() == epoch
+                    && folders.with_untracked(|current| *current != next)
+                {
                     folders.set(next);
                 }
             }
@@ -188,12 +199,12 @@ pub fn use_account_options() -> Memo<Vec<(String, String)>> {
 
 #[component]
 pub fn FolderIdentities() -> impl IntoView {
-    let folders = expect_context::<Operator>().folders;
-    let pending = RwSignal::new(None::<String>);
+    let op = expect_context::<Operator>();
+    let folders = op.folders;
     let errors = RwSignal::new(std::collections::HashMap::<String, String>::new());
 
     let set_confirmed = move |toon: String, confirmed: bool| {
-        folders.update(|fs| {
+        let _ = folders.try_update(|fs| {
             for f in fs
                 .iter_mut()
                 .filter(|f| f.toon.as_deref() == Some(toon.as_str()))
@@ -204,10 +215,17 @@ pub fn FolderIdentities() -> impl IntoView {
     };
 
     let toggle = move |toon: String, currently_confirmed: bool| {
-        if pending.get_untracked().is_some() {
+        if op.mutating.try_get_untracked().unwrap_or(false) {
             return;
         }
-        pending.set(Some(toon.clone()));
+        let target_names: Vec<String> = folders.with_untracked(|fs| {
+            fs.iter()
+                .filter(|f| f.toon.as_deref() == Some(toon.as_str()))
+                .flat_map(storm_web_core::standalone::folder_names)
+                .collect()
+        });
+        let _ = op.mutating.try_set(true);
+        let _ = op.poll_epoch.try_update(|e| *e = e.wrapping_add(1));
         errors.update(|e| {
             e.remove(&toon);
         });
@@ -232,11 +250,88 @@ pub fn FolderIdentities() -> impl IntoView {
                 net::write("POST", "/api/admin/identity/confirm", Some(body), None).await
             };
             match result {
-                Ok((s, _)) if (200..300).contains(&s) => {}
+                Ok((s, _)) if (200..300).contains(&s) => {
+                    // Sync the account's detected name(s) with `operator_names` so "My identity"
+                    // and the first-launch in-game names input reflect the action immediately.
+                    if !target_names.is_empty() {
+                        let current = op.manual.try_get_untracked().unwrap_or_default();
+                        let next_names = if currently_confirmed {
+                            let keep: Vec<String> = folders
+                                .try_with_untracked(|fs| {
+                                    fs.iter()
+                                        .filter(|f| {
+                                            f.confirmed && f.toon.as_deref() != Some(toon.as_str())
+                                        })
+                                        .flat_map(storm_web_core::standalone::folder_names)
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            storm_web_core::standalone::remove_identity_names(
+                                &current,
+                                &target_names,
+                                &keep,
+                            )
+                        } else {
+                            storm_web_core::standalone::merge_identity_names(
+                                &current,
+                                &target_names,
+                            )
+                        };
+                        if next_names != current {
+                            let body = serde_json::json!({
+                                // i18n-ignore
+                                "operator_names": next_names
+                            })
+                            .to_string();
+                            match net::write(
+                                // i18n-ignore
+                                "PUT",
+                                "/api/admin/settings",
+                                Some(body),
+                                None,
+                            )
+                            .await
+                            {
+                                Ok((ms, _)) if (200..300).contains(&ms) => {
+                                    let _ = op.manual.try_set(next_names);
+                                }
+                                Ok((ms, _)) => {
+                                    let status = ms.to_string();
+                                    let _ = errors.try_update(|e| {
+                                        e.insert(
+                                            toon.clone(),
+                                            i18n::t_args(
+                                                "identity.save_http_error",
+                                                &[("status", &status)],
+                                            ),
+                                        );
+                                    });
+                                }
+                                Err(_) => {
+                                    let _ = errors.try_update(|e| {
+                                        e.insert(
+                                            toon.clone(),
+                                            i18n::t("identity.save_unreachable"),
+                                        );
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    // Refresh from the server so dropped-folder confirmed entries disappear cleanly on Remove.
+                    if let Ok(next) =
+                        net::get_json::<Vec<storm_web_core::standalone::FolderIdentity>>(
+                            "/api/standalone/identity",
+                        )
+                        .await
+                    {
+                        let _ = folders.try_set(next);
+                    }
+                }
                 Ok((s, _)) => {
                     set_confirmed(toon.clone(), currently_confirmed);
                     let status = s.to_string();
-                    errors.update(|e| {
+                    let _ = errors.try_update(|e| {
                         e.insert(
                             toon.clone(),
                             i18n::t_args("identity.save_http_error", &[("status", &status)]),
@@ -245,12 +340,13 @@ pub fn FolderIdentities() -> impl IntoView {
                 }
                 Err(_) => {
                     set_confirmed(toon.clone(), currently_confirmed);
-                    errors.update(|e| {
+                    let _ = errors.try_update(|e| {
                         e.insert(toon.clone(), i18n::t("identity.save_unreachable"));
                     });
                 }
             }
-            pending.set(None);
+            let _ = op.poll_epoch.try_update(|e| *e = e.wrapping_add(1));
+            let _ = op.mutating.try_set(false);
         });
     };
 
@@ -264,12 +360,22 @@ pub fn FolderIdentities() -> impl IntoView {
                 let toon = f.toon.clone();
                 let confirmed = f.confirmed;
                 let error = toon.as_ref().and_then(|t| errors.with(|e| e.get(t).cloned()));
+                let all_names = storm_web_core::standalone::folder_names(f);
+                let display_name = if all_names.is_empty() {
+                    i18n::t("identity.owner_not_detected")
+                } else {
+                    all_names.join(", ")
+                };
+                let folder_label = if f.folder.is_empty() {
+                    toon.clone().unwrap_or_default()
+                } else {
+                    f.folder.clone()
+                };
                 view! {
                     <div class="sa-folder">
-                        <span class="mono">{f.folder.clone()}</span>
-                        <span>{f.name.clone().unwrap_or_else(|| i18n::t("identity.owner_not_detected"))}</span>
+                        <span class="mono">{folder_label}</span>
+                        <span>{display_name}</span>
                         {toon.map(|t| {
-                            let busy_toon = t.clone();
                             let click_toon = t.clone();
                             view! {
                                 <span class="sa-identity-toggle">
@@ -278,8 +384,8 @@ pub fn FolderIdentities() -> impl IntoView {
                                     } else {
                                         ().into_any()
                                     }}
-                                    <button class="ds-btn"
-                                        disabled=move || pending.with(|p| p.as_deref() == Some(busy_toon.as_str()))
+                                    <button type="button" class="ds-btn"
+                                        disabled=move || op.mutating.get()
                                         on:click=move |_| toggle(click_toon.clone(), confirmed)>
                                         {if confirmed { i18n::t("common.remove") } else { i18n::t("identity.add_button") }}
                                     </button>
@@ -602,7 +708,7 @@ pub fn AggFilterBar(
             {move || {
                 let list = accounts.get();
                 (list.len() > 1).then(|| view! {
-                    <select class="ds-input" on:change=move |e| {
+                    <select class="ds-input" prop:value=move || value.with(|v| v.account.clone().unwrap_or_default()) on:change=move |e| {
                         let v = event_target_value(&e);
                         value.update(|f| f.account = (!v.is_empty()).then_some(v));
                     }>

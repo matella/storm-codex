@@ -5,8 +5,8 @@ use serde_json::Value;
 use storm_web_core::{goal::GoalKind, i18n, net};
 
 use crate::{
-    standalone::ThisPc,
-    ui::{fetch, use_operator},
+    standalone::{use_standalone, ThisPc, CSS as STANDALONE_CSS},
+    ui::{fetch, use_operator, FolderIdentities},
 };
 
 const CSS: &str = r#"
@@ -78,17 +78,27 @@ pub(crate) fn Sec(
     }
 }
 
-/// Runs an authenticated write, then `then` with the body when the answer is a 2xx.
+/// Runs an authenticated write, then `then` with the body when the answer is a 2xx, or reports
+/// errors via `on_err`.
 fn act(
     method: &'static str,
     url: String,
     body: Option<Value>,
+    on_err: Callback<String>,
     then: impl FnOnce(String) + 'static,
 ) {
     spawn_local(async move {
-        if let Ok((s, t)) = net::write(method, &url, body.map(|b| b.to_string()), None).await {
-            if (200..300).contains(&s) {
-                then(t);
+        match net::write(method, &url, body.map(|b| b.to_string()), None).await {
+            Ok((s, t)) if (200..300).contains(&s) => then(t),
+            Ok((401 | 403, _)) => {
+                let _ = on_err.try_run(i18n::t("admin.unauthorized"));
+            }
+            Ok((s, _)) => {
+                let status = s.to_string();
+                let _ = on_err.try_run(i18n::t_args("admin.save_failed", &[("status", &status)]));
+            }
+            Err(_) => {
+                let _ = on_err.try_run(i18n::t("admin.network_error"));
             }
         }
     });
@@ -102,7 +112,9 @@ pub fn Admin() -> impl IntoView {
         token.set(v);
     };
     let bump = RwSignal::new(0u32);
-    let refresh = move |_: String| bump.update(|b| *b += 1);
+    let refresh = move |_: String| {
+        let _ = bump.try_update(|b| *b += 1);
+    };
     let settings = fetch::<Value>(|| "/api/settings".to_string());
     let admin_open = move || {
         settings
@@ -161,23 +173,29 @@ pub fn Admin() -> impl IntoView {
     let brief_voice = RwSignal::new(None::<String>);
     let brief_msg = RwSignal::new(None::<String>);
     let operator = use_operator();
-    // the typed value if touched, otherwise the loaded settings
+    let standalone = use_standalone();
+    // Keep the shared `operator` signal in sync when `/api/settings` finishes loading.
+    Effect::new(move |_| {
+        if let Some(Ok(s)) = settings.get() {
+            // i18n-ignore
+            if let Some(arr) = s.get("operator_names").and_then(Value::as_array) {
+                let loaded: Vec<String> = arr
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect();
+                if operator.with_untracked(|cur| *cur != loaded) {
+                    operator.set(loaded);
+                }
+            }
+        }
+    });
+    // the typed value if touched, otherwise the shared operator names (updates immediately when
+    // FolderIdentities adds/removes an account).
     let op_value = move || {
-        op_names.get().unwrap_or_else(|| {
-            settings
-                .get()
-                .and_then(Result::ok)
-                .and_then(|s| {
-                    // i18n-ignore
-                    s.get("operator_names").and_then(Value::as_array).map(|a| {
-                        a.iter()
-                            .filter_map(Value::as_str)
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    })
-                })
-                .unwrap_or_default()
-        })
+        op_names
+            .get()
+            .unwrap_or_else(|| storm_web_core::standalone::names_text(&operator.get()))
     };
     // same "typed draft, else loaded value" pattern as `op_value` — defaults to "on" (and
     // normalises legacy "fr"/"en" rows from earlier releases to "on").
@@ -216,7 +234,8 @@ pub fn Admin() -> impl IntoView {
             // i18n-ignore
             let m = match net::write("PUT", "/api/admin/settings", Some(body), None).await {
                 Ok((s, _)) if (200..300).contains(&s) => {
-                    operator.set(names);
+                    let _ = operator.try_set(names);
+                    let _ = op_names.try_set(None);
                     settings.refetch();
                     i18n::t("admin.saved")
                 }
@@ -227,8 +246,10 @@ pub fn Admin() -> impl IntoView {
                 }
                 Err(_) => i18n::t("admin.network_error"),
             };
-            op_msg.set(Some(m));
-            net::after_ms(5000, move || op_msg.set(None));
+            let _ = op_msg.try_set(Some(m));
+            net::after_ms(5000, move || {
+                let _ = op_msg.try_set(None);
+            });
         });
     };
     let save_brief_voice = move || {
@@ -250,6 +271,8 @@ pub fn Admin() -> impl IntoView {
             // i18n-ignore
             let m = match net::write("PUT", "/api/admin/settings", Some(body), None).await {
                 Ok((s, _)) if (200..300).contains(&s) => {
+                    let _ = operator.try_set(names);
+                    let _ = op_names.try_set(None);
                     settings.refetch();
                     i18n::t("admin.saved")
                 }
@@ -261,8 +284,10 @@ pub fn Admin() -> impl IntoView {
                 }
                 Err(_) => i18n::t("admin.network_error"),
             };
-            brief_msg.set(Some(m));
-            net::after_ms(5000, move || brief_msg.set(None));
+            let _ = brief_msg.try_set(Some(m));
+            net::after_ms(5000, move || {
+                let _ = brief_msg.try_set(None);
+            });
         });
     };
 
@@ -272,20 +297,40 @@ pub fn Admin() -> impl IntoView {
     let goal_target = RwSignal::new(None::<String>);
     let goal_msg = RwSignal::new(None::<String>);
     let coll_name = RwSignal::new(String::new());
+    let reprocess_msg = RwSignal::new(None::<String>);
+    let reprocess_gen = RwSignal::new(0u32);
+    let action_err = RwSignal::new(None::<String>);
+    let action_err_gen = RwSignal::new(0u32);
+    let show_err = Callback::new(move |m: String| {
+        let g = action_err_gen.get_untracked().wrapping_add(1);
+        let _ = action_err_gen.try_set(g);
+        let _ = action_err.try_set(Some(m));
+        net::after_ms(5000, move || {
+            if action_err_gen.try_get_untracked() == Some(g) {
+                let _ = action_err.try_set(None);
+            }
+        });
+    });
     let create_token = move || {
         // i18n-ignore
         let body = serde_json::json!({ "name": token_name.get_untracked() });
-        // i18n-ignore
-        act("POST", "/api/admin/tokens".into(), Some(body), move |t| {
-            let tok = serde_json::from_str::<Value>(&t).ok().and_then(|v| {
-                // i18n-ignore
-                v.get("token").and_then(Value::as_str).map(str::to_string)
-            });
-            if let Some(tok) = tok {
-                new_token.set(Some(tok));
-                token_name.set(String::new());
-            }
-        });
+        act(
+            // i18n-ignore
+            "POST",
+            "/api/admin/tokens".into(),
+            Some(body),
+            show_err,
+            move |t| {
+                let tok = serde_json::from_str::<Value>(&t).ok().and_then(|v| {
+                    // i18n-ignore
+                    v.get("token").and_then(Value::as_str).map(str::to_string)
+                });
+                if let Some(tok) = tok {
+                    let _ = new_token.try_set(Some(tok));
+                    let _ = token_name.try_set(String::new());
+                }
+            },
+        );
     };
     let create_team = move || {
         let body = serde_json::json!({
@@ -296,32 +341,78 @@ pub fn Admin() -> impl IntoView {
             // i18n-ignore
             "league": null_if_empty(team_league.get_untracked()),
         });
-        // i18n-ignore
-        act("POST", "/api/teams".into(), Some(body), move |_| {
-            team_name.set(String::new());
-            team_league.set(String::new());
-            refresh(String::new());
-        });
+        act(
+            // i18n-ignore
+            "POST",
+            "/api/teams".into(),
+            Some(body),
+            show_err,
+            move |_| {
+                let _ = team_name.try_set(String::new());
+                let _ = team_league.try_set(String::new());
+                refresh(String::new());
+            },
+        );
     };
     let set_league = move |id: i64, l: String| {
         // i18n-ignore
         let body = serde_json::json!({ "league": null_if_empty(l) });
-        // i18n-ignore
-        act("PUT", format!("/api/teams/{id}"), Some(body), refresh);
+        act(
+            // i18n-ignore
+            "PUT",
+            format!("/api/teams/{id}"),
+            Some(body),
+            show_err,
+            refresh,
+        );
     };
     let create_coll = move || {
         // i18n-ignore
         let body = serde_json::json!({ "name": coll_name.get_untracked(), "match_ids": [] });
-        // i18n-ignore
-        act("POST", "/api/collections".into(), Some(body), move |_| {
-            coll_name.set(String::new());
-            refresh(String::new());
-        });
+        act(
+            // i18n-ignore
+            "POST",
+            "/api/collections".into(),
+            Some(body),
+            show_err,
+            move |_| {
+                let _ = coll_name.try_set(String::new());
+                refresh(String::new());
+            },
+        );
+    };
+    let reprocess = move || {
+        let show_reprocess = move |m: String| {
+            let Some(g) = reprocess_gen.try_update(|g| {
+                *g = g.wrapping_add(1);
+                *g
+            }) else {
+                return;
+            };
+            let _ = reprocess_msg.try_set(Some(m));
+            net::after_ms(5000, move || {
+                if reprocess_gen.try_get_untracked() == Some(g) {
+                    let _ = reprocess_msg.try_set(None);
+                }
+            });
+        };
+        let on_err = Callback::new(show_reprocess);
+        act(
+            // i18n-ignore
+            "POST",
+            "/api/admin/reprocess".into(),
+            None,
+            on_err,
+            move |_| {
+                show_reprocess(i18n::t("standalone.rescan_queued"));
+                if reprocess_gen.try_get_untracked().is_some() {
+                    health.refetch();
+                }
+            },
+        );
     };
     // i18n-ignore
-    let reprocess = move || act("POST", "/api/admin/reprocess".into(), None, |_| {});
-    // i18n-ignore
-    let del = move |url: String| act("DELETE", url, None, refresh);
+    let del = move |url: String| act("DELETE", url, None, show_err, refresh);
 
     // the typed value if touched, otherwise the loaded goal (mirrors `op_value`/`save_operator` above)
     let goal_kind_value = move || {
@@ -378,8 +469,10 @@ pub fn Admin() -> impl IntoView {
                 }
                 Err(_) => i18n::t("admin.network_error"),
             };
-            goal_msg.set(Some(m));
-            net::after_ms(5000, move || goal_msg.set(None));
+            let _ = goal_msg.try_set(Some(m));
+            net::after_ms(5000, move || {
+                let _ = goal_msg.try_set(None);
+            });
         });
     };
     let clear_goal = move || {
@@ -391,8 +484,8 @@ pub fn Admin() -> impl IntoView {
             // i18n-ignore
             let m = match net::write("PUT", "/api/admin/goal", Some("{}".into()), None).await {
                 Ok((s, _)) if (200..300).contains(&s) => {
-                    goal_kind.set(None);
-                    goal_target.set(None);
+                    let _ = goal_kind.try_set(None);
+                    let _ = goal_target.try_set(None);
                     goal.refetch();
                     i18n::t("admin.cleared")
                 }
@@ -403,8 +496,10 @@ pub fn Admin() -> impl IntoView {
                 }
                 Err(_) => i18n::t("admin.network_error"),
             };
-            goal_msg.set(Some(m));
-            net::after_ms(5000, move || goal_msg.set(None));
+            let _ = goal_msg.try_set(Some(m));
+            net::after_ms(5000, move || {
+                let _ = goal_msg.try_set(None);
+            });
         });
     };
 
@@ -445,6 +540,12 @@ pub fn Admin() -> impl IntoView {
 
             <Sec num=Signal::derive(|| 1) title=i18n::t("admin.identity_title") note=ViewFn::from(|| i18n::t("admin.identity_note"))>
                 <div class="ds-panel">
+                    <Show when=move || standalone.status.with(Option::is_some)>
+                        <style>{STANDALONE_CSS}</style>
+                        <div style="margin-bottom: 14px">
+                            <FolderIdentities />
+                        </div>
+                    </Show>
                     <div class="arow">
                         <input class="ds-input" style="flex: 1" placeholder=i18n::t("admin.identity_placeholder")
                             prop:value=op_value on:input=move |e| op_names.set(Some(event_target_value(&e))) />
@@ -521,10 +622,18 @@ pub fn Admin() -> impl IntoView {
                             </div>
                             <div class="arow" style="margin-top: 16px">
                                 <button class="ds-btn" on:click=move |_| reprocess()>{i18n::t("admin.health_reprocess")}</button>
+                                {move || reprocess_msg.get().map(|m| {
+                                    let color = if m.starts_with('✓') { "color: var(--win)" } else { "color: var(--loss-soft)" };
+                                    view! { <span class="amsg" style=format!("margin-top: 0; {color}") role="status">{m}</span> }
+                                })}
                             </div>
                         </div>
                     </Sec>
                 }
+            })}
+
+            {move || action_err.get().map(|m| view! {
+                <div class="ds-toast bad" role="alert" style="margin-top: 14px">{m}</div>
             })}
 
             <Sec num=n_tokens title=i18n::t("admin.tokens_title") note=ViewFn::from(|| i18n::t("admin.tokens_note"))>
@@ -566,10 +675,16 @@ pub fn Admin() -> impl IntoView {
                                 let team_title = text(&t, "name");
                                 // i18n-ignore
                                 let team_league_val = text(&t, "league");
+                                let initial_league = team_league_val.clone();
                                 view! {
                                     <div class="lrow">
                                         <strong>{team_title}</strong>
-                                        <input class="ds-input small" placeholder=i18n::t("admin.teams_league_short") value=team_league_val on:blur=move |e| set_league(id, event_target_value(&e)) />
+                                        <input class="ds-input small" placeholder=i18n::t("admin.teams_league_short") value=team_league_val on:blur=move |e| {
+                                            let next = event_target_value(&e);
+                                            if next.trim() != initial_league.trim() {
+                                                set_league(id, next);
+                                            }
+                                        } />
                                         <span class="cnt">{members_label}</span>
                                         <button class="ds-btn small danger" on:click=move |_| del(format!("/api/teams/{id}"))>{i18n::t("common.delete")}</button>
                                     </div>

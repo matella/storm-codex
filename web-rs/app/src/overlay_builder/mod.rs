@@ -277,7 +277,9 @@ pub fn OverlayBuilder() -> impl IntoView {
             </header>
             <div class="ob-toolbar">
                 <label for="ob-field-saved-layouts">{i18n::t("builder.saved_layouts")}</label>
-                <select id="ob-field-saved-layouts" disabled=move || editor.busy.get() || !editor.available.get() on:change=move |ev| {
+                <select id="ob-field-saved-layouts" disabled=move || editor.busy.get() || !editor.available.get()
+                    prop:value=move || current_id.get().unwrap_or_default()
+                    on:change=move |ev| {
                     let target = event_target::<web_sys::HtmlSelectElement>(&ev);
                     let id = target.value();
                     target.set_value(current_id.get_untracked().as_deref().unwrap_or_default());

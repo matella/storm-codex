@@ -882,6 +882,9 @@ pub fn chat_transcript(
         .into_iter()
         .map(|m| transcript_line(m, players))
         .collect();
+    if lines.is_empty() {
+        return String::new();
+    }
     let body = lines.join("\n");
     match markdown {
         // i18n-ignore
@@ -1190,6 +1193,19 @@ mod tests {
         assert_eq!(
             chat_transcript(&orphan, &r, &ChatFilter::default(), "", false).trim(),
             "[0:00] t9: hi"
+        );
+        // Empty selection yields empty string even with a header (triggers "nothing to copy")
+        let no_match = ChatFilter {
+            q: "zzzz-no-hit".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            chat_transcript(&m, &r, &no_match, "Volskaya Foundry", false),
+            ""
+        );
+        assert_eq!(
+            chat_transcript(&m, &r, &no_match, "Volskaya Foundry", true),
+            ""
         );
     }
 }

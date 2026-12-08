@@ -77,7 +77,7 @@ fn PlayerPicker(team: RwSignal<Team>, i: usize, label: String) -> impl IntoView 
                 );
                 let r = net::get_json::<PlayerSearch>(&url).await;
                 if seq.load(Ordering::SeqCst) == id {
-                    found.set(match r {
+                    let _ = found.try_set(match r {
                         Ok(s) => Found::Hits(q, s.hits),
                         Err(_) => Found::Failed,
                     });
@@ -312,9 +312,9 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                     Err(e) => decoded.push((file, None, Some(error_text(&e, &[])))),
                 }
             }
-            busy.set(false);
-            batch_series.set(Some(series_id));
-            items.update(|prev| {
+            let _ = busy.try_set(false);
+            let _ = batch_series.try_set(Some(series_id));
+            let _ = items.try_update(|prev| {
                 let mut key = prev.iter().map(|i| i.key).max().unwrap_or(0);
                 let mut added: Vec<Item> = decoded
                     .into_iter()
@@ -339,7 +339,8 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                     .filter_map(|i| i.map.clone())
                     .collect();
                 let free: Vec<String> = candidates
-                    .get_untracked()
+                    .try_get_untracked()
+                    .unwrap_or_default()
                     .into_iter()
                     .filter(|m| !taken.contains(m))
                     .collect();
@@ -361,11 +362,11 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
 
     // changing the map or ticking Swap on a failed replay makes it ready again
     let patch = move |key: u32, f: &dyn Fn(&mut Item)| {
-        items.update(|v| {
+        let _ = items.try_update(|v| {
             if let Some(it) = v.iter_mut().find(|i| i.key == key) {
                 f(it);
             }
-        })
+        });
     };
     let reready = |it: &mut Item| {
         if it.state == St::Failed {
@@ -376,10 +377,12 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
 
     let import_all = move |_| {
         run.run(async move {
-            let Some(series_id) = batch_series.get_untracked() else {
+            let Some(series_id) = batch_series.try_get_untracked().flatten() else {
                 return Ok(());
             };
-            let snapshot = items.get_untracked();
+            let Some(snapshot) = items.try_get_untracked() else {
+                return Ok(());
+            };
             let order = replay_import_order(
                 &snapshot
                     .iter()
@@ -387,7 +390,7 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                     .map(|i| sum_str(i, "played_at"))
                     .collect::<Vec<_>>(),
             );
-            busy.set(true);
+            let _ = busy.try_set(true);
             for i in order {
                 let it = snapshot[i].clone();
                 let Some(map) = it.map.clone() else { continue };
@@ -422,7 +425,7 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                     }
                 }
             }
-            busy.set(false);
+            let _ = busy.try_set(false);
             Ok(())
         })
     };
@@ -499,10 +502,11 @@ fn ReplayImport(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                         <li class="cr-game">
                             <b>{name}</b>{" "}
                             {summary_line.map(|l| view! { <span class="cr-note">{l}</span> })}
-                            {it.error.clone().map(|e| view! { <span class="cr-note cr-warn">{e}</span> })}
+                            {(it.state != St::Failed).then(|| it.error.clone()).flatten().map(|e| view! { <span class="cr-note cr-warn">{e}</span> })}
                             {(it.summary.is_some() && matches!(it.state, St::Ready | St::Failed)).then(|| view! {
                                 <label class="cr-note">{" "}{i18n::t("cast.game_label")}{" "}
                                     <select class="ds-input" aria-label=game_for_aria disabled=move || busy.get()
+                                        prop:value=sel.clone().unwrap_or_default()
                                         on:change=move |e| { let v = event_target_value(&e); patch(key, &|x| { x.map = if v.is_empty() { None } else { Some(v.clone()) }; reready(x); }); }>
                                         <option value="" selected=sel.is_none()>{i18n::t("cast.skip")}</option>
                                         {options.iter().map(|m| {
@@ -599,8 +603,8 @@ pub fn SeriesRail(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
         )
     };
     let clean = move || {
-        logo_touched.0.set(false);
-        logo_touched.1.set(false);
+        let _ = logo_touched.0.try_set(false);
+        let _ = logo_touched.1.try_set(false);
     };
     let save_teams = move |_| {
         let (b, r) = current();

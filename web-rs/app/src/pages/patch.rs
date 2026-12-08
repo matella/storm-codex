@@ -2,8 +2,8 @@
 //! content converted by `patch_headings` then sanitised by `SafeHtml`. Port of `web/src/pages/Patch.tsx`.
 
 use crate::loading::{LoadingBlock, Shape};
-use leptos::prelude::*;
-use leptos_router::hooks::use_params_map;
+use leptos::{prelude::*, web_sys};
+use leptos_router::hooks::{use_location, use_params_map};
 use storm_web_core::{
     i18n, net,
     patchnotes::{class_label, hero_classes, patch_headings, ptag_class, toc, PatchDetail},
@@ -13,18 +13,37 @@ use storm_web_core::{
 
 use crate::{
     safehtml::SafeHtml,
-    ui::{fetch_reference, Link},
+    ui::{fetch_reference, use_dim, Link},
 };
 
 #[component]
 pub fn Patch() -> impl IntoView {
     let params = use_params_map();
+    let loc = use_location();
+    let dim = use_dim();
     let data = fetch_reference::<Option<PatchDetail>>(move || {
         format!(
             "/api/patches/{}",
             // i18n-ignore
             uri_component(&params.read().get("id").unwrap_or_default())
         )
+    });
+    // Scroll to the URL `#anchor` once the patch content and SafeHtml headings have rendered.
+    Effect::new(move |_| {
+        let ready = matches!(data.get(), Some(Ok(Some(_))));
+        let hash = loc.hash.get();
+        let anchor = hash.trim_start_matches('#').to_string();
+        if !ready || anchor.is_empty() {
+            return;
+        }
+        net::after_ms(0, move || {
+            if let Some(el) = web_sys::window()
+                .and_then(|w| w.document())
+                .and_then(|d| d.get_element_by_id(&anchor))
+            {
+                el.scroll_into_view();
+            }
+        });
     });
     move || {
         match data.get() {
@@ -40,12 +59,16 @@ pub fn Patch() -> impl IntoView {
                         // i18n-ignore
                         let is_hero = t.section_type == "Hero";
                         let class = classes.get(t.anchor.as_str()).copied();
+                        let hero_slug = t
+                            .hero_name
+                            .clone()
+                            .unwrap_or_else(|| dim.with_untracked(|d| d.canonical_name(&t.title)));
                         view! {
                             <div class=if is_hero { "it" } else { "it sec" } style=format!("padding-left: {}px", (t.heading_level - 2).max(0) * 12)>
                                 <a href=format!("#{}", t.anchor)>{t.title.clone()}</a>
                                 {class.map(|c| view! { <span class=format!("ds-ptag {}", ptag_class(Some(c))) style="padding: 1px 5px">{class_label(c)}</span> })}
                                 {is_hero.then(|| view! {
-                                    <Link to=format!("/hero/{}", uri_component(&t.title)) class="muted" style="margin-left: auto">"↗"</Link>
+                                    <Link to=format!("/hero/{}", uri_component(&hero_slug)) class="muted" style="margin-left: auto">"↗"</Link>
                                 })}
                             </div>
                         }

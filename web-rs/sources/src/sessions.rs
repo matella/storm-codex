@@ -161,7 +161,7 @@ pub fn widget_content(
         matches.with(|ms| {
             let m = ms.first()?;
             let players = m.players.clone().unwrap_or_default();
-            let me = pick_operator(&players, options.me.as_deref(), &names);
+            let me = pick_operator_for(m, options.me.as_deref(), &names);
             let won = me.is_some_and(|p| p.team.is_some() && m.winner == p.team);
             let (k, a, d) = me.map(kad).unwrap_or((0, 0, 0));
             let td = me.and_then(|p| p.takedowns).unwrap_or(0);

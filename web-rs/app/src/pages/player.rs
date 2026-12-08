@@ -253,9 +253,9 @@ pub fn Player() -> impl IntoView {
                         </header>
 
                         <nav class="ds-nav" aria-label=i18n::t("player.sections_aria")>
-                            <a class=move || if identity_tab() || insights_tab() { None } else { Some("map") } href="?" on:click=move |e| { e.prevent_default(); go(bp.clone(), false) }>{i18n::t("nav.stats")}</a>
-                            <a class=move || if insights_tab() { Some("map") } else { None } href="?tab=insights" on:click=move |e| { e.prevent_default(); go(ins_link.clone(), false) }>{i18n::t("player.tab_insights")}</a>
-                            <a class=move || if identity_tab() { Some("map") } else { None } href="?tab=identity" on:click=move |e| { e.prevent_default(); go(ip.clone(), false) }>{i18n::t("player.tab_identity")}</a>
+                            <a class=move || if identity_tab() || insights_tab() { None } else { Some("map") } href="?" on:click=move |e| { if !e.default_prevented() { e.prevent_default(); go(bp.clone(), false); } }>{i18n::t("nav.stats")}</a>
+                            <a class=move || if insights_tab() { Some("map") } else { None } href="?tab=insights" on:click=move |e| { if !e.default_prevented() { e.prevent_default(); go(ins_link.clone(), false); } }>{i18n::t("player.tab_insights")}</a>
+                            <a class=move || if identity_tab() { Some("map") } else { None } href="?tab=identity" on:click=move |e| { if !e.default_prevented() { e.prevent_default(); go(ip.clone(), false); } }>{i18n::t("player.tab_identity")}</a>
                             <Link to=cmp_link>{i18n::t("player.compare_link")}</Link>
                             <Link to=format!("/matches?with={}", uri_component(&tk))>{i18n::t("player.games_with_link")}</Link>
                             <Link to=format!("/matches?against={}", uri_component(&tk))>{i18n::t("player.games_against_link")}</Link>

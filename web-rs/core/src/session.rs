@@ -228,6 +228,27 @@ pub fn pick_operator<'a>(
     players.first()
 }
 
+/// Like [`pick_operator`], preferring the server-resolved `perspective_toon` (standalone / confirmed
+/// accounts) after an explicit `?me=` override and before manual names / first-player fallback.
+pub fn pick_operator_for<'a>(
+    m: &'a MatchSummary,
+    over: Option<&str>,
+    names: &[String],
+) -> Option<&'a MatchPlayer> {
+    let players = m.players.as_deref().unwrap_or(&[]);
+    if let Some(wanted) = over.filter(|n| !n.is_empty()).map(str::to_lowercase) {
+        if let Some(p) = players.iter().find(|p| same_name(p, &wanted)) {
+            return Some(p);
+        }
+    }
+    if let Some(toon) = m.perspective_toon.as_deref() {
+        if let Some(p) = players.iter().find(|p| p.toon.as_deref() == Some(toon)) {
+            return Some(p);
+        }
+    }
+    pick_operator(players, None, names)
+}
+
 /// `matchOperator`: strict, the operator only when a configured name matches (no fallback).
 pub fn match_operator<'a>(players: &'a [MatchPlayer], names: &[String]) -> Option<&'a MatchPlayer> {
     let names: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
@@ -235,6 +256,17 @@ pub fn match_operator<'a>(players: &'a [MatchPlayer], names: &[String]) -> Optio
         let n = p.name.as_deref().unwrap_or("").to_lowercase();
         names.contains(&n)
     })
+}
+
+/// Strict operator resolution for a match: server-resolved `perspective_toon` first, then manual names.
+pub fn match_operator_for<'a>(m: &'a MatchSummary, names: &[String]) -> Option<&'a MatchPlayer> {
+    let players = m.players.as_deref().unwrap_or(&[]);
+    if let Some(toon) = m.perspective_toon.as_deref() {
+        if let Some(p) = players.iter().find(|p| p.toon.as_deref() == Some(toon)) {
+            return Some(p);
+        }
+    }
+    match_operator(players, names)
 }
 
 fn pick_brief_key(seed: usize, base: &[Key], with_map: Option<Key>) -> Key {
@@ -435,7 +467,7 @@ pub fn operator_games<'a>(
     matches
         .iter()
         .filter_map(|m| {
-            let me = match_operator(m.players.as_deref().unwrap_or(&[]), names)?;
+            let me = match_operator_for(m, names)?;
             let at = m.played_at.as_deref()?;
             Some(OpGame {
                 m,
@@ -1185,5 +1217,37 @@ mod tests {
             Some("7-game loss streak")
         );
         assert_eq!(streak_milestone_caption(4), None);
+    }
+
+    #[test]
+    fn perspective_toon_resolves_operator_without_manual_names() {
+        let mut ally = p("Ally", 0, "Muradin", 1, 2, 1);
+        ally.toon = Some("2-Hero-1-1".into());
+        let mut op = p("StandaloneOp", 0, "Jaina", 6, 12, 1);
+        op.toon = Some("2-Hero-1-42".into());
+        let summary = MatchSummary {
+            id: 7,
+            map: Some("Sky Temple".into()),
+            mode: Some(50071),
+            played_at: Some("2026-11-10T20:00:00Z".into()),
+            length: Some(900.0),
+            winner: Some(0),
+            perspective_toon: Some("2-Hero-1-42".into()),
+            players: Some(vec![ally, op]),
+        };
+        let list = [summary.clone()];
+        let games = operator_games(&list, &[], |s| s[..10].to_string());
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].me.name.as_deref(), Some("StandaloneOp"));
+        assert!(games[0].won);
+        assert_eq!(
+            pick_operator_for(&summary, None, &[]).and_then(|p| p.name.as_deref()),
+            Some("StandaloneOp")
+        );
+        // Explicit `?me=` override still wins over perspective_toon.
+        assert_eq!(
+            pick_operator_for(&summary, Some("Ally"), &[]).and_then(|p| p.name.as_deref()),
+            Some("Ally")
+        );
     }
 }

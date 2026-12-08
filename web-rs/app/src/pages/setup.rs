@@ -183,7 +183,7 @@ pub fn Setup() -> impl IntoView {
                             <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
                                 <button type="button" class="ds-btn" on:click=move |_| show_tour.run(())>{i18n::t("setup.show_me_around")}</button>
                                 {(!desktop.get()).then(|| view! {
-                                    <Link to="/admin" class="ds-btn">{i18n::t("setup.open_settings")}</Link>
+                                    <Link to="/admin" class="ds-btn" on:click=move |_| complete()>{i18n::t("setup.open_settings")}</Link>
                                 })}
                             </div>
                         </section> }.into_any(),

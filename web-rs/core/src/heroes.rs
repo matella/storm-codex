@@ -79,6 +79,7 @@ pub fn role_label(role: &str) -> String {
 pub struct Dim {
     exact: std::collections::HashMap<String, DimHero>,
     by_key: std::collections::HashMap<String, DimHero>,
+    canonical_by_key: std::collections::HashMap<String, String>,
 }
 
 impl Dim {
@@ -87,13 +88,29 @@ impl Dim {
             .iter()
             .map(|(k, v)| (hero_key(k), v.clone()))
             .collect();
-        Dim { exact, by_key }
+        let canonical_by_key = exact.keys().map(|k| (hero_key(k), k.clone())).collect();
+        Dim {
+            exact,
+            by_key,
+            canonical_by_key,
+        }
     }
 
     pub fn get(&self, hero: &str) -> Option<&DimHero> {
         self.exact
             .get(hero)
             .or_else(|| self.by_key.get(&hero_key(hero)))
+    }
+
+    /// Canonical parser hero name matching `hero` (e.g. `"Lúcio"` -> `"Lucio"`), falling back to `hero`.
+    pub fn canonical_name(&self, hero: &str) -> String {
+        if self.exact.contains_key(hero) {
+            return hero.to_string();
+        }
+        self.canonical_by_key
+            .get(&hero_key(hero))
+            .cloned()
+            .unwrap_or_else(|| hero.to_string())
     }
 
     /// Portrait ring colour: the universe colour, Nexus when unknown.
@@ -216,5 +233,9 @@ mod tests {
         assert_eq!(dim.label("Gul'dan"), "Gul'dan");
         assert_eq!(dim.label("Abathur"), "Abathur");
         assert_eq!(dim.label("Unknown Hero"), "Unknown Hero");
+        assert_eq!(dim.canonical_name("The Lost Vikings"), "The Lost Vikings");
+        assert_eq!(dim.canonical_name("Lost Vikings"), "The Lost Vikings");
+        assert_eq!(dim.canonical_name("Guldan"), "Gul'dan");
+        assert_eq!(dim.canonical_name("Unknown Hero"), "Unknown Hero");
     }
 }

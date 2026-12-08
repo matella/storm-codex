@@ -29,6 +29,13 @@ pub fn Heroes() -> impl IntoView {
         Some(Ok(d)) => dim.with(|dm| hero_roles(&d, dm)),
         _ => Vec::new(),
     };
+    Effect::new(move |_| {
+        let available = roles();
+        let cur = role.get_untracked();
+        if !cur.is_empty() && !available.is_empty() && !available.contains(&cur) {
+            role.set(String::new());
+        }
+    });
     view! {
         <div class="ds-page">
             <crate::ui::AtlasNav />
@@ -42,7 +49,8 @@ pub fn Heroes() -> impl IntoView {
                             let picks = d.iter().map(|h| h.games).sum::<i64>().to_string();
                             i18n::t_args("heroes.subtitle_counts", &[("heroes", &heroes), ("picks", &picks)])
                         }
-                        _ => i18n::t("common.loading"),
+                        None => i18n::t("common.loading"),
+                        Some(Err(_)) => String::new(),
                     }}
                     {i18n::t("heroes.subtitle_note")}
                 </div>
@@ -67,11 +75,11 @@ pub fn Heroes() -> impl IntoView {
             <section class="ds-sec" style="margin-top: 26px">
                 {move || match data.get() {
                     None => view! { <LoadingBlock label=i18n::t("loading.heroes") shape=Shape::Cards /> }.into_any(),
-                    Some(Err(_)) => ().into_any(),
+                    Some(Err(_)) => view! { <div class="ds-empty">{i18n::t("error.db")}</div> }.into_any(),
                     Some(Ok(d)) => {
                         let rows = dim.with(|dm| hero_rows(&d, dm, &role.get(), sort.get()));
                         view! {
-                            {d.is_empty().then(|| view! { <div class="ds-empty">{i18n::t("heroes.empty")}</div> })}
+                            {rows.is_empty().then(|| view! { <div class="ds-empty">{i18n::t("heroes.empty")}</div> })}
                             <div class="ds-herowall">
                                 {rows.into_iter().enumerate().map(|(i, h)| {
                                     let p = hero_pct(&h);

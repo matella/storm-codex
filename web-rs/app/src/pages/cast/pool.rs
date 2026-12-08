@@ -121,12 +121,13 @@ pub fn PoolPanel(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
             </div>
             <div class="cr-start">
                 <select class="ds-input" aria-label=i18n::t("cast.map_to_start_aria") disabled=move || startable.with(Vec::is_empty)
+                    prop:value=chosen
                     on:change=move |e| pick.set(event_target_value(&e))>
                     {move || startable.with(Vec::is_empty).then(|| view! { <option value="">{i18n::t("cast.no_map_left")}</option> })}
                     {move || startable.get().into_iter().map(|n| {
                         let label = map_labels.with(|ml| ml.label(&n));
-                        let (v, n2, c) = (n.clone(), n, chosen());
-                        view! { <option value=v selected=c == n2>{label}</option> }
+                        let (v, n2) = (n.clone(), n);
+                        view! { <option value=v selected=move || chosen() == n2>{label}</option> }
                     }).collect_view()}
                 </select>
                 <button type="button" class="ds-btn primary" disabled=move || chosen().is_empty()

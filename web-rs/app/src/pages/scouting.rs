@@ -147,7 +147,7 @@ pub fn Scouting() -> impl IntoView {
                 {move || view! { <SecHead num=count() title=i18n::t("scouting.reports_title") sub=i18n::t("scouting.newest_first") /> }}
                 {move || match reports.get() {
                     None => view! { <LoadingBlock label=i18n::t("loading.report") shape=Shape::List /> }.into_any(),
-                    Some(Err(_)) => ().into_any(),
+                    Some(Err(_)) => view! { <div class="ds-empty">{i18n::t("error.db")}</div> }.into_any(),
                     Some(Ok(list)) if list.is_empty() => view! { <div class="ds-empty">{i18n::t("scouting.empty_list")}</div> }.into_any(),
                     Some(Ok(list)) => view! { <div class="ds-rlist">{list.into_iter().map(|r| view! { <ReportCard r=r /> }).collect_view()}</div> }.into_any(),
                 }}

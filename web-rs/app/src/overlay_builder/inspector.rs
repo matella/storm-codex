@@ -25,7 +25,9 @@ pub(super) fn Inspector(editor: Editor) -> impl IntoView {
     view! {
         <section class="ob-inspector" aria-label=i18n::t("builder.widget_settings_aria")>
             <label for="ob-field-selected-widget">{i18n::t("builder.selected_widget")}</label>
-            <select id="ob-field-selected-widget" on:change=move |event| {
+            <select id="ob-field-selected-widget"
+                prop:value=move || editor.selected.get().unwrap_or_default()
+                on:change=move |event| {
                 let id = event_target_value(&event);
                 editor.selected.set((!id.is_empty()).then_some(id));
             }>

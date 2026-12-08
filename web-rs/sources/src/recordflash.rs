@@ -35,6 +35,8 @@ fn watch_records() -> ReadSignal<Option<(String, f64)>> {
     // the newest match id already checked, so a re-fetch of the same latest game (e.g. the 10 s
     // safety-net poll) does not re-flash or re-query `/api/records`
     let checked = RwSignal::new(None::<i64>);
+    let check_gen = RwSignal::new(0u32);
+    let flash_gen = RwSignal::new(0u32);
 
     Effect::new(move |_| {
         let Some(id) = matches.with(|ms| ms.first().map(|m| m.id)) else {
@@ -43,12 +45,23 @@ fn watch_records() -> ReadSignal<Option<(String, f64)>> {
         if checked.get_untracked() == Some(id) {
             return;
         }
-        checked.set(Some(id));
+        let my_check = check_gen.get_untracked().wrapping_add(1);
+        check_gen.set(my_check);
         spawn_local(async move {
             if let Ok(r) = net::get_json::<Records>("/api/records?mine=true&limit=1").await {
+                if check_gen.get_untracked() != my_check {
+                    return;
+                }
+                checked.set(Some(id));
                 if let Some(found) = new_personal_record(&r.stats, id) {
+                    let my_flash = flash_gen.get_untracked().wrapping_add(1);
+                    flash_gen.set(my_flash);
                     flash.set(Some(found));
-                    net::after_ms(FLASH_MS, move || flash.set(None));
+                    net::after_ms(FLASH_MS, move || {
+                        if flash_gen.try_get_untracked() == Some(my_flash) {
+                            let _ = flash.try_set(None);
+                        }
+                    });
                 }
             }
         });

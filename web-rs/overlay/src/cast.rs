@@ -291,17 +291,29 @@ fn MapStrip(s: Signal<CastSeries>) -> impl IntoView {
     }
 }
 
+/// Team logo with safe URL validation and initials fallback when missing or broken.
+#[component]
+fn TeamLogo(logo: Option<String>, name: String) -> impl IntoView {
+    let valid =
+        logo.filter(|l| !l.trim().is_empty() && storm_web_core::sanitize::url_safe(l, true));
+    let broken = RwSignal::new(false);
+    move || match valid.as_ref().filter(|_| !broken.get()) {
+        Some(l) => {
+            view! { <img src=l.clone() alt="" on:error=move |_| broken.set(true) /> }.into_any()
+        }
+        None => team_initials(&name).into_any(),
+    }
+}
+
 /// Team block of the post-game header.
 fn pg_side(s: &CastSeries, side: Side, won: bool, score: u32) -> impl IntoView {
     let team = if side == Side::Blue { &s.blue } else { &s.red };
     let name = display_name(&team.name, side);
-    let logo = match &team.logo {
-        Some(l) => view! { <img src=l.clone() alt="" /> }.into_any(),
-        None => team_initials(&name).into_any(),
-    };
+    let logo_url = team.logo.clone();
+    let logo_name = name.clone();
     view! {
         <div class=format!("pg-side {}", if side == Side::Blue { "b" } else { "r" })>
-            <div class="pg-logo">{logo}</div>
+            <div class="pg-logo"><TeamLogo logo=logo_url name=logo_name /></div>
             <div class="pg-id">
                 <div class="pg-nm">{name}</div>
                 <span class=format!("pg-tag {}", if won { "w" } else { "l" })>{if won { t("cast.win") } else { t("cast.loss") }}</span>
@@ -418,13 +430,11 @@ fn PostGame(s: Signal<CastSeries>, tab: usize) -> impl IntoView {
 /// Team header of a lineup card.
 fn lu_top(t: &Team, side: Side, sub: String) -> impl IntoView {
     let name = display_name(&t.name, side);
-    let logo = match &t.logo {
-        Some(l) => view! { <img src=l.clone() alt="" /> }.into_any(),
-        None => team_initials(&name).into_any(),
-    };
+    let logo_url = t.logo.clone();
+    let logo_name = name.clone();
     view! {
         <div class="lu-top">
-            <div class="lu-lg">{logo}</div>
+            <div class="lu-lg"><TeamLogo logo=logo_url name=logo_name /></div>
             <div class="lu-id">
                 <div class="lu-nm">{name}</div>
                 {(!sub.is_empty()).then(|| view! { <div class="lu-sub">{sub}</div> })}

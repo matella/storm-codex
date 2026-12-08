@@ -9,12 +9,12 @@ use storm_web_core::{
     route::uri_component,
 };
 
-use crate::ui::{fetch_reference, pill_class as pill, use_dim, Link, Portrait, SecHead, Tone};
+use crate::ui::{fetch_operator_stats, pill_class as pill, use_dim, Link, Portrait, SecHead, Tone};
 
 #[component]
 pub fn Synergies() -> impl IntoView {
     let dim = use_dim();
-    let data = fetch_reference::<SynergyData>(|| "/api/synergies".to_string());
+    let data = fetch_operator_stats::<SynergyData>(|| "/api/synergies".to_string());
     let sort = RwSignal::new(SynergySort::WinRate);
     view! {
         <div class="ds-page">
@@ -30,7 +30,7 @@ pub fn Synergies() -> impl IntoView {
             </header>
             {move || match data.get() {
                 None => view! { <LoadingBlock label=i18n::t("loading.statistics") shape=Shape::List /> }.into_any(),
-                Some(Err(_)) => ().into_any(),
+                Some(Err(_)) => view! { <div class="ds-empty" style="margin-top: 20px">{i18n::t("error.db")}</div> }.into_any(),
                 Some(Ok(d)) => {
                     let max_t = d.teammates.iter().map(|t| t.games).max().unwrap_or(1).max(1);
                     let max_e = d.enemies.iter().map(|e| e.games).max().unwrap_or(1).max(1);

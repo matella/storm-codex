@@ -42,7 +42,9 @@ pub fn RecordsPage() -> impl IntoView {
                     }).collect_view()}
                     <span class="ds-sep"></span>
                     <button type="button" class=move || pill_class(mine.get()) on:click=move |_| mine.update(|v| *v = !*v)>{i18n::t("records.mine_only")}</button>
-                    <select class="ds-input" aria-label=i18n::t("records.battleground_aria") on:change=move |e| map.set(event_target_value(&e))>
+                    <select class="ds-input" aria-label=i18n::t("records.battleground_aria")
+                        prop:value=move || map.get()
+                        on:change=move |e| map.set(event_target_value(&e))>
                         <option value="" selected=move || map.get().is_empty()>{i18n::t("records.all_maps")}</option>
                         {move || maps.get().and_then(Result::ok).unwrap_or_default().into_iter().map(|m| {
                             let l = map_labels.with(|ml| ml.label(&m.map));

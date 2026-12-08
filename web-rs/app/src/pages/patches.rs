@@ -73,30 +73,33 @@ pub fn Patches() -> impl IntoView {
             </header>
 
             <section class="ds-sec" style="margin-top: 26px">
-                {move || {
-                    let loading = data.get().is_none();
-                    let k = kind.get();
-                    let rows: Vec<_> = items().into_iter().filter(|p| k.is_empty() || p.patch_type == k).collect();
-                    view! {
-                        {loading.then(|| view! { <LoadingBlock label=i18n::t("loading.patches") shape=Shape::List /> })}
-                        {(!loading && rows.is_empty()).then(|| match first_download().filter(|_| items().is_empty()) {
-                            Some(text) => view! { <div class="ds-empty">{text} " " <Link to="/admin">{i18n::t("patches.open_this_pc")}</Link></div> }.into_any(),
-                            None => view! { <div class="ds-empty">{i18n::t("patches.empty")}</div> }.into_any(),
-                        })}
-                        <div class="ds-plist">
-                            {rows.into_iter().map(|p| {
-                                let href = format!("/patch/{}", uri_component(&p.internal_id));
-                                view! {
-                                    <Link to=href class="ds-prow">
-                                        <DateBlock iso=p.live_date.clone() />
-                                        <span class="t">{p.patch_name.clone()}</span>
-                                        <span class="ds-tag award">{p.patch_type.clone()}</span>
-                                        {p.community_only.then(|| view! { <span class="ds-tag">{i18n::t("patches.community_notes")}</span> })}
-                                        <span class="c">{patch_counts(&p)}</span>
-                                    </Link>
-                                }
-                            }).collect_view()}
-                        </div>
+                {move || match data.get() {
+                    None => view! { <LoadingBlock label=i18n::t("loading.patches") shape=Shape::List /> }.into_any(),
+                    Some(Err(_)) => view! { <div class="ds-empty">{i18n::t("error.db")}</div> }.into_any(),
+                    Some(Ok(l)) => {
+                        let k = kind.get();
+                        let all_empty = l.items.is_empty();
+                        let rows: Vec<_> = l.items.into_iter().filter(|p| k.is_empty() || p.patch_type == k).collect();
+                        view! {
+                            {rows.is_empty().then(|| match first_download().filter(|_| all_empty) {
+                                Some(text) => view! { <div class="ds-empty">{text} " " <Link to="/admin">{i18n::t("patches.open_this_pc")}</Link></div> }.into_any(),
+                                None => view! { <div class="ds-empty">{i18n::t("patches.empty")}</div> }.into_any(),
+                            })}
+                            <div class="ds-plist">
+                                {rows.into_iter().map(|p| {
+                                    let href = format!("/patch/{}", uri_component(&p.internal_id));
+                                    view! {
+                                        <Link to=href class="ds-prow">
+                                            <DateBlock iso=p.live_date.clone() />
+                                            <span class="t">{p.patch_name.clone()}</span>
+                                            <span class="ds-tag award">{p.patch_type.clone()}</span>
+                                            {p.community_only.then(|| view! { <span class="ds-tag">{i18n::t("patches.community_notes")}</span> })}
+                                            <span class="c">{patch_counts(&p)}</span>
+                                        </Link>
+                                    }
+                                }).collect_view()}
+                            </div>
+                        }.into_any()
                     }
                 }}
             </section>

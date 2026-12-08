@@ -77,7 +77,7 @@ pub fn recent_matches(limit: u32) -> RwSignal<Vec<MatchSummary>> {
     fetch();
     net::start_live_events(move |ev| {
         // i18n-ignore
-        if ev == "match.parsed" {
+        if matches!(ev, "match.parsed" | "open" | "poll") {
             fetch()
         }
     });
@@ -110,7 +110,7 @@ pub fn latest_review(automatic: bool) -> RwSignal<Option<storm_web_core::review:
     fetch();
     net::start_live_events(move |ev| {
         // i18n-ignore
-        if ev == "match.parsed" || (!automatic && matches!(ev, "poll" | "open")) {
+        if matches!(ev, "match.parsed" | "poll" | "open") {
             fetch()
         }
     });
