@@ -23,11 +23,7 @@ pub fn PatchEntry(
     let dim = use_dim();
     let class = p.classification.clone().unwrap_or_default().to_uppercase();
     let date = match p.live_date.as_deref().filter(|d| !d.is_empty()) {
-        Some(d) => format!(
-            "{}/{}",
-            net::fmt_time(Some(d)).chars().take(5).collect::<String>(),
-            d.chars().take(4).collect::<String>()
-        ),
+        Some(d) => net::fmt_date_short(Some(d)),
         None => "?".to_string(),
     };
     let summary_style = hero

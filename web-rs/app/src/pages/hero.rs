@@ -21,8 +21,8 @@ use storm_web_core::{
 use crate::{
     patchui::PatchEntries,
     ui::{
-        fetch_reference, map_art, use_dim, use_maps, use_talents, AggFilterBar, Link, Portrait,
-        SecHead,
+        fetch_operator_stats, fetch_reference, map_art, use_dim, use_maps, use_talents,
+        AggFilterBar, Link, Portrait, SecHead,
     },
 };
 
@@ -118,7 +118,7 @@ pub fn Hero() -> impl IntoView {
         });
     });
 
-    let data = fetch_reference::<HeroDetail>(move || {
+    let data = fetch_operator_stats::<HeroDetail>(move || {
         format!(
             "/api/hero/{}?{}",
             uri_component(&name.get()),
@@ -147,7 +147,6 @@ pub fn Hero() -> impl IntoView {
             }
         })
     };
-    let has_games = move || loaded().is_some_and(|d| d.games > 0);
     let num = Signal::derive(move || match loaded() {
         Some(d) if d.games > 0 => {
             if d.builds.is_empty() {
@@ -195,7 +194,9 @@ pub fn Hero() -> impl IntoView {
                                     <small>{format!("{}/{} · {}%", b.wins, b.games, pct(b.wins, b.games))}</small></div>
                             })
                         }}
-                        <Link class="ds-btn primary" style="align-self: center" to=format!("/matches?hero={}", uri_component(&name.get_untracked()))>{i18n::t("hero.see_games")}</Link>
+                        {move || view! {
+                            <Link class="ds-btn primary" style="align-self: center" to=format!("/matches?hero={}", uri_component(&name.get()))>{i18n::t("hero.see_games")}</Link>
+                        }}
                     </div>
                     <AggFilterBar value=filter mine_label=i18n::t("common.my_games") />
                 </div>
@@ -204,12 +205,18 @@ pub fn Hero() -> impl IntoView {
             {move || data.get().is_none().then(|| view! {
                 <crate::loading::LoadingBlock label=i18n::t("loading.heroes") shape=crate::loading::Shape::Cards />
             })}
-            {move || (data.get().is_some() && !has_games()).then(|| {
-                let hero_label = dim.with(|d| d.label(&name.get()));
-                view! {
-                    <div class="ds-empty" style="margin-top: 20px">{i18n::t_args("hero.empty", &[("hero", &hero_label)])}</div>
+            {move || match data.get() {
+                Some(Err(_)) => Some(view! {
+                    <div class="ds-empty" style="margin-top: 20px">{i18n::t("error.db")}</div>
+                }.into_any()),
+                Some(Ok(d)) if d.games == 0 => {
+                    let hero_label = dim.with(|d| d.label(&name.get()));
+                    Some(view! {
+                        <div class="ds-empty" style="margin-top: 20px">{i18n::t_args("hero.empty", &[("hero", &hero_label)])}</div>
+                    }.into_any())
                 }
-            })}
+                _ => None,
+            }}
 
             {move || {
                 let d = loaded().filter(|d| d.games > 0)?;
@@ -226,8 +233,16 @@ pub fn Hero() -> impl IntoView {
                                 let art = has_map_art(&map);
                                 let t = tone(p);
                                 let map_label = map_labels.with(|ml| ml.label(&map));
+                                let to = match x.map.as_deref() {
+                                    Some(m) if !m.is_empty() => format!(
+                                        "/matches?hero={}&map={}",
+                                        uri_component(&hero),
+                                        uri_component(m)
+                                    ),
+                                    _ => format!("/matches?hero={}", uri_component(&hero)),
+                                };
                                 view! {
-                                    <Link to=format!("/matches?hero={}&map={}", uri_component(&hero), uri_component(x.map.as_deref().unwrap_or("null")))
+                                    <Link to=to
                                         class=if art { "ds-mapt" } else { "ds-mapt noart" }
                                         style=if art { map_art(&map) } else { String::new() }>
                                         <strong>{map_label}</strong>

@@ -362,7 +362,7 @@ pub fn Matches() -> impl IntoView {
                                 let list = accounts.get();
                                 (list.len() > 1).then(|| view! {
                                     // i18n-ignore
-                                    <select class="ds-input" on:change=move |e| set("account", event_target_value(&e))>
+                                    <select class="ds-input" prop:value=move || filter.with(|f| f.account.clone()) on:change=move |e| set("account", event_target_value(&e))>
                                         <option value="" selected=move || filter.with(|f| f.account.is_empty())>{i18n::t("filter.all_accounts")}</option>
                                         {list.into_iter().map(|(a1, a)| {
                                             let a2 = a1.clone();
@@ -400,7 +400,7 @@ pub fn Matches() -> impl IntoView {
                                     // i18n-ignore
                                     value=Signal::derive(move || filter.with(|f| f.hero.clone())) on_change=move |v| set("hero", v) /> }
                             }
-                            <select class="ds-input" aria-label=i18n::t("matches.stat_aria") on:change=move |e| {
+                            <select class="ds-input" aria-label=i18n::t("matches.stat_aria") prop:value=move || stat.get().to_string() on:change=move |e| {
                                 let next = event_target_value(&e);
                                 let Some(&(next, _)) = SEARCH_STATS.iter().find(|(k, _)| *k == next) else { return };
                                 let prev = stat.get_untracked();

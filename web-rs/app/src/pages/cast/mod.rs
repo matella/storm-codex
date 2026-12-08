@@ -103,26 +103,32 @@ enum CopyState {
 /// "OBS source" block: URL of the cast overlay, always visible, with copy and the skin choice (the skin preference
 /// stays local to the browser).
 #[component]
-fn ObsSource() -> impl IntoView {
-    let skin = RwSignal::new(
-        net::storage_get("cast.obsSkin")
-            .filter(|v| OBS_SKINS.contains(&v.as_str()))
-            // i18n-ignore
-            .unwrap_or_else(|| "nexus".to_string()),
-    );
+fn ObsSource(skin: RwSignal<String>) -> impl IntoView {
     let copy = RwSignal::new(CopyState::Idle);
+    let copy_gen = RwSignal::new(0u32);
     let origin = format!("{}{}", net::origin(), storm_web_core::route::app_base());
     let origin2 = origin.clone();
     let url = move || obs_overlay_url(&origin, &skin.get());
     let do_copy = move |_| {
         let u = obs_overlay_url(&origin2, &skin.get_untracked());
+        let mine = copy_gen
+            .try_update(|g| {
+                *g = g.wrapping_add(1);
+                *g
+            })
+            .unwrap_or(0);
         leptos::task::spawn_local(async move {
-            copy.set(if net::copy_text(&u).await.is_ok() {
+            let next = if net::copy_text(&u).await.is_ok() {
                 CopyState::Copied
             } else {
                 CopyState::Failed
+            };
+            let _ = copy.try_set(next);
+            net::after_ms(1800, move || {
+                if copy_gen.try_get_untracked() == Some(mine) {
+                    let _ = copy.try_set(CopyState::Idle);
+                }
             });
-            net::after_ms(1800, move || copy.set(CopyState::Idle));
         });
     };
     view! {
@@ -139,6 +145,7 @@ fn ObsSource() -> impl IntoView {
                 </button>
                 <label class="cr-note">{i18n::t("cast.skin")}{" "}
                     <select class="ds-input" aria-label=i18n::t("cast.overlay_skin_aria")
+                        prop:value=move || skin.get()
                         on:change=move |e| { let v = event_target_value(&e); net::storage_set("cast.obsSkin", &v); skin.set(v); }>
                         {OBS_SKINS.iter().map(|s| { let s = *s; view! { <option value=s selected=move || skin.get() == s>{s}</option> } }).collect_view()}
                     </select>
@@ -155,7 +162,7 @@ const H: f64 = 1080.0;
 /// Preview of the OBS output: the real overlay (`/cast/overlay`, 1920×1080 logical) in an iframe scaled to the width of
 /// the pane. Until the width is measured the frame keeps the 16:9 ratio and the iframe stays hidden.
 #[component]
-fn ScenePreview(on_air: Memo<Scene>) -> impl IntoView {
+fn ScenePreview(on_air: Memo<Scene>, skin: RwSignal<String>) -> impl IntoView {
     let scale = RwSignal::new(None::<f64>);
     let box_ref = NodeRef::<leptos::html::Div>::new();
     let observer_slot = StoredValue::new_local(None::<net::WidthObserver>);
@@ -172,6 +179,7 @@ fn ScenePreview(on_air: Memo<Scene>) -> impl IntoView {
     on_cleanup(move || {
         let _ = observer_slot.try_update_value(Option::take);
     });
+    let preview_src = move || obs_overlay_url(storm_web_core::route::app_base(), &skin.get());
     view! {
         <div class="cr-prev">
             <div class="cr-prev-k">{move || {
@@ -180,7 +188,7 @@ fn ScenePreview(on_air: Memo<Scene>) -> impl IntoView {
             }}</div>
             <div class="cr-prev-box" id="cr-prev-box" node_ref=box_ref
                 style=move || match scale.get() { None => format!("aspect-ratio: {W} / {H}"), Some(s) => format!("height: {}px", H * s) }>
-                <iframe title=i18n::t("cast.overlay_preview_title") src=storm_web_core::route::app_href("/cast/overlay") width=W.to_string() height=H.to_string()
+                <iframe title=i18n::t("cast.overlay_preview_title") src=preview_src width=W.to_string() height=H.to_string()
                     style=move || match scale.get() { None => "visibility: hidden".to_string(), Some(s) => format!("transform: scale({s})") }></iframe>
             </div>
         </div>
@@ -272,6 +280,12 @@ pub fn Cast() -> impl IntoView {
     let on_air = Memo::new(move |_| s.get().scene);
 
     let err = RwSignal::new(None::<String>);
+    let skin = RwSignal::new(
+        net::storage_get("cast.obsSkin")
+            .filter(|v| OBS_SKINS.contains(&v.as_str()))
+            // i18n-ignore
+            .unwrap_or_else(|| "nexus".to_string()),
+    );
     let run = Runner {
         err,
         refresh: bus.cast,
@@ -302,14 +316,14 @@ pub fn Cast() -> impl IntoView {
                         let lbl = i18n::t_args("cast.put_on_air", &[("scene", sc.as_str())]);
                         view! {
                             <button type="button" class="ds-btn primary small"
-                                on:click=move |_| run.run(async move { let r = api::scene(next).await?; local.set(None); Ok(r) })>
+                                on:click=move |_| run.run(async move { let r = api::scene(next).await?; let _ = local.try_set(None); Ok(r) })>
                                 {lbl}
                             </button>
                         }
                     })}
                     {move || (!s.get().active).then(|| view! { <span class="cr-inactive">{i18n::t("cast.no_active_series")}</span> })}
                 </div>
-                <ObsSource />
+                <ObsSource skin=skin />
                 {move || {
                     let search = search.get();
                     let id = query_value(&search, "review")?.parse::<i64>().ok().filter(|id| *id > 0)?;
@@ -337,13 +351,13 @@ pub fn Cast() -> impl IntoView {
                 <div class="cr-body">
                     <rail::SeriesRail s=s run=run />
                     <div class="cr-main">
-                        <ScenePreview on_air=on_air />
+                        <ScenePreview on_air=on_air skin=skin />
                         <div role="tabpanel" id="cr-workspace" aria-labelledby=move || format!("cr-tab-{}", scene_id(active.get()))>
                             {move || match active.get() {
                                 Scene::Hide => ().into_any(),
                                 Scene::Series => view! { <workspace::SeriesWorkspace s=s run=run /> }.into_any(),
                                 Scene::Lineups => view! { <workspace::LineupsWorkspace s=s run=run /> }.into_any(),
-                                Scene::Draft => view! { <draft::DraftWorkspace s=s /> }.into_any(),
+                                Scene::Draft => view! { <draft::DraftWorkspace s=s run=run /> }.into_any(),
                                 Scene::Ingame => view! { <InGame s=s run=run /> }.into_any(),
                             }}
                         </div>

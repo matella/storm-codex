@@ -149,7 +149,7 @@ pub(crate) fn Identity() -> impl IntoView {
                     operator.set(names);
                     // the page may have been left during the request (disposed draft: nothing to clear)
                     if typed.try_get_untracked() == Some(draft) {
-                        typed.set(None);
+                        let _ = typed.try_set(None);
                     }
                     i18n::t("welcome.saved")
                 }
@@ -159,7 +159,7 @@ pub(crate) fn Identity() -> impl IntoView {
                 }
                 Err(_) => i18n::t("identity.save_unreachable"),
             };
-            msg.set(Some(m));
+            let _ = msg.try_set(Some(m));
         });
     };
     view! {
@@ -229,6 +229,7 @@ pub(super) fn FirstReplay(
     #[prop(optional)] on_review: Option<Callback<()>>,
 ) -> impl IntoView {
     let status = use_standalone().status;
+    let map_labels = crate::ui::use_maps();
     let result = lookup.value();
     let pending = lookup.pending();
     let empty = move || {
@@ -244,7 +245,7 @@ pub(super) fn FirstReplay(
             <div>
                 <strong>{i18n::t("first_replay.title")}</strong>
                 <p>{move || match result.get() {
-                    Some(ReplayLookup::Found(_, Some(map))) => map,
+                    Some(ReplayLookup::Found(_, Some(map))) => map_labels.with(|ml| ml.label(&map)),
                     Some(ReplayLookup::Failed) => i18n::t("first_replay.unavailable"),
                     _ if empty() => i18n::t("first_replay.empty"),
                     _ => i18n::t("first_replay.sample_hint"),
@@ -256,7 +257,8 @@ pub(super) fn FirstReplay(
                     {i18n::t("first_replay.review")}
                 </Link>
             }.into_any() } else { view! {
-                <Link to="/matches" class="ds-btn">
+                <Link to="/matches" class="ds-btn"
+                    on:click=move |_| { if let Some(review) = on_review { review.run(()); } }>
                     {i18n::t("nav.matches")}
                 </Link>
             }.into_any() }}

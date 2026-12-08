@@ -88,9 +88,11 @@ pub fn PlayerIdentity(
             match put_link(&t, &other, status).await {
                 // symmetric decision: every identity read may change
                 Ok(()) => data.refetch(),
-                Err(e) => err.set(Some(e)),
+                Err(e) => {
+                    let _ = err.try_set(Some(e));
+                }
             }
-            busy.set(false);
+            let _ = busy.try_set(false);
         });
     });
     let busy_read = busy.read_only();

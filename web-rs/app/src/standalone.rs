@@ -299,6 +299,15 @@ pub fn ThisPc(num: Signal<u32>) -> impl IntoView {
     let ctx = use_standalone();
     use_status_poll(ctx);
     let msg = RwSignal::new(None::<String>);
+    let desktop_ver = RwSignal::new(None::<String>);
+    if tauri_invoke().is_some() {
+        spawn_local(async move {
+            // i18n-ignore
+            if let Ok(v) = invoke("app_version").await {
+                let _ = desktop_ver.try_set(v.as_str().map(str::to_string));
+            }
+        });
+    }
     view! {
         <Show when=move || ctx.status.with(Option::is_some)>
             <style>{CSS}</style>
@@ -306,7 +315,6 @@ pub fn ThisPc(num: Signal<u32>) -> impl IntoView {
                 <div class="ds-panel">
                     <div class="ds-label">{i18n::t("standalone.replay_folders")}</div>
                     <FolderEditor />
-                    <crate::ui::FolderIdentities />
                     <div class="sa-row" style="margin-top: 14px">
                         <button class="ds-btn" on:click=move |_| rescan(msg)>{i18n::t("standalone.rescan_now")}</button>
                         {move || msg.get().map(|m| {
@@ -323,7 +331,7 @@ pub fn ThisPc(num: Signal<u32>) -> impl IntoView {
                         <span>{i18n::t("standalone.data_location")}</span>
                         <span class="mono">{move || ctx.status.with(|s| s.as_ref().map(|s| s.data_dir.clone()).unwrap_or_default())}</span>
                         <span>{i18n::t("standalone.app_version")}</span>
-                        <span class="mono">{move || ctx.status.with(|s| s.as_ref().map(|s| s.version.clone()).unwrap_or_default())}</span>
+                        <span class="mono">{move || desktop_ver.get().or_else(|| ctx.status.with(|s| s.as_ref().map(|s| s.version.clone()))).unwrap_or_default()}</span>
                     </div>
                     <p class="sa-privacy">{i18n::t("standalone.privacy_note")}</p>
                     <div class="ds-label" style="margin-top: 18px">{i18n::t("standalone.obs_sources")}</div>
@@ -422,8 +430,12 @@ fn Autostart() -> impl IntoView {
     if shell {
         spawn_local(async move {
             match invoke(GET_AUTOSTART).await {
-                Ok(v) => on.set(parse_autostart(&v)),
-                Err(reason) => error.set(Some(autostart_error(&reason))),
+                Ok(v) => {
+                    let _ = on.try_set(parse_autostart(&v));
+                }
+                Err(reason) => {
+                    let _ = error.try_set(Some(autostart_error(&reason)));
+                }
             }
         });
     }
@@ -435,15 +447,17 @@ fn Autostart() -> impl IntoView {
         error.set(None);
         spawn_local(async move {
             match invoke_with(SET_AUTOSTART, Some(autostart_args(enabled))).await {
-                Ok(_) => on.set(Some(enabled)),
+                Ok(_) => {
+                    let _ = on.try_set(Some(enabled));
+                }
                 Err(reason) => {
                     // The browser already toggled the box; re-setting the old value re-runs
                     // `prop:checked` (`set` always notifies) and puts it back.
-                    on.set(Some(!enabled));
-                    error.set(Some(autostart_error(&reason)));
+                    let _ = on.try_set(Some(!enabled));
+                    let _ = error.try_set(Some(autostart_error(&reason)));
                 }
             }
-            busy.set(false);
+            let _ = busy.try_set(false);
         });
     };
     shell.then(|| {
@@ -484,8 +498,8 @@ fn Backup() -> impl IntoView {
             if reloads_after(action, &out) {
                 net::after_ms(1500, net::reload);
             }
-            outcome.set(Some(out));
-            busy.set(None);
+            let _ = outcome.try_set(Some(out));
+            let _ = busy.try_set(None);
         });
     };
     let label = move |action: BackupAction, idle: String| {

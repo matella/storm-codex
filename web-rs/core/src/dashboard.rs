@@ -28,7 +28,13 @@ pub fn my_games<'a>(
         .iter()
         .filter_map(|m| {
             let players = m.players.as_deref().unwrap_or(&[]);
-            let me = find_toon(players, toons).or_else(|| match_operator(players, names))?;
+            let me = find_toon(players, toons)
+                .or_else(|| {
+                    m.perspective_toon
+                        .as_deref()
+                        .and_then(|toon| players.iter().find(|p| p.toon.as_deref() == Some(toon)))
+                })
+                .or_else(|| match_operator(players, names))?;
             Some(MyGame {
                 m,
                 me,

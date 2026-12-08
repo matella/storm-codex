@@ -37,7 +37,7 @@ use storm_web_core::{
 
 use crate::{
     clip,
-    ui::{fetch, fetch_reference, use_dim, use_talents, Avatar},
+    ui::{fetch, fetch_reference, portrait_src, use_dim, use_talents, Avatar},
 };
 
 const CANVAS_SIZE: f64 = 640.0;
@@ -59,16 +59,43 @@ thread_local! {
     static COLOR_CACHE: RefCell<HashMap<String, String>> = RefCell::default();
 }
 
+/// Ready portrait from the cache (returns `Some` only once decoded).
+fn cached_icon(url: &str) -> Option<web_sys::HtmlImageElement> {
+    ICONS.with(|c| {
+        c.borrow()
+            .get(url)
+            .filter(|i| i.complete() && i.natural_width() > 0)
+            .cloned()
+    })
+}
+
 /// Cached portraits (no `Image()` per scrub frame); `on_load` redraws when one arrives.
+/// Evicts failed loads so transient errors or reference updates can retry.
 fn load_icon(url: &str, on_load: impl Fn() + 'static) -> Option<web_sys::HtmlImageElement> {
     ICONS.with(|c| {
-        if let Some(i) = c.borrow().get(url) {
-            return Some(i.clone());
+        if let Some(existing) = c.borrow().get(url).cloned() {
+            if !existing.complete() {
+                let cb = Closure::<dyn FnMut()>::new(on_load);
+                // i18n-ignore
+                let _ =
+                    existing.add_event_listener_with_callback("load", cb.as_ref().unchecked_ref());
+                cb.forget();
+            }
+            return Some(existing);
         }
         let img = web_sys::HtmlImageElement::new().ok()?;
         let cb = Closure::<dyn FnMut()>::new(on_load);
-        img.set_onload(Some(cb.as_ref().unchecked_ref()));
+        // i18n-ignore
+        let _ = img.add_event_listener_with_callback("load", cb.as_ref().unchecked_ref());
         cb.forget();
+        let failed_url = url.to_string();
+        let on_err = Closure::<dyn FnMut()>::new(move || {
+            ICONS.with(|cache| {
+                cache.borrow_mut().remove(&failed_url);
+            });
+        });
+        img.set_onerror(Some(on_err.as_ref().unchecked_ref()));
+        on_err.forget();
         img.set_src(url);
         c.borrow_mut().insert(url.to_string(), img.clone());
         Some(img)
@@ -256,8 +283,7 @@ fn draw(ctx: &web_sys::CanvasRenderingContext2d, w: f64, h: f64, s: &Scene) {
         let hero = meta.and_then(|m| m.hero.as_deref());
         let mut drew = false;
         if let Some(url) = hero.and_then(|h| (s.icon)(h)) {
-            let ready = load_icon(&url, || {}).filter(|i| i.complete() && i.natural_width() > 0);
-            if let Some(img) = ready {
+            if let Some(img) = cached_icon(&url) {
                 ctx.save();
                 circle(ctx, cx, cy, HERO_R);
                 ctx.clip();
@@ -552,7 +578,9 @@ fn Viewer(
     let edit_anchors = RwSignal::new(None::<Anchor>);
     let dragging = RwSignal::new(None::<&'static str>);
     let cal_saved = RwSignal::new(String::new());
+    let cal_saving = RwSignal::new(false);
     let cal_ref = NodeRef::<html::Div>::new();
+    let revision = crate::reference::use_reference().revision;
 
     let enter_calibration = {
         let slug = slug.clone();
@@ -604,31 +632,42 @@ fn Viewer(
     let save_calibration = {
         let slug = slug.clone();
         move |_| {
+            if cal_saving.get_untracked() {
+                return;
+            }
             let Some(edit) = edit_anchors.get_untracked() else {
                 return;
             };
-            let mut all: serde_json::Map<String, Value> = settings
-                .get_untracked()
-                .and_then(Result::ok)
+            let Some(Ok(current_settings)) = settings.get_untracked() else {
+                cal_saved.set(i18n::t("replay.cal_save_failed"));
+                return;
+            };
+            let mut all: serde_json::Map<String, Value> = current_settings
                 // i18n-ignore
-                .and_then(|s| s.get("minimap_anchors").and_then(Value::as_object).cloned())
+                .get("minimap_anchors")
+                .and_then(Value::as_object)
+                .cloned()
                 .unwrap_or_default();
             all.insert(
                 slug.clone(),
                 serde_json::to_value(&edit).unwrap_or(Value::Null),
             );
             let body = Value::Object(all).to_string();
+            cal_saving.set(true);
             spawn_local(async move {
                 // i18n-ignore
                 match net::write("PUT", "/api/admin/minimap-anchors", Some(body), None).await {
                     Ok((s, _)) if (200..300).contains(&s) => {
                         settings.refetch();
-                        calibrating.set(false);
-                        dragging.set(None);
-                        cal_saved.set(i18n::t("replay.cal_saved"));
+                        let _ = calibrating.try_set(false);
+                        let _ = dragging.try_set(None);
+                        let _ = cal_saved.try_set(i18n::t("replay.cal_saved"));
                     }
-                    _ => cal_saved.set(i18n::t("replay.cal_save_failed")),
+                    _ => {
+                        let _ = cal_saved.try_set(i18n::t("replay.cal_save_failed"));
+                    }
                 }
+                let _ = cal_saving.try_set(false);
             });
         }
     };
@@ -881,6 +920,7 @@ fn Viewer(
             export_gen.fetch_add(1, Ordering::Relaxed);
         });
     }
+    let clip_err = RwSignal::new(None::<String>);
     let can_export = move || {
         clip::supported()
             && matches!((clip_start.get(), clip_end.get()), (Some(a), Some(b)) if a < b)
@@ -900,11 +940,16 @@ fn Viewer(
             let Some(canvas) = canvas_ref.get_untracked() else {
                 return;
             };
+            clip_err.set(None);
             playing.set(false); // stop any playback before taking over `t`
             recording.set(true);
-            let Ok(rec) = clip::Recording::start(&canvas, 30.0) else {
-                recording.set(false);
-                return;
+            let rec = match clip::Recording::start(&canvas, 30.0) {
+                Ok(r) => r,
+                Err(e) => {
+                    clip_err.set(Some(e));
+                    recording.set(false);
+                    return;
+                }
             };
             rec_slot.set_value(Some(rec));
             t.set(cs);
@@ -923,16 +968,23 @@ fn Viewer(
                     let id = id.clone();
                     spawn_local(async move {
                         if let Some(rec) = rec {
-                            if let Ok(blob) = rec.stop().await {
-                                let _ = clip::download_blob(
-                                    &blob,
-                                    &format!(
-                                        // i18n-ignore
-                                        "replay-{id}-{}-{}.webm",
-                                        cs.round() as i64,
-                                        ce.round() as i64
-                                    ),
-                                );
+                            match rec.stop().await {
+                                Ok(blob) => {
+                                    if let Err(e) = clip::download_blob(
+                                        &blob,
+                                        &format!(
+                                            // i18n-ignore
+                                            "replay-{id}-{}-{}.webm",
+                                            cs.round() as i64,
+                                            ce.round() as i64
+                                        ),
+                                    ) {
+                                        let _ = clip_err.try_set(Some(e));
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = clip_err.try_set(Some(e));
+                                }
                             }
                         }
                         let _ = recording.try_set(false);
@@ -945,6 +997,24 @@ fn Viewer(
         }
     };
 
+    // preload hero portraits before the draw effect so cold-cache loads trigger a redraw via onload
+    {
+        let data = data.clone();
+        Effect::new(move |_| {
+            dim.track();
+            let rev = revision.get();
+            for p in &data.players {
+                if let Some(url) = p.hero.as_deref().and_then(|h| {
+                    dim.with_untracked(|d| d.icon(h).map(|p| portrait_src(p, rev.as_deref())))
+                }) {
+                    let _ = load_icon(&url, move || {
+                        let _ = redraw.try_update(|n| *n += 1);
+                    });
+                }
+            }
+        });
+    }
+
     // drawing
     {
         let (data, players, slug) = (data.clone(), players.clone(), slug.clone());
@@ -956,6 +1026,7 @@ fn Viewer(
             let saved_a = saved_anchor.get();
             let live = live_cal.get();
             dim.track();
+            let rev = revision.get();
             let Some(canvas) = canvas_ref.get() else {
                 return;
             };
@@ -968,7 +1039,9 @@ fn Viewer(
             else {
                 return;
             };
-            let icon = |h: &str| dim.with_untracked(|d| d.icon(h).map(str::to_string));
+            let icon = |h: &str| {
+                dim.with_untracked(|d| d.icon(h).map(|p| portrait_src(p, rev.as_deref())))
+            };
             let ring = |h: Option<&str>| resolve_color(dim.with_untracked(|d| d.ring_var(h)));
             bg.with_value(|bg| {
                 let anchor = bg.as_ref().filter(|b| b.minimap).and_then(|b| {
@@ -999,24 +1072,6 @@ fn Viewer(
                     },
                 );
             });
-        });
-    }
-    // a portrait that finishes loading after the first draw: redraw once the icons had time (the cache reports through onload)
-    {
-        let data = data.clone();
-        Effect::new(move |_| {
-            dim.track();
-            for p in &data.players {
-                if let Some(url) = p
-                    .hero
-                    .as_deref()
-                    .and_then(|h| dim.with_untracked(|d| d.icon(h).map(str::to_string)))
-                {
-                    let _ = load_icon(&url, move || {
-                        let _ = redraw.try_update(|n| *n += 1);
-                    });
-                }
-            }
         });
     }
 
@@ -1125,7 +1180,9 @@ fn Viewer(
                                         on:input=move |e| { let v = event_target_value(&e).parse::<f64>().unwrap_or(1.0); edit_anchors.update(|a| if let Some(a) = a { a.vscale = Some(v) }); } />
                                     <span class="mono">{move || format!("{:.2}", edit_anchors.get().and_then(|a| a.vscale).unwrap_or(1.0))}</span>
                                 </label>
-                                <button type="button" class="pill on" aria-label=i18n::t("replay.cal_save_aria") on:click=save>{i18n::t("common.save")}</button>
+                                <button type="button" class="pill on" aria-label=i18n::t("replay.cal_save_aria")
+                                    disabled=move || cal_saving.get() || !matches!(settings.get(), Some(Ok(_)))
+                                    on:click=save>{i18n::t("common.save")}</button>
                                 <button type="button" class="pill" aria-label=i18n::t("replay.cal_cancel_aria") on:click=move |_| { calibrating.set(false); dragging.set(None); }>{i18n::t("replay.cancel")}</button>
                             }.into_any()
                         }}
@@ -1147,6 +1204,7 @@ fn Viewer(
                     on:click=move |_| playing.update(|p| *p = !*p)
                     style="min-width: 28px; text-align: center; font-family: inherit; line-height: inherit">{move || if playing.get() { "⏸" } else { "▶" }}</button>
                 <select aria-label=i18n::t("replay.speed_aria") disabled=move || recording.get()
+                    prop:value=move || speed.get().to_string()
                     style="font-size: 11px; background: transparent; color: var(--muted-2); border: 1px solid var(--hairline-strong); border-radius: 12px; padding: 3px 6px"
                     on:change=move |e| speed.set(event_target_value(&e).parse().unwrap_or(1.0))>
                     {SPEEDS.iter().map(|s| { let s = *s; view! { <option value=s.to_string() selected=move || speed.get() == s>{format!("{s}×")}</option> } }).collect_view()}
@@ -1200,6 +1258,9 @@ fn Viewer(
                     <span role="status" aria-label=i18n::t("replay.clip_recording_aria") style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: #e5484d">
                         <crate::loading::ActivityText label=i18n::t("loading.clip") />
                     </span>
+                })}
+                {move || clip_err.get().map(|e| view! {
+                    <span role="alert" style="font-size: 11px; color: #e5484d">{e}</span>
                 })}
             </div>
             <TalentStrip2D data=data.clone() t=t talent_names=talent_names />

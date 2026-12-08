@@ -345,6 +345,8 @@ pub struct PatchItem {
     /// Only community sources (dataset rule): labelled "Community notes", never presented as official.
     #[serde(default)]
     pub community_only: bool,
+    #[serde(default)]
+    pub channel: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

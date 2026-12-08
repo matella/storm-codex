@@ -35,7 +35,8 @@ use crate::{
 pub fn Session() -> impl IntoView {
     let loc = use_location();
     let chosen = Memo::new(move |_| selected(&loc.search.get()));
-    let account = Memo::new(move |_| query_value(&loc.search.get(), "account"));
+    let account =
+        Memo::new(move |_| query_value(&loc.search.get(), "account").filter(|s| !s.is_empty()));
     let revision = RwSignal::new(0u32);
     let latest = fetch_operator_stats::<SessionList>(move || {
         revision.track();

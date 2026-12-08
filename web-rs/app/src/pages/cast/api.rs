@@ -238,15 +238,15 @@ pub struct Runner {
 
 impl Runner {
     pub async fn exec<T>(self, f: impl Future<Output = Result<T, String>>) -> Option<T> {
-        self.err.set(None);
+        let _ = self.err.try_set(None);
         let out = match f.await {
             Ok(v) => Some(v),
             Err(e) => {
-                self.err.set(Some(e));
+                let _ = self.err.try_set(Some(e));
                 None
             }
         };
-        self.refresh.update(|n| *n += 1);
+        let _ = self.refresh.try_update(|n| *n += 1);
         out
     }
 

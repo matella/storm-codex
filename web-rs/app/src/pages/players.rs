@@ -87,6 +87,12 @@ pub fn Players() -> impl IntoView {
     let nav = StoredValue::new_local(use_navigate());
     let q = Memo::new(move |_| query_value(&loc.search.get(), "q").unwrap_or_default());
     let text = RwSignal::new(q.get_untracked());
+    Effect::new(move |_| {
+        let next = q.get();
+        if text.get_untracked() != next {
+            text.set(next);
+        }
+    });
     // `autoFocus`: a node inserted by the router does not take the attribute, so focus it by hand
     let input = NodeRef::<leptos::html::Input>::new();
     Effect::new(move |_| {

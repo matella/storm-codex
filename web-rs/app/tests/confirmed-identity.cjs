@@ -37,7 +37,12 @@ async function open(page, fixture) {
         json: [{ folder: FOLDER, toon: TOON, name: 'Player', aliases: ['Player'], confirmed: fixture.confirmed }],
       });
     }
-    if (url.pathname === '/api/settings') return route.fulfill({ json: { operator_names: [] } });
+    if (url.pathname === '/api/settings') return route.fulfill({ json: { operator_names: fixture.names } });
+    if (url.pathname === '/api/admin/settings' && request.method() === 'PUT') {
+      const body = request.postDataJSON();
+      fixture.names = Array.isArray(body.operator_names) ? body.operator_names : [];
+      return route.fulfill({ status: 200, json: { operator_names: fixture.names } });
+    }
     if (url.pathname === '/api/admin/identity/confirm' && request.method() === 'POST') {
       fixture.calls.push(['confirm', request.headers()['authorization'] || null]);
       if (fixture.rejectNext) {
@@ -66,7 +71,7 @@ async function main() {
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    const fixture = { confirmed: false, calls: [], rejectNext: false };
+    const fixture = { confirmed: false, names: [], calls: [], rejectNext: false };
     await open(page, fixture);
 
     const add = page.getByRole('button', { name: 'Add to My Identity', exact: true });
@@ -79,6 +84,7 @@ async function main() {
     await added.waitFor();
     await remove.waitFor();
     assert.deepEqual(fixture.calls, [['confirm', null]]);
+    assert.deepEqual(fixture.names, ['Player'], 'confirmed name synced to operator_names');
 
     // persists across a reload
     await page.reload();
@@ -91,6 +97,7 @@ async function main() {
     await add.waitFor();
     assert.equal(await added.count(), 0);
     assert.deepEqual(fixture.calls, [['confirm', null], ['unconfirm', null]]);
+    assert.deepEqual(fixture.names, [], 'removed name cleared from operator_names');
 
     // admin-gating: a 401 reverts the optimistic toggle and shows an inline error
     fixture.rejectNext = true;

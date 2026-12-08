@@ -11,11 +11,11 @@ use storm_web_core::{
     trends::{bar_height, best_patch, chrono, mine, Trend},
 };
 
-use crate::ui::{fetch, SecHead};
+use crate::ui::{fetch_operator_stats, SecHead};
 
 #[component]
 pub fn Trends() -> impl IntoView {
-    let data = fetch::<Vec<Trend>>(|| "/api/trends".to_string());
+    let data = fetch_operator_stats::<Vec<Trend>>(|| "/api/trends".to_string());
     view! {
         <div class="ds-page">
             <header class="ds-cover" style="margin-top: 18px">
@@ -39,7 +39,7 @@ pub fn Trends() -> impl IntoView {
 
             {move || match data.get() {
                 None => view! { <LoadingBlock label=i18n::t("loading.statistics") shape=Shape::Chart /> }.into_any(),
-                Some(Err(_)) => ().into_any(),
+                Some(Err(_)) => view! { <div class="ds-empty" style="margin-top: 20px">{i18n::t("error.db")}</div> }.into_any(),
                 Some(Ok(d)) if d.is_empty() => view! { <div class="ds-empty" style="margin-top: 20px">{i18n::t("common.no_data")}</div> }.into_any(),
                 Some(Ok(d)) => {
                     let chart = chrono(&d);

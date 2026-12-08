@@ -18,7 +18,7 @@ use storm_web_core::{
     scenes::side_of_step,
 };
 
-use super::api;
+use super::api::{self, Runner};
 use crate::{
     layout::LiveBus,
     ui::{fetch, use_dim, use_interval, use_maps, Portrait, Tone},
@@ -55,16 +55,19 @@ fn use_draft(bus: LiveBus) -> (Memo<bool>, Memo<DraftState>) {
     )
 }
 
-/// Fire-and-forget draft write, then read the state again (the WS `draft.updated` does the same for other tabs).
-fn post(bus: LiveBus, path: &'static str, body: Option<Value>) {
+/// Draft write: surfaces errors in the control room banner and triggers a state refetch.
+fn post(bus: LiveBus, err: RwSignal<Option<String>>, path: &'static str, body: Option<Value>) {
+    let _ = err.try_set(None);
     spawn_local(async move {
-        let _ = api::draft_post(path, body).await;
-        bus.draft.update(|n| *n += 1);
+        if let Err(e) = api::draft_post(path, body).await {
+            let _ = err.try_set(Some(e));
+        }
+        let _ = bus.draft.try_update(|n| *n += 1);
     });
 }
 
 #[component]
-pub fn DraftWorkspace(s: Memo<CastSeries>) -> impl IntoView {
+pub fn DraftWorkspace(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
     let bus = expect_context::<LiveBus>();
     let (ready, d) = use_draft(bus);
     let replay_mode = RwSignal::new(false);
@@ -79,7 +82,7 @@ pub fn DraftWorkspace(s: Memo<CastSeries>) -> impl IntoView {
             {move || if replay_mode.get() {
                 view! { <ReplayPanel ready=ready d=d /> }.into_any()
             } else {
-                view! { <Console ready=ready d=d locked=locked series_format=series_format on_replay=Callback::new(move |()| replay_mode.set(true)) /> }.into_any()
+                view! { <Console ready=ready d=d locked=locked series_format=series_format err=run.err on_replay=Callback::new(move |()| replay_mode.set(true)) /> }.into_any()
             }}
         </div>
     }
@@ -120,7 +123,12 @@ fn Field(#[prop(into)] label: String, children: Children) -> impl IntoView {
 }
 
 #[component]
-fn TeamColumn(d: Memo<DraftState>, side: Side, locked: Memo<bool>) -> impl IntoView {
+fn TeamColumn(
+    d: Memo<DraftState>,
+    side: Side,
+    locked: Memo<bool>,
+    err: RwSignal<Option<String>>,
+) -> impl IntoView {
     let bus = expect_context::<LiveBus>();
     let sid = side_id(side);
     let team = move || {
@@ -159,7 +167,7 @@ fn TeamColumn(d: Memo<DraftState>, side: Side, locked: Memo<bool>) -> impl IntoV
             // i18n-ignore
             json!({ "blue": other, "red": info })
         };
-        post(bus, "/teams", Some(body));
+        post(bus, err, "/teams", Some(body));
     };
     // step indices of this side
     let idx = Memo::new(move |_| {
@@ -252,6 +260,7 @@ fn Console(
     d: Memo<DraftState>,
     locked: Memo<bool>,
     series_format: Memo<String>,
+    err: RwSignal<Option<String>>,
     on_replay: Callback<()>,
 ) -> impl IntoView {
     let bus = expect_context::<LiveBus>();
@@ -326,6 +335,7 @@ fn Console(
         let on = !d.with_untracked(|x| x.manual_unavailable.contains(&name));
         post(
             bus,
+            err,
             "/unavailable",
             // i18n-ignore
             Some(json!({ "hero": name, "value": on })),
@@ -339,14 +349,14 @@ fn Console(
             }
             if !used(&name) && d.with_untracked(|x| x.cursor < x.steps.len()) {
                 // i18n-ignore
-                post(bus, "/action", Some(json!({ "hero": name })));
+                post(bus, err, "/action", Some(json!({ "hero": name })));
             }
         }
     };
     let config = move |f: &dyn Fn(&mut Value)| {
         let mut c = d.with_untracked(cfg);
         f(&mut c);
-        post(bus, "/config", Some(c));
+        post(bus, err, "/config", Some(c));
     };
     let cur_side = move || d.with(|x| x.steps.get(x.cursor).map(|s| side_of_step(x, s)));
     // i18n-ignore
@@ -405,14 +415,16 @@ fn Console(
                 <div class="bar">
                     <Field label=i18n::t("cast.format")>
                         <select disabled=move || locked.get() title=move || locked.get().then(|| i18n::t("cast.fixed_by_series"))
+                            prop:value=move || if locked.get() { series_format.get() } else { d.with(|x| x.format.clone()) }
                             // i18n-ignore
                             on:change=move |e| { let v = event_target_value(&e); config(&|c| c["format"] = json!(v)) }>
                             {FORMATS.iter().map(|(v, label)| { let (v, label) = (*v, *label); view! { <option value=v selected=move || (if locked.get() { series_format.get() } else { d.with(|x| x.format.clone()) }) == v>{i18n::tk(label)}</option> } }).collect_view()}
                         </select>
                     </Field>
                     <Field label=i18n::t("cast.map_label")>
-                        // i18n-ignore
-                        <select on:change=move |e| { let v = event_target_value(&e); config(&|c| c["map"] = json!(v)) }>
+                        <select prop:value=move || d.with(|x| x.map.clone())
+                            // i18n-ignore
+                            on:change=move |e| { let v = event_target_value(&e); config(&|c| c["map"] = json!(v)) }>
                             {CAST_MAPS.iter().map(|m| { let m = *m; view! { <option value=m selected=move || d.with(|x| x.map == m)>{move || maps.with(|ml| ml.label(m))}</option> } }).collect_view()}
                         </select>
                     </Field>
@@ -431,8 +443,9 @@ fn Console(
                             view! { <span class="ro" title=i18n::t("cast.edit_in_rail")>{i18n::t_args("cast.bo_n", &[("n", bo_s.as_str())])}</span> }.into_any()
                         } else {
                             view! {
-                                // i18n-ignore
-                                <select on:change=move |e| { let v: u32 = event_target_value(&e).parse().unwrap_or(1); config(&|c| c["bo"] = json!(v)) }>
+                                <select prop:value=move || d.with(|x| x.bo).to_string()
+                                    // i18n-ignore
+                                    on:change=move |e| { let v: u32 = event_target_value(&e).parse().unwrap_or(1); config(&|c| c["bo"] = json!(v)) }>
                                     {[1u32, 3, 5, 7].into_iter().map(|b| {
                                         let bs = b.to_string();
                                         let lbl = i18n::t_args("cast.bo_n", &[("n", bs.as_str())]);
@@ -453,19 +466,19 @@ fn Console(
                             view! {
                                 <div class="score">
                                     // i18n-ignore
-                                    <Stepper v=Signal::derive(move || d.with(|x| x.score.0)) side="blue" on=Callback::new(move |n| { let r = d.with_untracked(|x| x.score.1); post(bus, "/score", Some(json!({ "blue": n, "red": r }))) }) />
+                                    <Stepper v=Signal::derive(move || d.with(|x| x.score.0)) side="blue" on=Callback::new(move |n| { let r = d.with_untracked(|x| x.score.1); post(bus, err, "/score", Some(json!({ "blue": n, "red": r }))) }) />
                                     <span class="dash">"–"</span>
                                     // i18n-ignore
-                                    <Stepper v=Signal::derive(move || d.with(|x| x.score.1)) side="red" on=Callback::new(move |n| { let b = d.with_untracked(|x| x.score.0); post(bus, "/score", Some(json!({ "blue": b, "red": n }))) }) />
+                                    <Stepper v=Signal::derive(move || d.with(|x| x.score.1)) side="red" on=Callback::new(move |n| { let b = d.with_untracked(|x| x.score.0); post(bus, err, "/score", Some(json!({ "blue": b, "red": n }))) }) />
                                 </div>
                             }.into_any()
                         }}
                     </Field>
                     <div class="spacer"></div>
-                    <button class="ds-btn" on:click=move |_| post(bus, "/series/next", None)>{i18n::t("cast.next_game")}</button>
+                    <button class="ds-btn" on:click=move |_| post(bus, err, "/series/next", None)>{i18n::t("cast.next_game")}</button>
                     <button class="ds-btn primary" disabled=move || locked.get()
                         title=move || locked.get().then(|| i18n::t("cast.series_managed_in_rail"))
-                        on:click=move |_| { if net::confirm(&i18n::t("cast.new_series_confirm")) { post(bus, "/series/new", None) } }>{i18n::t("cast.new_series")}</button>
+                        on:click=move |_| { if net::confirm(&i18n::t("cast.new_series_confirm")) { post(bus, err, "/series/new", None) } }>{i18n::t("cast.new_series")}</button>
                 </div>
 
                 <div class=move || format!("phase {}", phase_class())>
@@ -495,8 +508,8 @@ fn Console(
                         }
                     }}
                     <span class="acts">
-                        <button class="ds-btn" on:click=move |_| post(bus, "/undo", None)>{i18n::t("cast.undo")}</button>
-                        <button class="ds-btn" on:click=move |_| post(bus, "/reset", None)>{i18n::t("cast.reset_icon")}</button>
+                        <button class="ds-btn" on:click=move |_| post(bus, err, "/undo", None)>{i18n::t("cast.undo")}</button>
+                        <button class="ds-btn" on:click=move |_| post(bus, err, "/reset", None)>{i18n::t("cast.reset_icon")}</button>
                     </span>
                 </div>
 
@@ -514,7 +527,7 @@ fn Console(
                             let h_lbl = dim.with(|d| d.label(&h));
                             let (h2, title) = (h.clone(), i18n::t_args("cast.remove_hero", &[("hero", h_lbl.as_str())]));
                             // i18n-ignore
-                            view! { <button class="si rm" title=title on:click=move |_| post(bus, "/unavailable", Some(json!({ "hero": h2, "value": false })))><Portrait hero=h size=30 tone=Tone::Ban /></button> }
+                            view! { <button class="si rm" title=title on:click=move |_| post(bus, err, "/unavailable", Some(json!({ "hero": h2, "value": false })))><Portrait hero=h size=30 tone=Tone::Ban /></button> }
                         }).collect_view()}
                     </div>
                 </div>
@@ -531,7 +544,7 @@ fn Console(
                 })}
 
                 <div class="body">
-                    <TeamColumn d=d side=Side::Blue locked=locked />
+                    <TeamColumn d=d side=Side::Blue locked=locked err=err />
                     <div class="picker">
                         <div class="ptop">
                             <input type="text" placeholder=i18n::t("cast.search_hero") prop:value=move || search.get() on:input=move |e| search.set(event_target_value(&e)) />
@@ -574,7 +587,7 @@ fn Console(
                         </div>
                         <p class="hint"><b>{i18n::t("cast.action_pick")}</b>{i18n::t("cast.picker_hint_pick")}<b>{i18n::t("cast.preban_label")}</b>{i18n::t("cast.picker_hint_preban")}</p>
                     </div>
-                    <TeamColumn d=d side=Side::Red locked=locked />
+                    <TeamColumn d=d side=Side::Red locked=locked err=err />
                 </div>
             </div>
         }.into_any()
@@ -631,13 +644,13 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
     let rs = Memo::new(move |_| latest.get().unwrap_or_default());
     let err = RwSignal::new(None::<String>);
     let busy = RwSignal::new(false);
-    let secs = RwSignal::new(30i64);
+    let secs_text = RwSignal::new("30".to_string());
     let now = RwSignal::new(net::now_ms() as f64);
     use_interval(500, move || now.set(net::now_ms() as f64));
     Effect::new(move |prev: Option<f64>| {
         let ms = rs.with(|r| r.interval_ms);
         if prev != Some(ms) && ms > 0.0 {
-            secs.set((ms / 1000.0).round() as i64)
+            secs_text.set(((ms / 1000.0).round() as i64).to_string());
         }
         ms
     });
@@ -647,9 +660,9 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
             err.set(None);
             spawn_local(async move {
                 if let Err(e) = f.await {
-                    err.set(Some(error_text(&e, &[])))
+                    let _ = err.try_set(Some(error_text(&e, &[])));
                 }
-                bus.draft.update(|n| *n += 1);
+                let _ = bus.draft.try_update(|n| *n += 1);
             });
         };
     let call = move |path: &'static str, body: Option<Value>| {
@@ -664,11 +677,11 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
         spawn_local(async move {
             for f in files {
                 if let Err(e) = api::draft_replay_load(&f).await {
-                    err.set(Some(load_error_line(&f.name(), &e)));
+                    let _ = err.try_set(Some(load_error_line(&f.name(), &e)));
                 }
             }
-            busy.set(false);
-            bus.draft.update(|n| *n += 1);
+            let _ = busy.try_set(false);
+            let _ = bus.draft.try_update(|n| *n += 1);
         });
     };
     let files_of = |l: Option<web_sys::FileList>| -> Vec<web_sys::File> {
@@ -830,12 +843,21 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
                     view! { <button class="ds-btn big" on:click=move |_| call("/play", Some(json!({ "playing": false })))>{i18n::t("cast.pause_btn")}</button> }.into_any()
                 } else {
                     view! { <button class="ds-btn big go" disabled=move || !is_ready() || complete()
-                        // i18n-ignore
-                        on:click=move |_| call("/play", Some(json!({ "playing": true, "interval_ms": secs.get_untracked().max(1) * 1000 })))>{i18n::t("cast.auto_btn")}</button> }.into_any()
+                        on:click=move |_| {
+                            let secs = secs_text.get_untracked().trim().parse::<i64>().unwrap_or(30).clamp(1, 3600);
+                            secs_text.set(secs.to_string());
+                            // i18n-ignore
+                            call("/play", Some(json!({ "playing": true, "interval_ms": secs * 1000 })));
+                        }>{i18n::t("cast.auto_btn")}</button> }.into_any()
                 }}
                 <span class="hint">{i18n::t("cast.every_lower")}</span>
-                <input class="dur" type="number" min="1" max="3600" prop:value=move || secs.get().to_string() disabled=playing
-                    on:input=move |e| secs.set(event_target_value(&e).parse().unwrap_or(30)) />
+                <input class="dur" type="number" min="1" max="3600" prop:value=move || secs_text.get() disabled=playing
+                    on:input=move |e| secs_text.set(event_target_value(&e))
+                    on:blur=move |_| {
+                        let raw = secs_text.get_untracked();
+                        let secs = raw.trim().parse::<i64>().unwrap_or(30).clamp(1, 3600);
+                        secs_text.set(secs.to_string());
+                    } />
                 <span class="hint">{i18n::t("cast.sec_per_phase")}</span>
                 {move || playing().then(|| {
                     let s_left = seconds_left(rs.with(|r| r.next_at_ms), now.get()).to_string();

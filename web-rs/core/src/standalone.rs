@@ -46,14 +46,70 @@ pub fn account_options(manual: &[String], folders: &[FolderIdentity]) -> Vec<(St
         .collect();
     let mut seen = std::collections::HashSet::new();
     for folder in folders {
-        if let (Some(toon), Some(name)) = (&folder.toon, &folder.name) {
+        if let Some(toon) = &folder.toon {
             if seen.insert(toon) {
+                let label = match &folder.name {
+                    // i18n-ignore
+                    Some(name) => format!("{name} ({toon})"),
+                    None => toon.clone(),
+                };
                 // i18n-ignore
-                options.push((format!("toon:{toon}"), format!("{name} ({toon})")));
+                options.push((format!("toon:{toon}"), label));
             }
         }
     }
     options
+}
+
+/// All distinct non-empty names seen for a detected folder identity (ordered most-recent first).
+pub fn folder_names(folder: &FolderIdentity) -> Vec<String> {
+    let mut out = Vec::new();
+    for name in folder.aliases.iter().chain(folder.name.iter()) {
+        let trimmed = name.trim();
+        if !trimmed.is_empty()
+            && !out
+                .iter()
+                .any(|seen: &String| seen.eq_ignore_ascii_case(trimmed))
+        {
+            out.push(trimmed.to_string());
+        }
+    }
+    out
+}
+
+/// Merge `add` into `current` manual names, preserving order and deduplicating case-insensitively.
+pub fn merge_identity_names(current: &[String], add: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = current
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    for name in add {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() && !out.iter().any(|n| n.eq_ignore_ascii_case(trimmed)) {
+            out.push(trimmed.to_string());
+        }
+    }
+    out
+}
+
+/// Remove `remove` from `current` manual names unless still present in `keep` (case-insensitive).
+pub fn remove_identity_names(
+    current: &[String],
+    remove: &[String],
+    keep: &[String],
+) -> Vec<String> {
+    current
+        .iter()
+        .filter(|name| {
+            let trimmed = name.trim();
+            !remove
+                .iter()
+                .any(|r| r.trim().eq_ignore_ascii_case(trimmed))
+                || keep.iter().any(|k| k.trim().eq_ignore_ascii_case(trimmed))
+        })
+        .cloned()
+        .collect()
 }
 
 /// Body of `GET /api/standalone/status` (camelCase on the wire, see docs/spec/04-serveur.md).
@@ -694,6 +750,55 @@ mod tests {
         assert_eq!(parse_names(" Me , Alt,,me, Me "), vec!["Me", "Alt", "me"]);
         assert!(parse_names(" , ").is_empty());
         assert_eq!(names_text(&parse_names("Me,Alt")), "Me, Alt");
+    }
+
+    #[test]
+    fn identity_name_sync_merges_and_removes_symmetrically() {
+        let merged = merge_identity_names(
+            &["Main".into()],
+            &["main".into(), "Smurf".into(), "OldSmurf".into()],
+        );
+        assert_eq!(merged, vec!["Main", "Smurf", "OldSmurf"]);
+
+        let remaining = remove_identity_names(
+            &merged,
+            &["Smurf".into(), "OldSmurf".into()],
+            &["Main".into()],
+        );
+        assert_eq!(remaining, vec!["Main"]);
+
+        // Names shared with another still-confirmed account stay intact.
+        let kept = remove_identity_names(
+            &["Shared".into(), "OnlyRemoved".into()],
+            &["Shared".into(), "OnlyRemoved".into()],
+            &["shared".into()],
+        );
+        assert_eq!(kept, vec!["Shared"]);
+    }
+
+    #[test]
+    fn folder_names_collects_all_unique_aliases_and_account_options_keeps_nameless_confirmed_toon()
+    {
+        let f = FolderIdentity {
+            folder: String::new(),
+            toon: Some("2-Hero-1-42".into()),
+            name: Some("Current".into()),
+            aliases: vec!["Current".into(), "Older".into(), "current".into()],
+            confirmed: true,
+        };
+        assert_eq!(folder_names(&f), vec!["Current", "Older"]);
+
+        let nameless = FolderIdentity {
+            folder: String::new(),
+            toon: Some("2-Hero-1-99".into()),
+            name: None,
+            aliases: vec![],
+            confirmed: true,
+        };
+        assert_eq!(
+            account_options(&[], &[nameless]),
+            vec![("toon:2-Hero-1-99".into(), "2-Hero-1-99".into())]
+        );
     }
 
     #[test]

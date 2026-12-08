@@ -192,7 +192,7 @@ Replay-search paging follow-up (2026-11-19): the app bundle measured **1,010,441
 | `/heroes` · `/hero/:name` | Heroes / Hero | **dossier**: hero wall (portrait, coloured winrate, gauge, games), "Most played / Win rate" sort, role filter, aggregate filters; hero page: large portrait with universe halo, tiles (winrate, K/D/T, best map ≥ 5 games), "See games", maps as minimap tiles (green ≥ 55 %, red < 45 %), winning builds as talent steps, expandable patch history (content via `SafeHtml`) |
 | `/synergies` | Synergies | **dossier**: recurring teammates and heroes faced as bars (coloured winrate, record), sort by winrate / games |
 | `/patches` · `/patch/:id` | Patches / Patch | **dossier**: dated list (date block, type, "Community notes" tag when `communityOnly`, heroes/maps), type filter, "Changes by hero" access; detail (`:id` = dataset id or an old HotsPatchNotes id, resolved by the server): cover (kicker adds "· Community notes" when `communityOnly`), sticky table of contents (classifications, hero links), content as styled prose — headings converted by `patchHeadings` (`src/patchHtml.ts`, tests) then sanitised by `SafeHtml` (`keepIds`); lazy chunk |
-| `/hero-changes` | HeroChanges | **dossier**: per-hero view (portrait, number of changes, latest classification, expandable history) or chronological; hero / type / patch filters; shared `PatchEntry` entries (`components/ds/patch.tsx`) |
+| `/hero-changes` | HeroChanges | **dossier**: per-hero view (portrait, number of changes, latest classification, expandable history) or chronological (offset-based pagination); hero / type / live-patch (PTR excluded) filters; shared `PatchEntry` entries (`components/ds/patch.tsx`) |
 | `/maps` | Maps | **dossier**: one tile per map on its art (your record and winrate, games, blue-side wins, average duration), click → Matches filtered on the map; aggregate filters; **Early leads** block under the tiles (`EarlyLeadsBlock`, `GET /api/maps/early-leads` with the same filter): win % of the team that got first blood / level 10 / first fort / level 20, your rate when your team got it, then one row per map |
 | `/records` | RecordsPage | **dossier**: top 5 single games per stat (`GET /api/records`), mode pills + "My games only"; rows link to the player and the game, the operator's rows highlighted (`ds-me`). Tab "Records" after Maps |
 | `/compare?a=&b=` | ComparePage | head to head: two player pickers (name → Find → list from `/api/players/search`, never the first hit taken silently; choice written to the URL), cards (win rate, avg K/D/A, top 5 heroes), together / against records and the shared games (`GET /api/compare`). Entry: "Compare ›" on the Player page |
@@ -376,13 +376,19 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   (`reprocessDone < reprocessTotal`), a second line says "Updating your stats for this version: N of M replays. Pages may
   show older numbers until then." (`reprocess_message`; absent fields from older servers read as 0).
   "Continue to the app" and "Settings" links.
-- **Identity.** Welcome and Admin → This PC show the latest verified name per replay folder in a
-  read-only list, or "Owner not detected". The layout fetches identity after standalone discovery
-  and polls every 3 s across routes, with at most one identity request in flight. Box mode never
-  requests it. Welcome and Admin still edit only comma-separated manual `operator_names` via
-  `PUT /api/admin/settings`; identity updates never replace a draft or a saved manual name. Check old
-  saved entries that may have come from a previous version. The archive, match detail, and session
-  use verified handles through renames; account selectors display the latest name and filter by handle.
+- **Identity.** Setup, Welcome, and Admin → Section 01 ("My identity") show every detected replay
+  folder with all observed aliases (and persisted confirmed handles whose folder was later removed,
+  falling back to the toon handle if nameless), or "Owner not detected". Clicking **Add to My
+  Identity** confirms the stable `ToonHandle` (`POST /api/admin/identity/confirm`) **and** merges
+  its detected name(s) into `operator_names` (`PUT /api/admin/settings`); clicking **Remove**
+  unconfirms the handle (`DELETE /api/admin/identity/confirm/{toon}`) and removes names not owned by
+  another confirmed folder. The layout fetches identity after standalone discovery and polls every
+  3 s across routes, with at most one identity request in flight; in-flight confirm/remove mutations
+  suspend polling and bump the poll epoch so stale polls cannot overwrite the toggled state. Box mode
+  never requests it. Manual `operator_names` remain editable as comma-separated text via
+  `PUT /api/admin/settings` and synchronize immediately with the shared operator signal. The archive,
+  match detail (`perspective_toon`), session, and OBS session sources use verified/confirmed handles
+  through renames; account selectors display the latest name (or toon handle) and filter by handle.
 - **Archive perspective.** A selected name (case-insensitive) or verified `toon:<handle>` takes
   precedence. With no selection, verified handles take priority over manual names. Ties use
   player order (team, then stored row ID). Matches renders the nullable `perspective_toon` from
@@ -391,9 +397,9 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   The replay search filters (my hero, with/against, stat bounds) apply to that same perspective row. The archive
   list keeps the operator-statistics tracking (`fetch_operator_stats_counted`, same triggers as
   `fetch_operator_stats`, plus the `X-Total-Count` header).
-- **Live statistics.** Mounted Heroes, Maps (including Early Leads) and Records re-read their
-  data on changes to manual names or the set of verified handles, and on committed match events
-  or live-channel reconnection. Alias-label-only changes do not reload statistics.
+- **Live statistics.** Mounted Heroes, Hero detail, Maps (including Early Leads), Synergies, Trends,
+  and Records re-read their data on changes to manual names or the set of verified/confirmed handles,
+  and on committed match events or live-channel reconnection. Alias-label-only changes do not reload statistics.
 - **Polling** (`use_status_poll`): only while `/welcome` or the "This PC" section is mounted, every 1 s while the phase is
   `seeding`/`importing`, every 10 s otherwise; stops when the page is left (`on_cleanup` flag) and for good on a current 404.
   Replies older than a newer accepted poll, from a departed page, or from before a folder save are ignored.

@@ -298,10 +298,21 @@ fn ChatLog(
         })
         .collect();
     let toast = RwSignal::new(None::<(String, bool)>);
+    let toast_gen = RwSignal::new(0u32);
     let flash = Callback::new(move |t: String| {
         let bad = t.starts_with('\u{2717}');
-        toast.set(Some((t, bad)));
-        net::after_ms(6000, move || toast.set(None));
+        let Some(g) = toast_gen.try_update(|g| {
+            *g = g.wrapping_add(1);
+            *g
+        }) else {
+            return;
+        };
+        let _ = toast.try_set(Some((t, bad)));
+        net::after_ms(6000, move || {
+            if toast_gen.try_get_untracked() == Some(g) {
+                let _ = toast.try_set(None);
+            }
+        });
     });
     let copy = {
         let (msgs, players, header) = (msgs.clone(), players.clone(), header);
@@ -309,12 +320,12 @@ fn ChatLog(
             let out = chat_transcript(&msgs, &players, &filter.get_untracked(), &header, markdown);
             spawn_local(async move {
                 if out.trim().is_empty() {
-                    flash.run(i18n::t("match.copy_nothing"));
+                    let _ = flash.try_run(i18n::t("match.copy_nothing"));
                     return;
                 }
                 let lines = out.lines().filter(|l| l.starts_with('[')).count();
                 let lines_s = lines.to_string();
-                flash.run(match net::copy_text(&out).await {
+                let _ = flash.try_run(match net::copy_text(&out).await {
                     Ok(()) => i18n::t_plural(
                         "match.copy_lines",
                         lines as i64,
@@ -816,7 +827,16 @@ pub fn MatchDetail() -> impl IntoView {
             // i18n-ignore
             let players: Vec<Value> = get(&d, "players").as_object().map(|o| o.values().cloned().collect()).unwrap_or_default();
             let handles = toons.get();
-            let me = players.iter().find(|p| text(get(p, "ToonHandle")).is_some_and(|t| handles.iter().any(|known| known == t)))
+            // i18n-ignore
+            let server_toon = text(get(&d, "perspective_toon"));
+            let me = server_toon
+                .and_then(|st| players.iter().find(|p| text(get(p, "ToonHandle")) == Some(st)))
+                .or_else(|| {
+                    players.iter().find(|p| {
+                        text(get(p, "ToonHandle"))
+                            .is_some_and(|t| handles.iter().any(|known| known == t))
+                    })
+                })
                 // i18n-ignore
                 .or_else(|| players.iter().find(|p| names.contains(&text(get(p, "name")).unwrap_or("").to_lowercase())));
             let ctx = Arc::new(Ctx {
@@ -1078,7 +1098,7 @@ fn score_tab(
                 };
                 match toon {
                     Some(tn) => view! { <Link to=format!("/player/{}", uri_component(&tn)) class="ds-dpick">{inner}</Link> }.into_any(),
-                    None => view! { <a href="#" class="ds-dpick">{inner}</a> }.into_any(),
+                    None => view! { <span class="ds-dpick">{inner}</span> }.into_any(),
                 }
             }).collect_view();
             let side_lo = if t == 0 { i18n::t("match.chat_side_blue_lower") } else { i18n::t("match.chat_side_red_lower") };
@@ -1163,9 +1183,26 @@ fn score_tab(
             ))
         })
         .collect();
-    let timeline_n = next();
+    let has_timeline = !timeline_events(m, &ctx.by_toon).is_empty();
+    // i18n-ignore
+    let messages_v = get(m, "messages");
+    let has_bm = ctx.players.iter().any(|p| {
+        // i18n-ignore
+        let toon = text(get(p, "ToonHandle")).unwrap_or("");
+        // i18n-ignore
+        count(get(p, "taunts"))
+            // i18n-ignore
+            + count(get(p, "dances"))
+            // i18n-ignore
+            + count(get(p, "sprays"))
+            // i18n-ignore
+            + count(get(p, "voiceLines"))
+            + pings(messages_v, toon)
+            > 0
+    });
+    let timeline_n = has_timeline.then(&mut next);
     let chat_n = next();
-    let bm_n = next();
+    let bm_n = has_bm.then(&mut next);
     let full_n = next();
     // i18n-ignore
     let kills_total = count(get(m, "takedowns"));
@@ -1230,11 +1267,13 @@ fn score_tab(
             // i18n-ignore
             "sec-camps",
         )),
-        Some((
-            format!("{timeline_n:02} {}", i18n::t("match.timeline_title")),
-            // i18n-ignore
-            "sec-timeline",
-        )),
+        timeline_n.map(|n| {
+            (
+                format!("{n:02} {}", i18n::t("match.timeline_title")),
+                // i18n-ignore
+                "sec-timeline",
+            )
+        }),
         Some((
             i18n::t_args(
                 "match.chip_chat",
@@ -1245,8 +1284,13 @@ fn score_tab(
             ),
             CHAT_ANCHOR,
         )),
-        // i18n-ignore
-        Some((format!("{bm_n:02} {}", i18n::t("match.bm_title")), "sec-bm")),
+        bm_n.map(|n| {
+            (
+                format!("{n:02} {}", i18n::t("match.bm_title")),
+                // i18n-ignore
+                "sec-bm",
+            )
+        }),
         Some((
             format!("{full_n:02} {}", i18n::t("match.full_data_title")),
             // i18n-ignore
@@ -1273,9 +1317,9 @@ fn score_tab(
         {level}
         {xp}
         <MatchInsightsSections id=ctx.id my_team=ctx.my_team who=who first=insights_n />
-        <MatchTimeline m=mm.clone() players=by_toon.clone() n=timeline_n />
+        {timeline_n.map(|n| view! { <MatchTimeline m=mm.clone() players=by_toon.clone() n=n /> })}
         <ChatLog m=mm.clone() players=by_toon n=chat_n filter=chat_filter header=chat_header on_seek=on_seek />
-        <BmTable players=players m=mm n=bm_n />
+        {bm_n.map(|n| view! { <BmTable players=players m=mm n=n /> })}
         <section class="ds-sec" id="sec-full">
             <SecHead num=full_n title=i18n::t("match.full_data_title") />
             <div class="ds-panel flush">

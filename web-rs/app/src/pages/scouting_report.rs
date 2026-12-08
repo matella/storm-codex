@@ -399,8 +399,7 @@ fn Banners(r: Signal<Report>) -> impl IntoView {
                 }
             })}
             {(rep.status == storm_web_core::scouting::ReportStatus::Stale).then(|| {
-                // i18n-ignore
-                let old_s = rep.analysis_facts_version.map_or("undefined".to_string(), |v| v.to_string());
+                let old_s = rep.analysis_facts_version.map_or("—".to_string(), |v| v.to_string());
                 let cur_s = rep.facts_version.to_string();
                 view! {
                     <div class="ds-banner">
@@ -982,7 +981,7 @@ fn Games(
         spawn_local(async move {
             // i18n-ignore
             let body = serde_json::json!({ "target_team": team }).to_string();
-            if let Ok((s, _)) = net::write(
+            match net::write(
                 // i18n-ignore
                 "PATCH",
                 &format!("/api/scouting/{id}/replays/{}", g.gid),
@@ -991,13 +990,17 @@ fn Games(
             )
             .await
             {
-                if !(200..300).contains(&s) {
+                Ok((s, _)) if !(200..300).contains(&s) => {
                     let ss = s.to_string();
                     flash.try_run(i18n::t_args(
                         "scouting.http_error_flash",
                         &[("status", ss.as_str())],
                     ));
                 }
+                Err(_) => {
+                    flash.try_run(i18n::t("scouting.network_error_flash"));
+                }
+                Ok(_) => {}
             }
             on_changed.try_run(());
         });
@@ -1019,7 +1022,7 @@ fn Games(
         }
         let id = r.get_untracked().id;
         spawn_local(async move {
-            if let Ok((s, _)) = net::write(
+            match net::write(
                 // i18n-ignore
                 "DELETE",
                 &format!("/api/scouting/{id}/replays/{}", g.gid),
@@ -1028,13 +1031,17 @@ fn Games(
             )
             .await
             {
-                if !(200..300).contains(&s) {
+                Ok((s, _)) if !(200..300).contains(&s) => {
                     let ss = s.to_string();
                     flash.try_run(i18n::t_args(
                         "scouting.http_error_flash",
                         &[("status", ss.as_str())],
                     ));
                 }
+                Err(_) => {
+                    flash.try_run(i18n::t("scouting.network_error_flash"));
+                }
+                Ok(_) => {}
             }
             on_changed.try_run(());
         });
@@ -1281,7 +1288,7 @@ fn ImportModal(r: Signal<Report>, on_close: Callback<()>, on_done: Callback<()>)
                                 // i18n-ignore
                                 .map(|w| (format!("⚠ {w}"), true)),
                         );
-                        result.set(Some((true, lines)));
+                        let _ = result.try_set(Some((true, lines)));
                         on_done.try_run(());
                     } else {
                         let (why, detail) = if s == 401 {
@@ -1296,15 +1303,17 @@ fn ImportModal(r: Signal<Report>, on_close: Callback<()>, on_done: Callback<()>)
                         // the importer's diagnostic (e.g. the serde error): a secondary line, never alone
                         lines.extend(detail.map(|d| (d, true)));
                         lines.push((i18n::t("scouting.nothing_changed"), false));
-                        result.set(Some((false, lines)));
+                        let _ = result.try_set(Some((false, lines)));
                     }
                 }
-                Err(_) => result.set(Some((
-                    false,
-                    vec![(i18n::t("scouting.network_error_flash"), false)],
-                ))),
+                Err(_) => {
+                    let _ = result.try_set(Some((
+                        false,
+                        vec![(i18n::t("scouting.network_error_flash"), false)],
+                    )));
+                }
             }
-            busy.set(false);
+            let _ = busy.try_set(false);
         });
     };
     view! {
@@ -1328,7 +1337,7 @@ fn ImportModal(r: Signal<Report>, on_close: Callback<()>, on_done: Callback<()>)
                         <input type="file" accept=".json,.txt,.md" style="font-size: 11px; color: var(--muted-2)" on:change=move |e| {
                             let el: web_sys::HtmlInputElement = event_target(&e);
                             if let Some(f) = el.files().and_then(|l| l.item(0)) {
-                                spawn_local(async move { if let Ok(t) = net::read_file_text(&f).await { text.set(t); } });
+                                spawn_local(async move { if let Ok(t) = net::read_file_text(&f).await { let _ = text.try_set(t); } });
                             }
                         } />
                         <button type="button" class="ds-btn primary" style="margin-left: auto" aria-disabled=move || busy.get().to_string()
@@ -1349,28 +1358,47 @@ fn ImportModal(r: Signal<Report>, on_close: Callback<()>, on_done: Callback<()>)
 pub fn ScoutingReport() -> impl IntoView {
     let params = use_params_map();
     // i18n-ignore
-    let id = move || params.read().get("id").unwrap_or_default();
+    let id = Memo::new(move |_| params.read().get("id").unwrap_or_default());
     let bump = RwSignal::new(0u32);
     // reference activation repairs the stored heroes and facts in place
     let data = fetch_reference::<Report>(move || {
         bump.track();
-        format!("/api/scouting/{}", id())
+        format!("/api/scouting/{}", id.get())
     });
     let refresh = Callback::new(move |()| bump.update(|b| *b += 1));
     let msg = RwSignal::new(None::<(String, bool)>);
+    let flash_gen = RwSignal::new(0u32);
     let import_open = RwSignal::new(false);
     let nav = StoredValue::new_local(use_navigate());
     let flash = Callback::new(move |text: String| {
         let bad = text.starts_with('✗');
-        msg.set(Some((text, bad)));
-        net::after_ms(6000, move || msg.set(None));
+        let mine = flash_gen
+            .try_update(|g| {
+                *g = g.wrapping_add(1);
+                *g
+            })
+            .unwrap_or(0);
+        let _ = msg.try_set(Some((text, bad)));
+        net::after_ms(6000, move || {
+            if flash_gen.try_get_untracked() == Some(mine) {
+                let _ = msg.try_set(None);
+            }
+        });
     });
-    // the last loaded report, genuinely kept while a refresh is in flight so `<Games>` upload
-    // queues and `<ImportModal>` are not unmounted and destroyed on refresh.
+    // the last loaded report for the current `:id`, kept while a refresh is in flight so `<Games>`
+    // upload queues and `<ImportModal>` are not unmounted and destroyed on refresh.
     let report = RwSignal::new(None::<Report>);
     Effect::new(move |_| {
+        let cur_id = id.get();
+        if report.with_untracked(|r| r.as_ref().is_some_and(|rep| rep.id.to_string() != cur_id)) {
+            report.set(None);
+        }
+    });
+    Effect::new(move |_| {
         if let Some(Ok(rep)) = data.get() {
-            report.set(Some(rep));
+            if rep.id.to_string() == id.get_untracked() {
+                report.set(Some(rep));
+            }
         }
     });
     let loaded = Memo::new(move |_| report.with(Option::is_some));
@@ -1399,7 +1427,10 @@ pub fn ScoutingReport() -> impl IntoView {
                         &[("status", ss.as_str())],
                     ));
                 }
-                _ => {}
+                Err(_) => {
+                    flash.try_run(i18n::t("scouting.network_error_flash"));
+                }
+                Ok(_) => {}
             }
             refresh.try_run(());
         });
@@ -1546,14 +1577,14 @@ pub fn ScoutingReport() -> impl IntoView {
                 Err(_) => i18n::t("scouting.export_failed_flash"),
             };
             flash.try_run(done);
-            exporting.set(false);
+            let _ = exporting.try_set(false);
         });
     };
 
     view! {
-        {move || match (loaded.get(), data.with(|d| d.as_ref().is_some())) {
-            (false, false) => view! { <div class="ds-page"><LoadingBlock label=i18n::t("loading.report") shape=Shape::Cards /></div> }.into_any(),
-            (false, true) => view! { <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">{i18n::t("scouting.report_not_found")}<Link to="/scouting">{i18n::t("scouting.back_to_reports")}</Link></div></div> }.into_any(),
+        {move || match (loaded.get(), data.with(|d| d.as_ref().map(Result::is_ok))) {
+            (false, None) | (false, Some(true)) => view! { <div class="ds-page"><LoadingBlock label=i18n::t("loading.report") shape=Shape::Cards /></div> }.into_any(),
+            (false, Some(false)) => view! { <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">{i18n::t("scouting.report_not_found")}<Link to="/scouting">{i18n::t("scouting.back_to_reports")}</Link></div></div> }.into_any(),
             (true, _) => view! {
                 <div class="ds-page">
                     <div class="ds-crumb"><Link to="/scouting">{i18n::t("nav.scouting")}</Link>{move || {

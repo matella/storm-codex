@@ -102,7 +102,6 @@ fn watch_lobby() -> ReadSignal<Vec<Grudge>> {
             if checked.get_untracked() == sig {
                 return;
             }
-            checked.set(sig);
             let mut found = Vec::new();
             for toon in enemy_toons(&lobby) {
                 if generation.get_untracked() != my_gen {
@@ -119,6 +118,7 @@ fn watch_lobby() -> ReadSignal<Vec<Grudge>> {
                 }
             }
             if generation.get_untracked() == my_gen {
+                checked.set(sig);
                 grudges.set(found);
             }
         });

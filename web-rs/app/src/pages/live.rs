@@ -78,12 +78,15 @@ fn LiveGame() -> impl IntoView {
             ((request_scope, request_player), result)
         }
     });
-    // "I am" belongs to one game: reloaded when the session changes
-    let session = Memo::new(move |_| {
-        data.get()
-            .and_then(|(_, r)| r.ok())
-            .flatten()
-            .map(|v| v.session)
+    // "I am" belongs to one game: reloaded when the session changes (ignore transient fetch errors).
+    let session = RwSignal::new(None::<String>);
+    Effect::new(move |_| {
+        if let Some((_, Ok(maybe))) = data.get() {
+            let next = maybe.map(|v| v.session);
+            if session.get_untracked() != next {
+                session.set(next);
+            }
+        }
     });
     Effect::new(move |_| {
         let me = session
@@ -368,7 +371,7 @@ fn LiveBoard(
                                 class=move || if scope.get() == id { "ds-pill on" } else { "ds-pill" }
                                 on:click=move |_| set_scope(id)
                                 // i18n-ignore
-                                on:keydown=move |e| if e.key() == "Enter" || e.key() == " " { set_scope(id) }>{i18n::tk(label)}</span>
+                                on:keydown=move |e| if e.key() == "Enter" || e.key() == " " { e.prevent_default(); set_scope(id) }>{i18n::tk(label)}</span>
                         }
                     }).collect_view()}
                 </div>

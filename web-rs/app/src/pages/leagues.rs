@@ -35,7 +35,8 @@ pub fn Leagues() -> impl IntoView {
                             );
                             i18n::t_args("leagues.summary", &[("teams", &teams_lbl), ("leagues", &leagues_lbl)])
                         }
-                        _ => i18n::t("common.loading"),
+                        None => i18n::t("common.loading"),
+                        Some(Err(_)) => String::new(),
                     }}
                     {i18n::t("leagues.subtitle_note")}
                 </div>
@@ -43,7 +44,7 @@ pub fn Leagues() -> impl IntoView {
             </header>
             {move || match teams.get() {
                 None => view! { <LoadingBlock label=i18n::t("loading.leagues") shape=Shape::List /> }.into_any(),
-                Some(Err(_)) => ().into_any(),
+                Some(Err(_)) => view! { <div class="ds-empty" style="margin-top: 20px">{i18n::t("error.db")}</div> }.into_any(),
                 Some(Ok(t)) if t.is_empty() => {
                     view! { <div class="ds-empty" style="margin-top: 20px">{i18n::t("leagues.empty")}</div> }.into_any()
                 }

@@ -40,12 +40,12 @@ fn GameRow(n: u32, s: Memo<CastSeries>, run: Runner) -> impl IntoView {
                         .map_err(|e| error_text(&e, &[]))
                 })
                 .await;
-            note.set(res.and_then(|v| {
+            let _ = note.try_set(res.and_then(|v| {
                 // i18n-ignore
                 replay_note(v.get("forced_against_evidence").and_then(Value::as_bool) == Some(true))
             }));
-            busy.set(false);
-            swap.set(false); // "Swap sides" is for ONE upload: unticked after each attempt
+            let _ = busy.try_set(false);
+            let _ = swap.try_set(false); // "Swap sides" is for ONE upload: unticked after each attempt
         });
     };
     let line = move || {
@@ -132,6 +132,7 @@ pub fn SeriesWorkspace(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
             <div class="cr-steppers">
                 <label class="cr-note">{i18n::t("cast.game_shown")}{" "}
                     <select class="ds-input" aria-label=i18n::t("cast.game_shown") disabled=move || s.with(|x| x.games.is_empty())
+                        prop:value=move || sl_game().unwrap_or(0).to_string()
                         // i18n-ignore
                         on:change=move |e| { let v: u32 = event_target_value(&e).parse().unwrap_or(0); run.run(api::slide(json!({ "game": v }))) }>
                         <option value="0" selected=move || sl_game().is_none()>

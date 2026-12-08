@@ -78,6 +78,16 @@
       saved = "";
     }
     if (!saved) {
+      try {
+        saved = sessionStorage.getItem("storm_codex_lang") || "";
+      } catch (_) {
+        saved = "";
+      }
+    }
+    if (!saved && /(?:^|[?&])lang=en(?:&|$)/.test(location.search || "")) {
+      saved = "en";
+    }
+    if (!saved) {
       var prefs = Array.isArray(navigator.languages) && navigator.languages.length
         ? navigator.languages
         : [navigator.language];
@@ -85,7 +95,7 @@
         var matched = matchLocale(prefs[k]);
         if (matched) {
           if (matched !== "en" && Object.prototype.hasOwnProperty.call(ROUTES, matched)) {
-            location.replace(ROUTES[matched]);
+            location.replace(ROUTES[matched] + (location.hash || ""));
           }
           break;
         }
@@ -100,9 +110,25 @@
     if (link) {
       var code = link.getAttribute("data-lang-pick");
       if (code) {
+        var persisted = false;
         try {
           localStorage.setItem("storm_codex_lang", code);
+          persisted = true;
         } catch (_) {}
+        if (!persisted) {
+          try {
+            sessionStorage.setItem("storm_codex_lang", code);
+            persisted = true;
+          } catch (_) {}
+        }
+        if (!persisted && code === "en") {
+          var href = link.getAttribute("href");
+          if (href && href.indexOf("lang=en") === -1) {
+            var parts = href.split("#");
+            var sep = parts[0].indexOf("?") === -1 ? "?" : "&";
+            link.setAttribute("href", parts[0] + sep + "lang=en" + (parts[1] ? "#" + parts[1] : ""));
+          }
+        }
       }
       return;
     }
@@ -113,7 +139,14 @@
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") {
       var menu = document.querySelector(".lang-menu[open]");
-      if (menu) menu.removeAttribute("open");
+      if (menu) {
+        var hadFocus = menu.contains(document.activeElement);
+        menu.removeAttribute("open");
+        if (hadFocus) {
+          var summary = menu.querySelector("summary");
+          if (summary && typeof summary.focus === "function") summary.focus();
+        }
+      }
     }
   });
 })();
