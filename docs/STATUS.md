@@ -1,5 +1,13 @@
 # STATUS — read first, update last
 
+## Desktop release 0.3.3 (`desktop-v0.3.3`, 2026-12-13)
+
+Version bump for the `desktop-v0.3.3` dual-platform release (`chore(desktop): bump version to 0.3.3 (no contract change)`): `desktop/tauri.conf.json`, `desktop/Cargo.toml`, and `desktop/Cargo.lock`.
+
+Bundles everything merged since `desktop-v0.3.2`:
+- `storm-stats` parity alignment with `hots-parser 7.56.1` (`victim.killedBy` exact killer correlation, hero `UnitDied` `killerPlayerId`/`killerLoop`, `GameMode.ARAM`, ARAM `match.objective.events`, `PARSER_VERSION` 5 background re-process);
+- CI & Dependabot maintenance (`taiki-e/install-action` `2.90.16`, `hots-parser` `7.56.1` in `tools/parity-harness`, `ureq >= 3.6.0` ignore rule).
+
 ## Dependabot PR triage (#157, #158, #159) & hots-parser 7.56.1 parity (2026-12-13)
 
 Handled all three open Dependabot PRs:
