@@ -75,32 +75,30 @@ impl From<storm_replay::Error> for Abort {
 
 type R<T> = Result<T, Abort>;
 
-/// storm-stats extension beyond hots-parser 7.55.7: the recent (single-lane) ARAM maps,
-/// missing from the reference's `MapType` (which rejects them). Operator decision 2026-06-12
-/// (see docs/research/2026-06-12-jalon2-parite.md): we support them to cover ~30% of
-/// the archive. These maps have NO PvE objectives → `match.objective = {type}` and the objective
-/// handlers are no-ops (guarded by `objective_less_map`). Identity/score/draft/takedowns/talents/
-/// BM/teams use the universal paths already proven at parity on the classic maps.
-const EXTRA_MAPS: [(&str, &str); 4] = [
-    ("SilverCity", "Silver City"),
-    ("LostCavern", "Lost Cavern"),
-    ("BraxisOutpost", "Braxis Outpost"),
-    ("IndustrialDistrict", "Industrial District"),
+/// Recent (single-lane) ARAM maps: included in `hots-parser 7.56.1` `MapType` and
+/// `ARAMMaps`. These maps have no PvE objectives (`match.objective = {type, events: []}`),
+/// so the objective handlers are no-ops (guarded by `objective_less_map`).
+const ARAM_MAPS: [&str; 4] = [
+    "Lost Cavern",
+    "Silver City",
+    "Braxis Outpost",
+    "Industrial District",
 ];
 
-fn extra_map_pretty(internal: &str) -> Option<&'static str> {
-    EXTRA_MAPS
-        .iter()
-        .find(|(i, _)| *i == internal)
-        .map(|(_, p)| *p)
-}
-
-/// `match.map` is an extended ARAM map (without objectives) → the objective handlers are no-ops.
+/// `match.map` is an ARAM map without PvE objectives → the objective handlers are no-ops.
 fn objective_less_map(match_: &Map<String, J>) -> bool {
     match_
         .get("map")
         .and_then(J::as_str)
-        .is_some_and(|m| EXTRA_MAPS.iter().any(|(_, p)| *p == m))
+        .is_some_and(|m| ARAM_MAPS.contains(&m))
+}
+
+/// Coordinates of the three copies of a takedown object (in JS, `match.takedowns`,
+/// `players[victim].deaths`, and `players[killer].takedowns` share the same object reference).
+pub(super) struct TakedownRef {
+    pub(super) victim: String,
+    pub(super) victim_death_idx: usize,
+    pub(super) killers: Vec<(String, usize)>,
 }
 
 /// `getBattletags(buffer, playerList)` — regex over the raw battlelobby.
@@ -253,10 +251,7 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
     if mode.is_null() {
         mode = J::from(-1);
     }
-    if mode.as_i64() == Some(rt_int("GameMode", "Brawl")) {
-        return Err(Abort::Status(status::UNSUPPORTED));
-    }
-    match_.insert("mode".into(), mode);
+    match_.insert("mode".into(), mode.clone());
 
     // internal map via EndOfGameTalentChoices
     let stat_eventid = rt_int("TrackerEvent", "Stat");
@@ -270,17 +265,16 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
                 Some(pretty) => {
                     match_.insert("map".into(), pretty.clone());
                 }
-                // storm-stats extension: recent ARAM maps (outside hots-parser's MapType).
-                None => match extra_map_pretty(internal) {
-                    Some(pretty) => {
-                        match_.insert("map".into(), J::from(pretty));
-                    }
-                    // BUG parser.js:312 reproduced: `ReplayStats` (undefined) → throw → Failure
-                    None => return Err(Abort::Throw(format!("unknown internal map {internal}"))),
-                },
+                // BUG parser.js:312 reproduced: `ReplayStats` (undefined) → throw → Failure
+                None => return Err(Abort::Throw(format!("unknown internal map {internal}"))),
             }
             break;
         }
+    }
+
+    // non-ARAM Brawls remain unsupported (parser.js:320-324: ReplayTypes.isBrawl)
+    if mode.as_i64() == Some(rt_int("GameMode", "Brawl")) && !objective_less_map(&match_) {
+        return Err(Abort::Status(status::UNSUPPORTED));
     }
 
     let time_utc = get(&data.details, &["m_timeUTC"])
@@ -620,8 +614,8 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
             obj = Map::new();
             obj.insert("events".into(), json!([]));
         } else if objective_less_map(&match_) {
-            // Extension: ARAM maps without a PvE objective → minimal objective `{type}` (obj keeps
-            // its already inserted `type` field; no objective handler will run).
+            // ARAM maps without a PvE objective → `{type, events: []}` (parser.js:785-786).
+            obj.insert("events".into(), json!([]));
         } else if match_.get("map").is_none() {
             return Err(Abort::Status(status::TOO_OLD));
         } else {
@@ -648,6 +642,7 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
     let unit_revived_eventid = rt_int("TrackerEvent", "UnitRevived");
     let mut team_xp_end: [Option<J>; 2] = [None, None];
     let mut possible_minion_xp = [0.0f64, 0.0];
+    let mut takedown_refs: Vec<TakedownRef> = Vec::new();
     let loop_game_start = match_
         .get("loopGameStart")
         .and_then(J::as_f64)
@@ -691,6 +686,7 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
                     &mut players,
                     &player_id_map,
                     loop_game_start,
+                    &mut takedown_refs,
                 )?;
             } else if name == loot_spray || name == loot_voice_line {
                 // T6 (BM): players.*.sprays / players.*.voiceLines (parser.js:942-973).
@@ -1193,6 +1189,9 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
         pdoc.insert("against".into(), against);
     }
 
+    // Correlate takedowns with exact killer from hero unit died events (parser.js:2407-2442)
+    correlate_takedown_killers(&mut match_, &mut players, &player_id_map, &takedown_refs);
+
     // firstPickWin (parser.js:2397-2403): picks.first === winner; no draft (QM) → false.
     let first_pick_win = match match_.get("picks") {
         Some(p) => get(p, &["first"]).and_then(J::as_i64) == Some(w as i64),
@@ -1253,4 +1252,103 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
         hotkey_profiles,
         actions,
     })
+}
+
+/// Correlates each takedown with the exact killing player from hero `UnitDied` lives
+/// (`parser.js:2407-2442`), writing `victim.killedBy` on `match.takedowns` and the shared
+/// `players[victim].deaths` / `players[killer].takedowns` entries.
+fn correlate_takedown_killers(
+    match_: &mut Map<String, J>,
+    players: &mut Map<String, J>,
+    player_id_map: &Map<String, J>,
+    takedown_refs: &[TakedownRef],
+) {
+    let Some(tds) = match_.get("takedowns").and_then(J::as_array) else {
+        return;
+    };
+    let mut updates: Vec<(usize, J)> = Vec::new();
+    for (idx, td) in tds.iter().enumerate() {
+        let Some(victim_handle) = get_str(td, &["victim", "player"]) else {
+            continue;
+        };
+        let Some(victim_units) = players
+            .get(victim_handle)
+            .and_then(|p| get(p, &["units"]))
+            .and_then(J::as_object)
+        else {
+            continue;
+        };
+        let td_loop = js_number(get(td, &["loop"]));
+        let mut matched_killer_pid: Option<J> = None;
+        for uid in js_for_in_keys(victim_units) {
+            let Some(lives) = victim_units
+                .get(&uid)
+                .and_then(|u| get(u, &["lives"]))
+                .and_then(J::as_array)
+            else {
+                continue;
+            };
+            if let Some(life) = lives.iter().rev().find(|l| {
+                js_truthy(get(l, &["killerLoop"]))
+                    && (js_number(get(l, &["killerLoop"])) - td_loop).abs() <= 16.0
+            }) {
+                matched_killer_pid =
+                    Some(get(life, &["killerPlayerId"]).cloned().unwrap_or(J::Null));
+                break;
+            }
+        }
+        let killed_by = match matched_killer_pid {
+            Some(ref pid) if !pid.is_null() => {
+                if let Some(k_handle) = player_id_map.get(&js_prop(Some(pid))).and_then(J::as_str) {
+                    let hero = players
+                        .get(k_handle)
+                        .and_then(|p| get(p, &["hero"]))
+                        .cloned()
+                        .unwrap_or(J::Null);
+                    Some(json!({ "player": k_handle, "hero": hero }))
+                } else {
+                    get(td, &["killers", "0"]).cloned()
+                }
+            }
+            _ => get(td, &["killers", "0"]).cloned(),
+        };
+        if let Some(kb) = killed_by {
+            updates.push((idx, kb));
+        }
+    }
+
+    let set_kb = |entry: &mut J, kb: &J| {
+        if let Some(v) = entry.get_mut("victim").and_then(J::as_object_mut) {
+            v.insert("killedBy".into(), kb.clone());
+        }
+    };
+    let Some(match_tds) = match_.get_mut("takedowns").and_then(J::as_array_mut) else {
+        return;
+    };
+    for (idx, kb) in updates {
+        if let Some(entry) = match_tds.get_mut(idx) {
+            set_kb(entry, &kb);
+        }
+        let Some(tref) = takedown_refs.get(idx) else {
+            continue;
+        };
+        if let Some(entry) = players
+            .get_mut(&tref.victim)
+            .and_then(|p| p.get_mut("deaths"))
+            .and_then(J::as_array_mut)
+            .and_then(|a| a.get_mut(tref.victim_death_idx))
+        {
+            set_kb(entry, &kb);
+        }
+        for (kh, k_idx) in &tref.killers {
+            if let Some(entry) = players
+                .get_mut(kh)
+                .and_then(|p| p.get_mut("takedowns"))
+                .and_then(J::as_array_mut)
+                .and_then(|a| a.get_mut(*k_idx))
+            {
+                set_kb(entry, &kb);
+            }
+        }
+    }
 }

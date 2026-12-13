@@ -87,6 +87,9 @@ fn fix_takedown_heroes(tds: Option<&mut J>, fix: &HashMap<String, String>) {
     for td in tds {
         if let Some(v) = td.get_mut("victim") {
             fix_one(v);
+            if let Some(kb) = v.get_mut("killedBy") {
+                fix_one(kb);
+            }
         }
         if let Some(ks) = td.get_mut("killers").and_then(J::as_array_mut) {
             ks.iter_mut().for_each(&mut fix_one);
@@ -513,11 +516,11 @@ mod tests {
     fn corrections_propagees_aux_morts_et_takedowns() {
         use serde_json::json;
         // A and B have the SAME parser hero (Stukov) but play Arthas / Rehgar; C is correct.
-        let td_a_dies = json!({"victim": {"player": "A", "hero": "Stukov"},
+        let td_a_dies = json!({"victim": {"player": "A", "hero": "Stukov", "killedBy": {"player": "B", "hero": "Stukov"}},
             "killers": [{"player": "C", "hero": "Zagara"}, {"player": "B", "hero": "Stukov"}]});
-        let td_c_dies = json!({"victim": {"player": "C", "hero": "Zagara"},
+        let td_c_dies = json!({"victim": {"player": "C", "hero": "Zagara", "killedBy": {"player": "A", "hero": "Stukov"}},
             "killers": [{"player": "A", "hero": "Stukov"}]});
-        let td_creep = json!({"victim": {"player": "B", "hero": "Stukov"},
+        let td_creep = json!({"victim": {"player": "B", "hero": "Stukov", "killedBy": {"player": "0", "hero": "Nexus Forces"}},
             "killers": [{"player": "0", "hero": "Nexus Forces"}]});
         let mut players: Map<String, J> = serde_json::from_value(json!({
             "A": {"hero": "Stukov", "talents": {"T1": "ArthasT"},
@@ -553,23 +556,47 @@ mod tests {
         assert_eq!(players["A"]["hero"], "Arthas");
         assert_eq!(players["A"]["heroCorrectedFrom"], "Stukov");
         assert!(players["C"].get("heroCorrectedFrom").is_none());
-        // victim corrected, killers corrected by handle (A ≠ B despite the same parser hero)
+        // victim corrected, killers and killedBy corrected by handle (A ≠ B despite the same parser hero)
         assert_eq!(players["A"]["deaths"][0]["victim"]["hero"], "Arthas");
+        assert_eq!(
+            players["A"]["deaths"][0]["victim"]["killedBy"]["hero"],
+            "Rehgar"
+        );
         assert_eq!(players["A"]["deaths"][0]["killers"][1]["hero"], "Rehgar");
         // uncorrected player (C): their copies still see the corrected killer
         assert_eq!(players["C"]["deaths"][0]["victim"]["hero"], "Zagara");
+        assert_eq!(
+            players["C"]["deaths"][0]["victim"]["killedBy"]["hero"],
+            "Arthas"
+        );
         assert_eq!(players["C"]["deaths"][0]["killers"][0]["hero"], "Arthas");
         assert_eq!(players["C"]["takedowns"][0]["victim"]["hero"], "Arthas");
+        assert_eq!(
+            players["C"]["takedowns"][0]["victim"]["killedBy"]["hero"],
+            "Rehgar"
+        );
         // « Nexus Forces » intact
         assert_eq!(
             players["B"]["deaths"][0]["killers"][0]["hero"],
             "Nexus Forces"
         );
+        assert_eq!(
+            players["B"]["deaths"][0]["victim"]["killedBy"]["hero"],
+            "Nexus Forces"
+        );
         assert_eq!(players["B"]["deaths"][0]["victim"]["hero"], "Rehgar");
         // match.takedowns too
         assert_eq!(match_["takedowns"][0]["victim"]["hero"], "Arthas");
+        assert_eq!(
+            match_["takedowns"][0]["victim"]["killedBy"]["hero"],
+            "Rehgar"
+        );
         assert_eq!(match_["takedowns"][1]["killers"][0]["hero"], "Arthas");
         assert_eq!(match_["takedowns"][2]["victim"]["hero"], "Rehgar");
+        assert_eq!(
+            match_["takedowns"][2]["victim"]["killedBy"]["hero"],
+            "Nexus Forces"
+        );
     }
 
     /// Integration test: projects a replay and checks idempotence. Skipped if DATABASE_URL is

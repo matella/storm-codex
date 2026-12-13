@@ -124,13 +124,15 @@ pub(super) fn process_eog_xp(
 }
 
 /// PlayerDeath (parser.js:884-941): takedown object shared between match.takedowns, the
-/// victim's deaths and each killer's takedowns (clones here — never mutated afterwards).
+/// victim's deaths and each killer's takedowns (clones here — later correlated via `takedown_refs`
+/// so `victim.killedBy` matches across all three arrays).
 pub(super) fn process_player_death(
     event: &J,
     match_: &mut Map<String, J>,
     players: &mut Map<String, J>,
     player_id_map: &Map<String, J>,
     loop_game_start: f64,
+    takedown_refs: &mut Vec<TakedownRef>,
 ) -> R<()> {
     let gameloop = js_number(get(event, &["_gameloop"]));
     let mut td = Map::new();
@@ -240,22 +242,31 @@ pub(super) fn process_player_death(
         .and_then(J::as_array_mut)
         .ok_or_else(|| Abort::Throw("takedowns absent".into()))?
         .push(td.clone());
-    players
+    let victim_deaths = players
         .get_mut(&victim)
         .and_then(J::as_object_mut)
         .and_then(|p| p.get_mut("deaths"))
         .and_then(J::as_array_mut)
-        .ok_or_else(|| Abort::Throw("death: deaths absent".into()))?
-        .push(td.clone());
+        .ok_or_else(|| Abort::Throw("death: deaths absent".into()))?;
+    let victim_death_idx = victim_deaths.len();
+    victim_deaths.push(td.clone());
+    let mut killer_refs = Vec::new();
     for h in killer_handles.into_iter().flatten() {
-        players
+        let killer_tds = players
             .get_mut(&h)
             .and_then(J::as_object_mut)
             .and_then(|p| p.get_mut("takedowns"))
             .and_then(J::as_array_mut)
-            .ok_or_else(|| Abort::Throw(format!("death: unknown killer {h}")))?
-            .push(td.clone());
+            .ok_or_else(|| Abort::Throw(format!("death: unknown killer {h}")))?;
+        let k_idx = killer_tds.len();
+        killer_tds.push(td.clone());
+        killer_refs.push((h, k_idx));
     }
+    takedown_refs.push(TakedownRef {
+        victim,
+        victim_death_idx,
+        killers: killer_refs,
+    });
     Ok(())
 }
 
@@ -623,13 +634,13 @@ pub(super) fn process_unit_died(
         .and_then(|o| o.get_mut(&uid))
         .and_then(J::as_object_mut)
     {
-        s.insert("destroyedLoop".into(), gameloop_j);
+        s.insert("destroyedLoop".into(), gameloop_j.clone());
         s.insert(
             "destroyed".into(),
             jnum(loops_to_seconds(gameloop - loop_game_start)),
         );
     }
-    // hero units (parser.js:1637-1653)
+    // hero units (parser.js:1637-1660)
     let died = loops_to_seconds(gameloop - loop_game_start);
     for handle in player_handles {
         let units = players
@@ -650,6 +661,13 @@ pub(super) fn process_unit_died(
             let born = js_number(last.get("born"));
             last.insert("died".into(), jnum(died));
             last.insert("duration".into(), jnum(died - born));
+            last.insert(
+                "killerPlayerId".into(),
+                get(event, &["m_killerPlayerId"])
+                    .cloned()
+                    .unwrap_or(J::Null),
+            );
+            last.insert("killerLoop".into(), gameloop_j.clone());
             last.get_mut("locations")
                 .and_then(J::as_array_mut)
                 .ok_or_else(|| Abort::Throw("died: locations absent".into()))?

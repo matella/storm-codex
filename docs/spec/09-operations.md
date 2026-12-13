@@ -89,7 +89,9 @@ app" below. `pages.yml` deploys the download page: see "Download page (GitHub Pa
 - `audit`: `cargo audit` (RustSec database) across all three workspace lockfiles (`Cargo.lock`,
   `web-rs/Cargo.lock`, and `desktop/Cargo.lock`). Ignored advisories are listed in
   `.cargo/audit.toml`, each with its reason; only crates that are in a lockfile but compiled for
-  no target qualify.
+  no target qualify. `.github/dependabot.yml` ignores `ureq >= 3.6.0` (held at `3.5.2`) because
+  `ureq 3.6.0` switches default `rustls` from `ring` to `aws-lc-rs`, pulling in `aws-lc-sys` +
+  `cmake`, which is not installed in `Dockerfile`'s `rust:1-slim` builder stage.
 - `web-rs`: the Rust front-end (`web-rs/`, its own workspace). Static checks first, so they fail before
   the builds: `cargo fmt --all -- --check`; the **i18n lint** (`scripts/prose-scan.py --mode lint`, ten checks, driven by
   `web-rs/i18n/manifest.json`: unwrapped prose, catalog keys and placeholders per tier, per-locale plural categories,

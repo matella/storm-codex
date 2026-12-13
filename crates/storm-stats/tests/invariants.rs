@@ -127,7 +127,7 @@ fn score_talents_takedowns_presents() {
             "{toon}: incomplete talents"
         );
     }
-    // the match's takedowns reference known victims, with at least one killer
+    // the match's takedowns reference known victims, with at least one killer and killedBy
     let tds = json["match"]["takedowns"].as_array().expect("takedowns");
     assert!(!tds.is_empty());
     for td in tds {
@@ -137,6 +137,31 @@ fn score_talents_takedowns_presents() {
             td["killers"].as_array().is_some_and(|k| !k.is_empty()),
             "takedown without a killer"
         );
+        let kb = &td["victim"]["killedBy"];
+        assert!(
+            kb["player"].is_string() && kb["hero"].is_string(),
+            "takedown victim.killedBy incomplete"
+        );
+        let loop_val = &td["loop"];
+        let v_death = ps[victim]["deaths"]
+            .as_array()
+            .and_then(|ds| ds.iter().find(|d| &d["loop"] == loop_val))
+            .expect("victim death matching match.takedowns loop");
+        assert_eq!(&v_death["victim"]["killedBy"], kb);
+        for k in td["killers"].as_array().unwrap() {
+            if let Some(kh) = k["player"].as_str() {
+                if ps.contains_key(kh) {
+                    let k_td = ps[kh]["takedowns"]
+                        .as_array()
+                        .and_then(|ks| {
+                            ks.iter()
+                                .find(|d| &d["loop"] == loop_val && d["victim"]["player"] == victim)
+                        })
+                        .expect("killer takedown matching match.takedowns");
+                    assert_eq!(&k_td["victim"]["killedBy"], kb);
+                }
+            }
+        }
     }
 }
 

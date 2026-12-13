@@ -188,7 +188,7 @@ pub(super) fn obj_stat_event(
     loop_game_start: f64,
 ) -> R<()> {
     if objective_less_map(match_) {
-        return Ok(()); // extended ARAM maps: no objective (see EXTRA_MAPS)
+        return Ok(()); // ARAM maps: no PvE objective (see ARAM_MAPS)
     }
     let s = |k: &str| rt_str("StatEventType", k);
     let gameloop_j = get(event, &["_gameloop"]).cloned().unwrap_or(J::Null);
@@ -384,7 +384,7 @@ pub(super) fn obj_unit_born(
     loop_game_start: f64,
 ) -> R<()> {
     if objective_less_map(match_) {
-        return Ok(()); // extended ARAM maps: no objective (see EXTRA_MAPS)
+        return Ok(()); // ARAM maps: no PvE objective (see ARAM_MAPS)
     }
     let u = |k: &str| rt_str("UnitType", k);
     let t = get_str(event, &["m_unitTypeName"]).unwrap_or("");
@@ -634,7 +634,7 @@ pub(super) fn obj_unit_died(
     loop_game_start: f64,
 ) -> R<()> {
     if objective_less_map(match_) {
-        return Ok(()); // extended ARAM maps: no objective (see EXTRA_MAPS)
+        return Ok(()); // ARAM maps: no PvE objective (see ARAM_MAPS)
     }
     let tag = get(event, &["m_unitTagIndex"]);
     let rtag = get(event, &["m_unitTagRecycle"]);
@@ -954,7 +954,7 @@ pub(super) fn obj_unit_owner_change(
     loop_game_start: f64,
 ) -> R<()> {
     if objective_less_map(match_) {
-        return Ok(()); // extended ARAM maps: no objective (see EXTRA_MAPS)
+        return Ok(()); // ARAM maps: no PvE objective (see ARAM_MAPS)
     }
     let tag = get(event, &["m_unitTagIndex"]);
     let rtag = get(event, &["m_unitTagRecycle"]);
@@ -1074,7 +1074,7 @@ pub(super) fn obj_cleanup(
     loop_game_start: f64,
 ) -> R<()> {
     if objective_less_map(match_) {
-        return Ok(()); // extended ARAM maps: no objective (see EXTRA_MAPS)
+        return Ok(()); // ARAM maps: no PvE objective (see ARAM_MAPS)
     }
     let loop_length = js_number(match_.get("loopLength"));
     let loop_length_j = match_.get("loopLength").cloned().unwrap_or(J::Null);
@@ -1264,7 +1264,7 @@ pub(super) fn obj_cleanup(
 /// `getFirstObjectiveTeam(match)` (parser.js:3116-3302) — try/catch → null, never throws.
 pub(super) fn get_first_objective_team(match_: &Map<String, J>) -> J {
     if objective_less_map(match_) {
-        return J::Null; // extended ARAM maps: no objective (see EXTRA_MAPS)
+        return J::Null; // ARAM maps: no PvE objective (see ARAM_MAPS)
     }
     first_objective_inner(match_).unwrap_or(J::Null)
 }
@@ -1302,13 +1302,16 @@ pub(super) fn first_objective_inner(match_: &Map<String, J>) -> R<J> {
         }
         Ok(J::from(if js_number(t0) < js_number(t1) { 0 } else { 1 }))
     } else if is_map(match_, "HauntedWoods") {
-        // parser.js:3150-3168 — no "both empty" case: units[0].loop throws → null
+        // parser.js:3199-3222
         let units = |t: &str| {
             get(obj, &[t, "units"])
                 .and_then(J::as_array)
                 .ok_or_else(|| Abort::Throw(format!("objective[{t}].units absent")))
         };
         let (u0, u1) = (units("0")?, units("1")?);
+        if u0.is_empty() && u1.is_empty() {
+            return Ok(J::Null);
+        }
         if u0.is_empty() && !u1.is_empty() {
             return Ok(J::from(1));
         }

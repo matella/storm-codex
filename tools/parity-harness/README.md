@@ -1,6 +1,6 @@
 # Stats parity harness (storm-stats vs hots-parser)
 
-Diffs `storm-stats-dump` (Rust) field by field against hots-parser 7.55.7 (Node, the reference)
+Diffs `storm-stats-dump` (Rust) field by field against hots-parser 7.56.1 (Node, the reference)
 on a replay corpus. Required evidence for any change to `crates/storm-stats/src/process/`
 (see `docs/spec/03-storm-stats.md` and `docs/spec/10-developpement.md`). Not run in CI: the
 corpus is private.

@@ -12,11 +12,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent.parent
 NODE_DUMP = Path(__file__).parent / "dump.js"
-
-# Recent ARAM maps supported by storm-stats beyond hots-parser 7.55.7 (accepted
-# divergence, see EXTRA_MAPS in crates/storm-stats/src/process/mod.rs). hots-parser rejects them;
-# storm-stats parses them → no Node baseline, we only validate the structural invariant.
-EXTENDED_MAPS = {"Silver City", "Lost Cavern", "Braxis Outpost", "Industrial District"}
 RUST_DUMP = ROOT / "target" / "release" / ("storm-stats-dump.exe" if sys.platform == "win32" else "storm-stats-dump")
 TOLERANCES = Path(__file__).parent / "tolerances.json"
 
@@ -149,19 +144,6 @@ def main():
             if act.get("status") == ref.get("status"):
                 ok += 1
                 print(f"OK   {f.name} (rejet identique, statut {ref.get('status')})")
-            elif act.get("status") == 1 and act.get("match", {}).get("map") in EXTENDED_MAPS:
-                # ACCEPTED divergence: storm-stats supports the recent ARAM maps that
-                # hots-parser 7.55.7 rejects (map missing from its MapType). No Node
-                # baseline → no field comparison; we validate the structural invariant.
-                m = act.get("match", {})
-                pl = act.get("players", {})
-                ok_struct = len(pl) == 10 and sum(1 for p in pl.values() if p.get("win")) == 5
-                if ok_struct:
-                    ok += 1
-                    print(f"OK   {f.name} (map extension {m.get('map')}, Node rejects)")
-                else:
-                    fail += 1
-                    print(f"DIFF {f.name}: map extension but invalid structure")
             else:
                 fail += 1
                 print(f"DIFF {f.name}: status {ref.get('status')} vs {act.get('status')}")

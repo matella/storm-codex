@@ -243,7 +243,7 @@ Box mode still uses manual settings only.
 ## Played-hero correction (`project.rs`)
 
 In ARAM (3 heroes offered + reroll), attribute `4002` read by the parser — faithful to hots-parser
-7.55.7, which does the same — often captures an **offered** hero, not the one played (e.g. Braxis
+7.56.1, which does the same — often captures an **offered** hero, not the one played (e.g. Braxis
 Outpost, build 98348: all 10 parser heroes are wrong, Kel'Thuzad comes out as "Kharazim").
 storm-stats remains a faithful port; the correction lives in the projection:
 
@@ -251,8 +251,8 @@ storm-stats remains a faithful port; the correction lives in the projection:
   (`talent_hero`); no resolvable talent or empty reference data → parser hero kept;
 - resolved **before** `matches.data` is written, and applied everywhere storm-stats copied the
   hero at event time: `players[].hero` (original recorded in `heroCorrectedFrom`),
-  `victim.hero` / `killers[].hero` of `players[].deaths`, `players[].takedowns` (of **all**
-  players) and `match.takedowns`. Replacement **by handle** (`player`), never by hero name
+  `victim.hero` / `victim.killedBy.hero` / `killers[].hero` of `players[].deaths`,
+  `players[].takedowns` (of **all** players) and `match.takedowns`. Replacement **by handle** (`player`), never by hero name
   (two players may have the same parser hero); the `"0"` "Nexus Forces" killer is left intact;
 - does not yet cover (same cause, still on `4002` names): `match.heroes`,
   `match.teams[].heroes`, `players[].with.heroes`, `players[].against.heroes` and the picks.

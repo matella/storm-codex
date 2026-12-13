@@ -1,5 +1,22 @@
 # STATUS — read first, update last
 
+## Dependabot PR triage (#157, #158, #159) & hots-parser 7.56.1 parity (2026-12-13)
+
+Handled all three open Dependabot PRs:
+- **PR #159 (`taiki-e/install-action` 2.90.12 → 2.90.16)**: verified commit SHA against upstream tag `v2.90.16` and green CI, then squash-merged into `main`.
+- **PR #158 (`ureq` 3.5.2 → 3.6.0)**: closed with rationale (`ureq 3.6.0` switches default `rustls` from `ring` to `aws-lc-rs`, pulling in `aws-lc-sys` + `cmake`, which breaks `Dockerfile`'s `rust:1-slim` stage; `cookie 0.18.3` for `RUSTSEC-2026-0594` is already present in `Cargo.lock` and `desktop/Cargo.lock`), and added `ignore: ureq >= 3.6.0` to `.github/dependabot.yml`.
+- **PR #157 (`hots-parser` 7.55.7 → 7.56.1 in `tools/parity-harness`)**: aligned `storm-stats`, `storm-codex-server`, `tools/parity-harness`, and living specs with `hots-parser 7.56.1`, proved field-by-field parity on the 4 committed replays, and squash-merged PR #157:
+  - `crates/storm-stats/data/constants.json` & `src/process/{mod,events,objectives}.rs`: added `LostCavern`, `SilverCity`, `BraxisOutpost`, `IndustrialDistrict` to `MapType`, `ARAM: 50031` to `GameMode`, and `ARAMMaps`; moved Brawl rejection after map resolution (`isBrawl`); initialized ARAM `match.objective = {"type": <map>, "events": []}`; recorded `killerPlayerId`/`killerLoop` on hero unit deaths and correlated `victim.killedBy` across `match.takedowns`, `players[victim].deaths`, and `players[killer].takedowns`; guarded `HauntedWoods` `firstObjective` when both unit arrays are empty.
+  - `crates/storm-stats/tests/{extended_maps,invariants}.rs`: updated ARAM `objective.events` assertions and added `victim.killedBy` / `killerLoop` assertions.
+  - `crates/storm-codex-server/src/{project,main}.rs`: propagated talent-based played-hero corrections into `victim.killedBy` (`fix_takedown_heroes` + unit test) and bumped `PARSER_VERSION` from `4` to `5`.
+  - `tools/parity-harness/{diff.py,README.md}`: removed the obsolete `EXTENDED_MAPS` bypass (ARAM maps now run full field-by-field parity against `hots-parser 7.56.1`).
+- **Docs (Rule no. 0)**: Updated `docs/spec/03-storm-stats.md`, `docs/spec/04-serveur.md`, `docs/spec/06-modele-donnees.md`, `docs/spec/09-operations.md`, `crates/storm-stats/README.md`, and `docs/STATUS.md`.
+- **Verified**:
+  - Field-by-field parity (`tools/parity-harness/diff.py` vs `hots-parser 7.56.1` on the 4 committed ARAM replays): **4 OK · 0 DIFF · 0 SKIP / 4**.
+  - Root workspace: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (**651 passed**, 0 failed, 11 Postgres-gated ignored).
+  - Scripts & config: `python3 -m unittest discover -s scripts -p 'test_*.py'` (**113 passed**), `python3 scripts/prose-baseline-check.py` (0 lost, 0 unlisted), `.github/dependabot.yml` YAML load OK.
+  - Not run locally: private 114-replay corpus parity re-run (corpus not in repo — run `diff.py` after clearing `.ref/` when available), Postgres-backed server tests (`DATABASE_URL` not set), `web-rs/` / `desktop/` checks (unmodified).
+
 ## Full-app bug-fix sweep, 12-language READMEs & support links (2026-12-08)
 
 Shipped across server, frontend, OBS sources, download site, release notes, and documentation:

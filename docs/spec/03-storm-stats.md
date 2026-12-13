@@ -20,8 +20,10 @@ before/after on the 114 replays of the local corpus, and the parity diff green a
   `{match, players, status}` shape of hots-parser. `status == 1` = complete parse; the other
   statuses reproduce the reference's rejections (see `reject_class` on the server side).
 - **Scope** (full SotS parity): match/player identity · score screen (~80 stats/player) +
-  awards · talents per tier · ordered draft (picks/bans, first pick) · enriched takedowns ·
-  objectives of the 16 maps · mercs/structures · periodic XP + level advantage · team fights ·
+  awards · talents per tier · ordered draft (picks/bans, first pick) · enriched takedowns
+  (including `victim.killedBy` exact killer correlation from hero `UnitDied` `killerPlayerId`/`killerLoop`) ·
+  objectives of the 16 maps + 4 ARAM maps (`ARAMMaps`: `objective = {type, events: []}`, `GameMode.ARAM`) ·
+  mercs/structures · periodic XP + level advantage · team fights ·
   taunts/BM · **messages/pings/announcements** (`match.messages`) · votes · globes · team stats.
 
 ## Parity: the rule
@@ -29,23 +31,29 @@ before/after on the 114 replays of the local corpus, and the parity diff green a
 **storm-codex extensions outside parity**: `Output.actions` (`toon → number of SCmdEvent` after the start of the game, basis of APM, absent from `to_json`); `Output.hotkey_profiles` (`toon → m_hotkeyProfile`, `SUserOptionsEvent`), absent from `to_json` and therefore from the Node diff.
 
 **Proven, not claimed.** The `tools/parity-harness/` harness (`dump.js` on the Node side, `diff.py`,
-`tolerances.json`) diffs field by field against hots-parser 7.55.7 on the reference corpus:
-**114/114 green** (79 identical complete parses, 25 ARAM extension, 10 identical brawl rejections).
+`tolerances.json`) diffs field by field against `hots-parser 7.56.1` (previously `7.55.7`, on which the
+private 114-replay corpus ran 114/114 green on 2026-11-07). After aligning `storm-stats` with
+`hots-parser 7.56.1` (2026-12-13), field-by-field parity passed on the **4 committed ARAM replays**
+(`4 OK · 0 DIFF · 0 SKIP / 4`); the private 114-replay corpus still needs to be re-run against
+`hots-parser 7.56.1` (`diff.py`) when available (note: `hots-parser 7.56.1` now parses ARAM maps
+and includes `victim.killedBy`, `killerPlayerId`, `killerLoop`, and `ARAM` mode).
 Any change to `src/process/` reruns the diff before merging. Run `diff.py` with the
 **absolute path** of the corpus if the `.ref/` references were produced that way (otherwise only
-`match.filename` differs). Last run: 2026-11-07, 114/114 (`diff.py` finds the
-`storm-stats-dump` binary on Linux as on Windows). Setup and run: `tools/parity-harness/README.md`
-(`npm ci` with install scripts; heroprotocol's protocol tables come from `Blizzard/heroprotocol` at a
-pinned commit, fetched with git by `vendor/download-github-repo`).
+`match.filename` differs; `.ref/` cached under 7.55.7 should be cleared before re-running against
+7.56.1). `diff.py` finds the `storm-stats-dump` binary on Linux, macOS, and Windows. Setup and
+run: `tools/parity-harness/README.md` (`npm ci` with install scripts; heroprotocol's protocol
+tables come from `Blizzard/heroprotocol` at a pinned commit, fetched with git by
+`vendor/download-github-repo`).
 
 ## Accepted divergences (the ONLY ones — any new divergence is documented here + tolerances.json)
 
 1. **Ping coordinates** (`match.messages[].point.x/y`): hots-parser decodes via the
    GaryIrick port (signed overflow); storm-stats follows the Blizzard decoder — correct value.
-2. **Recent ARAM maps** (`EXTRA_MAPS`: Silver City, Lost Cavern, Braxis Outpost, Industrial
-   District): rejected by hots-parser 7.55.7's `MapType` (~30 % of the archive). storm-stats
-   parses them (minimal objective, universal paths otherwise). Validated by a structural invariant
-   (`tests/extended_maps.rs`), no Node baseline possible.
+
+*(Recent ARAM maps — Silver City, Lost Cavern, Braxis Outpost, Industrial District — were an
+accepted divergence under `hots-parser 7.55.7`; `hots-parser 7.56.1` supports them natively in
+`MapType` / `ARAMMaps` with `objective = {type, events: []}`, so they are now verified by
+full field-by-field parity.)*
 
 ## Embedded constants
 

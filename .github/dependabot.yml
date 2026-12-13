@@ -9,6 +9,9 @@ updates:
       cargo-minor-and-patch:
         patterns: ["*"]
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: "ureq"
+        versions: [">= 3.6.0"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

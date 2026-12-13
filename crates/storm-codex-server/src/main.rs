@@ -39,7 +39,7 @@ use std::sync::Arc;
 use tokio::sync::{broadcast, RwLock, Semaphore};
 
 /// Projector version — bump when the projection changes; drives the idempotent re-process.
-pub const PARSER_VERSION: i32 = 4;
+pub const PARSER_VERSION: i32 = 5;
 
 #[derive(Clone)]
 pub struct AppState {
