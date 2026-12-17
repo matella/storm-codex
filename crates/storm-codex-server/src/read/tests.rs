@@ -507,3 +507,84 @@ async fn page_and_count_use_the_same_snapshot_during_import() {
     drop(state);
     drop_db(db, &db_name).await;
 }
+
+#[test]
+fn non_empty_filters_empty_strings() {
+    assert_eq!(super::non_empty(&None), None);
+    assert_eq!(super::non_empty(&Some(String::new())), None);
+    assert_eq!(super::non_empty(&Some("Me".into())), Some("Me"));
+}
+
+#[tokio::test]
+async fn empty_account_query_matches_omitted_account() {
+    let Some(mut state) = test_state(None).await else {
+        return;
+    };
+    let (db, db_name) = isolated_db().await.unwrap();
+    state.db = db.clone();
+    sqlx::query("UPDATE app_settings SET value = $1 WHERE key = 'operator_names'")
+        .bind(json!(["Me"]))
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let (me, other) = ("1-Hero-1-10", "1-Hero-1-11");
+    let at = |day: u32| {
+        chrono::DateTime::parse_from_rfc3339(&format!("2026-11-0{day}T12:00:00Z"))
+            .unwrap()
+            .with_timezone(&chrono::Utc)
+    };
+    let m1 = insert_match(
+        &db,
+        Some(at(2)),
+        &[row(me, "Me", 0, "Jaina"), row(other, "Other", 1, "Valla")],
+    )
+    .await;
+    let m2 = insert_match(&db, Some(at(1)), &[row(other, "Other", 0, "Muradin")]).await;
+    for (id, map) in [(m1, "Braxis Holdout"), (m2, "Cursed Hollow")] {
+        sqlx::query("UPDATE matches SET map = $2 WHERE id = $1")
+            .bind(id)
+            .bind(map)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+
+    for (base, empty) in [
+        ("/api/matches", "/api/matches?account="),
+        ("/api/heroes", "/api/heroes?account="),
+        ("/api/hero/Jaina", "/api/hero/Jaina?account="),
+        ("/api/maps", "/api/maps?account="),
+    ] {
+        let (st_base, body_base) = call(&state, "GET", base, None).await;
+        let (st_empty, body_empty) = call(&state, "GET", empty, None).await;
+        assert_eq!(st_base, StatusCode::OK, "{base}");
+        assert_eq!(st_empty, StatusCode::OK, "{empty}");
+        assert_eq!(body_empty, body_base, "{empty} must match {base}");
+    }
+
+    let (_, matches_empty) = call(&state, "GET", "/api/matches?account=", None).await;
+    assert_eq!(matches_empty.as_array().unwrap().len(), 2);
+    assert_eq!(matches_empty[0]["id"], m1);
+    assert_eq!(matches_empty[0]["perspective_toon"], me);
+    assert_eq!(matches_empty[1]["id"], m2);
+    assert_eq!(matches_empty[1]["perspective_toon"], json!(null));
+
+    let (_, heroes_empty) = call(&state, "GET", "/api/heroes?account=", None).await;
+    assert_eq!(heroes_empty.as_array().unwrap().len(), 3);
+    let (_, heroes_me) = call(&state, "GET", "/api/heroes?account=Me", None).await;
+    assert_eq!(heroes_me.as_array().unwrap().len(), 1);
+    assert_eq!(heroes_me[0]["hero"], "Jaina");
+
+    let (_, jaina_empty) = call(&state, "GET", "/api/hero/Jaina?account=", None).await;
+    assert_eq!(jaina_empty["games"], 1);
+
+    let (_, maps_empty) = call(&state, "GET", "/api/maps?account=", None).await;
+    assert_eq!(maps_empty.as_array().unwrap().len(), 2);
+    let (_, maps_me) = call(&state, "GET", "/api/maps?account=Me", None).await;
+    assert_eq!(maps_me.as_array().unwrap().len(), 1);
+    assert_eq!(maps_me[0]["map"], "Braxis Holdout");
+
+    drop(state);
+    drop_db(db, &db_name).await;
+}

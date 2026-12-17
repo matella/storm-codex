@@ -52,6 +52,10 @@ pub struct MatchFilter {
     offset: Option<i64>,
 }
 
+fn non_empty(v: &Option<String>) -> Option<&str> {
+    v.as_deref().filter(|s| !s.is_empty())
+}
+
 /// GET /api/matches — filterable, paginated list, most recent first. Filters: map, mode, hero (any
 /// player), player (toon), + operator perspective (account, W/L result, MVP, date range) and the replay
 /// search filters (`read/filter.rs`). The body is a bare array; `X-Total-Count` carries the number of
@@ -95,7 +99,7 @@ pub async fn list_matches(
               FROM match_players mp WHERE mp.match_id = m.id) AS players
            FROM page JOIN matches m ON m.id = page.id",
     );
-    push_me_join(&mut list, f.account.as_deref(), &toons, true);
+    push_me_join(&mut list, non_empty(&f.account), &toons, true);
     list.push(") t");
     // The database already serialized the JSON; relay it without rebuilding a serde_json::Value.
     let (total, body): (i64, String) = list
@@ -166,10 +170,7 @@ async fn archive_search(
             ),
         )
     })?;
-    if search.needs_perspective()
-        && f.account.as_deref().is_none_or(str::is_empty)
-        && toons.is_empty()
-    {
+    if search.needs_perspective() && non_empty(&f.account).is_none() && toons.is_empty() {
         let names: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM app_settings
                WHERE key = 'operator_names' AND jsonb_typeof(value) = 'array'
@@ -252,7 +253,7 @@ fn push_archive_from(
     search: &filter::Search,
     toons: &[String],
 ) {
-    let account = f.account.as_deref().filter(|s| !s.is_empty());
+    let account = non_empty(&f.account);
     let result = f.result.as_deref().filter(|s| !s.is_empty());
     let needs_me = account.is_some() || result.is_some() || f.mvp || search.needs_perspective();
     qb.push(" FROM matches m");
@@ -439,7 +440,7 @@ pub async fn list_heroes(State(s): State<AppState>, Query(f): Query<MatchFilter>
     .bind(f.from)
     .bind(f.to)
     .bind(f.mine)
-    .bind(f.account)
+    .bind(non_empty(&f.account))
     .bind(operator_toons(&s).await)
     .fetch_one(&s.db)
     .await
@@ -492,7 +493,7 @@ pub async fn hero_detail(
     .bind(f.from)
     .bind(f.to)
     .bind(f.mine)
-    .bind(f.account)
+    .bind(non_empty(&f.account))
     .bind(operator_toons(&s).await)
     .fetch_one(&s.db)
     .await
@@ -702,7 +703,7 @@ pub async fn list_maps(State(s): State<AppState>, Query(f): Query<MatchFilter>) 
     .bind(f.from)
     .bind(f.to)
     .bind(f.mine)
-    .bind(f.account)
+    .bind(non_empty(&f.account))
     .bind(operator_toons(&s).await)
     .fetch_one(&s.db)
     .await

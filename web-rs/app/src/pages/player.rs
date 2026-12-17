@@ -288,17 +288,25 @@ pub fn Player() -> impl IntoView {
                                         <div class="ds-pool">
                                             {move || heroes.with_value(|list| {
                                                 let count = if all_heroes.get() { list.len() } else { list.len().min(18) };
-                                                list.iter().take(count).cloned().map(|h| {
+                                                list.iter().take(count).map(|h| {
                                                     let p = pct(h.wins, h.games);
                                                     let p_s = p.to_string();
                                                     let g_s = h.games.to_string();
+                                                    let hero = h.hero.clone();
+                                                    let hero_bar_w = ((h.games * 100) as f64 / max_g as f64).round();
+                                                    let kda = format!(
+                                                        "{}/{}/{}",
+                                                        num_or_blank(h.avg_kills),
+                                                        num_or_blank(h.avg_deaths),
+                                                        num_or_blank(h.avg_takedowns),
+                                                    );
                                                     view! {
-                                                        <Link to=format!("/hero/{}", uri_component(&h.hero)) class="ds-poolrow">
-                                                            <Portrait hero=h.hero.clone() size=34 />
-                                                            <span>{dim.with(|dm| dm.label(&h.hero))}</span>
-                                                            <i class="ds-bar"><b style=format!("width: {}%", ((h.games * 100) as f64 / max_g as f64).round())></b></i>
+                                                        <Link to=format!("/hero/{}", uri_component(&hero)) class="ds-poolrow">
+                                                            <Portrait hero=hero.clone() size=34 />
+                                                            <span>{dim.with(|dm| dm.label(&hero))}</span>
+                                                            <i class="ds-bar"><b style=format!("width: {hero_bar_w}%")></b></i>
                                                             <span class=format!("wr {}", tone(p))>{i18n::t_args("common.pct_games_short", &[("pct", &p_s), ("games", &g_s)])}</span>
-                                                            <em>{format!("{}/{}/{}", num_or_blank(h.avg_kills), num_or_blank(h.avg_deaths), num_or_blank(h.avg_takedowns))}</em>
+                                                            <em>{kda}</em>
                                                         </Link>
                                                     }
                                                 }).collect_view()
