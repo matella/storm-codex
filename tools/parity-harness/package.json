@@ -8,7 +8,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "hots-parser": "^7.56.1",
+    "hots-parser": "^7.56.8",
     "pino": "^10.4.0",
     "download-github-repo": "file:vendor/download-github-repo"
   },
