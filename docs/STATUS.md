@@ -1,5 +1,13 @@
 # STATUS — read first, update last
 
+## Desktop release 0.3.4 (`desktop-v0.3.4`, 2026-12-31)
+
+Version bump for the `desktop-v0.3.4` dual-platform release (`chore(desktop): bump version to 0.3.4 (no contract change)`): `desktop/tauri.conf.json`, `desktop/Cargo.toml`, and `desktop/Cargo.lock`.
+
+Bundles everything merged since `desktop-v0.3.3`:
+- Launch 1 → Launch 2 → Launch 3 UX overhaul: fallback HTTP port persistence (`<data>/server-port`), fresh standalone `operator_names` seed cleanup, reordered & clickable `/setup` wizard with native `Browse…` folder picker, immediate standard HotS folder `ToonHandle` confirmation, BattleTag `#digits` stripping & `Enter`-to-save, `"First launch"` → `"Setup"` label switch, heading focus-outline & rapid-click view-transition fixes, persisted rejected-replay diagnostics across restarts, 12-locale desktop tray & splash localization (`<data>/ui-locale`), desktop-adapted Onboarding tour, and `WhatsNew` `2026.12.31`;
+- Review & dependency maintenance (`0791476` wasm32 clippy & empty account filter fix, `hots-parser`, `rust_xlsxwriter` `0.106.0`, and Cargo minor/patch updates).
+
 ## Launch 1 → Launch 2 → Launch 3 UX audit & fixes (2026-12-31)
 
 Audited the desktop standalone & web user experience across first launch, second launch, and third launch (two rounds — Round 1 bug fixes + Round 2 operator-approved UX polish across all 8 remaining items), and verified end-to-end against real Postgres 17 + `storm-codex-server` + live browser:
