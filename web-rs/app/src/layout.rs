@@ -132,6 +132,16 @@ fn view_transition_click(
         }
         return;
     }
+    // Avoid overlapping a document view transition with `/setup`'s own step-panel animation so
+    // rapid `Continue` / stepper clicks stay responsive.
+    let dest_pathname = a.pathname();
+    let dest_path = app_path(&dest_pathname);
+    let here_path = web_sys::window()
+        .and_then(|w| w.location().pathname().ok())
+        .map(|p| app_path(&p).to_owned());
+    if dest_path == "/setup" && here_path.as_deref() == Some("/setup") {
+        return;
+    }
     let Some(start) = start_view_transition_fn() else {
         return;
     };
@@ -185,18 +195,12 @@ pub(crate) fn RailLink(to: &'static str, label: String) -> impl IntoView {
 #[component]
 pub fn Layout() -> impl IntoView {
     // desktop app: import status (404 on the box: nothing shown), first-load redirect to /welcome
+    crate::standalone::sync_shell_locale();
     let standalone = provide_standalone();
     provide_reference(standalone);
     provide_talents();
     provide_dim(); // reference data (universe rings)
     provide_maps(); // battleground display names
-    provide_operator(standalone);
-    let importing = move || {
-        standalone
-            .status
-            .with(|s| s.as_ref().is_some_and(|s| s.phase != Phase::Ready))
-    };
-
     let bus = LiveBus {
         matches: RwSignal::new(0),
         patches: RwSignal::new(0),
@@ -205,13 +209,19 @@ pub fn Layout() -> impl IntoView {
         live: RwSignal::new(0),
     };
     provide_context(bus);
+    provide_operator(standalone, bus);
+    let importing = move || {
+        standalone
+            .status
+            .with(|s| s.as_ref().is_some_and(|s| s.phase != Phase::Ready))
+    };
     let online = RwSignal::new(false);
     let flash = RwSignal::new(None::<String>);
     let flash_generation = RwSignal::new(0u32);
     let new_patch = RwSignal::new(false);
     let tour = RwSignal::new(false);
     provide_context(TourTrigger(tour));
-    let setup_done = RwSignal::new(false);
+    let setup_done = RwSignal::new(!first_run_pending());
     provide_context(SetupDone(setup_done));
 
     let apply = move |e: Effects| {
@@ -432,7 +442,10 @@ pub fn Layout() -> impl IntoView {
                                 <NavGroup label=*label items=*items open=nav_open new_patch=new_patch />
                             }.into_any(),
                         }).collect_view()}
-                        <RailLink to="/setup" label=i18n::t("nexus.first_run") />
+                        <Show when=move || setup_done.get()
+                            fallback=|| view! { <RailLink to="/setup" label=i18n::t("nexus.first_run") /> }>
+                            <RailLink to="/setup" label=i18n::t("nav.setup") />
+                        </Show>
                         <Show when=importing>
                             <RailLink to="/welcome" label=i18n::t("nexus.replay_import") />
                         </Show>
@@ -642,6 +655,8 @@ fn Step(n: u32, #[prop(into)] title: String, children: Children) -> impl IntoVie
 /// Optional help with the box's uploader and broadcast sources.
 #[component]
 fn Onboarding(force: RwSignal<bool>) -> impl IntoView {
+    let standalone = crate::standalone::use_standalone();
+    let desktop = Memo::new(move |_| standalone.status.with(Option::is_some));
     let close = move || force.set(false);
     let dialog_ref = NodeRef::<leptos::html::Dialog>::new();
     Effect::new(move |_| {
@@ -655,7 +670,7 @@ fn Onboarding(force: RwSignal<bool>) -> impl IntoView {
         }
     });
     view! {
-        // not over the desktop app's welcome screen: its steps (tokens, uploader) are the box setup
+        // not opened automatically on desktop standalone; steps 1-2 adapt when opened manually or from /setup
         <dialog node_ref=dialog_ref class="sa-dialog" on:close=move |_| close() on:click=move |e| {
             let t: web_sys::Element = event_target(&e);
             if dialog_ref.get().is_some_and(|d| t == **d) { close(); }
@@ -665,14 +680,29 @@ fn Onboarding(force: RwSignal<bool>) -> impl IntoView {
                         <h2 style="margin: 0">{i18n::t("onboarding.title")}</h2>
                         <button type="button" class="pill" style="margin-left: auto" on:click=move |_| close()>{i18n::t("onboarding.skip")}</button>
                     </div>
-                    <Step n=1 title=i18n::t("onboarding.step1_title")>
-                        {i18n::t("onboarding.step1_prefix")}<Link to="/admin" on:click=move |_| close() style="color: var(--accent); text-decoration: underline">{i18n::t("onboarding.step1_link")}</Link>
-                        {i18n::t("onboarding.step1_suffix")}
-                    </Step>
-                    <Step n=2 title=i18n::t("onboarding.step2_title")>
-                        {i18n::t("onboarding.step2_prefix")}<Link to="/admin" on:click=move |_| close() style="color: var(--accent); text-decoration: underline">{i18n::t("onboarding.step2_link")}</Link>
-                        {i18n::t("onboarding.step2_suffix")}
-                    </Step>
+                    {move || if desktop.get() {
+                        view! {
+                            <Step n=1 title=i18n::t("onboarding.desktop_step1_title")>
+                                {i18n::t("onboarding.desktop_step1_prefix")}<Link to="/admin" on:click=move |_| close() style="color: var(--accent); text-decoration: underline">{i18n::t("onboarding.desktop_step1_link")}</Link>
+                                {i18n::t("onboarding.desktop_step1_suffix")}
+                            </Step>
+                            <Step n=2 title=i18n::t("onboarding.desktop_step2_title")>
+                                {i18n::t("onboarding.desktop_step2_prefix")}<Link to="/admin" on:click=move |_| close() style="color: var(--accent); text-decoration: underline">{i18n::t("onboarding.desktop_step2_link")}</Link>
+                                {i18n::t("onboarding.desktop_step2_suffix")}
+                            </Step>
+                        }.into_any()
+                    } else {
+                        view! {
+                            <Step n=1 title=i18n::t("onboarding.step1_title")>
+                                {i18n::t("onboarding.step1_prefix")}<Link to="/admin" on:click=move |_| close() style="color: var(--accent); text-decoration: underline">{i18n::t("onboarding.step1_link")}</Link>
+                                {i18n::t("onboarding.step1_suffix")}
+                            </Step>
+                            <Step n=2 title=i18n::t("onboarding.step2_title")>
+                                {i18n::t("onboarding.step2_prefix")}<Link to="/admin" on:click=move |_| close() style="color: var(--accent); text-decoration: underline">{i18n::t("onboarding.step2_link")}</Link>
+                                {i18n::t("onboarding.step2_suffix")}
+                            </Step>
+                        }.into_any()
+                    }}
                     <Step n=3 title=i18n::t("onboarding.step3_title")>
                         {i18n::t("onboarding.step3_prefix")}<span class="mono">{move || format!("{}{}", net::origin(), app_href("/cast/overlay"))}</span>
                         {i18n::t("onboarding.step3_mid")}<span class="mono">"/cast"</span>

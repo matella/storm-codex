@@ -170,7 +170,7 @@ Object.assign(scenarios, {
         { name: 'a.StormReplay', mimeType: 'application/octet-stream', buffer: Buffer.from('MPQ1') },
         { name: 'b.StormReplay', mimeType: 'application/octet-stream', buffer: Buffer.from('MPQ2') },
       ]);
-      await page.waitForFunction(() => document.querySelector('.ds-queue')?.textContent.includes('uploading'));
+      await page.waitForFunction(() => document.querySelector('.ds-queue')?.textContent.toLowerCase().includes('uploading'));
       await leave(page);
       await sleep(3000); // both uploads finish (sequentially) after the page is gone
       assert.equal(uploads, 2, 'the upload loop keeps sending the files the user dropped');

@@ -177,6 +177,7 @@ async fn run() -> Result<(), String> {
         .unwrap_or_else(cast::Series::new);
     let lobby_initial = lobby::store::load(&db).await;
     let standalone = if cfg.standalone {
+        standalone::clear_legacy_seed_if_fresh_install(&db).await;
         let st = standalone::StandaloneState::new(&cfg);
         st.load_saved_extras(&db).await;
         st.reference.load(&db).await;

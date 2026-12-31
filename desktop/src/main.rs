@@ -11,6 +11,7 @@ mod command_names;
 mod commands;
 mod job;
 mod lifecycle;
+mod locale;
 mod session;
 mod supervise;
 mod updater;
@@ -44,8 +45,11 @@ pub struct Shell {
     logs: OnceLock<PathBuf>,
     /// Set once the window is up, when the build carries a real updater public key.
     updater: OnceLock<Arc<Updater<TauriSource>>>,
+    /// Tray menu items kept so `set_ui_locale` updates them live.
+    open_item: OnceLock<MenuItem<Wry>>,
     /// Tray "Restart to update", enabled when an update is ready.
     restart_item: OnceLock<MenuItem<Wry>>,
+    quit_item: OnceLock<MenuItem<Wry>>,
 }
 
 impl Shell {
@@ -54,7 +58,22 @@ impl Shell {
             life: Lifecycle::new(),
             logs: OnceLock::new(),
             updater: OnceLock::new(),
+            open_item: OnceLock::new(),
             restart_item: OnceLock::new(),
+            quit_item: OnceLock::new(),
+        }
+    }
+
+    pub(crate) fn apply_tray_locale(&self, code: &str) {
+        let s = locale::strings(code);
+        if let Some(item) = self.open_item.get() {
+            let _ = item.set_text(s.open);
+        }
+        if let Some(item) = self.restart_item.get() {
+            let _ = item.set_text(s.restart_update);
+        }
+        if let Some(item) = self.quit_item.get() {
+            let _ = item.set_text(s.quit);
         }
     }
 
@@ -156,8 +175,10 @@ fn main() {
             commands::install_update,
             commands::export_data,
             commands::import_data,
+            commands::pick_replay_folder,
             commands::set_autostart,
             commands::get_autostart,
+            commands::set_ui_locale,
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; the server keeps running (OBS sources).
@@ -169,8 +190,12 @@ fn main() {
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             install_macos_menu(app.handle())?;
-            create_loading_window(app.handle(), !minimized)?;
-            create_tray(app.handle(), setup_shell.clone())?;
+            let initial_locale = data_root(app.handle())
+                .ok()
+                .map(|dir| locale::read_saved_locale(&dir))
+                .unwrap_or("en");
+            create_loading_window(app.handle(), !minimized, initial_locale)?;
+            create_tray(app.handle(), setup_shell.clone(), initial_locale)?;
             #[cfg(windows)]
             session::watch_session_end(setup_shell.clone());
             let handle = app.handle().clone();
@@ -303,7 +328,7 @@ fn start_updater(app: &AppHandle, shell: &Arc<Shell>) {
 
 /// `app_local_data_dir()` (covered by the uninstaller's "delete app data" option). Debug
 /// builds accept `STORM_CODEX_DATA_ROOT` to keep dev runs out of the real profile.
-fn data_root(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn data_root(app: &AppHandle) -> Result<PathBuf, String> {
     #[cfg(debug_assertions)]
     if let Some(dir) = std::env::var_os("STORM_CODEX_DATA_ROOT") {
         return Ok(PathBuf::from(dir));
@@ -325,8 +350,9 @@ fn resource_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| format!("no resource folder: {e}"))
 }
 
-fn create_loading_window(app: &AppHandle, visible: bool) -> tauri::Result<()> {
-    WebviewWindowBuilder::new(app, LOADING, WebviewUrl::App("loading.html".into()))
+fn create_loading_window(app: &AppHandle, visible: bool, locale_code: &str) -> tauri::Result<()> {
+    let url = format!("loading.html?lang={locale_code}");
+    WebviewWindowBuilder::new(app, LOADING, WebviewUrl::App(url.into()))
         .title(TITLE)
         .inner_size(420.0, 260.0)
         .resizable(false)
@@ -481,18 +507,21 @@ fn install_macos_menu(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-fn create_tray(app: &AppHandle, shell: Arc<Shell>) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Storm Codex", true, None::<&str>)?;
+fn create_tray(app: &AppHandle, shell: Arc<Shell>, locale_code: &str) -> tauri::Result<()> {
+    let strings = locale::strings(locale_code);
+    let open = MenuItem::with_id(app, "open", strings.open, true, None::<&str>)?;
+    let _ = shell.open_item.set(open.clone());
     // Enabled by the updater once an update is downloaded and ready.
     let restart = MenuItem::with_id(
         app,
         "restart_update",
-        "Restart to update",
+        strings.restart_update,
         false,
         None::<&str>,
     )?;
     let _ = shell.restart_item.set(restart.clone());
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", strings.quit, true, None::<&str>)?;
+    let _ = shell.quit_item.set(quit.clone());
     let separator = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&open, &restart, &separator, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main")

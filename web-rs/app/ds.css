@@ -4,7 +4,8 @@
 .ds-page { font: 14px/1.55 var(--body); color: var(--text); padding-bottom: 40px; }
 /* A5: one consistent ring for every focusable control (buttons, links, tabindex, <summary>); replaces
    bare outline:none rules scattered across theme.css/ds.css/cast.css. */
-:where(a, button, [tabindex], summary, input, select, textarea):focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+:where(a, button, [tabindex]:not([tabindex="-1"]), summary, input, select, textarea):focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+:where(main, h1, h2, .ds-title)[tabindex="-1"]:focus { outline: none; }
 .ds-crumb { font: 600 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--kicker); margin: 18px 0 10px; }
 .ds-crumb a { color: var(--accent-2); text-decoration: none; }
 

@@ -202,13 +202,15 @@ pub fn run_install(app: &AppHandle) -> Result<(), String> {
     }
 }
 
-/// The native dialogs export and import open (fakes in tests). The page passes no path and
-/// no confirmation: the user answers these dialogs, shown by the shell.
+/// The native dialogs export, import and replay-folder selection open (fakes in tests). The page
+/// passes no path and no confirmation: the user answers these dialogs, shown by the shell.
 pub trait Dialogs {
     /// Save dialog (Windows asks itself before replacing an existing file); `None` if cancelled.
     fn save_backup(&self, default_name: &str) -> Option<PathBuf>;
     /// Open dialog; `None` if cancelled.
     fn open_backup(&self) -> Option<PathBuf>;
+    /// Folder picker dialog; `None` if cancelled.
+    fn pick_folder(&self) -> Option<PathBuf>;
     /// OK / Cancel question; true on OK.
     fn confirm(&self, title: &str, message: &str) -> bool;
 }
@@ -233,6 +235,14 @@ impl Dialogs for TauriDialogs<'_> {
             .set_title("Import Storm Codex data")
             .add_filter("Storm Codex backup", &[backup::BACKUP_EXTENSION])
             .blocking_pick_file()
+            .and_then(|p| p.into_path().ok())
+    }
+    fn pick_folder(&self) -> Option<PathBuf> {
+        self.0
+            .dialog()
+            .file()
+            .set_title("Choose a Heroes of the Storm replay folder")
+            .blocking_pick_folder()
             .and_then(|p| p.into_path().ok())
     }
     fn confirm(&self, title: &str, message: &str) -> bool {
@@ -279,6 +289,35 @@ pub fn choose_import_source(d: &dyn Dialogs, has_replays: bool) -> Result<PathBu
         return Err("import cancelled".into());
     }
     Ok(file)
+}
+
+/// Replay folder selected in the native folder picker (`Ok(None)` when cancelled).
+pub fn choose_replay_folder(d: &dyn Dialogs) -> Result<Option<PathBuf>, String> {
+    let Some(dir) = d.pick_folder() else {
+        return Ok(None);
+    };
+    backup::check_local_path(&dir)?;
+    if !dir.is_dir() {
+        return Err(format!("{} is not a folder", dir.display()));
+    }
+    Ok(Some(dir))
+}
+
+#[tauri::command]
+pub async fn pick_replay_folder(app: AppHandle) -> Result<Option<String>, String> {
+    blocking(move || {
+        choose_replay_folder(&TauriDialogs(&app))
+            .map(|opt| opt.map(|p| p.to_string_lossy().into_owned()))
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn set_ui_locale(app: AppHandle, locale: String) -> Result<(), String> {
+    let dir = crate::data_root(&app)?;
+    let canonical = crate::locale::write_saved_locale(&dir, &locale)?;
+    shell(&app).apply_tray_locale(canonical);
+    Ok(())
 }
 
 fn now_secs() -> u64 {
@@ -508,6 +547,7 @@ mod tests {
     struct FakeDialogs {
         save: Option<PathBuf>,
         open: Option<PathBuf>,
+        folder: Option<PathBuf>,
         ok: bool,
         asked: std::cell::RefCell<Vec<String>>,
     }
@@ -521,6 +561,10 @@ mod tests {
             self.asked.borrow_mut().push("open".into());
             self.open.clone()
         }
+        fn pick_folder(&self) -> Option<PathBuf> {
+            self.asked.borrow_mut().push("folder".into());
+            self.folder.clone()
+        }
         fn confirm(&self, _title: &str, message: &str) -> bool {
             self.asked.borrow_mut().push(format!("confirm {message}"));
             self.ok
@@ -531,9 +575,46 @@ mod tests {
         FakeDialogs {
             save: save.map(Path::to_path_buf),
             open: open.map(Path::to_path_buf),
+            folder: None,
             ok,
             asked: Default::default(),
         }
+    }
+
+    #[test]
+    fn replay_folder_picker_validates_local_directory() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dir = tmp.path().join("replays");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let picked = FakeDialogs {
+            save: None,
+            open: None,
+            folder: Some(dir.clone()),
+            ok: true,
+            asked: Default::default(),
+        };
+        assert_eq!(choose_replay_folder(&picked), Ok(Some(dir)));
+        assert_eq!(*picked.asked.borrow(), ["folder"]);
+
+        assert_eq!(choose_replay_folder(&dialogs(None, None, true)), Ok(None));
+
+        let unc = FakeDialogs {
+            save: None,
+            open: None,
+            folder: Some(PathBuf::from(r"\\server\share\replays")),
+            ok: true,
+            asked: Default::default(),
+        };
+        assert!(choose_replay_folder(&unc).is_err());
+
+        let missing = FakeDialogs {
+            save: None,
+            open: None,
+            folder: Some(tmp.path().join("missing")),
+            ok: true,
+            asked: Default::default(),
+        };
+        assert!(choose_replay_folder(&missing).is_err());
     }
 
     #[test]

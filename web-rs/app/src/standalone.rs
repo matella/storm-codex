@@ -17,7 +17,7 @@ use storm_web_core::{
         extras_with, extras_without, human_bytes, parse_autostart, parse_update_status, poll_ms,
         release_page_url, reloads_after, startup_target, update_failed_message, version_label,
         BackupAction, BackupOutcome, Status, StatusRequests, UpdateState, UpdateStatus,
-        GET_AUTOSTART, SET_AUTOSTART,
+        GET_AUTOSTART, PICK_REPLAY_FOLDER, SET_AUTOSTART, SET_UI_LOCALE,
     },
 };
 
@@ -25,7 +25,7 @@ use crate::ui::use_interval;
 
 /// `sessionStorage` key: the welcome redirect is decided once per session (tab).
 // i18n-ignore
-const WELCOME_DECIDED_KEY: &str = "standalone_welcome_decided";
+pub(crate) const WELCOME_DECIDED_KEY: &str = "standalone_welcome_decided";
 
 /// Import status shared by the pages. `known` turns true after the startup request; `status` stays `None` on the
 /// box deployment (404), so nothing standalone is shown there.
@@ -213,6 +213,33 @@ pub fn FolderEditor() -> impl IntoView {
             save(next, false);
         }
     };
+    let has_shell = tauri_invoke().is_some();
+    let browse = move || {
+        if ctx.requests.with_untracked(StatusRequests::saving) {
+            return;
+        }
+        spawn_local(async move {
+            match invoke(PICK_REPLAY_FOLDER).await {
+                Ok(serde_json::Value::String(chosen)) => {
+                    let next = ctx
+                        .status
+                        .try_with_untracked(|s| s.as_ref().map(|s| extras_with(s, &chosen)))
+                        .flatten();
+                    match next {
+                        Some(Ok(next)) => save(next, false),
+                        Some(Err(e)) => {
+                            let _ = error.try_set(Some(e));
+                        }
+                        None => {}
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    let _ = error.try_set(Some(e));
+                }
+            }
+        });
+    };
     view! {
         <div class="sa-folders">
             <div class="sa-sub">{i18n::t("standalone.scanned_folders_sub")}</div>
@@ -253,6 +280,10 @@ pub fn FolderEditor() -> impl IntoView {
                     prop:value=move || path.get() on:input=move |e| path.set(event_target_value(&e))
                     // i18n-ignore
                     on:keydown=move |e| if e.key() == "Enter" { add() } />
+                {has_shell.then(|| view! {
+                    <button type="button" class="ds-btn" disabled=move || busy.get()
+                        on:click=move |_| browse()>{i18n::t("standalone.browse_folder")}</button>
+                })}
                 <button class="ds-btn primary" disabled=move || busy.get() on:click=move |_| add()>{i18n::t("standalone.add_folder")}</button>
             </div>
             // i18n-ignore
@@ -385,6 +416,22 @@ fn rejection_reason(e: &leptos::wasm_bindgen::JsValue) -> String {
         .ok()
         .and_then(|s| s.as_string())
         .unwrap_or_default()
+}
+
+/// Syncs the active UI locale to the desktop shell so its tray menu and next startup splash match.
+pub fn sync_shell_locale() {
+    sync_shell_locale_code(i18n::active().code());
+}
+
+/// Syncs `code` to the desktop shell when running inside Tauri (no-op in a browser).
+pub fn sync_shell_locale_code(code: &'static str) {
+    if tauri_invoke().is_none() {
+        return;
+    }
+    spawn_local(async move {
+        // i18n-ignore
+        let _ = invoke_with(SET_UI_LOCALE, Some(serde_json::json!({ "locale": code }))).await;
+    });
 }
 
 /// Calls a Tauri command. `Ok` with the answer as JSON (`Null` when it resolved with `undefined` or a value JSON

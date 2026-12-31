@@ -1445,9 +1445,12 @@ async fn folder_identity_follows_completed_live_replay_and_restart() {
     let second = "2-Hero-1-999999999";
     let docs = tmp.path().join("Documents");
     let folder = |toon: &str| {
-        docs.join("Heroes of the Storm/Accounts/123")
+        docs.join("Heroes of the Storm")
+            .join("Accounts")
+            .join("123")
             .join(toon)
-            .join("Replays/Multiplayer")
+            .join("Replays")
+            .join("Multiplayer")
     };
     let live_folder = folder(owner);
     let second_folder = folder(second);
@@ -1705,4 +1708,203 @@ async fn confirmed_identity_persists_is_admin_gated_and_rejects_an_empty_toon() 
         .execute(&state.db)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn clear_legacy_seed_only_runs_once_on_fresh_standalone_installs() {
+    use serde_json::json;
+
+    let Some((db, db_name)) = crate::refdata::tests::isolated_db().await else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let state = crate::test_app_state(test_config(tmp.path()), db.clone());
+
+    // Fresh DB from migrations has operator_names = ["matella"] and no data.
+    assert_eq!(
+        setting(&state, "operator_names").await,
+        Some(json!(["matella"]))
+    );
+    super::clear_legacy_seed_if_fresh_install(&db).await;
+    assert_eq!(setting(&state, "operator_names").await, Some(json!([])));
+    assert_eq!(
+        setting(&state, super::IDENTITY_SEED_CHECKED_KEY).await,
+        Some(json!(true))
+    );
+
+    // If the user explicitly saves "matella" later and restarts, it must stay.
+    put_setting(&state, "operator_names", Some(json!(["matella"]))).await;
+    super::clear_legacy_seed_if_fresh_install(&db).await;
+    assert_eq!(
+        setting(&state, "operator_names").await,
+        Some(json!(["matella"]))
+    );
+
+    // Existing DB with confirmed identity (marker absent) must keep ["matella"].
+    put_setting(&state, super::IDENTITY_SEED_CHECKED_KEY, None).await;
+    sqlx::query("INSERT INTO confirmed_identity (toon) VALUES ('2-Hero-1-12345')")
+        .execute(&db)
+        .await
+        .unwrap();
+    super::clear_legacy_seed_if_fresh_install(&db).await;
+    assert_eq!(
+        setting(&state, "operator_names").await,
+        Some(json!(["matella"]))
+    );
+
+    crate::refdata::tests::drop_db(db, &db_name).await;
+}
+
+#[tokio::test]
+async fn unprojected_standard_hots_folder_exposes_toon_immediately() {
+    use serde_json::json;
+
+    let Some((db, db_name)) = crate::refdata::tests::isolated_db().await else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let docs = tmp.path().join("Documents");
+    let toon = "2-Hero-1-777777";
+    let std_dir = docs
+        .join("Heroes of the Storm")
+        .join("Accounts")
+        .join("12345")
+        .join(toon)
+        .join("Replays")
+        .join("Multiplayer");
+    let flat = tmp.path().join("flat");
+    std::fs::create_dir_all(&std_dir).unwrap();
+    std::fs::create_dir_all(&flat).unwrap();
+
+    let cfg = test_config(tmp.path());
+    let mut state = crate::test_app_state(cfg.clone(), db.clone());
+    let st = Arc::new(StandaloneState::new(&cfg));
+    st.set_folders(&[std_dir.clone(), flat.clone()]);
+    state.standalone = Some(st);
+    let router = app(&state);
+
+    let (code, body) = send(
+        &router,
+        Request::get("/api/standalone/identity")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    let rows = body.as_array().unwrap();
+    let std_row = rows
+        .iter()
+        .find(|v| v["folder"] == std_dir.to_string_lossy().as_ref())
+        .unwrap();
+    assert_eq!(
+        std_row,
+        &json!({
+            "folder": std_dir,
+            "toon": toon,
+            "name": null,
+            "aliases": [],
+            "confirmed": false
+        })
+    );
+    let flat_row = rows
+        .iter()
+        .find(|v| v["folder"] == flat.to_string_lossy().as_ref())
+        .unwrap();
+    assert_eq!(flat_row["toon"], json!(null));
+
+    crate::refdata::tests::drop_db(db, &db_name).await;
+}
+
+#[tokio::test]
+async fn rejected_replay_persists_across_restart_until_deleted() {
+    let Some((db, db_name)) = crate::refdata::tests::isolated_db().await else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let replays = tmp.path().join("replays");
+    std::fs::create_dir_all(&replays).unwrap();
+    let bad = old_replay(
+        &replays,
+        "bad.StormReplay",
+        format!("not a replay {}", uuid::Uuid::new_v4()).as_bytes(),
+    );
+
+    let mut cfg = test_config(tmp.path());
+    cfg.archive_dir = tmp.path().join("archive");
+    std::fs::create_dir_all(&cfg.archive_dir).unwrap();
+    let make_state = || {
+        let replays = replays.clone();
+        let mut state = crate::test_app_state(cfg.clone(), db.clone());
+        state.standalone = Some(Arc::new(
+            StandaloneState::new(&cfg)
+                .with_detector(move || vec![replays.clone()])
+                .with_free_space(|_| Ok(u64::MAX))
+                .without_upkeep(),
+        ));
+        state
+    };
+
+    // Launch 1: rejects bad.StormReplay and records it in uploaded.json.
+    let s1 = make_state();
+    let r1 = app(&s1);
+    let h1 = start_server(&s1).await;
+    let settled1 = wait_status(&r1, 30, |v| v["phase"] == "ready").await;
+    assert_eq!(
+        settled1["rejected"].as_array().unwrap().len(),
+        1,
+        "{settled1}"
+    );
+    assert_eq!(settled1["rejected"][0]["file"], "bad.StormReplay");
+    send(
+        &r1,
+        Request::post("/api/standalone/shutdown")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    h1.await.unwrap().unwrap();
+
+    // Launch 2: file is still on disk -> rejected entry stays visible and deduplicated.
+    let s2 = make_state();
+    let r2 = app(&s2);
+    let h2 = start_server(&s2).await;
+    let settled2 = wait_status(&r2, 30, |v| v["phase"] == "ready").await;
+    let rejected2 = settled2["rejected"].as_array().unwrap();
+    assert_eq!(rejected2.len(), 1, "{settled2}");
+    assert_eq!(rejected2[0]["file"], "bad.StormReplay");
+
+    // Deleting the bad file and rescanning removes it from the reported rejected list.
+    std::fs::remove_file(&bad).unwrap();
+    assert_eq!(
+        send(
+            &r2,
+            Request::post("/api/standalone/rescan")
+                .body(Body::empty())
+                .unwrap()
+        )
+        .await
+        .0,
+        StatusCode::ACCEPTED
+    );
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let st = get_status(&r2).await;
+            if st["rejected"].as_array().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("deleted rejected replay should disappear after rescan");
+
+    send(
+        &r2,
+        Request::post("/api/standalone/shutdown")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    h2.await.unwrap().unwrap();
+    crate::refdata::tests::drop_db(db, &db_name).await;
 }

@@ -151,11 +151,9 @@ pub(crate) async fn folder_identities(
         }
         let name = aliases.first().cloned();
         let is_confirmed = candidate.is_some_and(|t| confirmed.contains(t));
-        // Keep the toon handle if we resolved a name OR if the user already confirmed it,
-        // so confirmed folders without match history yet stay on their own row (never duplicated).
-        let toon = candidate
-            .filter(|_| name.is_some() || is_confirmed)
-            .map(str::to_owned);
+        // Always expose the verified ToonHandle for standard HotS folders, even before their
+        // first replay is projected, so users can confirm the account immediately during setup.
+        let toon = candidate.map(str::to_owned);
         if let Some(t) = toon.as_deref() {
             covered_toons.insert(t.to_owned());
         }

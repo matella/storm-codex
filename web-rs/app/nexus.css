@@ -229,12 +229,22 @@
   margin: 0;
   list-style: none;
 }
+::view-transition { pointer-events: none; }
 .nexus-setup-steps li {
   border: 1px solid var(--hairline);
   border-radius: 6px;
   color: var(--muted);
   padding: 5px 9px;
   font-size: .78rem;
+}
+.nexus-setup-steps li:has(a) { padding: 0; }
+.nexus-setup-steps li:has(a):hover { border-color: var(--accent); }
+.nexus-setup-steps a {
+  display: block;
+  padding: 5px 9px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 5px;
 }
 .nexus-setup-steps li.done { color: var(--win-soft); }
 .nexus-setup-steps [aria-current="true"],

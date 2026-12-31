@@ -513,11 +513,27 @@ pub fn release_page_url(version: &str) -> Option<String> {
     ok.then(|| format!("https://github.com/matella/storm-codex/releases/tag/desktop-v{version}"))
 }
 
-/// In-game names typed as one comma-separated field: trimmed, empty entries dropped, duplicates removed (first kept),
-/// as the server stores them (`PUT /api/admin/settings` `{operator_names}`).
+/// Strips a trailing BattleTag numeric discriminator (`Player#1234` → `Player`).
+fn strip_battletag(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if let Some((base, tag)) = trimmed.rsplit_once('#') {
+        let base = base.trim();
+        if !base.is_empty() && !tag.is_empty() && tag.bytes().all(|b| b.is_ascii_digit()) {
+            return base;
+        }
+    }
+    trimmed
+}
+
+/// In-game names typed as one comma-separated field: BattleTag discriminators stripped, trimmed, empty entries
+/// dropped, duplicates removed (first kept), as the server stores them (`PUT /api/admin/settings` `{operator_names}`).
 pub fn parse_names(input: &str) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    for n in input.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+    for n in input
+        .split(',')
+        .map(strip_battletag)
+        .filter(|n| !n.is_empty())
+    {
         if !names.iter().any(|m| m == n) {
             names.push(n.to_string());
         }
@@ -536,6 +552,12 @@ pub fn names_text(names: &[String]) -> String {
 pub const GET_AUTOSTART: &str = "get_autostart";
 // i18n-ignore
 pub const SET_AUTOSTART: &str = "set_autostart";
+/// Desktop shell native replay-folder picker command (`Option<String>`, `None` when cancelled).
+// i18n-ignore
+pub const PICK_REPLAY_FOLDER: &str = "pick_replay_folder";
+/// Desktop shell UI locale persistence command (`{locale}`).
+// i18n-ignore
+pub const SET_UI_LOCALE: &str = "set_ui_locale";
 
 /// Argument object of `set_autostart`.
 pub fn autostart_args(enabled: bool) -> Value {
@@ -748,6 +770,10 @@ mod tests {
     #[test]
     fn names_field_round_trip() {
         assert_eq!(parse_names(" Me , Alt,,me, Me "), vec!["Me", "Alt", "me"]);
+        assert_eq!(
+            parse_names("Player#1234, Alt #55, Player, #1234, Tag#abc"),
+            vec!["Player", "Alt", "#1234", "Tag#abc"]
+        );
         assert!(parse_names(" , ").is_empty());
         assert_eq!(names_text(&parse_names("Me,Alt")), "Me, Alt");
     }

@@ -71,14 +71,14 @@ fn Body() -> impl IntoView {
                     {move || matches!(phase.get(), Some(Phase::Seeding | Phase::Importing))
                         .then(|| view! { <crate::loading::ActivityMark /> })}
                     {move || status.with(|s| s.as_ref().is_some_and(|s|
-                        s.phase == Phase::Ready && s.done > 0 && s.failed.is_empty()))
+                        s.phase == Phase::Ready && s.failed.is_empty()))
                         .then(|| view! { <crate::loading::ActivityMark complete=true /> })}
                     {move || read(status, phase_message)}
                 </span>
             </p>
             {move || status.get().as_ref().and_then(reprocess_message).map(|m| view! { <p class="wmsg">{m}</p> })}
             // i18n-ignore
-            <div style:display=move || if matches!(phase.get(), Some(Phase::NoFolders | Phase::Error)) { "none" } else { "block" }>
+            <div style:display=move || if status.with(|s| s.as_ref().is_some_and(|s| matches!(s.phase, Phase::NoFolders | Phase::Error) || (s.phase == Phase::Ready && s.total == 0))) { "none" } else { "block" }>
                 <div class="wbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=move || pct().to_string()>
                     <i style:width=move || format!("{}%", pct())></i>
                 </div>
@@ -130,11 +130,39 @@ fn Body() -> impl IntoView {
     }
 }
 
+/// Saves `typed` into `operator_names` when it holds a dirty draft differing from `operator`.
+pub(crate) fn save_manual_names_if_dirty(
+    typed: RwSignal<Option<String>>,
+    operator: RwSignal<Vec<String>>,
+) {
+    let Some(draft) = typed.try_get_untracked().flatten() else {
+        return;
+    };
+    let names = parse_names(&draft);
+    if operator.with_untracked(|cur| *cur == names) {
+        let _ = typed.try_set(None);
+        return;
+    }
+    // i18n-ignore
+    let body = serde_json::json!({ "operator_names": names }).to_string();
+    spawn_local(async move {
+        // i18n-ignore
+        if let Ok((s, _)) = net::write("PUT", "/api/admin/settings", Some(body), None).await {
+            if (200..300).contains(&s) {
+                let _ = operator.try_set(names);
+                if typed.try_get_untracked().flatten().as_deref() == Some(draft.as_str()) {
+                    let _ = typed.try_set(None);
+                }
+            }
+        }
+    });
+}
+
 /// Manual names are independent of the read-only folder detections, even while a draft is dirty.
 #[component]
-pub(crate) fn Identity() -> impl IntoView {
+pub(crate) fn Identity(#[prop(optional)] draft: Option<RwSignal<Option<String>>>) -> impl IntoView {
     let operator = use_operator();
-    let typed = RwSignal::new(None::<String>);
+    let typed = draft.unwrap_or_else(|| RwSignal::new(None::<String>));
     let msg = RwSignal::new(None::<String>);
     let value = move || typed.get().unwrap_or_else(|| names_text(&operator.get()));
     let save = move || {
@@ -169,7 +197,9 @@ pub(crate) fn Identity() -> impl IntoView {
             <p class="sa-none" style="margin: 0 0 10px">{i18n::t("welcome.manual_names_hint")}</p>
             <div class="sa-row">
                 <input class="ds-input" style="min-width: 260px" placeholder=i18n::t("welcome.manual_names_placeholder")
-                    prop:value=value on:input=move |ev| typed.set(Some(event_target_value(&ev))) />
+                    prop:value=value on:input=move |ev| typed.set(Some(event_target_value(&ev)))
+                    // i18n-ignore
+                    on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); save(); } />
                 <button class="ds-btn" on:click=move |_| save()>{i18n::t("common.save")}</button>
                 {move || msg.get().map(|m| {
                     // i18n-ignore

@@ -45,6 +45,10 @@ impl DataDir {
     pub fn ledger(&self) -> PathBuf {
         self.root.join("uploaded.json")
     }
+    /// Persisted fallback HTTP port when the preferred port is occupied.
+    pub fn server_port(&self) -> PathBuf {
+        self.root.join("server-port")
+    }
 }
 
 #[cfg(test)]
@@ -61,6 +65,7 @@ mod tests {
             assert!(p.is_dir(), "{p:?}");
         }
         assert_eq!(d.ledger(), tmp.path().join("data").join("uploaded.json"));
+        assert_eq!(d.server_port(), tmp.path().join("data").join("server-port"));
         d.ensure().expect("idempotent");
     }
 }

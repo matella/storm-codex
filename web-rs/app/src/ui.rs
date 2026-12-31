@@ -122,7 +122,7 @@ struct Operator {
     mutating: RwSignal<bool>,
 }
 
-pub fn provide_operator(standalone: crate::standalone::Standalone) {
+pub fn provide_operator(standalone: crate::standalone::Standalone, bus: crate::layout::LiveBus) {
     let manual = RwSignal::new(Vec::<String>::new());
     let folders = RwSignal::new(Vec::<storm_web_core::standalone::FolderIdentity>::new());
     let toons = Memo::new(move |_| {
@@ -148,32 +148,57 @@ pub fn provide_operator(standalone: crate::standalone::Standalone) {
         }
     });
     let present = Memo::new(move |_| standalone.status.with(Option::is_some));
+    let folders_list = Memo::new(move |_| {
+        standalone
+            .status
+            .with(|s| s.as_ref().map(|s| s.folders.clone()))
+    });
     let pending = RwSignal::new(false);
+    let rerun = RwSignal::new(false);
     let refresh = move || {
-        if !present.get_untracked() || pending.get_untracked() || mutating.get_untracked() {
+        if !present.get_untracked() || mutating.get_untracked() {
             return;
         }
-        let epoch = poll_epoch.get_untracked();
+        if pending.get_untracked() {
+            rerun.set(true);
+            return;
+        }
         pending.set(true);
         spawn_local(async move {
-            if let Ok(next) = net::get_json::<Vec<storm_web_core::standalone::FolderIdentity>>(
-                "/api/standalone/identity",
-            )
-            .await
-            {
-                // Discard any poll that started before a confirm/remove mutation began.
-                if !mutating.get_untracked()
-                    && poll_epoch.get_untracked() == epoch
-                    && folders.with_untracked(|current| *current != next)
+            loop {
+                if !present.try_get_untracked().unwrap_or(false)
+                    || mutating.try_get_untracked().unwrap_or(false)
                 {
-                    folders.set(next);
+                    let _ = rerun.try_set(false);
+                    break;
                 }
+                let epoch = poll_epoch.get_untracked();
+                if let Ok(next) = net::get_json::<Vec<storm_web_core::standalone::FolderIdentity>>(
+                    "/api/standalone/identity",
+                )
+                .await
+                {
+                    // Discard any poll that started before a confirm/remove mutation began.
+                    if !mutating.try_get_untracked().unwrap_or(false)
+                        && poll_epoch.try_get_untracked() == Some(epoch)
+                        && folders.with_untracked(|current| *current != next)
+                    {
+                        let _ = folders.try_set(next);
+                    }
+                }
+                if rerun.try_get_untracked() == Some(true) {
+                    let _ = rerun.try_set(false);
+                    continue;
+                }
+                break;
             }
-            pending.set(false);
+            let _ = pending.try_set(false);
         });
     };
     Effect::new(move |_| {
         present.track();
+        folders_list.track();
+        bus.matches.track();
         refresh();
     });
     use_interval(3_000, refresh);

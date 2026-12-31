@@ -58,8 +58,10 @@ Spec `docs/specs/2026-11-19-web-audit-fixes.md` ("App slice"), approved. Fixes A
   review). `aria-pressed` on the shared `AggFilterBar` and match-detail toggle pills; `AggFilterBar`/Heroes/Hero
   changes/Patches/Records pills converted. The `/records` battleground `<select>` and the hero-changes patch
   `<select>` get `aria-label`.
-- **Focus and titles (A5/A6).** One global `:where(a,button,[tabindex],summary,input,select,textarea):focus-visible`
-  ring in `ds.css` replaces the scattered `outline:none` rules (`ds.css`, `theme.css`, `cast.css`). `core::route::page_title`
+- **Focus and titles (A5/A6).** One global `:where(a,button,[tabindex]:not([tabindex="-1"]),summary,input,select,textarea):focus-visible`
+  ring in `ds.css` replaces the scattered `outline:none` rules (`ds.css`, `theme.css`, `cast.css`), while
+  `:where(main, h1, h2, .ds-title)[tabindex="-1"]:focus` suppresses the focus rectangle on programmatically
+  focused page headings and `<main>` (keeping rings on interactive controls including roving-tabindex `<button tabindex="-1">` tabs). `core::route::page_title`
   (tested) maps the app path to a label; `Layout` sets `document.title` to `"<label> · Storm Codex"` on every
   route change and focuses the page's `<h1>`/`.ds-title` (`tabindex="-1"` added if missing). A skip link
   (`.ds-skip`, visible only on focus) jumps to `<main id="main" tabindex="-1">`. Nav gets `aria-label="Main"` and
@@ -133,15 +135,30 @@ analysis, research, broadcast, and Settings share the slate surfaces and lavende
 Blue and red identify teams, green and red identify results, and gold identifies a replay moment.
 The [Nexus design](../specs/2026-12-03-nexus-interface-rollout.md) links to the approved mockups.
 
-`/setup` offers language and readiness on a server installation. It also offers in-game accounts,
-replay folders, and game data on Windows, using the existing controls. Step 1 (`Language`) renders
+`/setup` offers language and readiness on a server installation. On Windows/desktop it orders
+`Language → Replay folders → Accounts → Game data → Ready` (using the existing controls), makes the
+stepper pills clickable links once standalone detection completes, and switches its sidebar link and
+`<h1>` from **First launch** (`nexus.first_run`) to **Setup** (`nav.setup`) after setup is completed.
+Intra-`/setup` step clicks skip `document.startViewTransition` (and `::view-transition` uses
+`pointer-events: none`) so rapid **Continue** clicks are never intercepted by overlapping transition
+layers. Step 1 (`Language`) renders
 immediately without blocking on `/api/standalone/status` (an inline status appears in the footer
-until detection finishes; only deep links to later steps wait for detection). Completing or skipping
-setup writes `setup_done` to `localStorage` and `sessionStorage`; first-run gating and `WhatsNew`
+until detection finishes; only deep links to later steps wait for detection). Clicking the active
+requested language on Step 1 does not reload the page (it persists an unstored `?lang=` choice
+when needed and syncs it to the desktop shell), and Step 1 surfaces `lang.blocked` / `lang.unavailable`
+status notices when applicable. `FolderEditor` renders a native **Browse…** button (`pick_replay_folder`)
+when running inside the desktop shell. On **Accounts**, pressing `Enter` saves manual in-game names (as on `/welcome`
+and `/admin`), trailing BattleTag `#<digits>` discriminators are stripped automatically, and navigating
+away or finishing `/setup` saves any dirty manual-names draft automatically. Completing or skipping
+setup writes `setup_done` to `localStorage` and `sessionStorage` and sets
+`standalone_welcome_decided` in `sessionStorage` so a slow startup status poll cannot redirect away
+from the destination; **Skip setup** goes directly to `/`, while Step 5 (**Open Storm Codex**)
+still opens `/welcome` when importing or when the library is empty. First-run gating and `WhatsNew`
 accept either `setup_done` or legacy `onboarding_done` so existing upgraders skip `/setup`. Step 5
 (`Ready`) notes that every setting can be changed later under Admin → This PC (desktop) or Admin
 (server) and offers a "Show me around first" button that completes setup, navigates to `/`, and
-opens the `<Onboarding />` guided-tour dialog. `/welcome` continues to show import progress; once
+opens the `<Onboarding />` guided-tour dialog (whose steps 1–2 adapt to desktop standalone mode
+instead of showing box uploader/token instructions). `/welcome` continues to show import progress; once
 setup is complete, a standalone startup in `Phase::NoFolders` redirects to `/setup?step=folders`
 while `Seeding`, `Importing`, and `DiskFull` open `/welcome`. Settings and the navigation can reopen
 Setup. First-run and import redirects preserve a language-only query (including when the target URL
@@ -366,7 +383,7 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   `seeding`, `importing`, `no-folders` or `disk-full`, the app navigates to `/welcome`. The decision is taken once per session
   (redirected, or already `ready`): the user can leave the page and is never sent back.
 - **Nav.** An "Import" tab after the regular tabs while the phase is not `ready` (from the last status read).
-- **`/welcome`.** Progress bar (`progress_percent(done, total)`), `phase_message` text, tiles processed `done/total`, already known
+- **`/welcome`.** Progress bar (`progress_percent(done, total)` — omitted on a settled `ready` run with `total == 0` so repeat launches with no new replays do not show an empty `0% · 0 of 0` bar), `phase_message` text (with the completed mark whenever `phase == ready` and `failed` is empty), tiles processed `done/total`, already known
   (duplicates), rejected, failed; completion reports that the scan finished and notes any rejected
   or failed replays. There is no derived success total: duplicates and resumed work also count as processed; collapsible lists of rejected replays (file — reason) and failed uploads. The progress panel stays
   mounted across status updates, preserving the bar animation and expanded lists. `no-folders` and
@@ -386,7 +403,11 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   3 s across routes, with at most one identity request in flight; in-flight confirm/remove mutations
   suspend polling and bump the poll epoch so stale polls cannot overwrite the toggled state. Box mode
   never requests it. Manual `operator_names` remain editable as comma-separated text via
-  `PUT /api/admin/settings` and synchronize immediately with the shared operator signal. The archive,
+  `PUT /api/admin/settings` (trailing BattleTag `#<digits>` discriminators stripped in both
+  `parse_names` and the server) and synchronize immediately with the shared operator signal. On
+  desktop, `Layout` also syncs the active UI locale to the shell via `set_ui_locale` so the system
+  tray menu and next startup splash window match the chosen language. Product changelog
+  (`whatsnew.rs`): `APP_VERSION = "2026.12.31"`. The archive,
   match detail (`perspective_toon`), session, and OBS session sources use verified/confirmed handles
   through renames; account selectors display the latest name (or toon handle) and filter by handle.
 - **Archive perspective.** A selected name (case-insensitive) or verified `toon:<handle>` takes
@@ -455,8 +476,7 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   "Import failed: <reason>" (error colour; reason read like the update banner's). A finished import reloads the page after
   1.5 s (`reloads_after`): the data it shows was replaced. A short note says a backup holds the database and the replays
   and that importing replaces all data on this PC.
-- **Onboarding.** The first-launch modal (admin token, uploader) is the box setup: it is not opened automatically in standalone
-  mode (the `?` button still opens it).
+- **Onboarding.** The first-launch modal is not opened automatically in standalone mode; when opened manually (`?`) or from `/setup` ("Show me around first"), steps 1–2 adapt to desktop standalone mode (confirming detected accounts in `Admin → My identity` and managing automatic replay folders/backups/reference data in `Admin → This PC`) instead of box-only uploader/token instructions. On `/` (`Session`), the configured empty state (`NoSession`) likewise directs desktop standalone users to Admin / Import instead of mentioning an external uploader.
 - **Update banner** (`UpdateBanner`, under the top bar). Contract with the desktop shell: when `window.__TAURI__.core.invoke` exists
   (read defensively with `Reflect`, never panics), the app calls the Tauri command `update_status` at startup and every two seconds.
   States are `none`, `downloading`, `verifying`, `failed`, and `ready`. Optional progress

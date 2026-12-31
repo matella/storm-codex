@@ -160,6 +160,7 @@ impl Orchestrator {
         loop {
             if self.folders.is_empty() {
                 self.st.set_folders(&self.folders);
+                self.st.set_ledger_rejected(Vec::new());
                 self.watch = None;
                 self.st.set_phase(Phase::NoFolders);
                 return Flow::Continue;
@@ -306,14 +307,21 @@ impl Orchestrator {
             return Err("upload ledger not open".into());
         };
         let dirs = self.folders.clone();
-        let (ledger, candidates, bytes) = tokio::task::spawn_blocking(move || {
-            let candidates = backfill::pending_files(&dirs, &ledger);
-            let bytes = replay_bytes(&candidates);
-            (ledger, candidates, bytes)
-        })
-        .await
-        // The ledger is lost with the panicked task: reopened from disk at the next import.
-        .map_err(|e| format!("sizing the replay folders failed: {e}"))?;
+        let (ledger, candidates, bytes, retained_rejected) =
+            tokio::task::spawn_blocking(move || {
+                let candidates = backfill::pending_files(&dirs, &ledger);
+                let bytes = replay_bytes(&candidates);
+                let retained_rejected: Vec<(String, String)> = ledger
+                    .rejected()
+                    .into_iter()
+                    .filter(|(name, _)| dirs.iter().any(|d| d.join(name).is_file()))
+                    .collect();
+                (ledger, candidates, bytes, retained_rejected)
+            })
+            .await
+            // The ledger is lost with the panicked task: reopened from disk at the next import.
+            .map_err(|e| format!("sizing the replay folders failed: {e}"))?;
+        self.st.set_ledger_rejected(retained_rejected);
         self.ledger = Some(ledger);
         Ok((candidates, bytes))
     }

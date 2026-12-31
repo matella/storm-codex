@@ -175,9 +175,13 @@ fn SessionControls() -> impl IntoView {
 fn NoSession() -> impl IntoView {
     let operator = use_operator();
     let toons = use_owner_toons();
+    let standalone = crate::standalone::use_standalone();
     move || {
+        let desktop = standalone.status.with(Option::is_some);
         let configured = !operator.with(Vec::is_empty) || !toons.with(Vec::is_empty);
-        let sub = if configured {
+        let sub = if configured && desktop {
+            i18n::t("session.none_configured_desktop")
+        } else if configured {
             i18n::t("session.none_configured")
         } else {
             i18n::t("session.none_unconfigured")
@@ -190,6 +194,7 @@ fn NoSession() -> impl IntoView {
                 <div class="ds-cover-foot">
                     <Link class="ds-btn primary" to="/admin">{i18n::t("session.open_admin")}</Link>
                     <Link class="ds-btn" to="/matches">{i18n::t("session.browse_matches")}</Link>
+                    {desktop.then(|| view! { <Link class="ds-btn" to="/welcome">{i18n::t("nexus.replay_import")}</Link> })}
                 </div>
             </header>
         }

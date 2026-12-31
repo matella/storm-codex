@@ -32,8 +32,8 @@ enum Step {
 
 const ALL_STEPS: [Step; 5] = [
     Step::Language,
-    Step::Accounts,
     Step::Folders,
+    Step::Accounts,
     Step::Reference,
     Step::Ready,
 ];
@@ -104,6 +104,16 @@ pub fn Setup() -> impl IntoView {
     let go = use_navigate();
     let SetupDone(done) = expect_context::<SetupDone>();
     let TourTrigger(tour) = expect_context::<TourTrigger>();
+    let operator = crate::ui::use_operator();
+    let identity_draft = RwSignal::new(None::<String>);
+    let prev_step = StoredValue::new(None::<Step>);
+    Effect::new(move |_| {
+        let current = step.get();
+        if prev_step.get_value() == Some(Step::Accounts) && current != Step::Accounts {
+            crate::pages::welcome::save_manual_names_if_dirty(identity_draft, operator);
+        }
+        prev_step.set_value(Some(current));
+    });
     let complete = move || {
         if first_run_pending() {
             net::storage_set(WHATSNEW_KEY, APP_VERSION);
@@ -111,14 +121,22 @@ pub fn Setup() -> impl IntoView {
         done.set(true);
         net::storage_set(SETUP_DONE_KEY, "1");
         net::session_set(SETUP_DONE_KEY, "1");
+        net::session_set(crate::standalone::WELCOME_DECIDED_KEY, "1");
+    };
+    let go_skip = go.clone();
+    let skip = move |_| {
+        complete();
+        go_skip("/", Default::default());
     };
     let go_tour = go.clone();
     let show_tour = Callback::new(move |_| {
+        crate::pages::welcome::save_manual_names_if_dirty(identity_draft, operator);
         complete();
         tour.set(true);
         go_tour("/", Default::default());
     });
     let finish = move |_| {
+        crate::pages::welcome::save_manual_names_if_dirty(identity_draft, operator);
         complete();
         let destination = if standalone.status.with(|status| {
             status.as_ref().is_some_and(|s| {
@@ -143,28 +161,40 @@ pub fn Setup() -> impl IntoView {
                 <span class="nexus-setup-brand">{i18n::t("setup.brand")}</span>
             </div>
             <div class="nexus-setup-body">
-                <h1 class="ds-title">{i18n::t("nexus.first_run")}</h1>
+                <h1 class="ds-title">{move || if done.get() { i18n::t("nav.setup") } else { i18n::t("nexus.first_run") }}</h1>
                 <Show when=move || standalone.known.get() || !requested_non_language.get() fallback=|| view! {
                     <div class="ds-activity" role="status"><ActivityMark />{i18n::t("setup.detecting")}</div>
                 }>
                     <ol class="nexus-setup-steps" aria-label=i18n::t("setup.progress")>
                         {move || {
-                            let visible_steps = if standalone.known.get() {
+                            let known = standalone.known.get();
+                            let visible_steps = if known {
                                 steps()
                             } else {
                                 &[Step::Language][..]
                             };
-                            let current_pos = if standalone.known.get() { position() } else { 0 };
-                            visible_steps.iter().enumerate().map(|(index, item)| view! {
-                                <li aria-current=(index == current_pos).to_string()
-                                    class:done=index < current_pos>{item.label()}</li>
+                            let current_pos = if known { position() } else { 0 };
+                            visible_steps.iter().enumerate().map(|(index, item)| {
+                                if known {
+                                    view! {
+                                        <li aria-current=(index == current_pos).to_string()
+                                            class:done=index < current_pos>
+                                            <Link to=item.href()>{item.label()}</Link>
+                                        </li>
+                                    }.into_any()
+                                } else {
+                                    view! {
+                                        <li aria-current=(index == current_pos).to_string()
+                                            class:done=index < current_pos>{item.label()}</li>
+                                    }.into_any()
+                                }
                             }).collect_view()
                         }}
                     </ol>
                     {move || match if standalone.known.get() { step.get() } else { Step::Language } {
                         Step::Accounts => view! { <section class="nexus-setup-panel">
                             <h2>{i18n::t("setup.accounts")}</h2>
-                            <crate::pages::welcome::Identity />
+                            <crate::pages::welcome::Identity draft=identity_draft />
                         </section> }.into_any(),
                         Step::Folders => view! { <section class="nexus-setup-panel">
                             <h2>{i18n::t("setup.folders")}</h2>
@@ -194,7 +224,7 @@ pub fn Setup() -> impl IntoView {
                     }}
                 </Show>
                 <footer class="nexus-setup-actions">
-                    <button type="button" class="ds-btn" on:click=finish.clone()>{i18n::t("setup.skip")}</button>
+                    <button type="button" class="ds-btn" on:click=skip>{i18n::t("setup.skip")}</button>
                     <Show when=move || !standalone.known.get() && !requested_non_language.get()>
                         <span class="ds-activity" role="status"><ActivityMark />{i18n::t("setup.detecting")}</span>
                     </Show>
@@ -220,14 +250,44 @@ pub fn Setup() -> impl IntoView {
 #[component]
 fn Languages() -> impl IntoView {
     let blocked = RwSignal::new(false);
-    let switch = move |locale| {
-        if !i18n::store_locale(locale) {
-            blocked.set(true);
+    let search = net::search();
+    let switch = move |locale: i18n::Locale| {
+        let cur_stored = net::storage_get(i18n::LANG_KEY);
+        let cur_requested =
+            i18n::resolve_locale(&net::search(), cur_stored.as_deref(), i18n::shipped());
+        if i18n::switch_is_noop(locale, cur_requested) {
+            if cur_stored.as_deref() != Some(locale.code()) {
+                let saved = i18n::store_locale(locale);
+                blocked.set(!saved);
+                if saved {
+                    crate::standalone::sync_shell_locale_code(locale.code());
+                }
+            } else {
+                blocked.set(false);
+            }
             return;
         }
-        if let Some(window) = web_sys::window() {
-            let _ = window.location().replace(&app_href(Step::Language.href()));
+        match i18n::switch_outcome(locale, cur_requested, i18n::store_locale(locale)) {
+            i18n::SwitchOutcome::Reload => {
+                blocked.set(false);
+                if let Some(window) = web_sys::window() {
+                    let _ = window.location().replace(&app_href(Step::Language.href()));
+                }
+            }
+            i18n::SwitchOutcome::Blocked => blocked.set(true),
+            i18n::SwitchOutcome::NoChange => {}
         }
+    };
+    let notice = move || match i18n::chip_notice(
+        &search,
+        net::storage_get(i18n::LANG_KEY).as_deref(),
+        i18n::shipped(),
+        i18n::active(),
+        blocked.get(),
+    ) {
+        i18n::ChipNotice::None => None,
+        i18n::ChipNotice::StorageBlocked => Some(i18n::t("lang.blocked")),
+        i18n::ChipNotice::CatalogUnavailable => Some(i18n::t("lang.unavailable")),
     };
     view! {
         <div class="nexus-setup-languages" role="group" aria-label=i18n::t("setup.language")>
@@ -240,8 +300,6 @@ fn Languages() -> impl IntoView {
                 }
             }).collect_view()}
         </div>
-        <Show when=move || blocked.get()>
-            <p role="status">{i18n::t("lang.blocked")}</p>
-        </Show>
+        {move || notice().map(|text| view! { <p role="status">{text}</p> })}
     }
 }

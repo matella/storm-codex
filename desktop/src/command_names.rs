@@ -8,6 +8,8 @@ pub const APP_COMMANDS: &[&str] = &[
     "install_update",
     "export_data",
     "import_data",
+    "pick_replay_folder",
     "set_autostart",
     "get_autostart",
+    "set_ui_locale",
 ];

@@ -548,7 +548,9 @@ pub fn Admin() -> impl IntoView {
                     </Show>
                     <div class="arow">
                         <input class="ds-input" style="flex: 1" placeholder=i18n::t("admin.identity_placeholder")
-                            prop:value=op_value on:input=move |e| op_names.set(Some(event_target_value(&e))) />
+                            prop:value=op_value on:input=move |e| op_names.set(Some(event_target_value(&e)))
+                            // i18n-ignore
+                            on:keydown=move |e| if e.key() == "Enter" { e.prevent_default(); save_operator(); } />
                         <button class="ds-btn primary" on:click=move |_| save_operator()>{i18n::t("common.save")}</button>
                     </div>
                     {move || op_msg.get().map(|m| {

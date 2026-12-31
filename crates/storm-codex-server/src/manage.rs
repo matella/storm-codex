@@ -70,6 +70,17 @@ fn normalize_brief_voice(raw: &str) -> Option<&'static str> {
     }
 }
 
+fn strip_battletag(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if let Some((base, tag)) = trimmed.rsplit_once('#') {
+        let base = base.trim();
+        if !base.is_empty() && !tag.is_empty() && tag.bytes().all(|b| b.is_ascii_digit()) {
+            return base;
+        }
+    }
+    trimmed
+}
+
 /// PUT /api/admin/settings (admin) — updates the list of operator names and, when present, the
 /// Jarvis butler brief toggle (`brief_voice`: `on` / `off`, plus legacy `fr` / `en` mapped to
 /// `on`, case-insensitive; `400` on an unknown value; omitted leaves the stored value untouched).
@@ -81,10 +92,10 @@ pub async fn put_settings(
     if !is_admin(&headers, &s) {
         return forbidden();
     }
-    // normalise: trim, non-empty, dedup preserving the order
+    // normalise: strip BattleTag discriminator, trim, non-empty, dedup preserving the order
     let mut names: Vec<String> = Vec::new();
     for n in b.operator_names {
-        let n = n.trim().to_string();
+        let n = strip_battletag(&n).to_string();
         if !n.is_empty() && !names.contains(&n) {
             names.push(n);
         }
@@ -361,7 +372,7 @@ fn write_reply(
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_brief_voice;
+    use super::{normalize_brief_voice, strip_battletag};
 
     #[test]
     fn brief_voice_normalizes_on_off_and_legacy_locales() {
@@ -373,5 +384,14 @@ mod tests {
         assert_eq!(normalize_brief_voice(" Off "), Some("off"));
         assert_eq!(normalize_brief_voice("de"), None);
         assert_eq!(normalize_brief_voice(""), None);
+    }
+
+    #[test]
+    fn strip_battletag_strips_trailing_numeric_discriminator_only() {
+        assert_eq!(strip_battletag("Player#1234"), "Player");
+        assert_eq!(strip_battletag(" Thrall #99999 "), "Thrall");
+        assert_eq!(strip_battletag("Plain"), "Plain");
+        assert_eq!(strip_battletag("#1234"), "#1234");
+        assert_eq!(strip_battletag("Tag#abc"), "Tag#abc");
     }
 }

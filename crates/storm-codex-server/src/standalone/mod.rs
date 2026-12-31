@@ -32,6 +32,8 @@ use tokio::sync::{watch, Notify};
 
 /// `app_settings` key of the extra replay folders chosen by the user (JSON array of paths).
 pub const EXTRA_FOLDERS_KEY: &str = "standalone_extra_folders";
+/// `app_settings` marker written once startup checked whether to clear the legacy `["matella"]` seed.
+pub const IDENTITY_SEED_CHECKED_KEY: &str = "standalone_identity_seed_checked";
 
 /// Import phase reported by `GET /api/standalone/status`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -127,6 +129,8 @@ pub struct StandaloneState {
     /// Counters of the current backfill run (replaced at each run).
     progress: Mutex<Arc<Progress>>,
     live: Mutex<LiveCounters>,
+    /// Previously rejected files still present in the active replay folders (from `uploaded.json`).
+    ledger_rejected: Mutex<Vec<(String, String)>>,
     commands: UnboundedSender<Command>,
     /// Taken once by the orchestrator.
     command_rx: Mutex<Option<UnboundedReceiver<Command>>>,
@@ -161,6 +165,7 @@ impl StandaloneState {
             folder_save: tokio::sync::Mutex::new(()),
             progress: Mutex::new(Arc::new(Progress::default())),
             live: Mutex::new(LiveCounters::default()),
+            ledger_rejected: Mutex::new(Vec::new()),
             commands,
             command_rx: Mutex::new(Some(command_rx)),
             shutdown: Notify::new(),
@@ -220,10 +225,14 @@ impl StandaloneState {
         let progress = lock(&self.progress).clone();
         let live = lock(&self.live);
         let (reprocess_total, reprocess_done) = *lock(&self.reprocess);
+        let ledger_rejected = lock(&self.ledger_rejected);
+        let mut seen_rejected = std::collections::HashSet::<String>::new();
         let rejected = progress
             .rejected_files()
             .into_iter()
             .chain(live.rejected.iter().cloned())
+            .chain(ledger_rejected.iter().cloned())
+            .filter(|(file, _)| seen_rejected.insert(file.clone()))
             .map(|(file, reason)| Rejected { file, reason })
             .collect();
         let failed = progress
@@ -293,6 +302,10 @@ impl StandaloneState {
 
     pub(crate) fn set_extra_folders(&self, extras: &[String]) {
         lock(&self.view).extra_folders = extras.to_vec();
+    }
+
+    pub(crate) fn set_ledger_rejected(&self, items: Vec<(String, String)>) {
+        *lock(&self.ledger_rejected) = items;
     }
 
     /// Starts a new backfill run: its progress replaces the previous one, live counts reset.
@@ -479,4 +492,65 @@ pub(crate) async fn save_extra_folders(
     .execute(db)
     .await
     .map(|_| ())
+}
+
+/// Clears the frozen `0003` migration seed `operator_names = ["matella"]` once on a fresh
+/// standalone install (no uploads, no matches, no confirmed identities). Existing installs and
+/// box mode are untouched; if a user later saves `"matella"`, the marker prevents clearing it.
+pub async fn clear_legacy_seed_if_fresh_install(db: &sqlx::PgPool) {
+    let mut tx = match db.begin().await {
+        Ok(tx) => tx,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not start transaction for standalone seed check");
+            return;
+        }
+    };
+    let checked =
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM app_settings WHERE key = $1)")
+            .bind(IDENTITY_SEED_CHECKED_KEY)
+            .fetch_one(&mut *tx)
+            .await;
+    match checked {
+        Ok(true) => return,
+        Ok(false) => {}
+        Err(e) => {
+            tracing::warn!(error = %e, "could not read standalone seed check marker");
+            return;
+        }
+    }
+    let is_fresh_seed = sqlx::query_scalar::<_, bool>(
+        "SELECT (COALESCE((SELECT value = '[\"matella\"]'::jsonb FROM app_settings WHERE key = 'operator_names'), false)
+            AND NOT EXISTS (SELECT 1 FROM uploads)
+            AND NOT EXISTS (SELECT 1 FROM matches)
+            AND NOT EXISTS (SELECT 1 FROM confirmed_identity))",
+    )
+    .fetch_one(&mut *tx)
+    .await;
+    if let Ok(true) = is_fresh_seed {
+        if let Err(e) =
+            sqlx::query("UPDATE app_settings SET value = '[]'::jsonb WHERE key = 'operator_names'")
+                .execute(&mut *tx)
+                .await
+        {
+            tracing::warn!(error = %e, "could not clear legacy operator_names seed");
+            return;
+        }
+    } else if let Err(e) = is_fresh_seed {
+        tracing::warn!(error = %e, "could not inspect fresh install state for operator_names seed");
+        return;
+    }
+    if let Err(e) = sqlx::query(
+        "INSERT INTO app_settings (key, value) VALUES ($1, 'true'::jsonb)
+         ON CONFLICT (key) DO NOTHING",
+    )
+    .bind(IDENTITY_SEED_CHECKED_KEY)
+    .execute(&mut *tx)
+    .await
+    {
+        tracing::warn!(error = %e, "could not persist standalone seed check marker");
+        return;
+    }
+    if let Err(e) = tx.commit().await {
+        tracing::warn!(error = %e, "could not commit standalone seed check");
+    }
 }

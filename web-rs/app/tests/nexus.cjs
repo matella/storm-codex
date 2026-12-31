@@ -51,7 +51,7 @@ async function json(page, url) {
     await desktop.getByRole('button', { name: 'Ouvrir Storm Codex' }).click();
     await desktop.waitForURL(origin + '/');
     await desktop.locator('.nexus-session .nexus-key-moment').waitFor();
-    assert.equal(await desktop.evaluate(() => localStorage.getItem('onboarding_done')), '1');
+    assert.equal(await desktop.evaluate(() => localStorage.getItem('setup_done')), '1');
     await screenshot(desktop, 'session.png');
 
     const moment = desktop.locator('.nexus-session .nexus-key-moment a');
@@ -88,7 +88,7 @@ async function json(page, url) {
     }
 
     await desktop.goto(origin + url.pathname);
-    const imageButton = desktop.getByRole('button', { name: 'Save as image' });
+    const imageButton = desktop.getByRole('button', { name: 'Enregistrer en image' });
     await imageButton.waitFor();
     const pngDownload = desktop.waitForEvent('download');
     await imageButton.click();
@@ -101,7 +101,7 @@ async function json(page, url) {
 
     await desktop.goto(origin + reportPath);
     const htmlDownload = desktop.waitForEvent('download');
-    await desktop.getByRole('button', { name: 'Export HTML' }).click();
+    await desktop.getByRole('button', { name: 'Exporter en HTML' }).click();
     const htmlReport = await htmlDownload;
     const file = await htmlReport.path();
     const html = fs.readFileSync(file, 'utf8');
@@ -141,7 +141,7 @@ async function json(page, url) {
       route.fulfill({ json: { phase: 'importing', dataDir: 'C:\\Storm Codex', done: 4, total: 8 } }));
     await windowsFlow.goto(origin + '/setup');
     await windowsFlow.getByRole('heading', { name: 'Language' }).waitFor();
-    for (const step of ['Accounts', 'Replay folders', 'Game data', 'Ready']) {
+    for (const step of ['Replay folders', 'Accounts', 'Game data', 'Ready']) {
       await windowsFlow.getByRole('link', { name: 'Continue', exact: true }).click();
       await windowsFlow.getByRole('heading', { name: step, exact: true }).waitFor();
     }

@@ -391,7 +391,8 @@ Postgres needed). With `PG_BIN_DIR` set and `-- --include-ignored`,
 `export_then_import_roundtrip_preserves_a_settings_row` also runs a real Postgres 17 export →
 fresh migrated cluster → import.
 - **Folders.** Data root = Tauri `app_local_data_dir()` (`%LOCALAPPDATA%\com.matella.stormcodex`,
-  covered by the uninstaller's "delete app data" option): `pg/`, `pg-password`, `archive/`,
+  covered by the uninstaller's "delete app data" option): `pg/`, `pg-password`, `server-port`
+  (written only when `8088` is occupied), `archive/`,
   `raw-cache/`, `images/`, `logs/`, `uploaded.json`. Resources (next to the exe once packaged):
   `storm-codex-server.exe`, `postgres/{bin,lib,share}`, `web/` (= `web-rs/dist`, including `.br` and `.gz` siblings), `minimaps/`
   (= `assets/minimaps`). The Tauri identifier `com.matella.stormcodex`
@@ -399,11 +400,16 @@ fresh migrated cluster → import.
   users' data, so it must stay stable (packaging keeps it).
 - **Start (`Stack::start`).** `DataDir::ensure` → Postgres port (`pick_port(54329)`) →
   `clean_stale` → password check → `init_if_needed` → `start` → `ensure_database("storm_codex")`
-  → server port (`pick_port(8088)`) → spawn the server (no console window, cwd = data root,
+  → server port (`pick_server_port(8088, <data>/server-port)`) → spawn the server (no console window, cwd = data root,
   stdout/stderr → `logs/server.log`, the previous run kept as `logs/server.prev.log`) → poll
-  `GET /api/health` until 200 (60 s). **Port choice (`pick_port`):** the preferred port is kept
+  `GET /api/health` until 200 (60 s). **Port choice (`pick_port` / `pick_server_port`):** the preferred port is kept
   only if 127.0.0.1 can be bound **and** nothing accepts a connection on `[::1]` (250 ms probe);
-  otherwise an OS-assigned port passing the same test. Reason: `http://localhost:<port>` resolves
+  when `8088` is free, any stale `<data>/server-port` file is removed. When `8088` is occupied,
+  `pick_server_port` first retries the persisted non-privileged fallback port in `<data>/server-port`
+  if it is still free on both loopbacks; otherwise it picks a new OS-assigned port passing the same
+  test and writes it atomically to `<data>/server-port` (best-effort). Persisting the fallback port
+  keeps the WebView origin (`localStorage`: setup state, language, preferences) and OBS Browser
+  Source URLs stable across restarts. Reason for the `[::1]` probe: `http://localhost:<port>` resolves
   to `::1` first on Windows, and Windows lets the server bind 127.0.0.1 while another program of
   the same user listens on `[::]` (seen on the operator's PC: qBittorrent's web UI on `[::]:8088`
   answered `http://localhost:8088/cast/overlay` with 404 while the app was on 127.0.0.1:8088).
@@ -447,25 +453,28 @@ fresh migrated cluster → import.
 - **Hard kill of the shell.** The server is in a kill-on-close job object, so it dies with the
   shell (no orphan holding the port or the ledger). Postgres keeps running until the next launch,
   where `Postgres::start` finds it is ours and restarts it (the new port may differ).
-- **Windows and tray.** A small bundled `ui/loading.html` window shows during startup; once
+- **Windows and tray.** A small bundled `ui/loading.html` window (localized across all 12 release
+  locales by `ui/loading.js` reading `?lang=<code>` from `<data>/ui-locale`) shows during startup; once
   healthy the `main` window opens on `http://127.0.0.1:<port>/` (`WebviewUrl::External`) and the
   loading window is destroyed. The close button hides to the tray (the server keeps running for
   OBS). Tray: left click shows/focuses the window; menu Open Storm Codex, Restart to update
-  (disabled until the updater enables it), Quit. One instance per user
+  (disabled until the updater enables it), Quit — initialized and updated live in the saved UI
+  locale (`desktop/src/locale.rs`). One instance per user
   (`tauri-plugin-single-instance`, registered first): a second launch focuses the first
   while it is running. Window activation is suppressed once a stop is requested.
 - **IPC (`commands.rs`).** `app.withGlobalTauri: true` (the web UI detects `window.__TAURI__`).
-  Commands: `update_status`, `install_update`, `export_data()`, `import_data()`,
-  `set_autostart(enabled)`, `get_autostart` (list in `src/command_names.rs`, read by `build.rs`).
-  `export_data` and `import_data` take **no argument**: the page can neither choose a path nor
-  confirm; the shell opens the native dialogs itself (see Export / import). `build.rs` declares
+  Commands: `update_status`, `app_version`, `check_for_update_now`, `install_update`, `export_data()`,
+  `import_data()`, `pick_replay_folder()`, `set_autostart(enabled)`, `get_autostart`, `set_ui_locale(locale)`
+  (list in `src/command_names.rs`, read by `build.rs`).
+  `export_data`, `import_data`, and `pick_replay_folder` take **no argument**: the page can neither
+  choose a path nor confirm; the shell opens the native dialogs itself (see Export / import). `build.rs` declares
   the commands with `tauri_build::AppManifest::commands`, so each one is **denied** unless a
   capability grants its generated `allow-<command>` permission (without it every registered
   command is allowed for every window). There is **no capability file**: the shell adds one
   capability at runtime (`Manager::add_capability`, `commands::main_capability`) right before it
   opens the `main` window, once the server port is known: window `main`, remote origin exactly
   `http://127.0.0.1:<port>` (no port wildcard: a page or iframe served on another local port,
-  e.g. a dev server, gets no IPC), `local: false`, exactly those six `allow-*` permissions: no
+  e.g. a dev server, gets no IPC), `local: false`, exactly those ten `allow-*` permissions: no
   `core:*`, no plugin permission (the dialog, updater and autostart plugins' own JS commands are
   refused: checked live, e.g. `plugin:updater|check` → "not allowed"). Tauri cannot express the
   exact port in a static file because the port is chosen at startup (`8088` or the next free

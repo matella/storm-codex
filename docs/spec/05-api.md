@@ -314,6 +314,8 @@ status change → WS `live.updated` (signal only).
 code for a refused upload (`{"error": code}` body), `not_imported_<class>` for a `parse_failed` answer (`<class>` = its
 `error_class`; `not_imported` alone if the class is not code-shaped), or `http_<status>` when the body carries no code.
 Ledger entries written by earlier versions may still hold text; clients show a non-code value as is.
+Previously rejected entries from `uploaded.json` stay in `rejected` across restarts while the file still
+exists on disk in an effective replay folder (deduplicated by file name).
 Rescan returns 202 only when queued; rescan (`worker_stopped`) and folder save (`folders_saved_worker_stopped`) return 503 if the import worker
 cannot accept the command. A folder list already persisted before that failure is used on restart.
 Overlapping folder saves queue their updates in persistence order.
@@ -350,9 +352,11 @@ never activates, even if sync is turned back on before it finishes; the check qu
 runs instead.
 Clients poll this local status (not GitHub) and refetch reference-dependent data when it changes.
 
-In standalone mode, `GET /api/standalone/identity` lists each scanned folder's detected handle,
-aliases, and confirmation status, and appends any persisted `confirmed_identity` handles whose
-folder is no longer scanned (`folder: ""`, `confirmed: true`, aliases resolved from name history).
+In standalone mode, `GET /api/standalone/identity` lists each scanned folder's detected handle
+(even before the folder's first replay is projected, with `name: null` and `aliases: []`; flat
+folders keep `toon: null`), aliases, and confirmation status, and appends any persisted
+`confirmed_identity` handles whose folder is no longer scanned (`folder: ""`, `confirmed: true`,
+aliases resolved from name history).
 Operator perspective in Matches/CSV, Match detail (`perspective_toon`), Heroes, Maps (including
 early leads), Trends, Synergies, Records, Player Identity exclusions, and resolved lobby stats
 includes exact verified and confirmed ToonHandles in addition to manual names. Existing plain

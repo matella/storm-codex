@@ -210,6 +210,9 @@ pub trait ServerChild: Send {
 pub trait Host: Send + Sync {
     fn ensure_dirs(&self, data: &DataDir) -> io::Result<()>;
     fn pick_port(&self, preferred: u16) -> io::Result<u16>;
+    fn pick_server_port(&self, preferred: u16, _data: &DataDir) -> io::Result<u16> {
+        self.pick_port(preferred)
+    }
     fn open_db(&self, bin_dir: PathBuf, cluster: PathBuf, port: u16) -> Box<dyn Db>;
     fn spawn_server(&self, cmd: &ServerCommand) -> io::Result<Box<dyn ServerChild>>;
     /// True when `GET /api/health` answers 200.
@@ -381,7 +384,9 @@ impl Stack {
         db.ensure_database(APP_DATABASE)?;
         // Before the server touches the data: finish or roll back an import a crash cut short.
         crate::backup::recover_import(&data, db).map_err(StartError::ImportRecovery)?;
-        let port = host.pick_port(SERVER_PORT).map_err(StartError::Port)?;
+        let port = host
+            .pick_server_port(SERVER_PORT, &data)
+            .map_err(StartError::Port)?;
         let cmd = ServerCommand {
             exe: resource_dir.join(SERVER_EXE),
             env: server_env(
@@ -628,6 +633,9 @@ impl Host for RealHost {
     }
     fn pick_port(&self, preferred: u16) -> io::Result<u16> {
         storm_codex_supervisor::pick_port(preferred)
+    }
+    fn pick_server_port(&self, preferred: u16, data: &DataDir) -> io::Result<u16> {
+        storm_codex_supervisor::pick_server_port(preferred, &data.server_port())
     }
     fn open_db(&self, bin_dir: PathBuf, cluster: PathBuf, port: u16) -> Box<dyn Db> {
         Box::new(Postgres::new(bin_dir, cluster, port))
