@@ -112,7 +112,7 @@ pub fn talent_agreement(a: &[(String, J)], b: &[(String, J)]) -> Option<f32> {
             }
         }
     }
-    (total > 0).then(|| same as f32 / total as f32)
+    (total > 0).then_some(same as f32 / total as f32)
 }
 
 #[cfg(test)]
