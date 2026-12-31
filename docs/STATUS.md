@@ -1,5 +1,13 @@
 # STATUS — read first, update last
 
+## Desktop release 0.3.5 (`desktop-v0.3.5`, 2026-12-31)
+
+Version bump for the `desktop-v0.3.5` dual-platform release (`chore(desktop): bump version to 0.3.5 (no contract change)`): `desktop/tauri.conf.json`, `desktop/Cargo.toml`, and `desktop/Cargo.lock`.
+
+Bundles everything merged since `desktop-v0.3.4`:
+- Minimalist `/companion` page (Draft mode with battleground art cover, comfort hero picks per map, 7-column talent strip with hero-prefix stripping & 1-click **Pin default build**, Quick Draft Player Scout; Loading-screen 5v5 equal-height hairline rosters with `YOU`/`NEMESIS` tags, top 3 comfort heroes, hero/map pickers, and **Clear**), open-read `GET /api/lobby/scout` & `GET /api/lobby/hero-build/{hero}` APIs, `GET /api/heroes?map=` binding, and standalone `TempWriteReplayP1/replay.server.battlelobby` auto-detection (`storm-codex-watcher::lobby`);
+- CI maintenance (`d7394e2`: Rust 1.101 clippy fix and `zbus`/`zvariant` RustSec update).
+
 ## Minimalist `/companion` & standalone battlelobby auto-detection (2026-12-31)
 
 Design spec: [2026-12-31-minimalist-companion-design.md](specs/2026-12-31-minimalist-companion-design.md) (extends `2026-08-27-companion-live-design.md`).
