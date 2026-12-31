@@ -57,7 +57,11 @@ async fn resoudre_tout(
 /// favourite heroes, from the operator's point of view. Each requested `toon_handle` gets an entry,
 /// even at zero: a known player never crossed with the operator has a real zero, which
 /// differs from an unknown player (never in the map, so `history: None` on the caller's side).
-async fn historiques(db: &PgPool, toons: &[String], owner_toons: &[String]) -> HashMap<String, J> {
+pub(crate) async fn player_histories(
+    db: &PgPool,
+    toons: &[String],
+    owner_toons: &[String],
+) -> HashMap<String, J> {
     if toons.is_empty() {
         return HashMap::new();
     }
@@ -159,7 +163,18 @@ async fn stats_operateur(
             'map_games',      (SELECT count(*) FROM miennes WHERE map = $2),
             'map_wins',       (SELECT count(*) FROM miennes WHERE map = $2 AND win),
             'hero_map_games', (SELECT count(*) FROM miennes WHERE hero = $1 AND map = $2),
-            'hero_map_wins',  (SELECT count(*) FROM miennes WHERE hero = $1 AND map = $2 AND win))",
+            'hero_map_wins',  (SELECT count(*) FROM miennes WHERE hero = $1 AND map = $2 AND win),
+            'map_heroes',     COALESCE((
+                SELECT jsonb_agg(mh ORDER BY mh.games DESC, mh.wins DESC, mh.hero)
+                FROM (
+                    SELECT hero, count(*) AS games, count(*) FILTER (WHERE win) AS wins
+                    FROM miennes
+                    WHERE map = $2 AND hero IS NOT NULL
+                    GROUP BY hero
+                    ORDER BY count(*) DESC, count(*) FILTER (WHERE win) DESC, hero
+                    LIMIT 8
+                ) mh
+            ), '[]'::jsonb))",
     )
     .bind(hero)
     .bind(map)
@@ -175,19 +190,46 @@ async fn stats_operateur(
     }
 }
 
-/// Default build of the hero + alternatives. `None` if no build is stored: the front then offers
-/// the import from the best game on this hero.
-async fn build_du_heros(db: &PgPool, hero: &str) -> Option<J> {
+/// Default build of the hero + alternatives + archive fallback (`history_build`, preferring
+/// the operator's own games when present).
+pub(crate) async fn hero_builds(db: &PgPool, hero: &str, owner_toons: &[String]) -> Option<J> {
     match sqlx::query_scalar(
-        "SELECT jsonb_build_object(
+        "WITH ops AS (
+            SELECT lower(jsonb_array_elements_text(value)) AS name
+            FROM app_settings WHERE key = 'operator_names'
+         ),
+         best AS (
+            SELECT mp.data->'talents' AS picks,
+                   count(*) AS games,
+                   count(*) FILTER (WHERE mp.win) AS wins,
+                   bool_or(lower(mp.name) IN (SELECT name FROM ops) OR mp.toon_handle = ANY($2::text[])) AS mine
+            FROM match_players mp
+            WHERE mp.hero = $1
+              AND mp.data->'talents' IS NOT NULL
+              AND mp.data->'talents' <> '{}'::jsonb
+            GROUP BY mp.data->'talents'
+            ORDER BY
+                bool_or(lower(mp.name) IN (SELECT name FROM ops) OR mp.toon_handle = ANY($2::text[])) DESC,
+                count(*) DESC,
+                count(*) FILTER (WHERE mp.win) DESC
+            LIMIT 1
+         )
+         SELECT jsonb_build_object(
             'default', (SELECT to_jsonb(b) FROM (
                 SELECT id, name, picks, notes FROM builds
                 WHERE hero_id = $1 AND is_default LIMIT 1) b),
             'alternates', COALESCE((SELECT jsonb_agg(a ORDER BY a.name) FROM (
                 SELECT id, name, picks, notes FROM builds
-                WHERE hero_id = $1 AND NOT is_default) a), '[]'::jsonb))",
+                WHERE hero_id = $1 AND NOT is_default) a), '[]'::jsonb),
+            'history_build', (SELECT jsonb_build_object(
+                'picks', best.picks,
+                'games', best.games,
+                'wins', best.wins,
+                'mine', best.mine
+            ) FROM best))",
     )
     .bind(hero)
+    .bind(owner_toons)
     .fetch_optional(db)
     .await
     {
@@ -252,12 +294,10 @@ pub async fn enrich(db: &PgPool, state: &mut LobbyState, owner_toons: &[String])
         .filter(|(i, _)| Some(*i) != state.me)
         .filter_map(|(_, p)| p.toon_handle.clone())
         .collect();
-    // With no configured identity, a games_with: 0 for everyone would be a false zero.
-    let historiques_par_toon = if noms_operateur.is_empty() && owner_toons.is_empty() {
-        HashMap::new()
-    } else {
-        historiques(db, &toons_connus, owner_toons).await
-    };
+    // Always load player histories (even before operator identity is configured) so `top_heroes`
+    // is populated for known players. When no operator identity is configured, `games_with` and
+    // `games_against` naturally evaluate to 0.
+    let historiques_par_toon = player_histories(db, &toons_connus, owner_toons).await;
     for (i, p) in state.players.iter_mut().enumerate() {
         p.history = if Some(i) == state.me {
             None
@@ -271,7 +311,7 @@ pub async fn enrich(db: &PgPool, state: &mut LobbyState, owner_toons: &[String])
     state.me_stats =
         stats_operateur(db, state.hero.as_deref(), state.map.as_deref(), owner_toons).await;
     state.build = match state.hero.as_deref() {
-        Some(h) => build_du_heros(db, h).await,
+        Some(h) => hero_builds(db, h, owner_toons).await,
         None => None,
     };
 }

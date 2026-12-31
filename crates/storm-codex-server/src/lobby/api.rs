@@ -236,6 +236,71 @@ pub async fn set_teams(
     muter(s, |st| appliquer_teams(&mut st.players, &b.teams)).await
 }
 
+#[derive(serde::Deserialize)]
+pub struct ScoutQuery {
+    pub q: Option<String>,
+}
+
+/// `GET /api/lobby/scout?q=<query>` — lightweight draft lookup of players and their hero pools.
+pub async fn scout(
+    State(s): State<AppState>,
+    axum::extract::Query(q): axum::extract::Query<ScoutQuery>,
+) -> (StatusCode, Json<J>) {
+    let query = q.q.as_deref().unwrap_or("");
+    let hits = match crate::players::search::search(&s.db, query, 6).await {
+        Ok(hits) => hits,
+        Err(e) => {
+            tracing::warn!("lobby scout search failed: {e}");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                crate::api_error::body(code!("db")),
+            );
+        }
+    };
+    if hits.is_empty() {
+        return (StatusCode::OK, Json(json!({ "players": [] })));
+    }
+    let toons: Vec<String> = hits.iter().map(|h| h.toon.clone()).collect();
+    let owner_toons = crate::standalone::operator_toons(&s).await;
+    let histories = crate::lobby::enrich::player_histories(&s.db, &toons, &owner_toons).await;
+    let players: Vec<J> = hits
+        .into_iter()
+        .map(|h| {
+            let history = histories.get(&h.toon).cloned();
+            json!({
+                "toon": h.toon,
+                "name": h.name,
+                "matched_name": h.matched_name,
+                "matched_old": h.matched_old,
+                "games": h.games,
+                "wins": h.wins,
+                "roles": h.roles,
+                "last_seen": h.last_seen,
+                "history": history,
+            })
+        })
+        .collect();
+    (StatusCode::OK, Json(json!({ "players": players })))
+}
+
+/// `GET /api/lobby/hero-build/{hero}` — pinned build, alternates, and archive fallback for draft mode.
+pub async fn hero_build(
+    State(s): State<AppState>,
+    axum::extract::Path(hero): axum::extract::Path<String>,
+) -> (StatusCode, Json<J>) {
+    let owner_toons = crate::standalone::operator_toons(&s).await;
+    let payload = crate::lobby::enrich::hero_builds(&s.db, &hero, &owner_toons)
+        .await
+        .unwrap_or_else(|| {
+            json!({
+                "default": null,
+                "alternates": [],
+                "history_build": null,
+            })
+        });
+    (StatusCode::OK, Json(payload))
+}
+
 /// Core of `set_teams`, extracted as a pure function to be testable without `AppState` (no Postgres
 /// pool, no `RwLock`). Strictly additive: a player missing from `teams`, or whose
 /// value is not 0/1, keeps their original team and `team_manual` intact.

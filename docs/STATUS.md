@@ -1,5 +1,26 @@
 # STATUS — read first, update last
 
+## Minimalist `/companion` & standalone battlelobby auto-detection (2026-12-31)
+
+Design spec: [2026-12-31-minimalist-companion-design.md](specs/2026-12-31-minimalist-companion-design.md) (extends `2026-08-27-companion-live-design.md`).
+
+- **Standalone battlelobby watcher (`crates/storm-codex-watcher/src/{lib,upload,lobby}.rs`, `crates/storm-codex-server/src/standalone/{mod,orchestrator}.rs`)**: added `Uploader::post_lobby` and `storm_codex_watcher::lobby` polling `TempWriteReplayP1/replay.server.battlelobby` (or `STORM_CODEX_LOBBY_DIR`), skipping finished games when `replay.details` sits alongside it, opening with Windows `share_mode(7)`, settling 350 ms, deduplicating bytes, and posting to `POST /api/lobby`. Wired into the standalone orchestrator once the upload token is provisioned (including when `folders.is_empty()`) and aborted on shutdown.
+- **Server scouting & map-pick APIs (`crates/storm-codex-server/src/{read,main,lobby/enrich,lobby/api}.rs`)**:
+  - `GET /api/heroes` now binds `MatchFilter.map` (`$7`).
+  - `lobby::enrich`: exported `player_histories` (always populated so `top_heroes` works even before operator identity is configured), added `me_stats.map_heroes` (top 8 comfort heroes on the lobby's map), and exported `hero_builds` adding `history_build` fallback (`{picks, games, wins, mine}`).
+  - Added open-read `GET /api/lobby/scout?q=` and `GET /api/lobby/hero-build/{hero}` routes, plus Postgres-backed integration test `companion_map_heroes_scout_and_history_build_endpoints` in `standalone/tests.rs`.
+- **Frontend `/companion` & 12-locale i18n (`web-rs/core/src/{lib,companion,live,route}.rs`, `web-rs/app/src/{layout,main,pages/mod,pages/companion}.rs`, `web-rs/app/nexus.css`, all 12 `web-rs/i18n/*.json`)**: added `LiveBus.lobby` (`lobby.detected` toast `live.toast_lobby`, `lobby.updated` silent), `/companion` in `TABS` (17) and `NAV` (14) between `/` and `/live`, Nexus editorial cover (`ds-cover` with battleground art, live status/map/record kicker, inline hero/map controls), Draft mode (`.ds-pill` `CAST_MAPS`, single-line comfort picks with `wr_class` tone, 7-column horizontal talent strip reusing `herodetail::decamelize` with hero-prefix stripping & transient 3 s inline **Pin default build** confirmation, full-width Quick Draft Player Scout), and Loading-screen 5v5 mode (equal-height hairline-divided Allies/Enemies panels with `--tm-blue`/`--tm-red` top accents, `/player/{toon}` links, `YOU`/`NEMESIS` tags, top 3 heroes, Clear, `/live` + `/match/{id}`). All 4 async reads use a shared `StoredValue<[u32; 5]>` generation guard + `try_set`.
+- **Docs (Rule no. 0)**: updated `docs/spec/{04-serveur,05-api,07-evenements,08-frontend,09-operations}.md` and `docs/STATUS.md`.
+- **Verification**:
+  - Formatting (`root`, `desktop`, `web-rs`): all passed.
+  - Strict clippy (`-D warnings`): `root` (`--workspace --all-targets`), `desktop` (`--all-targets`), `web-rs` native (`-p storm-web-core --all-targets`), and `web-rs` wasm32 (`--workspace`): all passed (0 warnings).
+  - Unit tests: root workspace (`storm-codex-watcher` 10/10, `storm-codex-server` 544 passed / 3 ignored, all crates 0 failed); `storm-web-core` **313 + 3 passed** (0 failed).
+  - Postgres 17 integration tests (`standalone::tests`): **63/63 passed** (62 + `companion_map_heroes_scout_and_history_build_endpoints` passed against temporary Postgres 17).
+  - Scripts & i18n: Python tests (**113 passed**), `prose-baseline-check.py` (0 lost, 0 unlisted), `prose-scan.py --mode lint` (`i18n lint: ok`, 10/10 best-effort catalogs **1891/1891 (100%)**), `emit-obs-catalogs` (synced).
+  - Release Trunk builds (`trunk 0.22.0-beta.1`, `stable` toolchain; top-level sizes matching `scripts/check-web-rs-size.sh`): `overlay` **249,410 B gz** (cap 300,000), `sources` **296,815 B gz** (cap 300,000), `app` **1,349,937 B br** (cap 1,350,000 — trimmed via single `StoredValue<[u32; 5]>`, shared `fetch_json` / `stat_span`, and top-level `render_row`).
+  - Live browser E2E (isolated temp Postgres 17 + `storm-codex-server`, `STANDALONE=1`, `STORM_CODEX_LOBBY_DIR`, 2 real replays + 3 seeded Cursed Hollow matches + real `game3.battlelobby` extracted via `dump_lobby`): Draft and Loading 5v5 screenshots visually verified (`Cursed Hollow` art cover, single-line `Valla 2-0 · 100%` / `Jaina 0-1 · 0%`, 7-column `Hot Pursuit`..`Farflight Quiver` talent strip with transient inline `PINNED DEFAULT` confirmation, hairline `Zhai` scout row, automatic WS transition to `LOADING · INDUSTRIAL DISTRICT · 1–0 (100%)`, equal-height blue/red 5v5 panels, `Valla` pinned strip in Loading mode with no stuck banner, and clean **Clear** back to Draft); zero console errors and zero HTTP ≥400 responses. Temp daemon and dirs cleaned up.
+  - Not run locally: full Tauri desktop binary live run with HotS running on screen.
+
 ## Desktop release 0.3.4 (`desktop-v0.3.4`, 2026-12-31)
 
 Version bump for the `desktop-v0.3.4` dual-platform release (`chore(desktop): bump version to 0.3.4 (no contract change)`): `desktop/tauri.conf.json`, `desktop/Cargo.toml`, and `desktop/Cargo.lock`.

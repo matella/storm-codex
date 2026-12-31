@@ -434,6 +434,7 @@ pub async fn list_heroes(State(s): State<AppState>, Query(f): Query<MatchFilter>
               AND ($3::timestamptz IS NULL OR m.played_at <  $3::timestamptz)
               AND (NOT $4::bool OR (lower(mp.name) IN (SELECT name FROM ops) OR mp.toon_handle = ANY($6::text[])))
               AND ($5::text IS NULL OR (lower(mp.name) = lower($5) OR (mp.toon_handle = ANY($6::text[]) AND 'toon:' || mp.toon_handle = $5)))
+              AND ($7::text IS NULL OR m.map = $7)
             GROUP BY mp.hero) h",
     )
     .bind(f.mode)
@@ -442,6 +443,7 @@ pub async fn list_heroes(State(s): State<AppState>, Query(f): Query<MatchFilter>
     .bind(f.mine)
     .bind(non_empty(&f.account))
     .bind(operator_toons(&s).await)
+    .bind(non_empty(&f.map))
     .fetch_one(&s.db)
     .await
     .map_err(db_err)?;

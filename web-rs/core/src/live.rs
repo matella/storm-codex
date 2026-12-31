@@ -16,6 +16,8 @@ pub struct Effects {
     pub cast_changed: bool,
     /// `live.updated`: stateless signal, the filtered view is read again by `GET /api/live`.
     pub live_changed: bool,
+    /// `lobby.detected` / `lobby.updated`: the `/companion` view re-reads `GET /api/lobby`.
+    pub lobby_changed: bool,
     /// The top bar shows "online" (the callback of the React hook fires for these events only).
     pub online: bool,
     /// A new patch: dot on the Patch Notes tab.
@@ -71,6 +73,18 @@ pub fn effects(kind: &str, map: Option<&str>, name: Option<&str>) -> Effects {
             live_changed: true,
             ..Effects::default()
         },
+        // i18n-ignore
+        "lobby.detected" => Effects {
+            lobby_changed: true,
+            online: true,
+            flash: Some(i18n::t("live.toast_lobby")),
+            ..Effects::default()
+        },
+        // i18n-ignore
+        "lobby.updated" => Effects {
+            lobby_changed: true,
+            ..Effects::default()
+        },
         _ => Effects::default(),
     }
 }
@@ -82,6 +96,7 @@ pub fn reopen_effects(had_disconnect: bool) -> Effects {
         matches_changed: had_disconnect,
         cast_changed: had_disconnect,
         draft_changed: had_disconnect,
+        lobby_changed: had_disconnect,
         ..Effects::default()
     }
 }
@@ -131,9 +146,23 @@ mod tests {
     }
 
     #[test]
+    fn lobby_events_refresh_companion_and_flash_only_on_detected() {
+        let d = effects("lobby.detected", None, None);
+        assert!(d.lobby_changed && d.online && d.flash.is_some());
+        let u = effects("lobby.updated", None, None);
+        assert!(u.lobby_changed && u.flash.is_none());
+    }
+
+    #[test]
     fn reconnect_rereads_matches_cast_and_draft_without_a_toast() {
         assert_eq!(reopen_effects(false), Effects::default());
         let e = reopen_effects(true);
-        assert!(e.matches_changed && e.cast_changed && e.draft_changed && e.flash.is_none());
+        assert!(
+            e.matches_changed
+                && e.cast_changed
+                && e.draft_changed
+                && e.lobby_changed
+                && e.flash.is_none()
+        );
     }
 }

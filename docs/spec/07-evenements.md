@@ -11,6 +11,8 @@ Channel `AppState.events` (tokio broadcast, capacity 1024). Types emitted today:
 | `cast.updated` | any mutation of the cast control room | (**no state**: re-fetch `/api/cast`) | cast control room pages |
 | `patch.new` | new patch detected by the box reference-data job | `internalId`, `name` | in-app notification (WhatsNew) |
 | `live.updated` | a live feed chunk that adds events, new session, end, close | `session` (**no state**: the filtered view is read via `GET /api/live`, so that nothing outside the visibility level goes through the WS) | `/live` page |
+| `lobby.detected` | a new readable or unreadable `replay.server.battlelobby` is ingested | (**no state**: re-fetch `/api/lobby`) | `/companion` page, toast |
+| `lobby.updated` | hero, map, teams, clear, or match link updated on the current lobby | (**no state**: re-fetch `/api/lobby`) | `/companion` page (silent) |
 
 Client-side contract: events are **re-fetch signals**, not complete data —
 a lagging client (RecvError::Lagged) carries on with no functional loss.

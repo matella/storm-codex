@@ -40,6 +40,7 @@ impl std::fmt::Debug for Uploader {
         // Never print the token.
         f.debug_struct("Uploader")
             .field("url", &self.url)
+            .field("lobby_url", &self.lobby_url)
             .field("backoff_unit", &self.backoff_unit)
             .field("token", &self.token.as_ref().map(|_| "<redacted>"))
             .finish_non_exhaustive()
@@ -49,6 +50,7 @@ impl std::fmt::Debug for Uploader {
 #[derive(Clone)]
 pub struct Uploader {
     url: String,
+    lobby_url: String,
     agent: Arc<ureq::Agent>,
     backoff_unit: Duration,
     token: Option<Arc<str>>,
@@ -57,12 +59,14 @@ pub struct Uploader {
 impl Uploader {
     /// `base_url` is the server root (e.g. `http://127.0.0.1:8080`); a trailing `/` is ignored.
     pub fn new(base_url: String) -> Self {
+        let base = base_url.trim_end_matches('/');
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(REQUEST_TIMEOUT))
             .http_status_as_error(false)
             .build();
         Uploader {
-            url: format!("{}/api/upload", base_url.trim_end_matches('/')),
+            url: format!("{base}/api/upload"),
+            lobby_url: format!("{base}/api/lobby"),
             agent: Arc::new(config.into()),
             backoff_unit: Duration::from_secs(1),
             token: None,
@@ -148,6 +152,28 @@ impl Uploader {
             Ok(Err(error)) => Attempt::Retry(error),
             Err(join) => Attempt::Retry(format!("upload task failed: {join}")),
         }
+    }
+
+    /// Posts raw `replay.server.battlelobby` bytes to `POST {base}/api/lobby` (single attempt).
+    /// Returns the HTTP status code on response, or an error string on transport/task failure.
+    pub async fn post_lobby(&self, bytes: Vec<u8>) -> Result<u16, String> {
+        let agent = self.agent.clone();
+        let url = self.lobby_url.clone();
+        let token = self.token.clone();
+        tokio::task::spawn_blocking(move || -> Result<u16, String> {
+            let mut request = agent
+                .post(&url)
+                .header("Content-Type", "application/octet-stream");
+            if let Some(token) = token {
+                request = request.header("Authorization", &format!("Bearer {token}"));
+            }
+            let response = request
+                .send(&bytes[..])
+                .map_err(|e| format!("network error: {e}"))?;
+            Ok(response.status().as_u16())
+        })
+        .await
+        .map_err(|e| format!("lobby upload task failed: {e}"))?
     }
 }
 
@@ -299,5 +325,62 @@ mod tests {
             reason(200, r#"{"status":"parse_failed","error_class":"Too Old!"}"#),
             "not_imported"
         );
+    }
+
+    #[tokio::test]
+    #[allow(clippy::expect_used)]
+    async fn post_lobby_sends_raw_bytes_and_bearer_token() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            let mut header_end = None;
+            let mut content_len = 0usize;
+            loop {
+                let n = stream.read(&mut chunk).expect("read");
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                if header_end.is_none() {
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        header_end = Some(pos + 4);
+                        let head = String::from_utf8_lossy(&buf[..pos]);
+                        for line in head.lines() {
+                            if let Some(v) =
+                                line.to_ascii_lowercase().strip_prefix("content-length:")
+                            {
+                                content_len = v.trim().parse().unwrap_or(0);
+                            }
+                        }
+                    }
+                }
+                if let Some(end) = header_end {
+                    if buf.len() >= end + content_len {
+                        break;
+                    }
+                }
+            }
+            let req = String::from_utf8_lossy(&buf).into_owned();
+            let _ = stream.write_all(
+                b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+            req
+        });
+        let uploader = Uploader::new(format!("http://{addr}")).with_token("secret-tok".into());
+        let status = uploader
+            .post_lobby(b"lobby-bytes".to_vec())
+            .await
+            .expect("post_lobby");
+        assert_eq!(status, 202);
+        let req = server.join().expect("join");
+        assert!(req.starts_with("POST /api/lobby HTTP/1.1"));
+        assert!(req
+            .to_ascii_lowercase()
+            .contains("authorization: bearer secret-tok"));
+        assert!(req.ends_with("lobby-bytes"));
     }
 }

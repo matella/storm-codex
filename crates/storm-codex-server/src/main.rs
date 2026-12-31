@@ -671,6 +671,8 @@ fn base_router(state: &AppState) -> Router<AppState> {
         .route("/api/lobby/hero", post(lobby::api::set_hero))
         .route("/api/lobby/map", post(lobby::api::set_map))
         .route("/api/lobby/teams", post(lobby::api::set_teams))
+        .route("/api/lobby/scout", get(lobby::api::scout))
+        .route("/api/lobby/hero-build/{hero}", get(lobby::api::hero_build))
         // Live feed of a game in progress (TempWriteReplayP1 blocks) + WS broadcast live.updated
         .route("/api/live", get(live::api::get).delete(live::api::clear))
         .route(

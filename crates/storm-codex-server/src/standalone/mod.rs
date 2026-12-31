@@ -386,6 +386,10 @@ impl StandaloneState {
         *self.stop.borrow()
     }
 
+    pub(crate) fn stop_subscribe(&self) -> watch::Receiver<bool> {
+        self.stop.subscribe()
+    }
+
     /// Completes once [`StandaloneState::stop_import`] was called (immediately if it already was).
     pub async fn stopping(&self) {
         let mut rx = self.stop.subscribe();

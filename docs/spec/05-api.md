@@ -49,7 +49,7 @@ spec `docs/specs/` i18n plan 2).
 | `GET /api/players/{toon}/identity` | Identity tab: `{toon, name, names:[{name, first_seen, last_seen, games}], profiles:[{name, first_seen, last_seen, games}], suggestions:[{toon, name, level:"high"\|"low", score, reasons:[{kind, text}]}], confirmed:[{toon, name, decided_at}]}`. `suggestions` = **estimate** of accounts belonging to the same person (pure scoring `players/similarity.rs`, preselection bounded to 30 candidates `players/identity.rs`); `profiles` = non-ignored hotkey profile names (`players/profiles.rs`); a **non-generic** name shared by two accounts (reason `profile`, strong signal) is enough on its own for the HIGH level and makes the account a candidate even if it is otherwise excluded; excludes the operator (including persisted `confirmed_identity` and standalone verified handles), upload-token owners (except token/profile signal), accounts already met in a game, decided pairs. 404 `unknown_player` if the player is unknown. ~400 ms on the dev corpus |
 | `GET /api/players/{toon}/chat` | chat habits of an account, **measurements only**: `{games, messages, per_game, all_share, team_share, timing:{early,mid,late}, top_words:[{word,count}], enough}`. Source `matches.data.messages` (type 0, `player` = toon), the account's **500 most recent games** (`games` and `messages` cover that same window; ~65 ms measured on the largest account on the box, 2,128 games); `all_share + team_share` may be < 1 (recipient other than all/team); `top_words` = at most 8 words present in ≥ 3 **distinct messages** (stop words, < 3 and > 20 characters excluded); **never the text**, no toxicity score; `enough` = ≥ 5 games. 404 `unknown_player` if the player is unknown |
 | `PUT /api/players/{toon}/links/{other}` 🔒 | body `{status:"confirmed"\|"dismissed"}`: "same person" note or dismissed suggestion (**no profile merge**). Normalised pair (A→B ≡ B→A), idempotent; 400 `cannot_link_self` if `toon == other`, 404 `unknown_player` if unknown, 422 if the status is invalid |
-| `GET /api/heroes` · `GET /api/hero/{hero}` · `GET /api/hero/{hero}/patches` | hero aggregates (malformed `from`/`to` dates return `400 bad_filter`); cross-reference with live patch notes (PTR sections excluded) |
+| `GET /api/heroes` · `GET /api/hero/{hero}` · `GET /api/hero/{hero}/patches` | hero aggregates (`GET /api/heroes` filters by `mode`, `from`, `to`, `mine`, `account`, and `map`; malformed `from`/`to` dates return `400 bad_filter`); cross-reference with live patch notes (PTR sections excluded) |
 | `GET /api/hero-changes` · `GET /api/hero-changes/heroes` | hero sections of the patch notes (buff/nerf); PTR candidates (`channel = ptr`) excluded |
 | `GET /api/synergies` | hero pairs (winrates with/against) |
 | `GET /api/patches` · `GET /api/patches/{id}` | `dim_patches` list (`{items:[…]}`, old shape + `channel`, `communityOnly`); detail stored offline in the old API shape (`internalId`, `patchName`, `patchType`, `liveDate`, `officialLink`, `content`, `tableOfContents[]` — each hero entry also carries canonical `heroName`, `sections[]`, + `aliases`, `channel`, `availability`, `hasContent`, `communityOnly`, `reason`; the old numeric `id`/`heroId` are gone). `{id}` = the dataset id (`live:<build>`, `source:…`) **or an alias** (old HotsPatchNotes `internalId`): an alias answers with the canonical patch. Unknown → `null` |
@@ -290,6 +290,22 @@ not played, next number) and fills it from the replay, in **a single mutation** 
 
 Import is done file by file, in date order (the client sorts): one failure does not cancel the others (partial import).
 Each mutation → WS `cast.updated`. Design: `docs/specs/2026-10-25-cast-control-room-design.md`.
+
+## Minimalist companion & live lobby (`lobby/api.rs`, `lobby/enrich.rs`)
+
+Spec: `docs/specs/2026-12-31-minimalist-companion-design.md`. Extends the existing loading-screen lobby
+routes (`GET /api/lobby`, `POST /api/lobby` 🔑, `DELETE /api/lobby` 🔒, `POST /api/lobby/hero` 🔒,
+`POST /api/lobby/map` 🔒, `POST /api/lobby/teams` 🔒):
+
+| Route | Role |
+|---|---|
+| `GET /api/lobby/scout?q=<query>` | open read. Reuses player search (`limit = 6`, `< 2` chars → `{"players": []}`) and attaches operator-perspective `history` (`games_with`, `wins_with`, `games_against`, `wins_against`, `last_seen`, `top_heroes`) via batched `player_histories` |
+| `GET /api/lobby/hero-build/{hero}` | open read. Returns `{default, alternates, history_build}` (`history_build` = most played 7-tier talent picks for `{hero}`, preferring operator games: `{picks, games, wins, mine}`) |
+
+Additive enrichments on `GET /api/lobby`:
+- `me_stats.map_heroes`: top 8 comfort heroes for the operator on the lobby's map.
+- `build.history_build`: archive fallback when no default build is pinned.
+- `players[].history.top_heroes`: populated for known players even when operator identity is unset (`games_with`/`games_against` remain `0`).
 
 ## Live feed of a game in progress (`live/api.rs`)
 

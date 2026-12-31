@@ -18,6 +18,7 @@ use std::sync::Arc;
 use storm_codex_supervisor::DiskError;
 use storm_codex_watcher::backfill::{self, Progress};
 use storm_codex_watcher::ledger::{Ledger, Outcome};
+use storm_codex_watcher::lobby;
 use storm_codex_watcher::upload::{UploadResult, Uploader};
 use storm_codex_watcher::watch::{self, WatchHandle};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
@@ -48,6 +49,7 @@ pub fn spawn(state: AppState, base_url: String) -> JoinHandle<()> {
             ledger: None,
             folders: Vec::new(),
             watch: None,
+            lobby_watch: None,
             events_tx,
             events_rx,
             commands,
@@ -66,6 +68,7 @@ struct Orchestrator {
     ledger: Option<Ledger>,
     folders: Vec<PathBuf>,
     watch: Option<WatchHandle>,
+    lobby_watch: Option<JoinHandle<()>>,
     events_tx: UnboundedSender<PathBuf>,
     events_rx: UnboundedReceiver<PathBuf>,
     commands: UnboundedReceiver<Command>,
@@ -84,6 +87,9 @@ impl Orchestrator {
         self.main().await;
         // Single exit path: stop watching and persist what was recorded.
         self.watch = None;
+        if let Some(handle) = self.lobby_watch.take() {
+            handle.abort();
+        }
         if let Some(ledger) = self.ledger.as_mut() {
             if let Err(e) = ledger.flush_async().await {
                 tracing::warn!(error = %e, "could not persist the upload ledger");
@@ -163,6 +169,9 @@ impl Orchestrator {
                 self.st.set_ledger_rejected(Vec::new());
                 self.watch = None;
                 self.st.set_phase(Phase::NoFolders);
+                if self.provision_uploader().await.is_ok() {
+                    self.ensure_lobby_watch();
+                }
                 return Flow::Continue;
             }
             if let Err(e) = self.open_ledger().await {
@@ -197,6 +206,7 @@ impl Orchestrator {
             if let Err(e) = self.provision_uploader().await {
                 return self.fail(&e);
             }
+            self.ensure_lobby_watch();
             if blocked {
                 // New games stay small: the live watcher keeps importing them.
                 self.st.set_phase(Phase::DiskFull);
@@ -335,6 +345,27 @@ impl Orchestrator {
             self.uploader = Some(Uploader::new(self.base_url.clone()).with_token(token));
         }
         Ok(())
+    }
+
+    fn ensure_lobby_watch(&mut self) {
+        if self.lobby_watch.is_some() {
+            return;
+        }
+        let Some(uploader) = self.uploader.clone() else {
+            return;
+        };
+        let dirs = lobby::default_temp_replay_dirs();
+        if dirs.is_empty() {
+            return;
+        }
+        let handle = lobby::spawn_poller(
+            dirs,
+            uploader,
+            lobby::DEFAULT_POLL_INTERVAL,
+            lobby::DEFAULT_SETTLE_DELAY,
+            self.st.stop_subscribe(),
+        );
+        self.lobby_watch = Some(handle);
     }
 
     fn restart_watch(&mut self) {
@@ -501,6 +532,7 @@ mod tests {
             ledger_path,
             folders: vec![kept.clone(), removed],
             watch: None,
+            lobby_watch: None,
             events_tx,
             events_rx,
             commands: st.take_commands().unwrap(),

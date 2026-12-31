@@ -43,6 +43,20 @@ POST /api/upload(-raw)  [personal Bearer token]
   stuck.
 - **Attempt cap** (migration 0023, security review C1 defence in depth): `run_parse` increments
   `uploads.parse_attempts` **before** parsing, so an attempt that kills the whole process (an
+
+## Standalone live battlelobby watcher (`storm-codex-watcher::lobby`)
+
+In standalone mode (`STANDALONE=1`), `standalone::orchestrator` starts a background battlelobby
+poller once the internal upload token is provisioned (including when no replay folders exist yet,
+and independent of the disk-space gate) and aborts it on shutdown:
+- Polls `STORM_CODEX_LOBBY_DIR` if set and non-empty, otherwise the platform's
+  `Heroes of the Storm/TempWriteReplayP1` directory (`%TEMP%` on Windows, `dirs::data_dir()/Blizzard/...`
+  plus temp on macOS, temp on Linux).
+- Skips any directory containing `replay.details` alongside `replay.server.battlelobby` so finished
+  games never reopen a stale lobby.
+- Opens `replay.server.battlelobby` with Windows `share_mode(7)` (`READ|WRITE|DELETE`) while HotS
+  holds the file open, re-reads after a 350 ms settle delay, deduplicates identical payloads in
+  memory, and posts raw bytes (`≤ 8 MiB`) to `POST /api/lobby` via `Uploader::post_lobby`.
   allocation abort is not a panic: `spawn_blocking` does not catch it) is still counted. The
   worker keeps its parse permit and retries a failed bookkeeping write twice (250 ms, then
   500 ms backoff; 1 s timeout per write). The decoder never starts without a confirmed update.

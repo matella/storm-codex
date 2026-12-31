@@ -3,6 +3,7 @@
 pub mod admin;
 pub mod cast;
 pub mod chat;
+pub mod companion;
 pub mod compare;
 pub mod hero;
 pub mod hero_changes;

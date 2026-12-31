@@ -25,7 +25,7 @@ use storm_web_core::route::LEGACY_REDIRECTS;
 
 use layout::Layout;
 use pages::{
-    admin::Admin, cast::Cast, chat::Chat, compare::ComparePage, hero::Hero,
+    admin::Admin, cast::Cast, chat::Chat, companion::Companion, compare::ComparePage, hero::Hero,
     hero_changes::HeroChanges, heroes::Heroes, leagues::Leagues, live::Live, maps::Maps,
     match_detail::MatchDetail, matches::Matches, patch::Patch, patches::Patches, player::Player,
     players::Players, records::RecordsPage, scouting::Scouting, scouting_report::ScoutingReport,
@@ -45,6 +45,8 @@ fn App() -> impl IntoView {
             <Routes fallback=|| view! { <div class="empty">{storm_web_core::i18n::t("app.not_found")}</div> }>
                 <ParentRoute path=path!("") view=Layout>
                     <Route path=path!("") view=Session />
+                    // i18n-ignore
+                    <Route path=path!("companion") view=Companion />
                     // i18n-ignore
                     <Route path=path!("live") view=Live />
                     // i18n-ignore

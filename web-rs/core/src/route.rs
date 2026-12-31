@@ -284,8 +284,9 @@ pub fn uri_component(s: &str) -> String {
 /// Top-bar tabs of the app: (path, label catalog key). Same order as `Layout.tsx`. Labels are `nav.*`
 /// catalog keys marked with `t_key`, never display text: the catalog is resolved at runtime, so the render
 /// site calls `t(key)`.
-pub const TABS: [(&str, Key); 16] = [
+pub const TABS: [(&str, Key); 17] = [
     ("/", t_key("nav.session")),
+    ("/companion", t_key("nav.companion")),
     ("/live", t_key("nav.live")),
     ("/matches", t_key("nav.matches")),
     ("/chat", t_key("nav.chat")),
@@ -321,9 +322,10 @@ const NAV_STATS: [(&str, Key); 7] = [
 ];
 
 /// Main destinations in the rail. Secondary research pages share a disclosure.
-pub const NAV: [NavEntry; 13] = [
+pub const NAV: [NavEntry; 14] = [
     NavEntry::Section(t_key("nexus.analysis")),
     NavEntry::Top("/", t_key("nav.session")),
+    NavEntry::Top("/companion", t_key("nav.companion")),
     NavEntry::Top("/live", t_key("nav.live")),
     NavEntry::Top("/matches", t_key("nav.matches")),
     NavEntry::Top("/players", t_key("nav.players")),

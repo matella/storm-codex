@@ -5,6 +5,7 @@ pub mod api_error;
 pub mod card;
 pub mod castctl;
 pub mod chatsearch;
+pub mod companion;
 pub mod dashboard;
 pub mod goal;
 pub mod herodetail;

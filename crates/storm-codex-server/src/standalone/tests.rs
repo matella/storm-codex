@@ -1908,3 +1908,168 @@ async fn rejected_replay_persists_across_restart_until_deleted() {
     h2.await.unwrap().unwrap();
     crate::refdata::tests::drop_db(db, &db_name).await;
 }
+
+#[tokio::test]
+async fn companion_map_heroes_scout_and_history_build_endpoints() {
+    let Some((db, db_name)) = crate::refdata::tests::isolated_db().await else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = test_config(tmp.path());
+    let state = crate::test_app_state(cfg, db.clone());
+    let router = app(&state);
+
+    // Configure operator identity and seed two matches on distinct maps.
+    sqlx::query(
+        "INSERT INTO app_settings (key, value) VALUES ('operator_names', '[\"MePlayer\"]'::jsonb)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let m1: i64 = sqlx::query_scalar(
+        "INSERT INTO matches (fingerprint, map, mode, played_at, parser_version, data)
+         VALUES ('fp-cmp-1', 'Cursed Hollow', 50021, '2026-12-01T12:00:00Z', 0, '{}'::jsonb) RETURNING id",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let m2: i64 = sqlx::query_scalar(
+        "INSERT INTO matches (fingerprint, map, mode, played_at, parser_version, data)
+         VALUES ('fp-cmp-2', 'Sky Temple', 50021, '2026-12-02T12:00:00Z', 0, '{}'::jsonb) RETURNING id",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO players (toon_handle, names) VALUES
+         ('2-Hero-1-100', '[\"MePlayer\"]'::jsonb),
+         ('2-Hero-1-200', '[\"FoeScout\"]'::jsonb)
+         ON CONFLICT (toon_handle) DO NOTHING",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let talents =
+        serde_json::json!({ "Tier1Choice": "VallaHotPursuit", "Tier2Choice": "VallaStrafe" });
+    sqlx::query(
+        "INSERT INTO match_players (match_id, toon_handle, name, team, win, hero, data) VALUES
+         ($1, '2-Hero-1-100', 'MePlayer', 0, true, 'Valla', jsonb_build_object('tag', '1234', 'talents', $3::jsonb)),
+         ($1, '2-Hero-1-200', 'FoeScout', 1, false, 'Muradin', '{\"tag\":\"5678\"}'::jsonb),
+         ($2, '2-Hero-1-100', 'MePlayer', 0, true, 'Jaina', '{\"tag\":\"1234\"}'::jsonb),
+         ($2, '2-Hero-1-200', 'FoeScout', 1, false, 'Muradin', '{\"tag\":\"5678\"}'::jsonb)",
+    )
+    .bind(m1)
+    .bind(m2)
+    .bind(&talents)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // 1. GET /api/heroes?mine=true&map= filters strictly to the requested map.
+    let (code, heroes_ch) = send(
+        &router,
+        Request::get("/api/heroes?mine=true&map=Cursed%20Hollow")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    let arr = heroes_ch.as_array().unwrap();
+    assert_eq!(arr.len(), 1, "{heroes_ch}");
+    assert_eq!(arr[0]["hero"], "Valla");
+
+    // 2. GET /api/lobby/scout?q= returns matching player with operator history and top_heroes.
+    let (code, scout) = send(
+        &router,
+        Request::get("/api/lobby/scout?q=FoeScout")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    let ps = scout["players"].as_array().unwrap();
+    assert_eq!(ps.len(), 1, "{scout}");
+    assert_eq!(ps[0]["history"]["games_against"], 2);
+    assert_eq!(ps[0]["history"]["wins_against"], 2);
+    assert_eq!(ps[0]["history"]["top_heroes"][0]["hero"], "Muradin");
+
+    // 3. GET /api/lobby/hero-build/{hero} falls back to history_build when no build is pinned.
+    let (code, hb) = send(
+        &router,
+        Request::get("/api/lobby/hero-build/Valla")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(hb["default"].is_null(), "{hb}");
+    assert_eq!(hb["history_build"]["games"], 1, "{hb}");
+    assert_eq!(hb["history_build"]["mine"], true, "{hb}");
+    assert_eq!(
+        hb["history_build"]["picks"]["Tier1Choice"],
+        "VallaHotPursuit"
+    );
+
+    // 4. Short scout query returns empty list.
+    let (code, empty_scout) = send(
+        &router,
+        Request::get("/api/lobby/scout?q=x")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(empty_scout["players"].as_array().unwrap().len(), 0);
+
+    // 5. Enrich populates map_heroes and top_heroes on active lobby.
+    let mut lobby = crate::lobby::LobbyState {
+        schema_version: crate::lobby::LOBBY_SCHEMA_VERSION,
+        detected_at: chrono::Utc::now().to_rfc3339(),
+        players: vec![
+            crate::lobby::LobbyPlayerState {
+                name: "MePlayer".into(),
+                discriminant: "1234".into(),
+                battletag: "MePlayer#1234".into(),
+                team: Some(0),
+                team_manual: false,
+                toon_handle: None,
+                history: None,
+            },
+            crate::lobby::LobbyPlayerState {
+                name: "FoeScout".into(),
+                discriminant: "5678".into(),
+                battletag: "FoeScout#5678".into(),
+                team: Some(1),
+                team_manual: false,
+                toon_handle: None,
+                history: None,
+            },
+        ],
+        map: Some("Cursed Hollow".into()),
+        map_manual: false,
+        hero: Some("Valla".into()),
+        me: None,
+        build: None,
+        me_stats: None,
+        match_id: None,
+        status: None,
+        content_hash: "cmp-hash".into(),
+    };
+    crate::lobby::enrich::enrich(&db, &mut lobby, &[]).await;
+    assert_eq!(lobby.me, Some(0));
+    assert_eq!(
+        lobby.players[1].history.as_ref().unwrap()["top_heroes"][0]["hero"],
+        "Muradin"
+    );
+    assert_eq!(
+        lobby.me_stats.as_ref().unwrap()["map_heroes"][0]["hero"],
+        "Valla"
+    );
+    assert_eq!(lobby.build.as_ref().unwrap()["history_build"]["games"], 1);
+
+    crate::refdata::tests::drop_db(db, &db_name).await;
+}

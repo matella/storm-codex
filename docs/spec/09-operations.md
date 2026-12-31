@@ -214,6 +214,9 @@ import needs attention or is still running. The installer and Windows taskbar us
 
 The offline startup window and web app use the same Nexus D activity CSS. Replay
 import progress is reported after the app mounts using the existing job status.
+The standalone orchestrator also polls `TempWriteReplayP1/replay.server.battlelobby` (overridable via
+`STORM_CODEX_LOBBY_DIR`) for automatic `/companion` loading-screen detection without a separate
+watcher binary.
 
 Design: `docs/specs/2026-11-12-standalone-installer-design.md` (Windows) and
 `docs/specs/2026-12-07-macos-universal-app-design.md` (Universal macOS `x86_64` + `arm64`). Both

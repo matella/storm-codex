@@ -51,6 +51,7 @@ pub struct LiveBus {
     pub draft: RwSignal<u32>,
     pub cast: RwSignal<u32>,
     pub live: RwSignal<u32>,
+    pub lobby: RwSignal<u32>,
 }
 
 fn bump(s: RwSignal<u32>) {
@@ -165,7 +166,7 @@ fn view_transition_click(
 fn nexus_view(path: &str) -> &'static str {
     match path.trim_matches('/').split('/').next() {
         // i18n-ignore
-        Some("") | Some("live") => "play",
+        Some("") | Some("companion") | Some("live") => "play",
         // i18n-ignore
         Some("matches" | "match") => "replays",
         Some(
@@ -207,6 +208,7 @@ pub fn Layout() -> impl IntoView {
         draft: RwSignal::new(0),
         cast: RwSignal::new(0),
         live: RwSignal::new(0),
+        lobby: RwSignal::new(0),
     };
     provide_context(bus);
     provide_operator(standalone, bus);
@@ -231,6 +233,7 @@ pub fn Layout() -> impl IntoView {
             (e.draft_changed, bus.draft),
             (e.cast_changed, bus.cast),
             (e.live_changed, bus.live),
+            (e.lobby_changed, bus.lobby),
         ] {
             if on {
                 bump(sig);
