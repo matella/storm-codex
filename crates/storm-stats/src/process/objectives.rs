@@ -182,7 +182,7 @@ pub(super) fn braxis_strengths(st: &ObjState, build: f64) -> R<(f64, f64)> {
 /// "Per-map objective" stat events (parser.js:974-1189, 1214-1238).
 pub(super) fn obj_stat_event(
     name: &str,
-    event: &J,
+    event: &SV,
     match_: &mut Map<String, J>,
     st: &mut ObjState,
     loop_game_start: f64,
@@ -191,25 +191,26 @@ pub(super) fn obj_stat_event(
         return Ok(()); // ARAM maps: no PvE objective (see ARAM_MAPS)
     }
     let s = |k: &str| rt_str("StatEventType", k);
-    let gameloop_j = get(event, &["_gameloop"]).cloned().unwrap_or(J::Null);
-    let gameloop = js_number(get(event, &["_gameloop"]));
+    let gameloop_sv = vget_field(event, "_gameloop");
+    let gameloop_j = vjval_opt(gameloop_sv);
+    let gameloop = vnum(gameloop_sv);
     let time = jnum(loops_to_seconds(gameloop - loop_game_start));
     // `event.m_intData[i].m_value`: [i] missing → Throw, m_value missing → undefined
-    let idata = |i: &str| -> R<Option<&J>> {
-        let d = get(event, &["m_intData", i])
+    let idata = |i: &str| -> R<Option<&SV>> {
+        let d = vget(event, &["m_intData", i])
             .ok_or_else(|| Abort::Throw(format!("objectif: m_intData[{i}] absent")))?;
-        Ok(get(d, &["m_value"]))
+        Ok(vget_field(d, "m_value"))
     };
-    let fdata = |i: &str| -> R<Option<&J>> {
-        let d = get(event, &["m_fixedData", i])
+    let fdata = |i: &str| -> R<Option<&SV>> {
+        let d = vget(event, &["m_fixedData", i])
             .ok_or_else(|| Abort::Throw(format!("objectif: m_fixedData[{i}] absent")))?;
-        Ok(get(d, &["m_value"]))
+        Ok(vget_field(d, "m_value"))
     };
 
     if name == s("SkyTempleShotsFired") {
         // parser.js:974-992
-        let team = js_number(idata("2")?) - 1.0;
-        let damage = js_number(fdata("0")?) / 4096.0;
+        let team = vnum(idata("2")?) - 1.0;
+        let damage = vnum(fdata("0")?) / 4096.0;
         if team == 0.0 || team == 1.0 {
             let slot = obj_slot_mut(match_, &js_num_str(team))?;
             slot_events_mut(slot)?.push(json!({
@@ -220,8 +221,8 @@ pub(super) fn obj_stat_event(
         }
     } else if name == s("AltarCaptured") {
         // parser.js:993-1010
-        let team = js_number(idata("0")?) - 1.0;
-        let owned = idata("1")?.cloned().unwrap_or(J::Null);
+        let team = vnum(idata("0")?) - 1.0;
+        let owned = vjval_opt(idata("1")?);
         let damage = js_number(Some(&owned)) + 1.0;
         let slot = obj_slot_mut(match_, &js_num_str(team))?;
         slot_events_mut(slot)?.push(json!({
@@ -232,16 +233,16 @@ pub(super) fn obj_stat_event(
         js_incr(slot, "count", 1.0);
     } else if name == s("ImmortalDefeated") {
         // parser.js:1011-1024
-        let winner = js_number(idata("1")?) - 1.0;
-        let duration = idata("2")?.cloned().unwrap_or(J::Null);
-        let power = js_number(fdata("0")?) / 4096.0;
+        let winner = vnum(idata("1")?) - 1.0;
+        let duration = vjval_opt(idata("2")?);
+        let power = vnum(fdata("0")?) / 4096.0;
         obj_arr_mut(match_, "results")?.push(json!({
             "winner": jnum(winner), "loop": gameloop_j, "duration": duration,
             "time": time, "power": jnum(power),
         }));
     } else if name == s("TributeCollected") {
         // parser.js:1025-1037
-        let team = js_number(fdata("0")?) / 4096.0 - 1.0;
+        let team = vnum(fdata("0")?) / 4096.0 - 1.0;
         let slot = obj_slot_mut(match_, &js_num_str(team))?;
         slot_events_mut(slot)?.push(json!({
             "team": jnum(team), "loop": gameloop_j, "time": time,
@@ -249,7 +250,7 @@ pub(super) fn obj_stat_event(
         js_incr(slot, "count", 1.0);
     } else if name == s("DragonKnightActivated") {
         // parser.js:1038-1053
-        let team = js_number(fdata("0")?) / 4096.0 - 1.0;
+        let team = vnum(fdata("0")?) / 4096.0 - 1.0;
         let slot = obj_slot_mut(match_, &js_num_str(team))?;
         slot_events_mut(slot)?.push(json!({
             "team": jnum(team), "loop": gameloop_j, "time": time,
@@ -262,7 +263,7 @@ pub(super) fn obj_stat_event(
             .insert("team".into(), jnum(team));
     } else if name == s("GardenTerrorActivated") {
         // parser.js:1054-1069
-        let team = js_number(fdata("1")?) / 4096.0 - 1.0;
+        let team = vnum(fdata("1")?) / 4096.0 - 1.0;
         let slot = obj_slot_mut(match_, &js_num_str(team))?;
         slot_events_mut(slot)?.push(json!({
             "team": jnum(team), "loop": gameloop_j, "time": time,
@@ -277,34 +278,30 @@ pub(super) fn obj_stat_event(
             .insert("active".into(), J::from(true));
     } else if name == s("ShrineCaptured") {
         // parser.js:1070-1089
-        let team = js_number(idata("1")?) - 1.0;
-        let t0 = if team == 0.0 {
+        let team = vnum(idata("1")?) - 1.0;
+        let t0 = vjval_opt(if team == 0.0 {
             idata("2")?
         } else {
             idata("3")?
-        }
-        .cloned()
-        .unwrap_or(J::Null);
-        let t1 = if team == 1.0 {
+        });
+        let t1 = vjval_opt(if team == 1.0 {
             idata("2")?
         } else {
             idata("3")?
-        }
-        .cloned()
-        .unwrap_or(J::Null);
+        });
         obj_arr_mut(match_, "shrines")?.push(json!({
             "team": jnum(team), "loop": gameloop_j, "time": time,
             "team0Score": t0, "team1Score": t1,
         }));
     } else if name == s("PunisherKilled") {
         // parser.js:1090-1106
-        let team = js_number(idata("1")?) - 1.0;
-        let ptype = get(event, &["m_stringData", "0"])
+        let team = vnum(idata("1")?) - 1.0;
+        let ptype = vget(event, &["m_stringData", "0"])
             .ok_or_else(|| Abort::Throw("punisher: m_stringData[0] absent".into()))?;
-        let ptype = get(ptype, &["m_value"]).cloned().unwrap_or(J::Null);
-        let duration = idata("2")?.cloned().unwrap_or(J::Null);
-        let siege = js_number(fdata("0")?) / 4096.0;
-        let hero = js_number(fdata("1")?) / 4096.0;
+        let ptype = vjval_opt(vget_field(ptype, "m_value"));
+        let duration = vjval_opt(idata("2")?);
+        let siege = vnum(fdata("0")?) / 4096.0;
+        let hero = vnum(fdata("1")?) / 4096.0;
         let slot = obj_slot_mut(match_, &js_num_str(team))?;
         slot_events_mut(slot)?.push(json!({
             "team": jnum(team), "loop": gameloop_j, "type": ptype, "time": time,
@@ -313,8 +310,8 @@ pub(super) fn obj_stat_event(
         js_incr(slot, "count", 1.0);
     } else if name == s("SpidersSpawned") {
         // parser.js:1107-1126
-        let team = js_number(fdata("0")?) / 4096.0 - 1.0;
-        let score = idata("1")?.cloned().unwrap_or(J::Null);
+        let team = vnum(fdata("0")?) / 4096.0 - 1.0;
+        let score = vjval_opt(idata("1")?);
         {
             let cs = st
                 .current_spiders
@@ -335,7 +332,7 @@ pub(super) fn obj_stat_event(
         }
     } else if name == s("SixTowersStart") || name == s("SixTowersEnd") {
         // parser.js:1159-1180
-        let team = js_number(idata("0")?) - 1.0;
+        let team = vnum(idata("0")?) - 1.0;
         let kind = if name == s("SixTowersStart") {
             "capture"
         } else {
@@ -346,23 +343,23 @@ pub(super) fn obj_stat_event(
         }));
     } else if name == s("TowersFortCaptured") {
         // parser.js:1181-1189
-        let owned_by = js_number(idata("0")?) - 11.0;
+        let owned_by = vnum(idata("0")?) - 11.0;
         obj_arr_mut(match_, "structures")?.push(json!({
             "loop": gameloop_j, "ownedBy": jnum(owned_by), "time": time,
         }));
     } else if name == s("BraxisWaveStart") {
         // parser.js:1214-1225
-        let s0 = js_number(fdata("0")?) / 4096.0;
-        let s1 = js_number(fdata("1")?) / 4096.0;
+        let s0 = vnum(fdata("0")?) / 4096.0;
+        let s1 = vnum(fdata("1")?) / 4096.0;
         let wave = wave_mut(match_, st.wave_id)?;
         wave.insert("startLoop".into(), gameloop_j);
         wave.insert("startTime".into(), time);
         wave.insert("startScore".into(), json!({"0": jnum(s0), "1": jnum(s1)}));
     } else if name == s("GhostShipCaptured") {
         // parser.js:1226-1238
-        let team = js_number(fdata("0")?) / 4096.0 - 1.0;
-        let team_score = idata("0")?.cloned().unwrap_or(J::Null);
-        let other_score = idata("1")?.cloned().unwrap_or(J::Null);
+        let team = vnum(fdata("0")?) / 4096.0 - 1.0;
+        let team_score = vjval_opt(idata("0")?);
+        let other_score = vjval_opt(idata("1")?);
         let slot = obj_slot_mut(match_, &js_num_str(team))?;
         slot_events_mut(slot)?.push(json!({
             "loop": gameloop_j, "time": time, "team": jnum(team),
@@ -376,7 +373,7 @@ pub(super) fn obj_stat_event(
 /// Per-map branches of UnitBorn (parser.js:1262-1475) — tested by unit type, without
 /// a guard on the map (reproduced as is).
 pub(super) fn obj_unit_born(
-    event: &J,
+    event: &SV,
     match_: &mut Map<String, J>,
     st: &mut ObjState,
     players: &Map<String, J>,
@@ -387,20 +384,20 @@ pub(super) fn obj_unit_born(
         return Ok(()); // ARAM maps: no PvE objective (see ARAM_MAPS)
     }
     let u = |k: &str| rt_str("UnitType", k);
-    let t = get_str(event, &["m_unitTypeName"]).unwrap_or("");
-    let gameloop_j = get(event, &["_gameloop"]).cloned().unwrap_or(J::Null);
-    let gameloop = js_number(get(event, &["_gameloop"]));
+    let t_cow = vget_str_cow(event, &["m_unitTypeName"]);
+    let t = t_cow.as_deref().unwrap_or("");
+    let gameloop_sv = vget_field(event, "_gameloop");
+    let gameloop_j = vjval_opt(gameloop_sv);
+    let gameloop = vnum(gameloop_sv);
     let secs = loops_to_seconds(gameloop - loop_game_start);
-    let tag_j = get(event, &["m_unitTagIndex"]).cloned().unwrap_or(J::Null);
-    let rtag_j = get(event, &["m_unitTagRecycle"])
-        .cloned()
-        .unwrap_or(J::Null);
-    let x_j = get(event, &["m_x"]).cloned().unwrap_or(J::Null);
-    let y_j = get(event, &["m_y"]).cloned().unwrap_or(J::Null);
+    let tag_j = vjval_opt(vget_field(event, "m_unitTagIndex"));
+    let rtag_j = vjval_opt(vget_field(event, "m_unitTagRecycle"));
+    let x_j = vjval_opt(vget_field(event, "m_x"));
+    let y_j = vjval_opt(vget_field(event, "m_y"));
 
     if t == u("MinesBoss") {
         // parser.js:1262-1271
-        let team = js_number(get(event, &["m_controlPlayerId"])) - 11.0;
+        let team = vnum(vget_field(event, "m_controlPlayerId")) - 11.0;
         let spawn = json!({
             "loop": gameloop_j, "team": jnum(team), "time": jnum(secs),
             "unitTagIndex": tag_j, "unitTagRecycle": rtag_j,
@@ -421,7 +418,7 @@ pub(super) fn obj_unit_born(
         st.sun = Some(json!({"tag": tag_j, "rtag": rtag_j}));
     } else if t == u("GardenTerrorVehicle") {
         // parser.js:1283-1291
-        let team = js_number(get(event, &["m_upkeepPlayerId"])) - 11.0;
+        let team = vnum(vget_field(event, "m_upkeepPlayerId")) - 11.0;
         let spawn = json!({"team": jnum(team), "active": false, "tag": tag_j, "rtag": rtag_j});
         st.current_terror
             .as_mut()
@@ -430,7 +427,7 @@ pub(super) fn obj_unit_born(
             .insert(js_num_str(team), spawn);
     } else if t == u("GardenTerror") {
         // parser.js:1292-1301
-        let team = js_number(get(event, &["m_upkeepPlayerId"])) - 11.0;
+        let team = vnum(vget_field(event, "m_upkeepPlayerId")) - 11.0;
         let unit = json!({
             "team": jnum(team), "tag": tag_j, "rtag": rtag_j,
             "time": jnum(secs), "loop": gameloop_j,
@@ -457,7 +454,7 @@ pub(super) fn obj_unit_born(
     } else if t == u("Triglav") {
         // parser.js:1318-1341 — currentProtector is ALSO the object pushed into events:
         // the eventIdx set after the push is visible in the output.
-        let team = js_number(get(event, &["m_upkeepPlayerId"])) - 11.0;
+        let team = vnum(vget_field(event, "m_upkeepPlayerId")) - 11.0;
         let mut cp = Map::new();
         cp.insert("tag".into(), tag_j);
         cp.insert("rtag".into(), rtag_j);
@@ -480,7 +477,7 @@ pub(super) fn obj_unit_born(
         st.current_protector = Some(J::Object(cp));
     } else if t == u("Nuke") {
         // parser.js:1342-1358
-        let key = js_prop(get(event, &["m_controlPlayerId"]));
+        let key = vprop(vget_field(event, "m_controlPlayerId"));
         let player = player_id_map.get(&key).cloned();
         let team = if js_truthy(player.as_ref()) {
             let h = player.as_ref().and_then(J::as_str).unwrap_or_default();
@@ -493,7 +490,7 @@ pub(super) fn obj_unit_born(
             .cloned()
             .unwrap_or(J::Null)
         } else {
-            jnum(js_number(get(event, &["m_upkeepPlayerId"])) - 11.0)
+            jnum(vnum(vget_field(event, "m_upkeepPlayerId")) - 11.0)
         };
         let mut e = Map::new();
         e.insert("tag".into(), tag_j);
@@ -516,11 +513,11 @@ pub(super) fn obj_unit_born(
         .is_some_and(|o| o.contains_key(t))
     {
         // parser.js:1359-1405
-        let team = js_number(get(event, &["m_controlPlayerId"])) - 11.0;
+        let team = vnum(vget_field(event, "m_controlPlayerId")) - 11.0;
         let e = json!({
             "tag": tag_j, "rtag": rtag_j, "loop": gameloop_j,
             "x": x_j, "y": y_j, "team": jnum(team), "time": jnum(secs),
-            "type": get(event, &["m_unitTypeName"]).cloned().unwrap_or(J::Null),
+            "type": vjval_opt(vget_field(event, "m_unitTypeName")),
         });
         let build = match_build(match_);
         let (s0, s1) = braxis_strengths(st, build)?;
@@ -576,7 +573,7 @@ pub(super) fn obj_unit_born(
         }
     } else if t == u("BraxisControlPoint") {
         // parser.js:1419-1426
-        let side = if js_number(get(event, &["m_y"])) > 100.0 {
+        let side = if vnum(vget_field(event, "m_y")) > 100.0 {
             "top"
         } else {
             "bottom"
@@ -611,7 +608,7 @@ pub(super) fn obj_unit_born(
         }));
     } else if t == u("AllianceCavalry") || t == u("HordeCavalry") {
         // parser.js:1452-1461
-        let team = js_number(get(event, &["m_controlPlayerId"])) - 11.0;
+        let team = vnum(vget_field(event, "m_controlPlayerId")) - 11.0;
         let slot = obj_slot_mut(match_, &js_num_str(team))?;
         slot_events_mut(slot)?.push(json!({
             "loop": gameloop_j, "born": jnum(secs), "id": unit_uid(event),
@@ -628,7 +625,7 @@ pub(super) fn obj_unit_born(
 
 /// Per-map branches of UnitDied (parser.js:1655-1896) — guarded by `match.map`.
 pub(super) fn obj_unit_died(
-    event: &J,
+    event: &SV,
     match_: &mut Map<String, J>,
     st: &mut ObjState,
     loop_game_start: f64,
@@ -636,11 +633,12 @@ pub(super) fn obj_unit_died(
     if objective_less_map(match_) {
         return Ok(()); // ARAM maps: no PvE objective (see ARAM_MAPS)
     }
-    let tag = get(event, &["m_unitTagIndex"]);
-    let rtag = get(event, &["m_unitTagRecycle"]);
+    let tag = vget_field(event, "m_unitTagIndex");
+    let rtag = vget_field(event, "m_unitTagRecycle");
     let uid = unit_uid(event);
-    let gameloop_j = get(event, &["_gameloop"]).cloned().unwrap_or(J::Null);
-    let gameloop = js_number(get(event, &["_gameloop"]));
+    let gameloop_sv = vget_field(event, "_gameloop");
+    let gameloop_j = vjval_opt(gameloop_sv);
+    let gameloop = vnum(gameloop_sv);
     let secs = loops_to_seconds(gameloop - loop_game_start);
 
     if is_map(match_, "HauntedMines") {
@@ -653,8 +651,8 @@ pub(super) fn obj_unit_died(
         for key in js_for_in_keys(golems) {
             let golem = golems.get(&key).cloned().unwrap_or(J::Null);
             if js_truthy(Some(&golem))
-                && js_strict_eq(get(&golem, &["unitTagIndex"]), tag)
-                && js_strict_eq(get(&golem, &["unitTagRecycle"]), rtag)
+                && v_strict_eq(tag, get(&golem, &["unitTagIndex"]))
+                && v_strict_eq(rtag, get(&golem, &["unitTagRecycle"]))
             {
                 let start_time = js_number(get(&golem, &["time"]));
                 let obj_event = json!({
@@ -685,8 +683,8 @@ pub(super) fn obj_unit_died(
         for tkey in js_for_in_keys(ct) {
             let terror = ct.get(&tkey).cloned().unwrap_or(J::Null);
             if js_truthy(get(&terror, &["active"]))
-                && js_strict_eq(get(&terror, &["tag"]), tag)
-                && js_strict_eq(get(&terror, &["rtag"]), rtag)
+                && v_strict_eq(tag, get(&terror, &["tag"]))
+                && v_strict_eq(rtag, get(&terror, &["rtag"]))
             {
                 // team = parseInt(t) → property key String(number)
                 let team_key = js_parse_int(&tkey).map_or_else(|| "NaN".into(), |v| v.to_string());
@@ -740,7 +738,7 @@ pub(super) fn obj_unit_died(
     } else if is_map(match_, "DragonShire") {
         // parser.js:1735-1750
         let matched = st.dragon.as_ref().is_some_and(|d| {
-            js_strict_eq(get(d, &["tag"]), tag) && js_strict_eq(get(d, &["rtag"]), rtag)
+            v_strict_eq(tag, get(d, &["tag"])) && v_strict_eq(rtag, get(d, &["rtag"]))
         });
         if matched {
             let d = st.dragon.clone().unwrap_or(J::Null);
@@ -769,8 +767,8 @@ pub(super) fn obj_unit_died(
         if cs.active {
             for skey in js_for_in_keys(&cs.units) {
                 let spider = cs.units.get(&skey).cloned().unwrap_or(J::Null);
-                if js_strict_eq(tag, get(&spider, &["tag"]))
-                    && js_strict_eq(rtag, get(&spider, &["rtag"]))
+                if v_strict_eq(tag, get(&spider, &["tag"]))
+                    && v_strict_eq(rtag, get(&spider, &["rtag"]))
                 {
                     cs.max_duration = Some(loops_to_seconds(
                         gameloop - js_number(get(&spider, &["loop"])),
@@ -802,8 +800,8 @@ pub(super) fn obj_unit_died(
             .ok_or_else(|| Abort::Throw("currentProtector undefined".into()))?
             .clone();
         if js_truthy(get(&cp, &["active"]))
-            && js_strict_eq(get(&cp, &["tag"]), tag)
-            && js_strict_eq(get(&cp, &["rtag"]), rtag)
+            && v_strict_eq(tag, get(&cp, &["tag"]))
+            && v_strict_eq(rtag, get(&cp, &["rtag"]))
         {
             let duration = loops_to_seconds(gameloop - js_number(get(&cp, &["loop"])));
             let team_key = js_prop(get(&cp, &["team"]));
@@ -859,7 +857,7 @@ pub(super) fn obj_unit_died(
                 .and_then(|wu| get(wu, &[&team_key, &uid, "type"]))
                 .and_then(J::as_str)
                 == Some(rt_str("BraxisUnitType", "ZergUltralisk"));
-            if is_ultra && get(event, &["m_killerPlayerId"]) == Some(&J::Null) {
+            if is_ultra && vget_field(event, "m_killerPlayerId").is_some_and(SV::is_null) {
                 // stillborn ultralisk: the opposing wave starts at 100 (parser.js:1820-1828)
                 let build = match_build(match_);
                 let (s0, s1) = braxis_strengths(st, build)?;
@@ -897,8 +895,8 @@ pub(super) fn obj_unit_died(
             .and_then(J::as_object)
             .ok_or_else(|| Abort::Throw("immortal undefined".into()))?;
         if im.contains_key("tag")
-            && js_strict_eq(tag, im.get("tag"))
-            && js_strict_eq(rtag, im.get("rtag"))
+            && v_strict_eq(tag, im.get("tag"))
+            && v_strict_eq(rtag, im.get("rtag"))
         {
             let start = js_number(im.get("start"));
             obj_arr_mut(match_, "results")?
@@ -947,7 +945,7 @@ pub(super) fn obj_unit_died(
 
 /// Per-map UnitOwnerChange (parser.js:1897-1979) — four independent `if`s (not else-if).
 pub(super) fn obj_unit_owner_change(
-    event: &J,
+    event: &SV,
     match_: &mut Map<String, J>,
     st: &mut ObjState,
     player_id_map: &Map<String, J>,
@@ -956,19 +954,21 @@ pub(super) fn obj_unit_owner_change(
     if objective_less_map(match_) {
         return Ok(()); // ARAM maps: no PvE objective (see ARAM_MAPS)
     }
-    let tag = get(event, &["m_unitTagIndex"]);
-    let rtag = get(event, &["m_unitTagRecycle"]);
-    let gameloop_j = get(event, &["_gameloop"]).cloned().unwrap_or(J::Null);
-    let gameloop = js_number(get(event, &["_gameloop"]));
+    let tag = vget_field(event, "m_unitTagIndex");
+    let rtag = vget_field(event, "m_unitTagRecycle");
+    let gameloop_sv = vget_field(event, "_gameloop");
+    let gameloop_j = vjval_opt(gameloop_sv);
+    let gameloop = vnum(gameloop_sv);
     let secs = loops_to_seconds(gameloop - loop_game_start);
-    let control = js_number(get(event, &["m_controlPlayerId"]));
-    let control_key = js_prop(get(event, &["m_controlPlayerId"]));
+    let control_sv = vget_field(event, "m_controlPlayerId");
+    let control = vnum(control_sv);
+    let control_key = vprop(control_sv);
 
     if is_map(match_, "DragonShire") {
         // parser.js:1898-1931
         let eq = |o: &Option<J>| {
             o.as_ref().is_some_and(|v| {
-                js_strict_eq(get(v, &["tag"]), tag) && js_strict_eq(get(v, &["rtag"]), rtag)
+                v_strict_eq(tag, get(v, &["tag"])) && v_strict_eq(rtag, get(v, &["rtag"]))
             })
         };
         let shrine = if eq(&st.moon) {
@@ -1011,8 +1011,7 @@ pub(super) fn obj_unit_owner_change(
             .ok_or_else(|| Abort::Throw("currentTerror undefined".into()))?;
         for tkey in js_for_in_keys(ct) {
             let matched = ct.get(&tkey).is_some_and(|terror| {
-                js_strict_eq(get(terror, &["tag"]), tag)
-                    && js_strict_eq(get(terror, &["rtag"]), rtag)
+                v_strict_eq(tag, get(terror, &["tag"])) && v_strict_eq(rtag, get(terror, &["rtag"]))
             });
             if matched {
                 let terror = ct

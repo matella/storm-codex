@@ -8,6 +8,7 @@ use leptos::{ev, html, prelude::*, task::spawn_local};
 use leptos_router::hooks::{use_navigate, use_params_map};
 use serde_json::Value;
 use storm_web_core::{
+    aggregates::has_map_art,
     api_error::{error_parts_from_body, warning_text},
     i18n, net,
     players::ChatHabits,
@@ -21,7 +22,7 @@ use storm_web_core::{
 };
 
 use crate::ui::{
-    fetch, fetch_reference, map_art, use_dim, use_maps, Link, Portrait, SecHead, Tone,
+    fetch_json, fetch_reference_json, map_art, use_dim, use_maps, Link, Portrait, SecHead, Tone,
 };
 
 type Names = Arc<HashMap<String, String>>;
@@ -290,7 +291,12 @@ fn Cover(r: Signal<Report>, on_patch: Callback<Value>, children: Children) -> im
     let facts = move || r.get().snapshot.map(|s| s.facts);
     let bg = move || {
         facts()
-            .and_then(|f| f.maps.first().map(|m| map_art(&m.map)))
+            .and_then(|f| {
+                f.maps
+                    .first()
+                    .filter(|m| has_map_art(&m.map))
+                    .map(|m| map_art(&m.map))
+            })
             .unwrap_or_default()
     };
     let children = children();
@@ -463,7 +469,7 @@ fn MapChoice(a: Analysis, names: Names, num: u32) -> impl IntoView {
             i18n::t("report_export.avoid_tag")
         };
         view! {
-            <a class=format!("ds-mtile {kind}") href=format!("#{}", map_anchor(&m.map)) style=map_art(&m.map)>
+            <a class=format!("ds-mtile {kind}") href=format!("#{}", map_anchor(&m.map)) style=if has_map_art(&m.map) { map_art(&m.map) } else { String::new() }>
                 <span class="badge">{badge}</span>
                 <strong>{move || map_labels.with(|ml| ml.label(&map_lbl))}</strong>
                 <p>{humanize(&m.why, &names)}</p>
@@ -559,7 +565,7 @@ fn MapBoard(
     let idx_s = format!("{:02}", i + 1);
     view! {
         <article class="ds-mboard" id=map_anchor(&map)>
-            <div class="ds-mboard-hd" style=map_art(&map)>
+            <div class="ds-mboard-hd" style=if has_map_art(&map) { map_art(&map) } else { String::new() }>
                 <div>
                     <span class="ds-idx">{i18n::t_args("scouting.map_idx", &[("num", idx_s.as_str())])}</span>
                     <h3>{move || map_labels.with(|ml| ml.label(&map_lbl))}</h3>
@@ -596,7 +602,10 @@ fn General(a: Analysis, names: Names, num: u32) -> impl IntoView {
 /// One-line chat habits of an account (compact `PlayerChat`): nothing when the account is not in the corpus.
 #[component]
 fn ChatLine(toon: String) -> impl IntoView {
-    let data = fetch::<ChatHabits>(move || format!("/api/players/{}/chat", uri_component(&toon)));
+    let data = fetch_json(
+        move || format!("/api/players/{}/chat", uri_component(&toon)),
+        ChatHabits::from_json,
+    );
     move || {
         let d = data.get()?.ok()?;
         if !d.enough {
@@ -1361,10 +1370,13 @@ pub fn ScoutingReport() -> impl IntoView {
     let id = Memo::new(move |_| params.read().get("id").unwrap_or_default());
     let bump = RwSignal::new(0u32);
     // reference activation repairs the stored heroes and facts in place
-    let data = fetch_reference::<Report>(move || {
-        bump.track();
-        format!("/api/scouting/{}", id.get())
-    });
+    let data = fetch_reference_json(
+        move || {
+            bump.track();
+            format!("/api/scouting/{}", id.get())
+        },
+        Report::from_json,
+    );
     let refresh = Callback::new(move |()| bump.update(|b| *b += 1));
     let msg = RwSignal::new(None::<(String, bool)>);
     let flash_gen = RwSignal::new(0u32);
@@ -1582,9 +1594,16 @@ pub fn ScoutingReport() -> impl IntoView {
     };
 
     view! {
-        {move || match (loaded.get(), data.with(|d| d.as_ref().map(Result::is_ok))) {
+        {move || match (loaded.get(), data.is_ok()) {
             (false, None) | (false, Some(true)) => view! { <div class="ds-page"><LoadingBlock label=i18n::t("loading.report") shape=Shape::Cards /></div> }.into_any(),
-            (false, Some(false)) => view! { <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">{i18n::t("scouting.report_not_found")}<Link to="/scouting">{i18n::t("scouting.back_to_reports")}</Link></div></div> }.into_any(),
+            (false, Some(false)) => view! {
+                <div class="ds-page">
+                    <div class="ds-empty" style="margin-top: 24px">
+                        <h1 class="ds-title" style="cursor: default; font-size: clamp(28px, 5vw, 44px); margin: 0 0 12px">{i18n::t("scouting.report_not_found")}</h1>
+                        <Link to="/scouting" class="ds-btn">{i18n::t("scouting.back_to_reports")}</Link>
+                    </div>
+                </div>
+            }.into_any(),
             (true, _) => view! {
                 <div class="ds-page">
                     <div class="ds-crumb"><Link to="/scouting">{i18n::t("nav.scouting")}</Link>{move || {

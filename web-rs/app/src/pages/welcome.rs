@@ -223,7 +223,10 @@ pub(super) fn use_first_replay() -> Action<(), ReplayLookup> {
     let imported = Memo::new(move |_| status.with(|s| s.as_ref().map(|s| s.done)));
     let bus = expect_context::<LiveBus>();
     let lookup = Action::new_local(|_: &()| async {
-        match net::get_json::<Vec<MatchSummary>>("/api/matches?limit=1").await {
+        match net::get_json::<serde_json::Value>("/api/matches?limit=1")
+            .await
+            .map(|v| MatchSummary::list_from_json(&v))
+        {
             Ok(items) => items
                 .into_iter()
                 .find(|item| item.id > 0)

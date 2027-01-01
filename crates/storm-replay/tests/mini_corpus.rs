@@ -117,3 +117,100 @@ fn seven_streams_decode_with_invariants() {
         }
     }
 }
+
+#[test]
+fn filtered_tracker_and_fast_game_events_match_full_decode() {
+    for path in mini_corpus() {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let replay = Replay::open(&path).unwrap_or_else(|e| panic!("{name}: open: {e}"));
+
+        let keep = |eid: i64| matches!(eid, 1 | 2 | 3 | 4 | 6 | 7 | 8 | 10 | 11 | 12 | 13);
+        let full_tracker: Vec<Value> = replay
+            .tracker_events()
+            .unwrap()
+            .into_iter()
+            .filter(|ev| {
+                ev.field("_eventid")
+                    .and_then(Value::as_int)
+                    .is_some_and(keep)
+            })
+            .collect();
+        let mut fast_tracker = Vec::new();
+        replay
+            .visit_tracker_events_filtered(keep, |ev| fast_tracker.push(ev))
+            .unwrap();
+        assert_eq!(
+            fast_tracker, full_tracker,
+            "{name}: tracker filter mismatch"
+        );
+
+        let mut expected_game = Vec::new();
+        replay
+            .visit_game_events_filtered(
+                |eid| eid == 7 || eid == 27,
+                |ev| {
+                    let eid = ev.field("_eventid").and_then(Value::as_int);
+                    let gameloop = ev.field("_gameloop").and_then(Value::as_int).unwrap();
+                    let user_id = ev
+                        .get_path(&["_userid", "m_userId"])
+                        .and_then(Value::as_int);
+                    if eid == Some(7) {
+                        let hk = ev
+                            .field("m_hotkeyProfile")
+                            .and_then(Value::as_blob)
+                            .map(<[u8]>::to_vec);
+                        expected_game.push((7i64, gameloop, user_id, hk, None, None, None));
+                    } else {
+                        let abil = ev.field("m_abil");
+                        let link = abil
+                            .and_then(|a| a.field("m_abilLink"))
+                            .and_then(Value::as_int);
+                        let cmd = abil
+                            .and_then(|a| a.field("m_abilCmdIndex"))
+                            .and_then(Value::as_int);
+                        let seq = ev.field("m_sequence").and_then(Value::as_int);
+                        expected_game.push((27i64, gameloop, user_id, None, link, cmd, seq));
+                    }
+                },
+            )
+            .unwrap();
+
+        let mut actual_game = Vec::new();
+        replay
+            .visit_game_events_fast(|ev| match ev {
+                storm_replay::FastGameEvent::UserOptions {
+                    gameloop,
+                    user_id,
+                    hotkey_profile,
+                } => actual_game.push((
+                    7i64,
+                    gameloop,
+                    user_id,
+                    hotkey_profile.map(<[u8]>::to_vec),
+                    None,
+                    None,
+                    None,
+                )),
+                storm_replay::FastGameEvent::Cmd {
+                    gameloop,
+                    user_id,
+                    abil_link,
+                    abil_cmd_index,
+                    sequence,
+                } => actual_game.push((
+                    27i64,
+                    gameloop,
+                    user_id,
+                    None,
+                    abil_link,
+                    abil_cmd_index,
+                    sequence,
+                )),
+            })
+            .unwrap();
+        assert_eq!(
+            actual_game, expected_game,
+            "{name}: fast game events mismatch"
+        );
+    }
+}

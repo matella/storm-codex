@@ -16,9 +16,10 @@ use storm_web_core::{
     i18n::t,
     net,
     overlay_layout::{
+        parse_layout, parse_widgets,
         simulation::{self, Kind, Simulations},
-        valid_text, OverlayLayout, WidgetInstance, WidgetSettings, GRID_CELL_PX, GRID_COLS,
-        GRID_ROWS, MAX_WIDGETS,
+        valid_text, WidgetInstance, WidgetSettings, GRID_CELL_PX, GRID_COLS, GRID_ROWS,
+        MAX_WIDGETS,
     },
     route::query_value,
 };
@@ -56,10 +57,9 @@ pub fn render() -> impl IntoView {
         if let Some(id) = id.clone() {
             message.set(Some(t("obs.loading_layout")));
             spawn_local(async move {
-                let result = net::get_json_or_not_found::<OverlayLayout>(&format!(
-                    "/api/overlay-layouts/{id}"
-                ))
-                .await;
+                let result = net::get_value_or_not_found(&format!("/api/overlay-layouts/{id}"))
+                    .await
+                    .map(|opt| opt.and_then(|v| parse_layout(&v)));
                 match result {
                     Ok(Some(layout))
                         if layout.summary.id == id
@@ -215,7 +215,8 @@ fn parse_snapshot(data: JsValue) -> Option<Vec<WidgetInstance>> {
         }
     }
     let json = JSON::stringify(array.as_ref()).ok()?.as_string()?;
-    let widgets: Vec<WidgetInstance> = serde_json::from_str(&json).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&json).ok()?;
+    let widgets = parse_widgets(&value)?;
     valid_widgets(&widgets).then_some(widgets)
 }
 

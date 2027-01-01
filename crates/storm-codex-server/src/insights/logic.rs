@@ -479,6 +479,7 @@ pub struct EarlyLeads {
     pub first_to_20: Option<u8>,
 }
 
+#[cfg(test)]
 fn first_to(f: &MatchFacts, level: u32) -> Option<u8> {
     let at = |team: usize| {
         f.level_times[team]
@@ -497,6 +498,7 @@ fn first_to(f: &MatchFacts, level: u32) -> Option<u8> {
 }
 
 /// `first_fort` = storm-stats `match.firstFort` (the team that destroyed the first fort).
+#[cfg(test)]
 pub fn early_leads(f: &MatchFacts, first_fort: Option<u8>) -> EarlyLeads {
     EarlyLeads {
         first_blood: f.deaths.first().map(|d| 1 - d.team),

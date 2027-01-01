@@ -4,7 +4,6 @@
 
 use crate::loading::{LoadingBlock, Shape};
 use leptos::{ev, prelude::*, task::spawn_local, web_sys};
-use serde::Deserialize;
 use serde_json::{json, Value};
 use storm_web_core::{
     api_error::error_text,
@@ -21,7 +20,7 @@ use storm_web_core::{
 use super::api::{self, Runner};
 use crate::{
     layout::LiveBus,
-    ui::{fetch, use_dim, use_interval, use_maps, Portrait, Tone},
+    ui::{fetch_json, use_dim, use_interval, use_maps, Portrait, Tone},
 };
 
 const FORMATS: [(&str, Key); 3] = [
@@ -37,10 +36,13 @@ const ALL: &str = "All";
 
 /// Draft state, read again on every `draft.updated`; the last good value stays on screen.
 fn use_draft(bus: LiveBus) -> (Memo<bool>, Memo<DraftState>) {
-    let data = fetch::<DraftState>(move || {
-        bus.draft.get();
-        "/api/draft".to_string()
-    });
+    let data = fetch_json(
+        move || {
+            bus.draft.get();
+            "/api/draft".to_string()
+        },
+        DraftState::from_json,
+    );
     let latest = RwSignal::new(None::<DraftState>);
     Effect::new(move |_| {
         if let Some(Ok(d)) = data.get() {
@@ -284,7 +286,7 @@ fn Console(
         })
     });
     // roles in the order the server lists the heroes (the tab order of React)
-    let ordered = crate::ui::fetch_reference::<Value>(|| dim_url("/api/dim/heroes"));
+    let ordered = crate::ui::fetch_reference(|| dim_url("/api/dim/heroes"));
     let maps = use_maps();
     let roles = Memo::new(move |_| {
         let mut all = vec![ALL.to_string()];
@@ -596,15 +598,32 @@ fn Console(
 
 // ── replay mode ────────────────────────────────────────────────────────────────
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct LoadedGame {
     source: String,
     map: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl LoadedGame {
+    fn from_json(v: &Value) -> LoadedGame {
+        LoadedGame {
+            source: v
+                // i18n-ignore
+                .get("source")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_default(),
+            map: v
+                // i18n-ignore
+                .get("map")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 struct ReplayState {
     queue: Vec<LoadedGame>,
     current: Option<usize>,
@@ -612,6 +631,41 @@ struct ReplayState {
     playing: bool,
     interval_ms: f64,
     next_at_ms: Option<f64>,
+}
+
+impl ReplayState {
+    fn from_json(v: &Value) -> ReplayState {
+        ReplayState {
+            queue: v
+                // i18n-ignore
+                .get("queue")
+                .and_then(Value::as_array)
+                .map(|arr| arr.iter().map(LoadedGame::from_json).collect())
+                .unwrap_or_default(),
+            current: v
+                // i18n-ignore
+                .get("current")
+                .and_then(Value::as_u64)
+                .map(|n| n as usize),
+            fearless: v
+                // i18n-ignore
+                .get("fearless")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            playing: v
+                // i18n-ignore
+                .get("playing")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            interval_ms: v
+                // i18n-ignore
+                .get("interval_ms")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0),
+            // i18n-ignore
+            next_at_ms: v.get("next_at_ms").and_then(Value::as_f64),
+        }
+    }
 }
 
 fn progress(d: &DraftState) -> String {
@@ -629,10 +683,13 @@ fn ReplayPanel(ready: Memo<bool>, d: Memo<DraftState>) -> impl IntoView {
     let bus = expect_context::<LiveBus>();
     let dim = use_dim();
     let map_labels = use_maps();
-    let data = fetch::<ReplayState>(move || {
-        bus.draft.get();
-        "/api/draft/replay".to_string()
-    });
+    let data = fetch_json(
+        move || {
+            bus.draft.get();
+            "/api/draft/replay".to_string()
+        },
+        ReplayState::from_json,
+    );
     let latest = RwSignal::new(None::<ReplayState>);
     Effect::new(move |_| {
         if let Some(Ok(r)) = data.get() {

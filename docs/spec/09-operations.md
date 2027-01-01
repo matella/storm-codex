@@ -142,15 +142,28 @@ setting: Pages source **GitHub Actions** (no `gh-pages` branch).
 - **Content**: `site/index.html` + `site/style.css` + `site/platform.js` + `site/i18n/<locale>.json` (12
   locales matching `web-rs/i18n/manifest.json`), static, no web fonts, no analytics, no third-party
   requests, strict CSP (`default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'`).
-  `scripts/build-pages.py` selects the highest published stable `desktop-vX.Y.Z` from paginated GitHub
-  Releases, renders English at `/` and the other 11 locales under `/<locale>/` (sharing CSS, script, and
-  images), and copies `desktop/icons/128x128.png` as `icon.png`. `site/platform.js` runs in `<head>` with
-  zero layout shift to promote the visitor's OS (Windows or macOS) to the single primary download button
-  and tailored unsigned-launch instruction while keeping a 1-click link for the other OS (Linux, mobile,
-  and no-JS visitors fall back to both buttons), and performs a first-visit browser-language redirect on
-  `/` unless the visitor picked a locale from the `<details>` language switcher. A keyboard-friendly
-  three-moment replay sample uses captured frames of a real Storm League Hanamura Temple match rendered
-  with the battleground minimap and hero portraits (`site/replay-preview/*.jpg`).
+  `scripts/build-pages.py` (accepting `--base-url`, default `https://matella.github.io/storm-codex/`)
+  selects the highest published stable `desktop-vX.Y.Z` from paginated GitHub Releases, renders
+  English at `/` and the other 11 locales under `/<locale>/` (sharing CSS, script, and images),
+  copies `desktop/icons/128x128.png` as `icon.png`, renders 3 pure-static English SEO guide
+  sub-pages (`site/pages/*.html`: `/replay-analyzer/`, `/obs-overlays/`, `/self-hosting/` — zero JS,
+  strict CSP, `BreadcrumbList` + `SoftwareApplication` or `TechArticle` JSON-LD, linked from all 12
+  locale pages via 3 additive `site/i18n/*.json` keys), and generates `robots.txt` + `sitemap.xml`
+  (**15** pages total: all 12 locales with `<lastmod>` and 13 `xhtml:link` `hreflang` alternates +
+  the 3 sub-pages). Each rendered page emits `<link rel="canonical">`, OpenGraph (`og:*`,
+  `replay-preview/fight.jpg` 640×443), Twitter Card (`summary_large_image`), and escaped JSON-LD
+  (on landing pages: `SoftwareApplication` + 5-item localized `FAQPage` matching 4 semantic
+  capability cards and `<details>` FAQ). Mobile (`<= 640px`) enforces `min-height: 32px` on
+  `.site-brand` (inline, no wrap), `.lang-banner-actions > a`, `.lang-banner-close`,
+  `.faq-item summary`, and `#other-platforms a`. `site/platform.js` runs in
+  `<head>` with zero layout shift to promote the visitor's OS (Windows or macOS) to the single
+  primary download button and tailored unsigned-launch instruction while keeping a 1-click link for
+  the other OS (Linux, mobile, and no-JS visitors fall back to both buttons), and offers a
+  non-blocking dismissible localized banner on `/` instead of an automatic JS redirect (skipped when
+  `navigator.webdriver` is true) so crawlers index `/` cleanly while preserving manual `.lang-menu`
+  selection. A keyboard-friendly three-moment replay sample uses captured frames of a real Storm
+  League Hanamura Temple match rendered with the battleground minimap and hero portraits
+  (`site/replay-preview/*.jpg`).
   The page exposes banner, main and content-info landmarks, prioritizes the logo and keeps the download
   button text at WCAG AA contrast in default and hover/focus states.
 - **Stable release rule**: tag `desktop-vX.Y.Z` and exactly one Windows asset `StormCodex_X.Y.Z_x64-setup.exe`
@@ -190,6 +203,14 @@ setting: Pages source **GitHub Actions** (no `gh-pages` branch).
   to `/data/archive`, `raw-cache`, `images`.
 - `stop_grace_period: 20s` in the compose file: `docker stop` lets the server finish in-flight
   requests (graceful shutdown, see 04-serveur.md).
+- **Low-RAM VPS override (`docker-compose.low-ram.yml`)**: layers over `docker-compose.yml`
+  (`docker compose -f docker-compose.yml -f docker-compose.low-ram.yml up -d`) to run on a 1–2 GB
+  VPS without local Rust builds — uses prebuilt `ghcr.io/matella/storm-codex:latest`
+  (`pull_policy: always`), tunes Postgres 17 (`shared_buffers=64MB`, `work_mem=4MB`,
+  `maintenance_work_mem=32MB`, `max_connections=30`, `jit=off`, `max_parallel_workers=2`,
+  `max_parallel_workers_per_gather=1`), sets `RAW_CACHE_MAX_BYTES=536870912`,
+  `DB_MAX_CONNECTIONS=6`, `PARSE_CONCURRENCY=1`, `INSIGHTS_LAZY=1`, and caps container memory
+  (`postgres: 384m`, `server: 256m`).
 
 ## Backups
 
@@ -215,8 +236,8 @@ import needs attention or is still running. The installer and Windows taskbar us
 The offline startup window and web app use the same Nexus D activity CSS. Replay
 import progress is reported after the app mounts using the existing job status.
 The standalone orchestrator also polls `TempWriteReplayP1/replay.server.battlelobby` (overridable via
-`STORM_CODEX_LOBBY_DIR`) for automatic `/companion` loading-screen detection without a separate
-watcher binary.
+`STORM_CODEX_LOBBY_DIR`) for automatic `/companion` loading-screen detection and tails
+`replay.tracker.events` / `replay.game.events` to `/live` without a separate watcher binary.
 
 Design: `docs/specs/2026-11-12-standalone-installer-design.md` (Windows) and
 `docs/specs/2026-12-07-macos-universal-app-design.md` (Universal macOS `x86_64` + `arm64`). Both
@@ -357,9 +378,16 @@ and `pg_restore`'s temporary `import.toc` is written in the private data directo
   ownership is unknown. If process inspection cannot initialize, the supervisor returns an
   error and preserves the file.
 - `start`: removes a stale pid file, stops our own running server (so it comes back on the
-  requested port), then `pg_ctl start -w -t 60 -o "-p <port> -c listen_addresses=127.0.0.1"`.
-  The server log goes to `<data root>/logs/postgres.log` and pg_ctl's own output to
-  `logs/pg_ctl.log`.
+  requested port), then `pg_ctl start -w -t 60 -o "-p <port> -c listen_addresses=127.0.0.1 …"` with
+  `DESKTOP_PG_OPTIONS` (`shared_buffers=32MB`, `work_mem=4MB`, `maintenance_work_mem=32MB`,
+  `max_connections=25`, `jit=off`, `max_parallel_workers=2`, `max_parallel_workers_per_gather=1`,
+  preserving `synchronous_commit=on` durability while cutting baseline shared buffers and avoiding
+  LLVM JIT spikes on low-end PCs).
+  The server log goes to `<data root>/logs/postgres.log` (rotated to `postgres.prev.log` before
+  `pg_ctl start` when exceeding `MAX_POSTGRES_LOG_BYTES = 5 MiB` via `rotate_log_if_large`) and
+  pg_ctl's own output to `logs/pg_ctl.log`. `init_start_stop_roundtrip` in `postgres_it.rs`
+  verifies all `DESKTOP_PG_OPTIONS` and durability settings (`synchronous_commit=on`, `fsync=on`)
+  via `SHOW` on both initial start and restart.
 - `stop`: `pg_ctl stop -m fast -w -t 60` for our server only; a stale pid file is removed; no-op
   when there is none. Start and stop refuse an unknown PID with an error and preserve the file.
 - Client tools (`psql`, `createdb`, `pg_dump`, `pg_restore`) run with `-w` (never prompt: there
@@ -457,12 +485,19 @@ fresh migrated cluster → import.
   shell (no orphan holding the port or the ledger). Postgres keeps running until the next launch,
   where `Postgres::start` finds it is ours and restarts it (the new port may differ).
 - **Windows and tray.** A small bundled `ui/loading.html` window (localized across all 12 release
-  locales by `ui/loading.js` reading `?lang=<code>` from `<data>/ui-locale`) shows during startup; once
+  locales by `ui/loading.js` reading `?lang=<code>` from `<data>/ui-locale`; `role="status"` +
+  `aria-live="polite"`, `body.activity-startup { padding-inline: 1.5rem; }`, and
+  `p[role="status"] { min-height: 3em; }` to prevent edge-hugging and layout shift, verified by
+  `loading_ui_matches_all_release_locales_and_csp`) shows during startup; once
   healthy the `main` window opens on `http://127.0.0.1:<port>/` (`WebviewUrl::External`) and the
   loading window is destroyed. The close button hides to the tray (the server keeps running for
-  OBS). Tray: left click shows/focuses the window; menu Open Storm Codex, Restart to update
-  (disabled until the updater enables it), Quit — initialized and updated live in the saved UI
-  locale (`desktop/src/locale.rs`). One instance per user
+  OBS). Tray: left click shows/focuses the window; menu **Open Storm Codex**, **Open Companion**
+  (below Open Storm Codex — checks `shell.life.can_show_window()` so it never navigates during
+  quit/session end, logs `navigate` errors via `shell.log`, navigates `main` to
+  `http://127.0.0.1:<port>/companion`, and shows/focuses it), **Restart to update** (disabled
+  until the updater enables it), **Quit** — initialized and updated live in the saved UI locale
+  (`desktop/src/locale.rs`, logging `MenuItem::set_text` errors and `start_updater` spawn failures
+  via `shell.log` instead of discarding or printing to stderr). One instance per user
   (`tauri-plugin-single-instance`, registered first): a second launch focuses the first
   while it is running. Window activation is suppressed once a stop is requested.
 - **IPC (`commands.rs`).** `app.withGlobalTauri: true` (the web UI detects `window.__TAURI__`).
@@ -755,8 +790,21 @@ fresh migrated cluster → import.
   folder the shell sets autostart to that default (also clearing a `Run` value an earlier
   install left behind) and writes `<data>/autostart-initialised`; later launches keep the user's
   choice (`set_autostart` / `get_autostart`). `--minimized` (parsed by `starts_minimized`, the
-  program name excluded): the loading window is created hidden, the stack starts, and the main
-  window opens hidden in the tray.
+  program name excluded): `desktop/src/main.rs` skips `create_loading_window` and defers creating
+  the `main` WebView2 window altogether (`should_defer_main_window`), registering IPC capabilities
+  before `shell.port.set(port)` and still starting the updater loop. When the user clicks the tray
+  icon or **Open Companion**, `ensure_main_window` claims a panic-safe `OpeningMainGuard` and spawns
+  `open_main_window_at` off the tray `WM_COMMAND` callback thread (`open_companion_on_ready` ensures
+  rapid clicks during startup aren't lost).
+- **Health polling & cold-start latency (`desktop/src/supervise.rs`).** `HEALTH_CONNECT_TIMEOUT =
+  100 ms` (read/write stays `5 s`, shutdown connect cap stays `1 s`) and `POLL_INTERVAL = 50 ms`
+  (matching `storm-codex-supervisor`), avoiding Windows' multi-second TCP SYN backoff against an
+  unbound `127.0.0.1` port during server startup (`506.3 ms → 133.9 ms` simulated bind at `t = 70 ms`).
+- **Release profiles.** Root `Cargo.toml` and `desktop/Cargo.toml` both configure
+  `[profile.release]` with `lto = "thin"`, `codegen-units = 1`, and `strip = "symbols"`.
+- **PostgreSQL 17 maintenance (`VACUUM ANALYZE`).** After any manual `VACUUM FULL`, always run
+  `VACUUM ANALYZE` (never bare `ANALYZE`) so visibility-map all-visible bits stay set and the
+  covering indexes from migration `0030` continue executing as Index-Only Scans.
 - **Logs.** `logs/desktop.log` (shell), `logs/server.log`, `logs/postgres.log`,
   `logs/pg_ctl.log`.
 - **Dev run (debug builds only, compiled out of release).** `STORM_CODEX_RESOURCE_DIR` replaces
@@ -855,7 +903,9 @@ keeps `%LOCALAPPDATA%\com.matella.stormcodex` when left unticked; the payload in
 web assets and minimaps but no `referential.tar.gz`; installer size and first start are measured.
 
 **Auto-draft preview** (`auto-draft-desktop.yml`, on code pushes to `main` — skips doc/site-only pushes via
-`paths-ignore`): a fully automatic version
+`paths-ignore`, and its `decide` job on `ubuntu-latest` skips `draft` when `HEAD` already carries a
+`desktop-v*` release tag via `git tag --points-at HEAD 'desktop-v*'`, avoiding a redundant preview
+build alongside `release-desktop.yml`): a fully automatic version
 of the dry run above, so a near-next-version installer is one click away without a manual
 `workflow_dispatch`. Still never reaches users: it always publishes to the **fixed tag**
 `desktop-main-auto` (never `desktop-v*`), always as `--draft`, and before replacing that one

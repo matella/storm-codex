@@ -901,6 +901,393 @@ pub fn num_eq(v: &Value, n: i64) -> bool {
     is_num(v, n as f64)
 }
 
+/// Storm-stats `PlayerDeath` coordinates are fixed-point (tiles × 4096).
+const DEATH_FIXED_POINT: f64 = 4096.0;
+
+/// Party / stack size (`>= 2`) for `toon` from `GET /api/matches/{id}` (`party_sizes[toon]`).
+/// Solo (`1`) and missing entries return `None`.
+pub fn party_size(root: &Value, toon: &str) -> Option<i64> {
+    // i18n-ignore
+    let n = get(get(root, "party_sizes"), toon).as_i64()?;
+    (n >= 2).then_some(n)
+}
+
+/// Local performance score (`0..=100`) for `toon` from `GET /api/matches/{id}` (`performance_scores[toon]`).
+pub fn performance_score(root: &Value, toon: &str) -> Option<u8> {
+    // i18n-ignore
+    let n = get(get(root, "performance_scores"), toon).as_u64()?;
+    u8::try_from(n).ok().filter(|&v| v <= 100)
+}
+
+/// Per-player death/globe vitals from `GET /api/matches/{id}` (`vitals[toon]`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PlayerVitals {
+    pub time_spent_dead: f64,
+    pub dead_pct: f64,
+    pub regen_globes: u64,
+}
+
+/// Reads `vitals[toon]` from the match detail root JSON.
+pub fn player_vitals(root: &Value, toon: &str) -> Option<PlayerVitals> {
+    // i18n-ignore
+    let v = get(get(root, "vitals"), toon);
+    if !v.is_object() {
+        return None;
+    }
+    Some(PlayerVitals {
+        // i18n-ignore
+        time_spent_dead: num(get(v, "time_spent_dead")),
+        // i18n-ignore
+        dead_pct: num(get(v, "dead_pct")),
+        // i18n-ignore
+        regen_globes: get(v, "regen_globes").as_u64().unwrap_or(0),
+    })
+}
+
+/// End-of-game XP totals for one team from `GET /api/matches/{id}` (`xp_breakdown.team0/team1`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TeamXpTotals {
+    pub minion: f64,
+    pub creep: f64,
+    pub structure: f64,
+    pub hero: f64,
+    pub trickle: f64,
+    pub total: f64,
+}
+
+impl TeamXpTotals {
+    fn from_json(v: &Value) -> TeamXpTotals {
+        // i18n-ignore
+        let minion = num(get(v, "minion")).max(0.0);
+        // i18n-ignore
+        let creep = num(get(v, "creep")).max(0.0);
+        // i18n-ignore
+        let structure = num(get(v, "structure")).max(0.0);
+        // i18n-ignore
+        let hero = num(get(v, "hero")).max(0.0);
+        // i18n-ignore
+        let trickle = num(get(v, "trickle")).max(0.0);
+        let sum = minion + creep + structure + hero + trickle;
+        // i18n-ignore
+        let total = num(get(v, "total")).max(sum);
+        TeamXpTotals {
+            minion,
+            creep,
+            structure,
+            hero,
+            trickle,
+            total,
+        }
+    }
+
+    /// Ordered source amounts: `(source_id, value)`.
+    pub fn segments(&self) -> [(&'static str, f64); 5] {
+        [
+            // i18n-ignore
+            ("minion", self.minion),
+            // i18n-ignore
+            ("creep", self.creep),
+            // i18n-ignore
+            ("structure", self.structure),
+            // i18n-ignore
+            ("hero", self.hero),
+            // i18n-ignore
+            ("trickle", self.trickle),
+        ]
+    }
+}
+
+/// Blue vs Red end-of-game XP source breakdown.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct XpBreakdown {
+    pub team0: TeamXpTotals,
+    pub team1: TeamXpTotals,
+}
+
+impl XpBreakdown {
+    /// Reads `root["xp_breakdown"]`; returns `None` when absent or empty.
+    pub fn from_root(root: &Value) -> Option<XpBreakdown> {
+        // i18n-ignore
+        let v = get(root, "xp_breakdown");
+        if !v.is_object() {
+            return None;
+        }
+        // i18n-ignore
+        let team0 = TeamXpTotals::from_json(get(v, "team0"));
+        // i18n-ignore
+        let team1 = TeamXpTotals::from_json(get(v, "team1"));
+        (team0.total > 0.0 || team1.total > 0.0).then_some(XpBreakdown { team0, team1 })
+    }
+
+    pub fn max_total(&self) -> f64 {
+        self.team0.total.max(self.team1.total).max(1.0)
+    }
+}
+
+/// One death marker in map tile coordinates (`raw / 4096.0`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeathDot {
+    pub x: f64,
+    pub y: f64,
+    pub team: i64,
+    pub hero: String,
+    pub time_s: f64,
+}
+
+/// Tile-space axis-aligned bounding box of death/structure coordinates.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DeathBounds {
+    pub min_x: f64,
+    pub max_x: f64,
+    pub min_y: f64,
+    pub max_y: f64,
+}
+
+impl DeathBounds {
+    fn extend(&mut self, empty: &mut bool, x: f64, y: f64) {
+        if !x.is_finite() || !y.is_finite() {
+            return;
+        }
+        if *empty {
+            self.min_x = x;
+            self.max_x = x;
+            self.min_y = y;
+            self.max_y = y;
+            *empty = false;
+        } else {
+            self.min_x = self.min_x.min(x);
+            self.max_x = self.max_x.max(x);
+            self.min_y = self.min_y.min(y);
+            self.max_y = self.max_y.max(y);
+        }
+    }
+}
+
+/// Extracted deaths, tile bounding box, and optional blue/red core coordinates for a match.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MatchDeaths {
+    pub dots: Vec<DeathDot>,
+    pub bounds: DeathBounds,
+    pub cores: Option<[(f64, f64); 2]>,
+}
+
+/// Extracts all player deaths from `players[].deaths[]` (converting raw fixed-point coords to tiles),
+/// computes combined tile bounds across structures and deaths, and detects blue/red core coordinates
+/// when present in `match_obj["structures"]`.
+pub fn match_deaths(players: &[Value], match_obj: &Value) -> MatchDeaths {
+    let mut dots = Vec::new();
+    let mut bounds = DeathBounds::default();
+    let mut empty = true;
+    let mut blue_core: Option<(f64, f64)> = None;
+    let mut red_core: Option<(f64, f64)> = None;
+
+    // i18n-ignore
+    if let Some(structs) = get(match_obj, "structures").as_object() {
+        for s in structs.values() {
+            // i18n-ignore
+            if let (Some(x), Some(y)) = (get(s, "x").as_f64(), get(s, "y").as_f64()) {
+                bounds.extend(&mut empty, x, y);
+                // i18n-ignore
+                let ty = text(get(s, "type")).unwrap_or("");
+                // i18n-ignore
+                let nm = text(get(s, "name")).unwrap_or("");
+                // i18n-ignore
+                let is_core = nm == "Core"
+                    // i18n-ignore
+                    || ty.starts_with("KingsCore")
+                    // i18n-ignore
+                    || ty.starts_with("Vanndar")
+                    // i18n-ignore
+                    || ty.starts_with("DrekThar");
+                if is_core {
+                    // i18n-ignore
+                    if is_num(get(s, "team"), 0.0) {
+                        blue_core = Some((x, y));
+                    // i18n-ignore
+                    } else if is_num(get(s, "team"), 1.0) {
+                        red_core = Some((x, y));
+                    }
+                }
+            }
+        }
+    }
+
+    for p in players {
+        // i18n-ignore
+        let team = if is_num(get(p, "team"), 1.0) { 1 } else { 0 };
+        // i18n-ignore
+        let hero = text(get(p, "hero")).unwrap_or("").to_string();
+        // i18n-ignore
+        for d in arr(get(p, "deaths")) {
+            // i18n-ignore
+            let (Some(rx), Some(ry)) = (get(d, "x").as_f64(), get(d, "y").as_f64()) else {
+                continue;
+            };
+            let x = rx / DEATH_FIXED_POINT;
+            let y = ry / DEATH_FIXED_POINT;
+            if !x.is_finite() || !y.is_finite() {
+                continue;
+            }
+            bounds.extend(&mut empty, x, y);
+            dots.push(DeathDot {
+                x,
+                y,
+                team,
+                hero: hero.clone(),
+                // i18n-ignore
+                time_s: num(get(d, "time")),
+            });
+        }
+    }
+
+    let cores = blue_core.zip(red_core).map(|(b, r)| [b, r]);
+    MatchDeaths {
+        dots,
+        bounds,
+        cores,
+    }
+}
+
+/// Projects a map tile coordinate `(x, y)` into normalized minimap image space `[0, 1] × [0, 1]`
+/// (origin top-left). Reuses `replay2d::baked_anchor` and `replay2d::solve_similarity` when a map
+/// calibration is available, falling back cleanly to bounds-normalized coordinates otherwise.
+pub fn project_death_point(
+    x: f64,
+    y: f64,
+    bounds: &DeathBounds,
+    map: &str,
+    cores: Option<[(f64, f64); 2]>,
+) -> (f64, f64) {
+    let slug = crate::session::map_slug(map);
+    if let Some(cal) = crate::replay2d::baked_anchor(&slug) {
+        if let Some([b, r]) = cores {
+            let dx = r.0 - b.0;
+            let dy = r.1 - b.1;
+            if dx * dx + dy * dy > 1.0 {
+                let [a, bm, c, d, e, f] = crate::replay2d::solve_similarity(
+                    (b.0, -b.1),
+                    (r.0, -r.1),
+                    (cal.blue[0], cal.blue[1]),
+                    (cal.red[0], cal.red[1]),
+                );
+                let px = a * x + c * (-y) + e;
+                let py = bm * x + d * (-y) + f;
+                return (px.clamp(0.02, 0.98), py.clamp(0.02, 0.98));
+            }
+        }
+        let span_x = bounds.max_x - bounds.min_x;
+        if span_x > 1.0 {
+            let pad = span_x * 0.04;
+            let mid_y = (bounds.min_y + bounds.max_y) * 0.5;
+            let [a, bm, c, d, e, f] = crate::replay2d::solve_similarity(
+                (bounds.min_x - pad, -mid_y),
+                (bounds.max_x + pad, -mid_y),
+                (cal.blue[0], cal.blue[1]),
+                (cal.red[0], cal.red[1]),
+            );
+            let px = a * x + c * (-y) + e;
+            let py = bm * x + d * (-y) + f;
+            return (px.clamp(0.02, 0.98), py.clamp(0.02, 0.98));
+        }
+    }
+    let span_x = bounds.max_x - bounds.min_x;
+    let span_y = bounds.max_y - bounds.min_y;
+    let nx = if span_x > 0.0 {
+        (x - bounds.min_x) / span_x
+    } else {
+        0.5
+    };
+    let ny = if span_y > 0.0 {
+        1.0 - (y - bounds.min_y) / span_y
+    } else {
+        0.5
+    };
+    (
+        0.06 + nx.clamp(0.0, 1.0) * 0.88,
+        0.06 + ny.clamp(0.0, 1.0) * 0.88,
+    )
+}
+
+/// Input for [`format_match_summary`], holding already-localized display labels.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MatchSummaryText<'a> {
+    pub map: &'a str,
+    pub mode: Option<&'a str>,
+    pub duration: &'a str,
+    pub verdict: &'a str,
+    pub rank: Option<(&'a str, Option<i64>)>,
+    pub hero: Option<&'a str>,
+    pub score: Option<u8>,
+    pub kda: Option<(i64, i64, i64)>,
+    pub hero_dmg: Option<f64>,
+    pub siege_dmg: Option<f64>,
+    pub healing: Option<f64>,
+    pub xp: Option<f64>,
+}
+
+/// Formats a crisp Markdown/Discord-ready match recap.
+pub fn format_match_summary(s: &MatchSummaryText<'_>) -> String {
+    let mut head = format!("**{}**", s.map);
+    if let Some(mode) = s.mode.filter(|m| !m.is_empty()) {
+        head.push_str(" · ");
+        head.push_str(mode);
+    }
+    if !s.duration.is_empty() {
+        head.push_str(" · ");
+        head.push_str(s.duration);
+    }
+    if !s.verdict.is_empty() {
+        head.push_str(" — ");
+        head.push_str(s.verdict);
+    }
+    if let Some((rank, delta)) = s.rank {
+        if !rank.is_empty() {
+            head.push_str(" (");
+            head.push_str(rank);
+            if let Some(d) = delta {
+                head.push(' ');
+                if d >= 0 {
+                    head.push('+');
+                }
+                head.push_str(&d.to_string());
+            }
+            head.push(')');
+        }
+    }
+    let mut lines = vec![head];
+    let mut hero_parts = Vec::new();
+    if let Some(h) = s.hero.filter(|h| !h.is_empty()) {
+        hero_parts.push(h.to_string());
+    }
+    if let Some(sc) = s.score {
+        // i18n-ignore
+        hero_parts.push(format!("{sc}/100"));
+    }
+    if let Some((k, d, a)) = s.kda {
+        hero_parts.push(format!("{k}/{d}/{a}"));
+    }
+    if !hero_parts.is_empty() {
+        lines.push(hero_parts.join(" · "));
+    }
+    let mut stats = Vec::new();
+    if let Some(v) = s.hero_dmg {
+        stats.push(format!("{} {}", t("match.col_hero_dmg"), fmt_k(v)));
+    }
+    if let Some(v) = s.siege_dmg {
+        stats.push(format!("{} {}", t("match.col_siege"), fmt_k(v)));
+    }
+    if let Some(v) = s.healing.filter(|v| *v > 0.0) {
+        stats.push(format!("{} {}", t("stat.healing"), fmt_k(v)));
+    }
+    if let Some(v) = s.xp {
+        stats.push(format!("{} {}", t("stat.xp"), fmt_k(v)));
+    }
+    if !stats.is_empty() {
+        lines.push(stats.join(" · "));
+    }
+    lines.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1207,5 +1594,97 @@ mod tests {
             chat_transcript(&m, &r, &no_match, "Volskaya Foundry", true),
             ""
         );
+    }
+
+    #[test]
+    fn enrichments_read_party_score_vitals_and_xp_breakdown() {
+        let root = json!({
+            "party_sizes": {"t1": 3, "t2": 1},
+            "performance_scores": {"t1": 84, "t2": 120},
+            "vitals": {"t1": {"time_spent_dead": 45.5, "dead_pct": 4.2, "regen_globes": 18}},
+            "xp_breakdown": {
+                "team0": {"minion": 30000, "creep": 4000, "structure": 8000, "hero": 12000, "trickle": 20000, "total": 74000},
+                "team1": {"minion": 25000, "creep": 2000, "structure": 4000, "hero": 9000, "trickle": 20000, "total": 60000}
+            }
+        });
+        assert_eq!(party_size(&root, "t1"), Some(3));
+        assert_eq!(party_size(&root, "t2"), None);
+        assert_eq!(performance_score(&root, "t1"), Some(84));
+        assert_eq!(performance_score(&root, "t2"), None);
+        let v = player_vitals(&root, "t1").unwrap();
+        assert_eq!(
+            (v.time_spent_dead, v.dead_pct, v.regen_globes),
+            (45.5, 4.2, 18)
+        );
+        assert_eq!(player_vitals(&root, "t2"), None);
+        let xp = XpBreakdown::from_root(&root).unwrap();
+        assert_eq!(xp.max_total(), 74000.0);
+        assert_eq!(xp.team0.segments()[0], ("minion", 30000.0));
+        assert_eq!(xp.team1.total, 60000.0);
+        assert!(XpBreakdown::from_root(&json!({})).is_none());
+    }
+
+    #[test]
+    fn match_deaths_converts_fixed_point_and_projects_points() {
+        let players = vec![
+            json!({"team": 0.0, "hero": "Jaina", "deaths": [{"x": 409600.0, "y": 204800.0, "time": 120.5}]}),
+            json!({"team": 1.0, "hero": "Muradin", "deaths": [{"x": 204800.0, "y": 102400.0, "time": 180.0}]}),
+        ];
+        let m = json!({
+            "structures": {
+                "a": {"x": 20.0, "y": 50.0, "team": 0.0, "name": "Keep"},
+                "b": {"x": 180.0, "y": 50.0, "team": 1.0, "name": "Keep"}
+            }
+        });
+        let md = match_deaths(&players, &m);
+        assert_eq!(md.dots.len(), 2);
+        assert_eq!(
+            (md.dots[0].x, md.dots[0].y, md.dots[0].team),
+            (100.0, 50.0, 0)
+        );
+        assert!(md.cores.is_none());
+        assert_eq!((md.bounds.min_x, md.bounds.max_x), (20.0, 180.0));
+
+        // Calibrated map reuses baked anchors: midpoint (100, 37.5) lands on the anchor centreline (0.40),
+        // and y = 50 (above mid_y) lands strictly higher on screen (smaller y).
+        let (mx, my) = project_death_point(100.0, 37.5, &md.bounds, "Sky Temple", None);
+        assert!((mx - 0.495).abs() < 0.01 && (my - 0.40).abs() < 0.01);
+        let (cx, cy) = project_death_point(100.0, 50.0, &md.bounds, "Sky Temple", None);
+        assert!((0.02..=0.98).contains(&cx) && (0.02..=0.98).contains(&cy));
+        assert!(cy < my);
+
+        // Uncalibrated map falls back to bounds-normalized [0.06, 0.94] (y flipped: max_y -> 0.06)
+        let (ux, uy) = project_death_point(20.0, 50.0, &md.bounds, "Lost Cavern", None);
+        assert!((ux - 0.06).abs() < 1e-6);
+        assert!((uy - 0.06).abs() < 1e-6);
+    }
+
+    #[test]
+    fn format_match_summary_renders_full_and_minimal_recaps() {
+        let full = format_match_summary(&MatchSummaryText {
+            map: "Sky Temple",
+            mode: Some("Storm League"),
+            duration: "18:42",
+            verdict: "Victory",
+            rank: Some(("Gold 2", Some(200))),
+            hero: Some("Jaina"),
+            score: Some(84),
+            kda: Some((6, 2, 12)),
+            hero_dmg: Some(68_400.0),
+            siege_dmg: Some(112_000.0),
+            healing: Some(0.0),
+            xp: Some(18_200.0),
+        });
+        assert_eq!(
+            full,
+            "**Sky Temple** · Storm League · 18:42 — Victory (Gold 2 +200)\nJaina · 84/100 · 6/2/12\nHero dmg 68.4k · Siege 112.0k · XP 18.2k"
+        );
+        let minimal = format_match_summary(&MatchSummaryText {
+            map: "Lost Cavern",
+            duration: "14:05",
+            verdict: "Blue wins",
+            ..Default::default()
+        });
+        assert_eq!(minimal, "**Lost Cavern** · 14:05 — Blue wins");
     }
 }

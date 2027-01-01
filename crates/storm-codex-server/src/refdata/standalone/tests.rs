@@ -369,7 +369,10 @@ async fn first_offline_replay_stays_browsable_and_is_corrected_in_place() {
         .collect::<Vec<_>>();
     assert!(!fixed.is_empty(), "fixture must exercise hero repair");
     for (toon, p) in &fixed {
-        assert_eq!(p["heroCorrectedFrom"], before["players"][*toon]["hero"]);
+        let orig = before["players"][*toon]
+            .get("heroCorrectedFrom")
+            .unwrap_or(&before["players"][*toon]["hero"]);
+        assert_eq!(&p["heroCorrectedFrom"], orig);
         let promoted: String = sqlx::query_scalar(
             "SELECT hero FROM match_players WHERE match_id = $1 AND toon_handle = $2",
         )
@@ -512,17 +515,17 @@ async fn activation_repairs_scouting_heroes_and_facts() {
             .collect()
     };
     let offline = report("offline").await;
-    let data: Value = sqlx::query_scalar("SELECT data FROM scouting_games")
+    let before_data: Value = sqlx::query_scalar("SELECT data FROM scouting_games")
         .fetch_one(&db)
         .await
         .unwrap();
     let feed = fixture_dir_copy(tmp.path());
-    let fix = ensure_hero_repair(&feed, data["players"].as_object().unwrap());
+    let fix = ensure_hero_repair(&feed, before_data["players"].as_object().unwrap());
     let source = Arc::new(DirSource::new(feed.clone()));
     // Scout the side of a repaired player, so the facts name its hero (a lone game has no side).
     let toon = fix.keys().next().unwrap();
     let gid = get_json(&router, &offline).await["games"][0]["gid"].clone();
-    let side = json!({ "target_team": data["players"][toon]["team"] }).to_string();
+    let side = json!({ "target_team": before_data["players"][toon]["team"] }).to_string();
     let (code, _) = call(
         &router,
         "PATCH",
@@ -552,10 +555,14 @@ async fn activation_repairs_scouting_heroes_and_facts() {
         .fetch_one(&db)
         .await
         .unwrap();
+    let before_heroes = heroes(&before);
     for (toon, hero) in &fix {
         let player = &data["players"][toon];
         assert_eq!(player["hero"], json!(hero));
-        assert_eq!(player["heroCorrectedFrom"], heroes(&before)[toon]);
+        let orig = before_data["players"][toon]
+            .get("heroCorrectedFrom")
+            .unwrap_or(&before_heroes[toon]);
+        assert_eq!(&player["heroCorrectedFrom"], orig);
     }
     assert_eq!(
         after["facts_version"].as_i64().unwrap(),

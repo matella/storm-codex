@@ -18,6 +18,7 @@ mod updater;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use storm_codex_supervisor::DataDir;
@@ -45,8 +46,18 @@ pub struct Shell {
     logs: OnceLock<PathBuf>,
     /// Set once the window is up, when the build carries a real updater public key.
     updater: OnceLock<Arc<Updater<TauriSource>>>,
+    /// Bound port of the embedded local server (used by tray shortcuts).
+    port: OnceLock<u16>,
+    /// Whether the main window should open visible when startup finishes (used when `--minimized`
+    /// skips creating the splash WebView2 window).
+    show_on_ready: AtomicBool,
+    /// Remembers a tray "Open Companion" click before the main window exists.
+    open_companion_on_ready: AtomicBool,
+    /// Guards against duplicate concurrent `MAIN` WebView2 creation.
+    opening_main: AtomicBool,
     /// Tray menu items kept so `set_ui_locale` updates them live.
     open_item: OnceLock<MenuItem<Wry>>,
+    companion_item: OnceLock<MenuItem<Wry>>,
     /// Tray "Restart to update", enabled when an update is ready.
     restart_item: OnceLock<MenuItem<Wry>>,
     quit_item: OnceLock<MenuItem<Wry>>,
@@ -58,7 +69,12 @@ impl Shell {
             life: Lifecycle::new(),
             logs: OnceLock::new(),
             updater: OnceLock::new(),
+            port: OnceLock::new(),
+            show_on_ready: AtomicBool::new(true),
+            open_companion_on_ready: AtomicBool::new(false),
+            opening_main: AtomicBool::new(false),
             open_item: OnceLock::new(),
+            companion_item: OnceLock::new(),
             restart_item: OnceLock::new(),
             quit_item: OnceLock::new(),
         }
@@ -66,15 +82,17 @@ impl Shell {
 
     pub(crate) fn apply_tray_locale(&self, code: &str) {
         let s = locale::strings(code);
-        if let Some(item) = self.open_item.get() {
-            let _ = item.set_text(s.open);
-        }
-        if let Some(item) = self.restart_item.get() {
-            let _ = item.set_text(s.restart_update);
-        }
-        if let Some(item) = self.quit_item.get() {
-            let _ = item.set_text(s.quit);
-        }
+        let set = |label: &str, item: &OnceLock<MenuItem<Wry>>, text: &str| {
+            if let Some(item) = item.get() {
+                if let Err(e) = item.set_text(text) {
+                    self.log(&format!("tray label update failed ({label}): {e}"));
+                }
+            }
+        };
+        set("open", &self.open_item, s.open);
+        set("open_companion", &self.companion_item, s.open_companion);
+        set("restart_update", &self.restart_item, s.restart_update);
+        set("quit", &self.quit_item, s.quit);
     }
 
     fn log(&self, msg: &str) {
@@ -194,7 +212,13 @@ fn main() {
                 .ok()
                 .map(|dir| locale::read_saved_locale(&dir))
                 .unwrap_or("en");
-            create_loading_window(app.handle(), !minimized, initial_locale)?;
+            setup_shell
+                .show_on_ready
+                .store(!minimized, Ordering::Release);
+            // Skip spawning a hidden splash WebView2 on `--minimized` autostart launches.
+            if !minimized {
+                create_loading_window(app.handle(), true, initial_locale)?;
+            }
             create_tray(app.handle(), setup_shell.clone(), initial_locale)?;
             #[cfg(windows)]
             session::watch_session_end(setup_shell.clone());
@@ -266,9 +290,35 @@ fn startup(app: AppHandle, shell: Arc<Shell>) {
     }
     let opened = match (port, failure) {
         (Some(port), _) => {
-            shell.log(&format!("server healthy on 127.0.0.1:{port}"));
-            open_main_window(&app, &shell, port)
-                .map_err(|e| format!("could not open the window: {e}"))
+            // Register the IPC capability for this exact origin BEFORE publishing `shell.port`
+            // so a lazy tray open can never create `MAIN` without its capability ready.
+            if let Err(e) = app.add_capability(commands::main_capability(MAIN, port)) {
+                Err(format!("could not register IPC capability: {e}"))
+            } else {
+                let _ = shell.port.set(port);
+                shell.log(&format!("server healthy on 127.0.0.1:{port}"));
+                let loading_visible = app
+                    .get_webview_window(LOADING)
+                    .map(|w| w.is_visible().unwrap_or(true));
+                let show_on_ready = shell.show_on_ready.load(Ordering::Acquire);
+                if should_defer_main_window(loading_visible, show_on_ready) {
+                    if let Some(loading) = app.get_webview_window(LOADING) {
+                        // `destroy`, not `close`: close is turned into hide by the window event handler.
+                        let _ = loading.destroy();
+                    }
+                    shell.log("startup complete: main window deferred until opened from tray");
+                    Ok(())
+                } else if let Some(_guard) = claim_opening_main(&shell) {
+                    let path = initial_main_path(
+                        shell.open_companion_on_ready.swap(false, Ordering::AcqRel),
+                    );
+                    open_main_window_at(&app, &shell, port, path, true)
+                        .map_err(|e| format!("could not open the window: {e}"))
+                } else {
+                    // A tray open already claimed `MAIN` creation right after `shell.port.set`.
+                    Ok(())
+                }
+            }
         }
         (None, failure) => Err(failure.unwrap_or_else(|| "unknown error".into())),
     };
@@ -313,16 +363,16 @@ fn start_updater(app: &AppHandle, shell: &Arc<Shell>) {
     if shell.updater.set(updater.clone()).is_err() {
         return;
     }
-    let shell = shell.clone();
+    let thread_shell = shell.clone();
     let spawned = std::thread::Builder::new()
         .name("updater".into())
         .spawn(move || loop {
             // Failures were logged by the updater, and a busy cycle needs no scheduled retry.
-            let _ = shell.tick_updater(&updater);
+            let _ = thread_shell.tick_updater(&updater);
             std::thread::sleep(updater::CHECK_INTERVAL);
         });
     if let Err(e) = spawned {
-        eprintln!("updater thread not started: {e}");
+        shell.log(&format!("updater thread not started: {e}"));
     }
 }
 
@@ -362,22 +412,82 @@ fn create_loading_window(app: &AppHandle, visible: bool, locale_code: &str) -> t
     Ok(())
 }
 
-/// Opens the app window on the local server and closes the loading window. The new window
-/// stays hidden if the loading window is hidden (closed to the tray, or a `--minimized`
-/// start). Navigation is guarded: only `http://127.0.0.1:<port>` loads in the window (it is
-/// the only origin the IPC capability, added here, trusts); web links open in the system
-/// browser.
-fn open_main_window(app: &AppHandle, shell: &Arc<Shell>, port: u16) -> Result<(), String> {
-    let url: tauri::Url = format!("http://127.0.0.1:{port}/")
+fn main_window_visible(loading_visible: Option<bool>, show_on_ready: bool) -> bool {
+    loading_visible.unwrap_or(show_on_ready)
+}
+
+fn should_defer_main_window(loading_visible: Option<bool>, show_on_ready: bool) -> bool {
+    !main_window_visible(loading_visible, show_on_ready)
+}
+
+fn initial_main_path(open_companion: bool) -> &'static str {
+    if open_companion {
+        "/companion"
+    } else {
+        "/"
+    }
+}
+
+struct OpeningMainGuard(Arc<Shell>);
+
+impl Drop for OpeningMainGuard {
+    fn drop(&mut self) {
+        self.0.opening_main.store(false, Ordering::Release);
+    }
+}
+
+fn claim_opening_main(shell: &Arc<Shell>) -> Option<OpeningMainGuard> {
+    shell
+        .opening_main
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .ok()
+        .map(|_| OpeningMainGuard(shell.clone()))
+}
+
+fn focus_window(window: &tauri::WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+fn navigate_companion(shell: &Shell, window: &tauri::WebviewWindow, port: u16) {
+    if let Ok(url) = format!("http://127.0.0.1:{port}/companion").parse() {
+        if let Err(e) = window.navigate(url) {
+            shell.log(&format!("could not open companion: {e}"));
+        }
+    }
+}
+
+/// Opens the app window on the local server at `path` and closes any loading window.
+/// Idempotent: if `MAIN` already exists, shows it (and navigates to `/companion` when requested).
+/// Callers must hold [`OpeningMainGuard`] so concurrent callers cannot race `build()`.
+/// Navigation is guarded: only `http://127.0.0.1:<port>` loads in the window (it is the only
+/// origin the IPC capability, registered once in `startup()`, trusts); web links open in the
+/// system browser.
+fn open_main_window_at(
+    app: &AppHandle,
+    shell: &Arc<Shell>,
+    port: u16,
+    path: &str,
+    visible: bool,
+) -> Result<(), String> {
+    if !shell.life.can_show_window() {
+        return Ok(());
+    }
+    let queued_companion = shell.open_companion_on_ready.swap(false, Ordering::AcqRel);
+    let effective_path = initial_main_path(path == "/companion" || queued_companion);
+    if let Some(window) = app.get_webview_window(MAIN) {
+        if effective_path == "/companion" {
+            navigate_companion(shell, &window, port);
+        }
+        if visible {
+            focus_window(&window);
+        }
+        return Ok(());
+    }
+    let url: tauri::Url = format!("http://127.0.0.1:{port}{effective_path}")
         .parse()
         .map_err(|e| format!("{e}"))?;
-    let loading = app.get_webview_window(LOADING);
-    let visible = loading
-        .as_ref()
-        .is_none_or(|w| w.is_visible().unwrap_or(true));
-    // The IPC grant exists only from here on, for this exact origin.
-    app.add_capability(commands::main_capability(MAIN, port))
-        .map_err(|e| format!("IPC capability: {e}"))?;
     let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(url))
         .title(TITLE)
         .inner_size(1280.0, 800.0)
@@ -432,34 +542,78 @@ fn open_main_window(app: &AppHandle, shell: &Arc<Shell>, port: u16) -> Result<()
             true
         })
     };
-    builder.build().map_err(|e| e.to_string())?;
-    if let Some(loading) = loading {
+    let window = builder.build().map_err(|e| e.to_string())?;
+    if let Some(loading) = app.get_webview_window(LOADING) {
         // `destroy`, not `close`: close is turned into hide by the window event handler.
         let _ = loading.destroy();
+    }
+    if !shell.life.can_show_window() {
+        let _ = window.hide();
+        return Ok(());
+    }
+    // Pick up a rapid "Open Companion" click that arrived while WebView2 was building.
+    if shell.open_companion_on_ready.swap(false, Ordering::AcqRel) {
+        navigate_companion(shell, &window, port);
+        focus_window(&window);
     }
     Ok(())
 }
 
-/// Shows and focuses the app window (or the loading window while starting).
-fn show_window(app: &AppHandle) {
-    if !app
-        .try_state::<Arc<Shell>>()
-        .is_some_and(|shell| shell.life.can_show_window())
-    {
+/// Ensures the main window is shown at `path` (lazily creating its WebView2 off the tray
+/// callback thread when startup deferred it).
+fn ensure_main_window(app: &AppHandle, shell: &Arc<Shell>, path: &'static str) {
+    if !shell.life.can_show_window() {
         return;
     }
-    let window = app
-        .get_webview_window(MAIN)
-        .or_else(|| app.get_webview_window(LOADING));
-    if let Some(window) = window {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+    shell.show_on_ready.store(true, Ordering::Release);
+    if path == "/companion" {
+        shell.open_companion_on_ready.store(true, Ordering::Release);
+    }
+    if let Some(window) = app.get_webview_window(MAIN) {
+        if path == "/companion" {
+            shell
+                .open_companion_on_ready
+                .store(false, Ordering::Release);
+            if let Some(&port) = shell.port.get() {
+                navigate_companion(shell, &window, port);
+            }
+        }
+        focus_window(&window);
+        return;
+    }
+    if let Some(&port) = shell.port.get() {
+        let Some(guard) = claim_opening_main(shell) else {
+            return; // Another thread is already building `MAIN` and will pick up queued intent.
+        };
+        let app = app.clone();
+        let thread_shell = shell.clone();
+        let spawned = std::thread::Builder::new()
+            .name("open-main".into())
+            .spawn(move || {
+                let _guard = guard;
+                if let Err(e) = open_main_window_at(&app, &thread_shell, port, path, true) {
+                    thread_shell.log(&format!("could not open the window: {e}"));
+                }
+            });
+        if let Err(e) = spawned {
+            shell.log(&format!("could not spawn window thread: {e}"));
+        }
+        return;
+    }
+    if let Some(loading) = app.get_webview_window(LOADING) {
+        focus_window(&loading);
     }
 }
 
-/// Minimal macOS application menu so standard Cmd+Q and WKWebView clipboard shortcuts
-/// (Cmd+C/V/X/A/Z) work out of the box.
+/// Shows and focuses the app window (or the loading window while starting).
+fn show_window(app: &AppHandle) {
+    let Some(shell) = app.try_state::<Arc<Shell>>() else {
+        return;
+    };
+    ensure_main_window(app, shell.inner(), "/");
+}
+
+/// Picks a non-clobbering path inside `dir` for a downloaded file.
 #[cfg(target_os = "macos")]
 fn unique_download_path(dir: &std::path::Path, file_name: &std::ffi::OsStr) -> PathBuf {
     let candidate = dir.join(file_name);
@@ -484,6 +638,8 @@ fn unique_download_path(dir: &std::path::Path, file_name: &std::ffi::OsStr) -> P
     candidate
 }
 
+/// Minimal macOS application menu so standard Cmd+Q and WKWebView clipboard shortcuts
+/// (Cmd+C/V/X/A/Z) work out of the box.
 #[cfg(target_os = "macos")]
 fn install_macos_menu(app: &AppHandle) -> tauri::Result<()> {
     let app_menu = SubmenuBuilder::new(app, TITLE)
@@ -507,10 +663,23 @@ fn install_macos_menu(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Shows the main window and navigates it to `/companion` when the server port is known.
+fn open_companion(app: &AppHandle, shell: &Arc<Shell>) {
+    ensure_main_window(app, shell, "/companion");
+}
+
 fn create_tray(app: &AppHandle, shell: Arc<Shell>, locale_code: &str) -> tauri::Result<()> {
     let strings = locale::strings(locale_code);
     let open = MenuItem::with_id(app, "open", strings.open, true, None::<&str>)?;
     let _ = shell.open_item.set(open.clone());
+    let companion = MenuItem::with_id(
+        app,
+        "open_companion",
+        strings.open_companion,
+        true,
+        None::<&str>,
+    )?;
+    let _ = shell.companion_item.set(companion.clone());
     // Enabled by the updater once an update is downloaded and ready.
     let restart = MenuItem::with_id(
         app,
@@ -523,25 +692,29 @@ fn create_tray(app: &AppHandle, shell: Arc<Shell>, locale_code: &str) -> tauri::
     let quit = MenuItem::with_id(app, "quit", strings.quit, true, None::<&str>)?;
     let _ = shell.quit_item.set(quit.clone());
     let separator = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &restart, &separator, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &companion, &restart, &separator, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip(TITLE)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(move |app, event| match event.id().as_ref() {
-            "open" => show_window(app),
-            "restart_update" => {
-                let app = app.clone();
-                std::thread::spawn(move || {
-                    if let Err(e) = commands::run_install(&app) {
-                        if let Some(shell) = app.try_state::<Arc<Shell>>() {
-                            shell.log(&format!("restart to update: {e}"));
+        .on_menu_event({
+            let shell = shell.clone();
+            move |app, event| match event.id().as_ref() {
+                "open" => show_window(app),
+                "open_companion" => open_companion(app, &shell),
+                "restart_update" => {
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        if let Err(e) = commands::run_install(&app) {
+                            if let Some(shell) = app.try_state::<Arc<Shell>>() {
+                                shell.log(&format!("restart to update: {e}"));
+                            }
                         }
-                    }
-                });
+                    });
+                }
+                "quit" => quit_app(app, shell.clone()),
+                _ => {}
             }
-            "quit" => quit_app(app, shell.clone()),
-            _ => {}
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -573,4 +746,74 @@ fn quit_app(app: &AppHandle, shell: Arc<Shell>) {
         stop_stack(&shell, "quit", StopBudget::Full);
         app.exit(0);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::Ordering;
+    use std::sync::Arc;
+
+    use super::{
+        claim_opening_main, initial_main_path, main_window_visible, should_defer_main_window, Shell,
+    };
+
+    #[test]
+    fn main_window_visibility_respects_loading_window_or_minimized_intent() {
+        // Loading window present (normal launch): its current visibility wins.
+        assert!(main_window_visible(Some(true), false));
+        assert!(main_window_visible(Some(true), true));
+        assert!(!main_window_visible(Some(false), true));
+        assert!(!main_window_visible(Some(false), false));
+        // Loading window skipped (--minimized): falls back to whether the user opened the tray.
+        assert!(!main_window_visible(None, false));
+        assert!(main_window_visible(None, true));
+    }
+
+    #[test]
+    fn should_defer_main_window_is_inverse_of_visibility() {
+        assert!(!should_defer_main_window(Some(true), false));
+        assert!(!should_defer_main_window(Some(true), true));
+        assert!(should_defer_main_window(Some(false), true));
+        assert!(should_defer_main_window(Some(false), false));
+        assert!(should_defer_main_window(None, false));
+        assert!(!should_defer_main_window(None, true));
+    }
+
+    #[test]
+    fn initial_main_path_selects_root_or_companion() {
+        assert_eq!(initial_main_path(false), "/");
+        assert_eq!(initial_main_path(true), "/companion");
+    }
+
+    #[test]
+    fn claim_opening_main_guards_concurrency_and_resets_on_drop_and_panic() {
+        let shell = Arc::new(Shell::new());
+
+        let guard = claim_opening_main(&shell);
+        assert!(guard.is_some(), "first claim succeeds");
+        assert!(shell.opening_main.load(Ordering::Acquire));
+        assert!(
+            claim_opening_main(&shell).is_none(),
+            "second concurrent claim rejected"
+        );
+        drop(guard);
+        assert!(!shell.opening_main.load(Ordering::Acquire));
+
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let guard = claim_opening_main(&shell);
+            assert!(guard.is_some(), "claim after drop succeeds");
+            assert!(shell.opening_main.load(Ordering::Acquire));
+            panic!("simulated failure");
+        }));
+        assert!(panicked.is_err());
+        assert!(
+            !shell.opening_main.load(Ordering::Acquire),
+            "drop guard resets flag on unwind"
+        );
+
+        assert!(
+            claim_opening_main(&shell).is_some(),
+            "claim after unwind succeeds"
+        );
+    }
 }

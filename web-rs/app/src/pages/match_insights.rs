@@ -15,7 +15,7 @@ use storm_web_core::{
     route::query_value,
 };
 
-use crate::ui::{fetch_reference, Portrait, SecHead};
+use crate::ui::{fetch_reference_json, Portrait, SecHead};
 
 /// A player of the match, as the sections need it.
 #[derive(Clone)]
@@ -77,10 +77,13 @@ pub fn MatchInsightsSections(
             )
         });
     };
-    let data = fetch_reference::<MatchInsights>(move || match (from.get(), to.get()) {
-        (Some(a), Some(b)) => format!("/api/matches/{id}/insights?from={a}&to={b}"),
-        _ => format!("/api/matches/{id}/insights"),
-    });
+    let data = fetch_reference_json(
+        move || match (from.get(), to.get()) {
+            (Some(a), Some(b)) => format!("/api/matches/{id}/insights?from={a}&to={b}"),
+            _ => format!("/api/matches/{id}/insights"),
+        },
+        MatchInsights::from_json,
+    );
     let a_txt = RwSignal::new(String::new());
     let b_txt = RwSignal::new(String::new());
     let clock_err = RwSignal::new(false);

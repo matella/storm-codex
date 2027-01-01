@@ -1,5 +1,5 @@
-//! Minimalist `/companion` page: Draft helper (map picks, talent sheet, player scout) and
-//! Loading-screen 5v5 companion fed by `GET /api/lobby` + `/ws` (`lobby.detected` / `lobby.updated`).
+//! Minimalist `/companion` page: Draft helper (map picks, alternate builds, enemy matchups,
+//! player scout) and Loading-screen 5v5 companion fed by `GET /api/lobby` + `/ws`.
 
 use std::collections::HashMap;
 
@@ -9,8 +9,9 @@ use storm_web_core::{
     aggregates::has_map_art,
     castctl::CAST_MAPS,
     companion::{
-        active_build_tiers, rank_map_heroes, split_lobby_teams, talent_fallback_label, win_pct,
-        wr_class, HeroBuilds, HeroCount, LobbyPlayer, LobbyView, ScoutHit,
+        active_build_tiers, party_group_class, rank_map_heroes, split_hero_matchups,
+        split_lobby_teams, split_matchups, talent_fallback_label, win_pct, wr_class, HeroBuilds,
+        HeroCount, LobbyPlayer, LobbyView, ScoutHit,
     },
     i18n,
     nemesis::is_grudge,
@@ -28,8 +29,10 @@ const GEN_LOBBY: usize = 1;
 const GEN_HEROES: usize = 2;
 const GEN_BUILD: usize = 3;
 const GEN_SCOUT: usize = 4;
+const GEN_SYN: usize = 5;
+const GEN_HERO_MU: usize = 6;
 
-fn next_gen(gens: StoredValue<[u32; 5]>, slot: usize) -> u32 {
+fn next_gen(gens: StoredValue<[u32; 7]>, slot: usize) -> u32 {
     let mut next = 0;
     gens.update_value(|a| {
         a[slot] = a[slot].wrapping_add(1);
@@ -38,13 +41,13 @@ fn next_gen(gens: StoredValue<[u32; 5]>, slot: usize) -> u32 {
     next
 }
 
-fn is_gen(gens: StoredValue<[u32; 5]>, slot: usize, req: u32) -> bool {
+fn is_gen(gens: StoredValue<[u32; 7]>, slot: usize, req: u32) -> bool {
     gens.try_get_value().is_some_and(|a| a[slot] == req)
 }
 
 fn fetch_json(
     url: String,
-    gens: StoredValue<[u32; 5]>,
+    gens: StoredValue<[u32; 7]>,
     slot: usize,
     on_done: Callback<Result<J, String>>,
 ) {
@@ -120,7 +123,7 @@ fn map_pills(active: String, on_pick: Callback<String>) -> AnyView {
 fn hero_select(names: Vec<String>, current: String, on_pick: Callback<String>) -> AnyView {
     let dim = use_dim();
     view! {
-        <select class="ds-input" prop:value=current
+        <select class="ds-input" aria-label=i18n::t("companion.your_hero") prop:value=current
             on:change=move |ev| on_pick.run(event_target_value(&ev))>
             <option value="">{i18n::t("companion.hero_none")}</option>
             {names.into_iter().map(|h| {
@@ -152,7 +155,12 @@ fn hero_picks_grid(picks: Vec<HeroCount>, on_pick: Callback<String>) -> AnyView 
     .into_any()
 }
 
-fn render_row(is_me: bool, is_enemy: bool, p: LobbyPlayer) -> AnyView {
+fn render_row(
+    is_me: bool,
+    is_enemy: bool,
+    p: LobbyPlayer,
+    on_swap: Option<Callback<(String, u8)>>,
+) -> AnyView {
     let dim = use_dim();
     let h = p.history;
     let grudge = is_enemy
@@ -167,6 +175,18 @@ fn render_row(is_me: bool, is_enemy: bool, p: LobbyPlayer) -> AnyView {
         (g > 0).then(|| stat_span(w, g))
     });
     let top = h.map(|x| x.top_heroes).unwrap_or_default();
+    let swap_btn = on_swap.and_then(|cb| {
+        (!p.battletag.is_empty()).then(|| {
+            let btag = p.battletag;
+            let other = if p.team == Some(1) { 0u8 } else { 1u8 };
+            view! {
+                <button type="button" class="cmp-swap"
+                    title=i18n::t("companion.swap_team")
+                    aria-label=i18n::t("companion.swap_team")
+                    on:click=move |_| cb.run((btag.clone(), other))>"⇄"</button>
+            }
+        })
+    });
     let row_cls = if grudge {
         // i18n-ignore
         "cmp-row cmp-nemesis"
@@ -174,6 +194,18 @@ fn render_row(is_me: bool, is_enemy: bool, p: LobbyPlayer) -> AnyView {
         // i18n-ignore
         "cmp-row"
     };
+    let stack_badge = p.party_size.filter(|&sz| sz >= 2).map(|sz| {
+        let sz_s = sz.to_string();
+        let base = i18n::t_args("party.stack", &[("size", &sz_s)]);
+        let lbl = match p.party_group.as_deref() {
+            // i18n-ignore
+            Some(g) => format!("{base} {g}"),
+            None => base,
+        };
+        // i18n-ignore
+        let cls = format!("ds-tag {}", party_group_class(p.party_group.as_deref()));
+        view! { <span class=cls>{lbl}</span> }
+    });
     view! {
         <div class=row_cls>
             <div class="cmp-row-id">
@@ -183,23 +215,47 @@ fn render_row(is_me: bool, is_enemy: bool, p: LobbyPlayer) -> AnyView {
                     None => view! { <span class="cmp-name">{p.name}</span> }.into_any(),
                 }}
                 {is_me.then(|| view! { <span class="ds-tag you">{i18n::t("companion.you")}</span> })}
+                {stack_badge}
                 {grudge.then(|| view! { <span class="ds-tag loss">{i18n::t("companion.nemesis")}</span> })}
                 {rec}
             </div>
-            {(!top.is_empty()).then(|| view! {
-                <div class="cmp-top">
-                    {top.into_iter().map(|hc| {
-                        let hlabel = dim.with(|d| d.label(&hc.hero));
-                        view! {
-                            <span class="cmp-chip">
-                                <Portrait hero=hc.hero size=22 />
-                                <span>{hlabel}</span>
-                                <span class="mono muted">{hc.games}</span>
-                            </span>
-                        }
-                    }).collect_view()}
-                </div>
-            })}
+            <div class="cmp-top">
+                {top.into_iter().map(|hc| {
+                    let hlabel = dim.with(|d| d.label(&hc.hero));
+                    view! {
+                        <span class="cmp-chip">
+                            <Portrait hero=hc.hero size=22 />
+                            <span>{hlabel}</span>
+                            <span class="mono muted">{hc.games}</span>
+                        </span>
+                    }
+                }).collect_view()}
+                {swap_btn}
+            </div>
+        </div>
+    }
+    .into_any()
+}
+
+fn matchup_col(title: String, rows: Vec<HeroCount>) -> AnyView {
+    let dim = use_dim();
+    view! {
+        <div class="ds-panel flush cmp-team">
+            <div class="ds-panel-hd"><span class="ds-label">{title}</span></div>
+            {rows.into_iter().map(|hc| {
+                let lbl = dim.with(|d| d.label(&hc.hero));
+                // i18n-ignore
+                let href = format!("/hero/{}", uri_component(&hc.hero));
+                view! {
+                    <div class="cmp-row">
+                        <div class="cmp-row-id">
+                            <Portrait hero=hc.hero size=22 />
+                            <Link to=href class="cmp-name">{lbl}</Link>
+                        </div>
+                        {stat_span(hc.wins, hc.games)}
+                    </div>
+                }
+            }).collect_view()}
         </div>
     }
     .into_any()
@@ -216,13 +272,16 @@ pub fn Companion() -> impl IntoView {
     let busy = RwSignal::new(false);
     let err = RwSignal::new(None::<String>);
     let pinned_flash = RwSignal::new(false);
-    let gens = StoredValue::new([0u32; 5]);
+    let gens = StoredValue::new([0u32; 7]);
 
     let draft_map = RwSignal::new(CAST_MAPS[4].to_string());
     let draft_heroes = RwSignal::new(Vec::<HeroCount>::new());
     let draft_hero = RwSignal::new(String::new());
     let draft_build = RwSignal::new(None::<HeroBuilds>);
+    let alt_idx = RwSignal::new(None::<usize>);
     let build_bump = RwSignal::new(0u32);
+    let matchups = RwSignal::new((Vec::<HeroCount>::new(), Vec::<HeroCount>::new()));
+    let hero_matchups = RwSignal::new(None::<(Vec<HeroCount>, Vec<HeroCount>)>);
 
     let scout_q = RwSignal::new(String::new());
     let scout_res = RwSignal::new(None::<Vec<ScoutHit>>);
@@ -266,8 +325,23 @@ pub fn Companion() -> impl IntoView {
         fetch_json(url, gens, GEN_HEROES, on_heroes_done);
     });
 
+    let on_syn_done = Callback::new(move |res: Result<J, String>| {
+        if let Ok(v) = res {
+            let _ = matchups.try_set(split_matchups(&v, 4));
+        }
+    });
+    Effect::new(move |_| {
+        let _ = bus.matches.get();
+        // i18n-ignore
+        fetch_json("/api/synergies".into(), gens, GEN_SYN, on_syn_done);
+    });
+
     let on_build_done = Callback::new(move |res: Result<J, String>| {
         let _ = draft_build.try_set(res.ok().map(|v| HeroBuilds::from_json(&v)));
+    });
+    let on_hero_mu_done = Callback::new(move |res: Result<J, String>| {
+        let next = res.ok().map(|v| split_hero_matchups(&v, 4));
+        let _ = hero_matchups.try_set(next.filter(|(s, w)| !s.is_empty() || !w.is_empty()));
     });
     Effect::new(move |_| {
         let h = draft_hero.get();
@@ -280,6 +354,17 @@ pub fn Companion() -> impl IntoView {
         let url = format!("/api/lobby/hero-build/{}", uri_component(&h));
         fetch_json(url, gens, GEN_BUILD, on_build_done);
     });
+    Effect::new(move |_| {
+        let h = draft_hero.get();
+        let _ = bus.matches.get();
+        if h.is_empty() {
+            next_gen(gens, GEN_HERO_MU);
+            hero_matchups.set(None);
+            return;
+        }
+        let mu_url = format!("/api/hero/{}/matchups", uri_component(&h));
+        fetch_json(mu_url, gens, GEN_HERO_MU, on_hero_mu_done);
+    });
 
     let apply_lobby_json = Callback::new(move |txt: String| {
         if let Ok(v) = serde_json::from_str::<J>(&txt) {
@@ -288,6 +373,7 @@ pub fn Companion() -> impl IntoView {
     });
     let on_lobby_hero = Callback::new(move |hero: String| {
         clear_flash();
+        alt_idx.set(None);
         let body = serde_json::to_string(&json!({
             // i18n-ignore
             "hero": if hero.is_empty() { None } else { Some(hero) }
@@ -316,13 +402,28 @@ pub fn Companion() -> impl IntoView {
             apply_lobby_json,
         );
     });
+    let on_swap_team = Callback::new(move |(btag, team): (String, u8)| {
+        // i18n-ignore
+        let body = serde_json::to_string(&json!({ "teams": { btag: team } })).unwrap_or_default();
+        run_write(
+            // i18n-ignore
+            "POST",
+            "/api/lobby/teams",
+            Some(body),
+            busy,
+            err,
+            apply_lobby_json,
+        );
+    });
     let on_draft_map = Callback::new(move |m: String| draft_map.set(m));
     let on_draft_hero = Callback::new(move |h: String| {
         clear_flash();
+        alt_idx.set(None);
         draft_hero.set(h);
     });
     let on_clear = Callback::new(move |_| {
         clear_flash();
+        alt_idx.set(None);
         let _ = lobby.try_set(None);
     });
     let on_pinned = Callback::new(move |_| {
@@ -366,33 +467,35 @@ pub fn Companion() -> impl IntoView {
     let render_talent_section = move |hero: String,
                                       build_opt: Option<HeroBuilds>,
                                       picker: Option<AnyView>| {
-        let (tiers, is_pinned, hist_picks) = match build_opt {
+        let sel = alt_idx.get();
+        let (tiers, is_saved, hist_picks, def_name, alts) = match build_opt {
             Some(b) => {
-                let (t, p) = active_build_tiers(&b);
-                (t, p, b.history_picks)
+                let (t, s) = active_build_tiers(&b, sel);
+                (t, s, b.history_picks, b.default_name, b.alternates)
             }
-            None => (Vec::new(), false, HashMap::new()),
+            None => (Vec::new(), false, HashMap::new(), None, Vec::new()),
         };
         let has_tiers = !tiers.is_empty();
+        let has_alts = !alts.is_empty();
         view! {
             <section class="ds-sec cmp-sec">
                 <div class="ds-sec-hd cmp-hd">
                     <h2>{i18n::t("companion.talents_title")}</h2>
                     {has_tiers.then(|| {
-                        let lbl = if is_pinned {
+                        let lbl = if is_saved {
                             i18n::t("companion.build_pinned")
                         } else {
                             i18n::t("companion.build_history")
                         };
                         // i18n-ignore
-                        let cls = if is_pinned { "ds-tag win" } else { "ds-tag award" };
+                        let cls = if is_saved { "ds-tag win" } else { "ds-tag award" };
                         view! { <span class=cls>{lbl}</span> }
                     })}
                     {move || pinned_flash.get().then(|| view! {
                         <span class="ds-tag win">{i18n::t("companion.pinned_ok")}</span>
                     })}
                     <div class="cmp-hd-tools">
-                        {(has_tiers && !is_pinned).then(|| {
+                        {(has_tiers && !is_saved).then(|| {
                             let h = hero.clone();
                             let hp = hist_picks;
                             view! {
@@ -419,6 +522,24 @@ pub fn Companion() -> impl IntoView {
                         {picker}
                     </div>
                 </div>
+                {has_alts.then(|| {
+                    let def_lbl = def_name.unwrap_or_else(|| i18n::t("companion.default_build_name"));
+                    view! {
+                        <div class="cmp-maps" style="margin-bottom:10px">
+                            <button type="button"
+                                // i18n-ignore
+                                class=if sel.is_none() { "ds-pill on" } else { "ds-pill" }
+                                on:click=move |_| alt_idx.set(None)>{def_lbl}</button>
+                            {alts.into_iter().enumerate().map(|(i, a)| {
+                                // i18n-ignore
+                                let cls = if sel == Some(i) { "ds-pill on" } else { "ds-pill" };
+                                view! {
+                                    <button type="button" class=cls on:click=move |_| alt_idx.set(Some(i))>{a.name}</button>
+                                }
+                            }).collect_view()}
+                        </div>
+                    }
+                })}
                 {if hero.is_empty() {
                     view! { <p class="muted cmp-note">{i18n::t("companion.pick_hero_hint")}</p> }.into_any()
                 } else if !has_tiers {
@@ -546,13 +667,13 @@ pub fn Companion() -> impl IntoView {
                                         <div class="ds-panel-hd">
                                             <span class="ds-label">{i18n::t("companion.allies")}</span>
                                         </div>
-                                        {allies_v.into_iter().map(|(i, p)| render_row(me_idx == Some(i), false, p)).collect_view()}
+                                        {allies_v.into_iter().map(|(i, p)| render_row(me_idx == Some(i), false, p, Some(on_swap_team))).collect_view()}
                                     </div>
                                     <div class="ds-panel flush cmp-team cmp-enemies">
                                         <div class="ds-panel-hd">
                                             <span class="ds-label">{i18n::t("companion.enemies")}</span>
                                         </div>
-                                        {enemies_v.into_iter().map(|p| render_row(false, true, p)).collect_view()}
+                                        {enemies_v.into_iter().map(|p| render_row(false, true, p, Some(on_swap_team))).collect_view()}
                                     </div>
                                 </section>
                                 {(!map_picks.is_empty()).then(|| view! {
@@ -571,6 +692,9 @@ pub fn Companion() -> impl IntoView {
                             let cur_map_lbl = maps.with(|m| m.label(&cur_map));
                             let cur_hero = draft_hero.get();
                             let picks = draft_heroes.get();
+                            let hero_mu = hero_matchups.get();
+                            let using_hero_mu = !cur_hero.is_empty() && hero_mu.is_some();
+                            let (strong, tough) = hero_mu.unwrap_or_else(|| matchups.get());
                             let picker = Some(hero_select(hero_names, cur_hero.clone(), on_draft_hero));
                             view! {
                                 <section class="ds-sec cmp-sec">
@@ -584,6 +708,24 @@ pub fn Companion() -> impl IntoView {
                                     }}
                                 </section>
                                 {render_talent_section(cur_hero, draft_build.get(), picker)}
+                                {(!strong.is_empty() || !tough.is_empty()).then(|| view! {
+                                    <section class="ds-sec cmp-sec">
+                                        <div class="ds-sec-hd cmp-hd">
+                                            <h2>{i18n::t("companion.matchups_title")}</h2>
+                                            <span class="ds-tag">
+                                                {if using_hero_mu {
+                                                    i18n::t("companion.matchups_hero_tag")
+                                                } else {
+                                                    i18n::t("companion.matchups_personal_tag")
+                                                }}
+                                            </span>
+                                        </div>
+                                        <div class="cmp-teams">
+                                            {matchup_col(i18n::t("companion.matchups_strong"), strong)}
+                                            {matchup_col(i18n::t("companion.matchups_tough"), tough)}
+                                        </div>
+                                    </section>
+                                })}
                                 <section class="ds-sec cmp-sec">
                                     <div class="ds-sec-hd cmp-hd">
                                         <h2>{i18n::t("companion.scout_title")}</h2>
@@ -593,6 +735,7 @@ pub fn Companion() -> impl IntoView {
                                         run_scout();
                                     }>
                                         <input class="ds-input cmp-grow" type="search"
+                                            aria-label=i18n::t("companion.scout_title")
                                             placeholder=i18n::t("companion.scout_placeholder")
                                             prop:value=move || scout_q.get()
                                             on:input=move |ev| scout_q.set(event_target_value(&ev)) />
@@ -607,10 +750,13 @@ pub fn Companion() -> impl IntoView {
                                             <div class="ds-panel flush cmp-scout-list">
                                                 {r.into_iter().map(|hit| render_row(false, true, LobbyPlayer {
                                                     name: hit.name,
+                                                    battletag: String::new(),
                                                     toon_handle: (!hit.toon.is_empty()).then_some(hit.toon),
                                                     history: hit.history,
                                                     team: None,
-                                                })).collect_view()}
+                                                    party_size: None,
+                                                    party_group: None,
+                                                }, None)).collect_view()}
                                             </div>
                                         }.into_any(),
                                     }}

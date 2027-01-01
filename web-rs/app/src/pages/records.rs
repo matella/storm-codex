@@ -12,7 +12,9 @@ use storm_web_core::{
     route::uri_component,
 };
 
-use crate::ui::{fetch_operator_stats, pill_class, use_dim, use_maps, Link, Portrait, SecHead};
+use crate::ui::{
+    fetch_operator_stats_json, pill_class, use_dim, use_maps, Link, Portrait, SecHead,
+};
 
 #[component]
 pub fn RecordsPage() -> impl IntoView {
@@ -23,13 +25,16 @@ pub fn RecordsPage() -> impl IntoView {
     let map = RwSignal::new(String::new());
     let hero = RwSignal::new(String::new());
     let hero_txt = RwSignal::new(String::new());
-    let maps = fetch_operator_stats::<Vec<MapStat>>(|| "/api/maps".to_string());
-    let data = fetch_operator_stats::<Records>(move || {
-        format!(
-            "/api/records?{}",
-            records_query(mode.get(), Some(&map.get()), Some(&hero.get()), mine.get())
-        )
-    });
+    let maps = fetch_operator_stats_json(|| "/api/maps".to_string(), MapStat::list_from_json);
+    let data = fetch_operator_stats_json(
+        move || {
+            format!(
+                "/api/records?{}",
+                records_query(mode.get(), Some(&map.get()), Some(&hero.get()), mine.get())
+            )
+        },
+        Records::from_json,
+    );
     view! {
         <div class="ds-page">
             <header class="ds-cover" style="margin-top: 18px">
@@ -52,7 +57,7 @@ pub fn RecordsPage() -> impl IntoView {
                             view! { <option value=v selected=move || map.get() == sel>{l}</option> }
                         }).collect_view()}
                     </select>
-                    <input class="ds-input" placeholder=i18n::t("records.hero_placeholder") prop:value=move || hero_txt.get()
+                    <input class="ds-input" aria-label=i18n::t("nav.hero") placeholder=i18n::t("records.hero_placeholder") prop:value=move || hero_txt.get()
                         on:input=move |e| hero_txt.set(event_target_value(&e))
                         // i18n-ignore
                         on:keydown=move |e| if e.key() == "Enter" {

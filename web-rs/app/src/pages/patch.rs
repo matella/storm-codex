@@ -13,7 +13,7 @@ use storm_web_core::{
 
 use crate::{
     safehtml::SafeHtml,
-    ui::{fetch_reference, use_dim, Link},
+    ui::{fetch_reference_json, use_dim, Link},
 };
 
 #[component]
@@ -21,13 +21,16 @@ pub fn Patch() -> impl IntoView {
     let params = use_params_map();
     let loc = use_location();
     let dim = use_dim();
-    let data = fetch_reference::<Option<PatchDetail>>(move || {
-        format!(
-            "/api/patches/{}",
-            // i18n-ignore
-            uri_component(&params.read().get("id").unwrap_or_default())
-        )
-    });
+    let data = fetch_reference_json(
+        move || {
+            format!(
+                "/api/patches/{}",
+                // i18n-ignore
+                uri_component(&params.read().get("id").unwrap_or_default())
+            )
+        },
+        PatchDetail::opt_from_json,
+    );
     // Scroll to the URL `#anchor` once the patch content and SafeHtml headings have rendered.
     Effect::new(move |_| {
         let ready = matches!(data.get(), Some(Ok(Some(_))));

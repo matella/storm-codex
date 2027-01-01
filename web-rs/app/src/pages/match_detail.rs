@@ -16,11 +16,12 @@ use storm_web_core::{
     i18n,
     insights::MatchInsights,
     matchdetail::{
-        announce_label, arr, ban_hero, ban_phase, bar_width, chat_count, chat_counts_by_toon,
-        chat_shown, chat_transcript, col_maxes, count, fmt_clock, fmt_k, get, idx, is_num,
-        level_adv, num, num_eq, pings, score_rows, some, target, text, timeline_events,
-        timeline_max, truthy, xp_lines, ChatFilter, EvKind, Mark, COLS, MSG_ANNOUNCE, MSG_CHAT,
-        MSG_PING,
+        announce_label, arr, assists, ban_hero, ban_phase, bar_width, chat_count,
+        chat_counts_by_toon, chat_shown, chat_transcript, col_maxes, count, fmt_clock, fmt_k,
+        format_match_summary, get, idx, is_num, level_adv, match_deaths, num, num_eq, party_size,
+        performance_score, pings, player_vitals, project_death_point, score_rows, some, target,
+        text, timeline_events, timeline_max, truthy, xp_lines, ChatFilter, EvKind, Mark,
+        MatchSummaryText, PlayerVitals, XpBreakdown, COLS, MSG_ANNOUNCE, MSG_CHAT, MSG_PING,
     },
     net,
     route::{replay_moment, uri_component},
@@ -31,8 +32,9 @@ use crate::{
     matchui::{AwardTag, ModeTag},
     pages::match_insights::{MatchInsightsSections, Who},
     ui::{
-        fetch_reference, map_art, pill_class as pill, portrait_src, use_dim, use_maps,
-        use_operator, use_owner_toons, use_talents, Link, Portrait, SecHead, Tone,
+        fetch_reference, fetch_reference_json, map_art, pill_class as pill, portrait_src, use_dim,
+        use_maps, use_operator, use_owner_toons, use_talents, JsonResource, Link, Portrait,
+        SecHead, Tone,
     },
 };
 
@@ -89,6 +91,196 @@ fn TalentStrip(picks: Vec<String>, talents: RwSignal<HashMap<String, DimTalent>>
     })
 }
 
+fn score_tag_class(score: u8) -> &'static str {
+    if score >= 70 {
+        // i18n-ignore
+        "ds-tag win ds-score-badge"
+    } else if score < 45 {
+        // i18n-ignore
+        "ds-tag loss ds-score-badge"
+    } else {
+        // i18n-ignore
+        "ds-tag award ds-score-badge"
+    }
+}
+
+fn xp_source_label(src: &str) -> String {
+    match src {
+        // i18n-ignore
+        "minion" => i18n::t("match.xp_minion"),
+        // i18n-ignore
+        "creep" => i18n::t("match.xp_creep"),
+        // i18n-ignore
+        "structure" => i18n::t("match.xp_structure"),
+        // i18n-ignore
+        "hero" => i18n::t("match.xp_hero"),
+        _ => i18n::t("match.xp_trickle"),
+    }
+}
+
+fn xp_source_color(src: &str) -> &'static str {
+    match src {
+        // i18n-ignore
+        "minion" => "#5b9bd5",
+        // i18n-ignore
+        "creep" => "#6bbf8e",
+        // i18n-ignore
+        "structure" => "#e0a458",
+        // i18n-ignore
+        "hero" => "#c96dd8",
+        // i18n-ignore
+        _ => "#7e879c",
+    }
+}
+
+#[component]
+fn XpSourcesPanel(xp: XpBreakdown) -> impl IntoView {
+    let max_total = xp.max_total();
+    let team_row = |label: String,
+                    side_cls: &'static str,
+                    totals: storm_web_core::matchdetail::TeamXpTotals| {
+        let bar_pct = (totals.total / max_total * 100.0).clamp(0.0, 100.0);
+        let denom = totals.total.max(1.0);
+        view! {
+            <div class="ds-xp-row">
+                <span class=format!("ds-xp-side {side_cls}")>{label}</span>
+                <div class="ds-xp-bar-track">
+                    <div class="ds-xp-bar" style=format!("width: {bar_pct:.1}%")>
+                        {totals.segments().into_iter().filter(|(_, v)| *v > 0.0).map(|(k, v)| {
+                            let pct = v / denom * 100.0;
+                            let title = format!("{}: {}", xp_source_label(k), fmt_k(v));
+                            view! {
+                                <span class=format!("ds-xp-seg {k}") title=title
+                                    style=format!("width: {pct:.2}%; background: {}", xp_source_color(k))></span>
+                            }
+                        }).collect_view()}
+                    </div>
+                </div>
+                <strong class="ds-num">{fmt_k(totals.total)}</strong>
+            </div>
+        }
+    };
+    view! {
+        <div class="ds-xp-stack">
+            <div class="ds-label" style="margin-bottom: 8px">{i18n::t("match.xp_sources_title")}</div>
+            {
+                // i18n-ignore
+                team_row(i18n::t("match.side_blue_upper"), "ds-us", xp.team0)
+            }
+            {
+                // i18n-ignore
+                team_row(i18n::t("match.side_red_upper"), "ds-them", xp.team1)
+            }
+            <div class="ds-xp-legend">
+                {xp.team0.segments().into_iter().zip(xp.team1.segments()).map(|((k, v0), (_, v1))| {
+                    view! {
+                        <span class="ds-xp-leg-item">
+                            <i style=format!("background: {}", xp_source_color(k))></i>
+                            <span>{xp_source_label(k)}</span>
+                            <em class="ds-num">{format!("{} / {}", fmt_k(v0), fmt_k(v1))}</em>
+                        </span>
+                    }
+                }).collect_view()}
+            </div>
+        </div>
+    }
+}
+
+#[component]
+fn MatchDeathHeatmap(
+    map: String,
+    dots: Arc<Vec<storm_web_core::matchdetail::DeathDot>>,
+    bounds: storm_web_core::matchdetail::DeathBounds,
+    cores: Option<[(f64, f64); 2]>,
+    n: u32,
+) -> impl IntoView {
+    let dim = use_dim();
+    let open = RwSignal::new(true);
+    let side_filter = RwSignal::new(None::<i64>);
+    let total = dots.len();
+    let blue_n = dots.iter().filter(|d| d.team == 0).count();
+    let red_n = dots.iter().filter(|d| d.team == 1).count();
+    let total_s = total.to_string();
+    let blue_s = blue_n.to_string();
+    let red_s = red_n.to_string();
+    let art = has_map_art(&map);
+    let bg_href = minimap_image(&map);
+    let map_for_proj = map.clone();
+    let projected: Arc<Vec<storm_web_core::matchdetail::DeathDot>> = Arc::new(
+        dots.iter()
+            .map(|d| {
+                let (px, py) = project_death_point(d.x, d.y, &bounds, &map_for_proj, cores);
+                storm_web_core::matchdetail::DeathDot {
+                    x: px * 100.0,
+                    y: py * 100.0,
+                    team: d.team,
+                    hero: d.hero.clone(),
+                    time_s: d.time_s,
+                }
+            })
+            .collect(),
+    );
+    view! {
+        <section class="ds-sec" id="sec-deaths">
+            <SecHead num=n title=i18n::t("match.deaths_title")
+                sub=i18n::t_args("match.deaths_sub", &[("count", total_s.as_str())])>
+                <button type="button" class=move || pill(open.get())
+                    aria-pressed=move || open.get().to_string()
+                    on:click=move |_| open.update(|v| *v = !*v)>
+                    {move || if open.get() { i18n::t("match.deaths_hide") } else { i18n::t("match.deaths_show") }}
+                </button>
+            </SecHead>
+            {move || open.get().then(|| {
+                let pts = projected.clone();
+                let bg = bg_href.clone();
+                view! {
+                    <div class="ds-panel">
+                        <div class="ds-pills" style="margin-bottom: 10px">
+                            <button type="button" class=move || pill(side_filter.get().is_none())
+                                on:click=move |_| side_filter.set(None)>{i18n::t("match.deaths_filter_all")}</button>
+                            <button type="button" class=move || pill(side_filter.get() == Some(0))
+                                on:click=move |_| side_filter.set(Some(0))>
+                                {i18n::t_args("match.deaths_team_count", &[("side", &i18n::t("match.chat_side_blue_lower")), ("count", blue_s.as_str())])}
+                            </button>
+                            <button type="button" class=move || pill(side_filter.get() == Some(1))
+                                on:click=move |_| side_filter.set(Some(1))>
+                                {i18n::t_args("match.deaths_team_count", &[("side", &i18n::t("match.chat_side_red_lower")), ("count", red_s.as_str())])}
+                            </button>
+                        </div>
+                        <div class="ds-heatmap-wrap">
+                            <svg class="ds-heatmap-svg" viewBox="0 0 100 100" role="img"
+                                aria-label=i18n::t("match.deaths_aria")>
+                                {art.then(|| view! {
+                                    <image href=bg x="0" y="0" width="100" height="100" preserveAspectRatio="xMidYMid slice"></image>
+                                    <rect x="0" y="0" width="100" height="100" fill="rgba(10,12,20,0.38)"></rect>
+                                })}
+                                {move || {
+                                    let sf = side_filter.get();
+                                    pts.iter()
+                                        .filter(|d| sf.is_none_or(|t| t == d.team))
+                                        .map(|d| {
+                                            let h_lbl = dim.with(|dm| dm.label(&d.hero));
+                                            let tip = format!("{h_lbl} · {}", fmt_clock(d.time_s));
+                                            // i18n-ignore
+                                            let fill = if d.team == 0 { "var(--tm-blue)" } else { "var(--tm-red)" };
+                                            view! {
+                                                <circle cx=format!("{:.2}", d.x) cy=format!("{:.2}", d.y) r="1.8"
+                                                    fill=fill fill-opacity="0.88" stroke="#0b0d14" stroke-width="0.4">
+                                                    <title>{tip}</title>
+                                                </circle>
+                                            }
+                                        })
+                                        .collect_view()
+                                }}
+                            </svg>
+                        </div>
+                    </div>
+                }
+            })}
+        </section>
+    }
+}
+
 #[component]
 fn ScoreTable(
     players: Arc<Vec<Value>>,
@@ -102,11 +294,17 @@ fn ScoreTable(
     chat: Arc<HashMap<String, usize>>,
     /// Called with a toon handle when its badge is pressed.
     pick: Callback<String>,
+    party_sizes: Arc<HashMap<String, i64>>,
+    performance_scores: Arc<HashMap<String, u8>>,
+    vitals: Arc<HashMap<String, PlayerVitals>>,
 ) -> impl IntoView {
     let dim = use_dim();
     let refs: Vec<&Value> = players.iter().collect();
     let rows = score_rows(&refs, team);
     let red = team == 1;
+    let has_scores = !performance_scores.is_empty();
+    let has_vitals = !vitals.is_empty();
+    let fixed_cols = 2 + usize::from(has_scores) + if has_vitals { 2 } else { 0 };
     let cols = move || {
         COLS.iter()
             .enumerate()
@@ -115,6 +313,10 @@ fn ScoreTable(
     };
     let total_k: f64 = rows.iter().map(|r| r.kills).sum();
     let total_d: f64 = rows.iter().map(|r| r.deaths).sum();
+    let total_globes: u64 = rows
+        .iter()
+        .map(|r| vitals.get(&r.toon).map_or(0, |v| v.regen_globes))
+        .sum();
     let col_totals: Vec<f64> = (0..COLS.len())
         .map(|i| rows.iter().map(|r| r.vals[i]).sum())
         .collect();
@@ -128,8 +330,13 @@ fn ScoreTable(
                 <thead>
                     <tr>
                         <th class=if red { "ds-them" } else { "ds-us" }>{label}</th>
+                        {has_scores.then(|| view! { <th>{i18n::t("match.col_score")}</th> })}
                         <th>{i18n::t("match.kda_short")}</th>
                         {move || cols().into_iter().map(|(_, c)| view! { <th>{i18n::tk(c.label)}</th> }).collect_view()}
+                        {has_vitals.then(|| view! {
+                            <th>{i18n::t("match.col_dead_pct")}</th>
+                            <th>{i18n::t("match.col_globes")}</th>
+                        })}
                     </tr>
                 </thead>
                 <tbody>
@@ -150,7 +357,7 @@ fn ScoreTable(
                         let tal = r.talents.clone().map(|picks| {
                             view! {
                                 <tr class=if me { "me tal" } else { "tal" }>
-                                    <td colspan=move || (cols().len() + 2).to_string()><TalentStrip picks=picks talents=talents /></td>
+                                    <td colspan=move || (cols().len() + fixed_cols).to_string()><TalentStrip picks=picks talents=talents /></td>
                                 </tr>
                             }
                         });
@@ -163,6 +370,32 @@ fn ScoreTable(
                                 title=i18n::t_plural("match.chat_badge_title", said as i64, &[("count", said_s.as_str()), ("name", badge_name.as_str())])
                                 on:click=move |_| pick.run(badge_toon.clone())>{format!("\u{1f4ac} {}", said)}</button>
                         });
+                        let stack_tag = party_sizes.get(&r.toon).copied().map(|sz| {
+                            let sz_s = sz.to_string();
+                            view! { <span class="ds-tag ds-stack">{i18n::t_args("match.stack_tag", &[("count", sz_s.as_str())])}</span> }
+                        });
+                        let score_cell = has_scores.then(|| {
+                            match performance_scores.get(&r.toon).copied() {
+                                Some(sc) => view! { <td><span class=score_tag_class(sc)>{sc}</span></td> }.into_any(),
+                                None => view! { <td><span class="ds-num muted">"—"</span></td> }.into_any(),
+                            }
+                        });
+                        let vitals_cells = has_vitals.then(|| {
+                            match vitals.get(&r.toon).copied() {
+                                Some(vt) => {
+                                    let dur_s = fmt_dur(Some(vt.time_spent_dead));
+                                    let tip = i18n::t_args("match.dead_time_title", &[("duration", dur_s.as_str())]);
+                                    view! {
+                                        <td><span class="ds-num" title=tip>{format!("{:.1}%", vt.dead_pct)}</span></td>
+                                        <td><span class="ds-num">{vt.regen_globes}</span></td>
+                                    }.into_any()
+                                }
+                                None => view! {
+                                    <td><span class="ds-num muted">"—"</span></td>
+                                    <td><span class="ds-num muted">"—"</span></td>
+                                }.into_any(),
+                            }
+                        });
                         let hero_lbl = r.hero.clone();
                         view! {
                             <tr class=if me { "me" } else { "" }>
@@ -172,18 +405,26 @@ fn ScoreTable(
                                         <div><strong>{move || dim.with(|d| d.label(&hero_lbl))}</strong><em>{r.name.clone()}</em></div>
                                         <AwardTag raw=r.award.clone() />
                                     </Link>
+                                    {stack_tag}
                                     {badge}
                                 </td>
+                                {score_cell}
                                 <td class="ds-kda">{r.kills}<i>"/"</i>{r.deaths}<i>"/"</i>{r.assists}</td>
                                 {cells}
+                                {vitals_cells}
                             </tr>
                             {tal}
                         }
                     }).collect_view()}
                     <tr class="total">
                         <td>{i18n::t("match.team_total")}</td>
+                        {has_scores.then(|| view! { <td></td> })}
                         <td>{format!("{total_k}/{total_d}")}</td>
                         {move || cols().into_iter().map(|(i, c)| view! { <td>{if c.total { net::fmt_n(col_totals[i]) } else { String::new() }}</td> }.into_any()).collect_view()}
+                        {has_vitals.then(|| view! {
+                            <td></td>
+                            <td class="ds-num">{total_globes}</td>
+                        })}
                     </tr>
                 </tbody>
             </table>
@@ -621,10 +862,15 @@ fn LevelAdvantage(svg: storm_web_core::matchdetail::LevelAdvSvg) -> impl IntoVie
 struct Ctx {
     m: Value,
     by_toon: Value,
+    rank: Value,
     players: Vec<Value>,
     id: i64,
     me_toon: Option<String>,
     my_team: Option<i64>,
+    party_sizes: Arc<HashMap<String, i64>>,
+    performance_scores: Arc<HashMap<String, u8>>,
+    vitals: Arc<HashMap<String, PlayerVitals>>,
+    xp_breakdown: Option<XpBreakdown>,
 }
 
 impl Ctx {
@@ -678,6 +924,106 @@ impl Ctx {
     }
 }
 
+/// One-click Discord/Markdown summary copy button with transient inline confirmation.
+#[component]
+fn CopySummary(ctx: Arc<Ctx>) -> impl IntoView {
+    let dim = use_dim();
+    let map_labels = use_maps();
+    let state = RwSignal::new(0u8); // 0 idle, 1 copied, 2 refused
+    let gen = RwSignal::new(0u32);
+    let on_click = move |_| {
+        let m = &ctx.m;
+        // i18n-ignore
+        let map_key = text(get(m, "map")).unwrap_or("");
+        let map_lbl = map_labels.with_untracked(|ml| ml.label(map_key));
+        // i18n-ignore
+        let mode_lbl = storm_web_core::card::mode_name(get(m, "mode").as_i64());
+        // i18n-ignore
+        let dur = fmt_dur(Some(num(get(m, "length"))));
+        // i18n-ignore
+        let winner = get(m, "winner");
+        let verdict = match ctx.my_team {
+            Some(t) if is_num(winner, t as f64) => i18n::t("result.victory"),
+            Some(_) => i18n::t("result.defeat"),
+            None if is_num(winner, 0.0) => i18n::t("card.blue_wins"),
+            None => i18n::t("card.red_wins"),
+        };
+        // i18n-ignore
+        let rank_name = text(get(&ctx.rank, "rank_name"));
+        // i18n-ignore
+        let rank_delta = get(&ctx.rank, "points_delta").as_i64();
+        let rank = rank_name.map(|r| (r, rank_delta));
+        let me = ctx.me_toon.as_deref().and_then(|t| {
+            ctx.players
+                .iter()
+                .find(|p| text(get(p, "ToonHandle")) == Some(t))
+        });
+        let hero_lbl = me
+            // i18n-ignore
+            .and_then(|p| text(get(p, "hero")))
+            .filter(|h| !h.is_empty())
+            .map(|h| dim.with_untracked(|d| d.label(h)));
+        let score = ctx
+            .me_toon
+            .as_deref()
+            .and_then(|t| ctx.performance_scores.get(t).copied());
+        let g = me.map(|p| get(p, "gameStats"));
+        let kda = g.map(|g| {
+            (
+                num(get(g, "SoloKill")) as i64,
+                // i18n-ignore
+                num(get(g, "Deaths")) as i64,
+                assists(g) as i64,
+            )
+        });
+        let summary = format_match_summary(&MatchSummaryText {
+            map: &map_lbl,
+            mode: (!mode_lbl.is_empty()).then_some(mode_lbl.as_str()),
+            duration: &dur,
+            verdict: &verdict,
+            rank,
+            hero: hero_lbl.as_deref(),
+            score,
+            kda,
+            hero_dmg: g.map(|g| num(get(g, "HeroDamage"))),
+            siege_dmg: g.map(|g| num(get(g, "SiegeDamage"))),
+            // i18n-ignore
+            healing: g.map(|g| num(get(g, "Healing"))),
+            xp: g.map(|g| num(get(g, "ExperienceContribution"))),
+        });
+        let Some(current) = gen.try_update(|n| {
+            *n = n.wrapping_add(1);
+            *n
+        }) else {
+            return;
+        };
+        spawn_local(async move {
+            let next = if net::copy_text(&summary).await.is_ok() {
+                1
+            } else {
+                2
+            };
+            if gen.try_get_untracked() == Some(current) {
+                let _ = state.try_set(next);
+                net::after_ms(2500, move || {
+                    if gen.try_get_untracked() == Some(current) {
+                        let _ = state.try_set(0);
+                    }
+                });
+            }
+        });
+    };
+    view! {
+        <button type="button" class="ds-btn small" class:on=move || state.get() == 1 on:click=on_click>
+            {move || match state.get() {
+                1 => i18n::t("match.summary_copied"),
+                2 => i18n::t("match.copy_refused"),
+                _ => i18n::t("match.copy_summary"),
+            }}
+        </button>
+    }
+}
+
 /// `localStorage` key of the card's "Show player names" toggle (off by default).
 const CARD_NAMES_KEY: &str = "matchCard.showNames";
 
@@ -722,9 +1068,10 @@ fn SaveCard(ctx: Arc<Ctx>) -> impl IntoView {
         });
         leptos::task::spawn_local(async move {
             let insights =
-                net::get_json::<MatchInsights>(&format!("/api/matches/{}/insights", ctx.id))
+                net::get_json::<serde_json::Value>(&format!("/api/matches/{}/insights", ctx.id))
                     .await
-                    .ok();
+                    .ok()
+                    .map(|v| MatchInsights::from_json(&v));
             // i18n-ignore
             let detail = serde_json::json!({"id": ctx.id, "match": ctx.m, "players": ctx.by_toon});
             let card = build_card(&CardInput {
@@ -736,7 +1083,11 @@ fn SaveCard(ctx: Arc<Ctx>) -> impl IntoView {
                 local_day: text(get(&ctx.m, "date")).and_then(crate::card::local_day),
             });
             let art = crate::card::Art {
-                minimap: minimap_image(&card.map),
+                minimap: if has_map_art(&card.map) {
+                    minimap_image(&card.map)
+                } else {
+                    String::new()
+                },
                 heroes,
             };
             let png = crate::card::render_png(&card, &art).await;
@@ -810,9 +1161,19 @@ pub fn MatchDetail() -> impl IntoView {
     let operator = use_operator();
     let toons = use_owner_toons();
     let talents = use_talents();
-    let attrs =
-        fetch_reference::<HashMap<String, String>>(|| "/api/dim/hero-attributes".to_string());
-    let data = fetch_reference::<Value>(move || {
+    let attrs = fetch_reference_json(
+        || "/api/dim/hero-attributes".to_string(),
+        |v| {
+            v.as_object()
+                .map(|o| {
+                    o.iter()
+                        .filter_map(|(k, val)| Some((k.clone(), val.as_str()?.to_owned())))
+                        .collect::<HashMap<String, String>>()
+                })
+                .unwrap_or_default()
+        },
+    );
+    let data = fetch_reference(move || {
         format!(
             "/api/matches/{}",
             // i18n-ignore
@@ -839,17 +1200,40 @@ pub fn MatchDetail() -> impl IntoView {
                 })
                 // i18n-ignore
                 .or_else(|| players.iter().find(|p| names.contains(&text(get(p, "name")).unwrap_or("").to_lowercase())));
+            let mut party_sizes = HashMap::new();
+            let mut performance_scores = HashMap::new();
+            let mut vitals = HashMap::new();
+            for p in &players {
+                if let Some(toon) = text(get(p, "ToonHandle")) {
+                    if let Some(ps) = party_size(&d, toon) {
+                        party_sizes.insert(toon.to_string(), ps);
+                    }
+                    if let Some(sc) = performance_score(&d, toon) {
+                        performance_scores.insert(toon.to_string(), sc);
+                    }
+                    if let Some(vt) = player_vitals(&d, toon) {
+                        vitals.insert(toon.to_string(), vt);
+                    }
+                }
+            }
+            let xp_breakdown = XpBreakdown::from_root(&d);
             let ctx = Arc::new(Ctx {
                 // i18n-ignore
                 m: get(&d, "match").clone(),
                 // i18n-ignore
                 by_toon: get(&d, "players").clone(),
                 // i18n-ignore
+                rank: get(&d, "rank").clone(),
+                // i18n-ignore
                 id: num(get(&d, "id")) as i64,
                 me_toon: me.and_then(|p| text(get(p, "ToonHandle"))).map(str::to_string),
                 // i18n-ignore
                 my_team: me.and_then(|p| get(p, "team").as_f64()).map(|t| t as i64),
                 players,
+                party_sizes: Arc::new(party_sizes),
+                performance_scores: Arc::new(performance_scores),
+                vitals: Arc::new(vitals),
+                xp_breakdown,
             });
             header_and_tabs(ctx, adv, replay, clock, talents, attrs).into_any()
         }
@@ -866,7 +1250,7 @@ fn header_and_tabs(
     replay: RwSignal<bool>,
     clock: crate::replay::ReplayClock,
     talents: RwSignal<HashMap<String, DimTalent>>,
-    attrs: LocalResource<Result<HashMap<String, String>, String>>,
+    attrs: JsonResource<HashMap<String, String>>,
 ) -> impl IntoView {
     let map_labels = use_maps();
     let m = &ctx.m;
@@ -913,6 +1297,7 @@ fn header_and_tabs(
     let raw_href = format!("/api/matches/{}/raw?stream=tracker", ctx.id);
     let tab_ctx = ctx.clone();
     let card_ctx = ctx.clone();
+    let copy_ctx = ctx.clone();
     // A moment of the game the page asks the viewer to show. Set by a chat message's clock, which
     // also brings the Replay 2D tab forward.
     let goto = Callback::new(move |at: f64| {
@@ -927,12 +1312,58 @@ fn header_and_tabs(
     let dur_txt = fmt_dur(Some(num(get(m, "length"))));
     // i18n-ignore
     let chat_n_hdr = chat_count(get(m, "messages"));
+    let rank_info = &ctx.rank;
+    let rank_badge = {
+        // i18n-ignore
+        let name = text(get(rank_info, "rank_name")).map(str::to_owned);
+        // i18n-ignore
+        let pts = get(rank_info, "total_points").as_i64();
+        // i18n-ignore
+        let delta = get(rank_info, "points_delta").as_i64();
+        match (name, pts) {
+            (Some(r), Some(p)) => {
+                let ps = p.to_string();
+                let lbl = i18n::t_args(
+                    "match.rank_pts",
+                    &[("rank", r.as_str()), ("pts", ps.as_str())],
+                );
+                let delta_tag = delta.map(|d| {
+                    // i18n-ignore
+                    let cls = if d >= 0 { "ds-tag win" } else { "ds-tag loss" };
+                    let s = if d >= 0 {
+                        // i18n-ignore
+                        format!("+{d}")
+                    } else {
+                        d.to_string()
+                    };
+                    view! { <span class=cls>{s}</span> }
+                });
+                Some(view! {
+                    <span class="ds-tag award">{lbl}</span>
+                    {delta_tag}
+                })
+            }
+            _ => None,
+        }
+    };
+    let my_score_badge = ctx
+        .me_toon
+        .as_deref()
+        .and_then(|t| ctx.performance_scores.get(t).copied())
+        .map(|sc| {
+            let sc_s = sc.to_string();
+            view! {
+                <span class=score_tag_class(sc)>
+                    {i18n::t_args("match.score_badge", &[("score", sc_s.as_str())])}
+                </span>
+            }
+        });
     view! {
         <div class="ds-page">
             <header class="ds-mhead" style=header_style>
                 <div class="ds-kicker"><ModeTag mode=mode_val />" "{date_txt}" · "{dur_txt}{i18n::t("match.build_prefix")}{build}</div>
                 <h1 class="ds-title" style="cursor: default">{move || map_labels.with(|ml| ml.label(&map))}</h1>
-                {verdict}
+                <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">{verdict}{my_score_badge}{rank_badge}</div>
                 <div class="ds-score">
                     <div><span class="ds-label">{i18n::t("stat.takedowns")}</span><strong class=cls(order[0])>{tk(order[0])}</strong><span>"–"</span><strong class=cls(order[1])>{tk(order[1])}</strong></div>
                     <div><span class="ds-label">{i18n::t("match.team_level")}</span><strong class=cls(order[0])>{lvl(order[0])}</strong><span>"–"</span><strong class=cls(order[1])>{lvl(order[1])}</strong></div>
@@ -949,6 +1380,7 @@ fn header_and_tabs(
                 </Link>
                 <button type="button" class=move || pill(!replay.get()) on:click=move |_| replay.set(false)>{i18n::t("match.tab_score")}</button>
                 <button type="button" class=move || pill(replay.get()) on:click=move |_| replay.set(true)>{i18n::t("match.tab_replay")}</button>
+                <CopySummary ctx=copy_ctx />
                 <SaveCard ctx=card_ctx />
                 <a class="ds-pill" href=raw_href target="_blank" rel="noreferrer">{i18n::t("match.raw_dump")}</a>
             </div>
@@ -967,7 +1399,7 @@ fn score_tab(
     ctx: Arc<Ctx>,
     adv: RwSignal<bool>,
     talents: RwSignal<HashMap<String, DimTalent>>,
-    attrs: LocalResource<Result<HashMap<String, String>, String>>,
+    attrs: JsonResource<HashMap<String, String>>,
     on_seek: Callback<f64>,
 ) -> impl IntoView {
     let dim = use_dim();
@@ -1122,7 +1554,8 @@ fn score_tab(
     });
     let board_n = next();
     let tables = order.iter().map(|&t| view! {
-        <ScoreTable players=players.clone() team=t as i64 label=ctx.team_label(t as i64) adv=adv me_toon=ctx.me_toon.clone() maxes=maxes.clone() talents=talents chat=chat_counts.clone() pick=pick_chat />
+        <ScoreTable players=players.clone() team=t as i64 label=ctx.team_label(t as i64) adv=adv me_toon=ctx.me_toon.clone() maxes=maxes.clone() talents=talents chat=chat_counts.clone() pick=pick_chat
+            party_sizes=ctx.party_sizes.clone() performance_scores=ctx.performance_scores.clone() vitals=ctx.vitals.clone() />
     }).collect_view();
     let level_n = (arr(get(m, "levelAdvTimeline")).len() > 1).then(&mut next);
     let level = {
@@ -1143,26 +1576,39 @@ fn score_tab(
             }
         })
     };
-    let xp_n = (arr(get(m, "XPBreakdown")).len() > 1).then(&mut next);
-    let xp = {
-        let data = arr(get(m, "XPBreakdown"));
-        xp_n.map(|n| {
-            let (blue, red) = xp_lines(data).unwrap_or_default();
+    let xp_timeline = arr(get(m, "XPBreakdown"));
+    let has_xp_line = xp_timeline.len() > 1;
+    let xp_n = (has_xp_line || ctx.xp_breakdown.is_some()).then(&mut next);
+    let xp = xp_n.map(|n| {
+        let line_view = has_xp_line.then(|| {
+            let (blue, red) = xp_lines(xp_timeline).unwrap_or_default();
             view! {
-                <section class="ds-sec" id="sec-xp">
-                    <SecHead num=n title=i18n::t("match.team_xp_title")>
-                        <span class="ds-us">{i18n::t("match.chat_side_blue_lower")}</span>" / "<span class="ds-them">{i18n::t("match.chat_side_red_lower")}</span>
-                    </SecHead>
-                    <div class="ds-panel">
-                        <svg width="100%" height="130" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label=i18n::t("match.team_xp_aria")>
-                            <polyline points=blue fill="none" stroke="var(--tm-blue)" stroke-width="2" vector-effect="non-scaling-stroke"></polyline>
-                            <polyline points=red fill="none" stroke="var(--tm-red)" stroke-width="2" vector-effect="non-scaling-stroke"></polyline>
-                        </svg>
-                    </div>
-                </section>
+                <svg width="100%" height="130" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label=i18n::t("match.team_xp_aria")>
+                    <polyline points=blue fill="none" stroke="var(--tm-blue)" stroke-width="2" vector-effect="non-scaling-stroke"></polyline>
+                    <polyline points=red fill="none" stroke="var(--tm-red)" stroke-width="2" vector-effect="non-scaling-stroke"></polyline>
+                </svg>
             }
-        })
-    };
+        });
+        let sources_view = ctx.xp_breakdown.map(|bd| view! { <XpSourcesPanel xp=bd /> });
+        view! {
+            <section class="ds-sec" id="sec-xp">
+                <SecHead num=n title=i18n::t("match.team_xp_title")>
+                    <span class="ds-us">{i18n::t("match.chat_side_blue_lower")}</span>" / "<span class="ds-them">{i18n::t("match.chat_side_red_lower")}</span>
+                </SecHead>
+                <div class="ds-panel">
+                    {line_view}
+                    {sources_view}
+                </div>
+            </section>
+        }
+    });
+    let death_data = match_deaths(&ctx.players, m);
+    let deaths_n = (!death_data.dots.is_empty()).then(&mut next);
+    let deaths_panel = deaths_n.map(|n| {
+        // i18n-ignore
+        let map_name = text(get(m, "map")).unwrap_or("").to_string();
+        view! { <MatchDeathHeatmap map=map_name dots=Arc::new(death_data.dots) bounds=death_data.bounds cores=death_data.cores n=n /> }
+    });
     let insights_n = next();
     next();
     next();
@@ -1252,6 +1698,13 @@ fn score_tab(
                 "sec-xp",
             )
         }),
+        deaths_n.map(|n| {
+            (
+                format!("{n:02} {}", i18n::t("match.deaths_title")),
+                // i18n-ignore
+                "sec-deaths",
+            )
+        }),
         Some((
             format!("{insights_n:02} {}", i18n::t("insights.fights_title")),
             // i18n-ignore
@@ -1316,6 +1769,7 @@ fn score_tab(
         </section>
         {level}
         {xp}
+        {deaths_panel}
         <MatchInsightsSections id=ctx.id my_team=ctx.my_team who=who first=insights_n />
         {timeline_n.map(|n| view! { <MatchTimeline m=mm.clone() players=by_toon.clone() n=n /> })}
         <ChatLog m=mm.clone() players=by_toon n=chat_n filter=chat_filter header=chat_header on_seek=on_seek />

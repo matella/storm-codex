@@ -18,15 +18,16 @@ use storm_web_core::{
 use crate::{
     matchui::SearchSelect,
     patchui::PatchEntries,
-    ui::{fetch_reference, pill_class as pill, use_dim, Link, Portrait},
+    ui::{fetch_reference_json, pill_class as pill, use_dim, Link, Portrait},
 };
 
 /// Whole history of a hero (mounted when the row is first opened).
 #[component]
 fn HeroHistory(hero: String) -> impl IntoView {
-    let data = fetch_reference::<Vec<HeroPatchSection>>(move || {
-        format!("/api/hero/{}/patches", uri_component(&hero))
-    });
+    let data = fetch_reference_json(
+        move || format!("/api/hero/{}/patches", uri_component(&hero)),
+        HeroPatchSection::list_from_json,
+    );
     move || match data.get() {
         None => {
             view! { <LoadingBlock label=i18n::t("loading.patches") shape=Shape::List /> }.into_any()
@@ -60,7 +61,7 @@ pub fn HeroChanges() -> impl IntoView {
     let klass = RwSignal::new(String::new());
     let patch = RwSignal::new(String::new());
     let opened = RwSignal::new(HashSet::<String>::new());
-    let patches = fetch_reference::<PatchList>(|| "/api/patches".to_string());
+    let patches = fetch_reference_json(|| "/api/patches".to_string(), PatchList::from_json);
     let hero_options = Signal::derive(move || {
         dim.with(|d| {
             let mut v: Vec<(String, String)> = d
@@ -78,24 +79,18 @@ pub fn HeroChanges() -> impl IntoView {
 
     let refresh = crate::reference::use_reference().refresh;
     // one request per view: the other one waits until it is shown
-    let heroes = LocalResource::new(move || {
-        let on = !timeline.get();
-        if on {
-            refresh.track();
-        }
-        let url = format!(
-            "/api/hero-changes/heroes?{}",
-            // i18n-ignore
-            query(&[("class", klass.get()), ("patch", patch.get())])
-        );
-        async move {
-            if on {
-                Some(net::get_json::<Vec<HeroChangeSummary>>(&url).await)
-            } else {
-                None
-            }
-        }
-    });
+    let heroes = crate::ui::fetch_opt_reference_json(
+        move || {
+            (!timeline.get()).then(|| {
+                format!(
+                    "/api/hero-changes/heroes?{}",
+                    // i18n-ignore
+                    query(&[("class", klass.get()), ("patch", patch.get())])
+                )
+            })
+        },
+        HeroChangeSummary::list_from_json,
+    );
 
     // Offset-based timeline pagination so "Load more" keeps working past the server's 300-row cap.
     let feed_items = RwSignal::new(Vec::<HeroPatchSection>::new());
@@ -124,7 +119,9 @@ pub fn HeroChanges() -> impl IntoView {
             ])
         );
         spawn_local(async move {
-            let res = net::get_json::<Vec<HeroPatchSection>>(&url).await;
+            let res = net::get_json::<serde_json::Value>(&url)
+                .await
+                .map(|v| HeroPatchSection::list_from_json(&v));
             if feed_gen.try_get_untracked() != Some(gen) {
                 return;
             }
@@ -161,7 +158,7 @@ pub fn HeroChanges() -> impl IntoView {
     // Memoized filtered hero list so typing in the search box updates `<For>` without unmounting open rows.
     let shown_heroes = Memo::new(move |_| {
         let h_query = hero.get();
-        match heroes.get().flatten() {
+        match heroes.get() {
             Some(Ok(rows)) => dim.with(|d| {
                 filter_heroes_labeled(&rows, &h_query, |k| d.label(k))
                     .into_iter()
@@ -229,7 +226,7 @@ pub fn HeroChanges() -> impl IntoView {
                         </div>
                     })}
                 }>
-                    {move || match heroes.get().flatten() {
+                    {move || match heroes.get() {
                         None => view! { <LoadingBlock label=i18n::t("loading.patches") shape=Shape::List /> }.into_any(),
                         Some(Err(_)) => view! { <div class="ds-empty">{i18n::t("error.db")}</div> }.into_any(),
                         Some(Ok(_)) => {

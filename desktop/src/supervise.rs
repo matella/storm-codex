@@ -67,7 +67,14 @@ const SESSION_END_STOP_TIMEOUT: Duration = Duration::from_secs(3);
 /// Connect/read/write limit of the shutdown request (full budget / session end).
 const SHUTDOWN_IO_TIMEOUT: Duration = Duration::from_secs(5);
 const SESSION_END_IO_TIMEOUT: Duration = Duration::from_secs(1);
-const POLL_INTERVAL: Duration = Duration::from_millis(250);
+/// Poll interval for server readiness, graceful stop, and migration child waits.
+/// Matches `storm-codex-supervisor`'s 50 ms wait cadence so cold startups (63–111 ms) do not
+/// eat a 250 ms dead sleep after the server finishes binding.
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
+/// Connect limit of one `/api/health` probe. Windows TCP SYN backoff on an unbound loopback
+/// port waits 500 ms–2 s before returning refused; capping the probe connect keeps cold-start
+/// readiness detection responsive while keeping [`HEALTH_IO_TIMEOUT`] for read/write once up.
+const HEALTH_CONNECT_TIMEOUT: Duration = Duration::from_millis(100);
 /// Connect/read/write limit of one `/api/health` probe.
 const HEALTH_IO_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -672,10 +679,24 @@ impl Host for RealHost {
         }))
     }
     fn health_ok(&self, port: u16) -> bool {
-        http_status(port, "GET", "/api/health", HEALTH_IO_TIMEOUT).is_ok_and(|s| s == 200)
+        http_status(
+            port,
+            "GET",
+            "/api/health",
+            HEALTH_CONNECT_TIMEOUT,
+            HEALTH_IO_TIMEOUT,
+        )
+        .is_ok_and(|s| s == 200)
     }
     fn request_shutdown(&self, port: u16, io_timeout: Duration) -> io::Result<()> {
-        match http_status(port, "POST", "/api/standalone/shutdown", io_timeout)? {
+        let connect_timeout = io_timeout.min(Duration::from_secs(1));
+        match http_status(
+            port,
+            "POST",
+            "/api/standalone/shutdown",
+            connect_timeout,
+            io_timeout,
+        )? {
             200..=299 => Ok(()),
             s => Err(io::Error::other(format!("shutdown request answered {s}"))),
         }
@@ -783,11 +804,17 @@ impl ServerChild for RealChild {
 
 /// One HTTP/1.1 request to `127.0.0.1:port` (empty body, `Connection: close`); returns the
 /// status code. The `Host` header is `127.0.0.1:<port>`, which the standalone routes accept.
-fn http_status(port: u16, method: &str, path: &str, io_timeout: Duration) -> io::Result<u16> {
+fn http_status(
+    port: u16,
+    method: &str,
+    path: &str,
+    connect_timeout: Duration,
+    io_timeout: Duration,
+) -> io::Result<u16> {
     use std::io::{BufRead, BufReader, Write};
     use std::net::{Ipv4Addr, SocketAddr, TcpStream};
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let mut stream = TcpStream::connect_timeout(&addr, io_timeout.min(Duration::from_secs(1)))?;
+    let mut stream = TcpStream::connect_timeout(&addr, connect_timeout)?;
     stream.set_read_timeout(Some(io_timeout))?;
     stream.set_write_timeout(Some(io_timeout))?;
     // One write: the request reaches the server in a single segment.
@@ -1339,6 +1366,7 @@ mod tests {
             port,
             "POST",
             "/api/standalone/shutdown",
+            Duration::from_secs(1),
             Duration::from_secs(5),
         )
         .expect("status");
@@ -1346,8 +1374,21 @@ mod tests {
         let request = server.join().expect("join");
         assert!(request.starts_with("POST /api/standalone/shutdown HTTP/1.1\r\n"));
         assert!(request.contains(&format!("Host: 127.0.0.1:{port}\r\n")));
-        // Nothing listens any more: an error, not a hang.
-        assert!(http_status(port, "GET", "/api/health", Duration::from_secs(1)).is_err());
+        // Nothing listens any more: an error bounded by connect_timeout, not a Windows SYN stall.
+        let started = std::time::Instant::now();
+        assert!(http_status(
+            port,
+            "GET",
+            "/api/health",
+            HEALTH_CONNECT_TIMEOUT,
+            HEALTH_IO_TIMEOUT,
+        )
+        .is_err());
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "unbound health probe took {:?}, expected prompt connect_timeout cap",
+            started.elapsed()
+        );
     }
 
     #[test]

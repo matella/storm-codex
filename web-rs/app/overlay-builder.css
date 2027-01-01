@@ -8,12 +8,17 @@
   border: 1px solid var(--line, #49526e); border-radius: 4px; padding: 0.4rem 0.55rem;
   background: var(--panel, #101421); color: inherit; font: inherit; max-width: 100%; min-height: 2.2rem;
 }
-.ob-url label { flex: 1 1 28rem; }
+.ob-waiting-url { display: flex; flex-wrap: wrap; gap: 0.4rem 0.6rem; align-items: center; }
+#ob-field-waiting-url { width: min(100%, 42rem); max-width: 100%; }
+.ob-url input { flex: 1 1 28rem; min-width: 0; }
 .ob-hint { margin: 0.4rem 0; }
 .ob-fields input[type="number"] { width: 7.5rem; }
 .ob-error { padding: 0.65rem; border: 1px solid currentColor; color: var(--bad, #ff9fac); }
 .ob-error a { color: inherit; text-decoration: underline; }
-.ob-editor button:disabled, .ob-toolbar button:disabled { opacity: 0.55; cursor: not-allowed; }
+.ob-editor button:disabled, .ob-toolbar button:disabled { color: #8f94a8; border-color: var(--line, #1f2231); cursor: not-allowed; }
+.ob-editor button.ds-btn.primary:disabled, .ob-toolbar button.ds-btn.primary:disabled {
+  background: var(--hairline-strong, #232636); border-color: var(--line-2, #2a2e42); color: #9a9fb5;
+}
 /* Checkerboard/alpha-grid affordance (issue #56 item 2): standard transparency pattern from
    design/image-editing tools, so the canvas reads as "this is the transparent OBS layer" rather
    than a plain bright panel. Visual only; widgets and the live preview still paint over it. */
@@ -34,6 +39,7 @@
 .ob-canvas iframe {
   position: absolute; inset: 0; border: 0; width: 1920px; height: 1080px; pointer-events: none;
   transform-origin: top left; transform: scale(var(--ob-scale, 0));
+  background: transparent; color-scheme: light;
 }
 .ob-preview-status { position: absolute; top: 0.5rem; right: 0.5rem; padding: 0.2rem 0.45rem; background: #141b31; color: #fff; }
 .ob-handles { position: absolute; outline: 1px dashed #a6bcfa; outline-offset: -1px; }

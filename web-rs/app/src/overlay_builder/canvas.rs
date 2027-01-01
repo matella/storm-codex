@@ -5,11 +5,11 @@ use leptos::{
     wasm_bindgen::{closure::Closure, JsCast, JsValue},
     web_sys,
 };
-use serde::{Deserialize, Serialize};
 use storm_web_app::overlay_builder_model::{snap_delta, Rect};
 use storm_web_core::{
     i18n, net,
     overlay_layout::{
+        preview_json,
         simulation::{Kind, Simulations, MESSAGE},
         WidgetInstance, WidgetSettings, WidgetType, GRID_COLS, GRID_ROWS, MAX_WIDGETS,
     },
@@ -47,21 +47,6 @@ pub(super) fn kind(settings: &WidgetSettings) -> WidgetType {
     }
 }
 
-#[derive(Deserialize)]
-struct Ready {
-    #[serde(rename = "type")]
-    kind: String,
-    version: u8,
-}
-
-#[derive(Serialize)]
-struct Preview<'a> {
-    #[serde(rename = "type")]
-    kind: &'static str,
-    version: u8,
-    widgets: &'a [WidgetInstance],
-}
-
 #[component]
 fn PreviewFrame(
     widgets: Memo<Vec<WidgetInstance>>,
@@ -90,9 +75,15 @@ fn PreviewFrame(
         let message = js_sys::JSON::stringify(&event.data())
             .ok()
             .and_then(|s| s.as_string());
-        let ready_event = message.and_then(|s| serde_json::from_str::<Ready>(&s).ok());
-        // i18n-ignore
-        if ready_event.is_some_and(|r| r.kind == "storm-overlay-preview-ready" && r.version == 1) {
+        let ready_event = message.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+        if ready_event.is_some_and(|r| {
+            // i18n-ignore
+            r.get("type").and_then(serde_json::Value::as_str)
+                // i18n-ignore
+                == Some("storm-overlay-preview-ready")
+                // i18n-ignore
+                && r.get("version").and_then(serde_json::Value::as_u64) == Some(1)
+        }) {
             ready.update(|n| *n = n.saturating_add(1));
         }
     });
@@ -108,13 +99,8 @@ fn PreviewFrame(
             return;
         };
         let sent = widgets.with(|items| {
-            let json = serde_json::to_string(&Preview {
-                // i18n-ignore
-                kind: "storm-overlay-preview",
-                version: 1,
-                widgets: items,
-            })
-            .ok()?;
+            // i18n-ignore
+            let json = preview_json("storm-overlay-preview", 1, items);
             let msg: JsValue = js_sys::JSON::parse(&json).ok()?;
             origin
                 .with_value(|target| window.post_message(&msg, target))
@@ -212,7 +198,7 @@ pub(super) fn Canvas(editor: Editor) -> impl IntoView {
                     let lbl = label(kind);
                     let aria = i18n::t_args("builder.add_widget_aria", &[("widget", lbl.as_str())]);
                     view! {
-                        <button class="btn" type="button" aria-label=aria
+                        <button class="ds-btn" type="button" aria-label=aria
                             draggable=move || !editor.busy.get() && !full() disabled=full
                             on:click=move |_| add(kind, 0, 0)
                             on:dragstart=move |event: web_sys::DragEvent| {

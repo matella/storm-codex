@@ -74,7 +74,7 @@ fn SuggestionCard(
 #[component]
 pub fn PlayerIdentity(
     toon: Signal<String>,
-    data: LocalResource<Result<Identity, String>>,
+    data: crate::ui::JsonResource<Identity>,
 ) -> impl IntoView {
     let all_names = RwSignal::new(false);
     let all_sugg = RwSignal::new(false);

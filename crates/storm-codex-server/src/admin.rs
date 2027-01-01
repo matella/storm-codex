@@ -218,21 +218,39 @@ pub(crate) async fn outdated_uploads(db: &sqlx::PgPool) -> Result<Vec<(i64, Stri
 pub(crate) async fn reprocess_one(state: &AppState, upload_id: i64, path: &str) -> bool {
     let p = state.cfg.archived_file(path);
     let fname = p.to_string_lossy().into_owned();
-    let out =
-        match tokio::task::spawn_blocking(move || storm_stats::process_replay(&p, &fname)).await {
-            Ok(out) => out,
-            Err(e) => {
-                tracing::error!("reprocess upload {upload_id}: worker failed: {e}");
-                return false;
-            }
-        };
+    let (out, parties) = match tokio::task::spawn_blocking(move || {
+        let (out, lobby) = storm_stats::process_replay_with_battlelobby(&p, &fname);
+        let parties = (out.status == 1)
+            .then_some(lobby)
+            .flatten()
+            .map(|blob| storm_lobby::extract_parties(&blob))
+            .filter(|p| !p.is_empty());
+        (out, parties)
+    })
+    .await
+    {
+        Ok(pair) => pair,
+        Err(e) => {
+            tracing::error!("reprocess upload {upload_id}: worker failed: {e}");
+            return false;
+        }
+    };
     if out.status != 1 {
         return false; // the failure stays classified as is
     }
     let Some(fp) = crate::upload::game_fingerprint(&out) else {
         return false;
     };
-    match project::project_match(&state.db, &fp, PARSER_VERSION, &out).await {
+    match project::project_match_with_parties_cached(
+        &state.db,
+        &fp,
+        PARSER_VERSION,
+        &out,
+        parties.as_ref(),
+        Some(&state.talent_lut),
+    )
+    .await
+    {
         Ok(match_id) => {
             if let Err(e) = sqlx::query(
                 "UPDATE uploads SET status='parsed', parser_version=$2, match_id=$3,

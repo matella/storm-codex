@@ -214,7 +214,7 @@ impl Orchestrator {
             }
 
             let empty = candidates.is_empty();
-            let mut deferred_recent: Vec<PathBuf> = Vec::new();
+            let mut check_deferred = false;
             let interrupted = if empty {
                 None
             } else {
@@ -224,25 +224,40 @@ impl Orchestrator {
                 };
                 let progress = Arc::new(Progress::new(candidates.len()));
                 self.st.start_run(progress.clone());
-                let all_candidates = candidates.clone();
                 let res = tokio::select! {
                     () = backfill::run_pending(candidates, uploader, ledger, &progress) => None,
                     command = self.commands.recv() => Some(command),
                     () = st.stopping() => Some(None),
                 };
-                if res.is_none() && progress.skipped() > 0 {
-                    // Files skipped only because their mtime was within the 2 s grace window won't
-                    // emit a watcher event if writing already finished before startup/Rescan.
-                    deferred_recent = all_candidates
-                        .into_iter()
-                        .filter(|p| {
-                            p.file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .is_some_and(|n| !n.is_empty() && !ledger.contains(&n))
-                        })
-                        .collect();
-                }
+                // Files skipped only because their mtime was within the 2 s grace window won't
+                // emit a watcher event if writing already finished before startup/Rescan.
+                // Rescan off-runtime only in that rare case instead of cloning every candidate.
+                check_deferred = res.is_none() && progress.skipped() > 0;
                 res
+            };
+            let deferred_recent: Vec<PathBuf> = if check_deferred {
+                if let Some(ledger) = self.ledger.take() {
+                    let dirs = self.folders.clone();
+                    match tokio::task::spawn_blocking(move || {
+                        let pending = backfill::pending_files(&dirs, &ledger);
+                        (ledger, pending)
+                    })
+                    .await
+                    {
+                        Ok((ledger, pending)) => {
+                            self.ledger = Some(ledger);
+                            pending
+                        }
+                        Err(e) => {
+                            tracing::warn!(error = %e, "deferred replay scan failed");
+                            Vec::new()
+                        }
+                    }
+                } else {
+                    Vec::new()
+                }
+            } else {
+                Vec::new()
             };
             match interrupted {
                 None => {

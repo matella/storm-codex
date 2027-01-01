@@ -41,14 +41,25 @@ pub struct PlayerHistory {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LobbyPlayer {
     pub name: String,
+    pub battletag: String,
     pub team: Option<u8>,
     pub toon_handle: Option<String>,
     pub history: Option<PlayerHistory>,
+    pub party_size: Option<u8>,
+    pub party_group: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SavedBuild {
+    pub name: String,
+    pub picks: HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeroBuilds {
+    pub default_name: Option<String>,
     pub default_picks: HashMap<String, String>,
+    pub alternates: Vec<SavedBuild>,
     pub history_picks: HashMap<String, String>,
 }
 
@@ -73,15 +84,13 @@ pub struct ScoutHit {
     pub history: Option<PlayerHistory>,
 }
 
+use crate::json::j_u32;
+
 fn j_str(v: &J, key: &str) -> Option<String> {
     v.get(key)
         .and_then(J::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
-}
-
-fn j_u32(v: &J, key: &str) -> u32 {
-    v.get(key).and_then(J::as_u64).unwrap_or(0) as u32
 }
 
 fn j_picks(v: Option<&J>) -> HashMap<String, String> {
@@ -145,9 +154,30 @@ impl PlayerHistory {
 impl HeroBuilds {
     #[must_use]
     pub fn from_json(v: &J) -> HeroBuilds {
+        // i18n-ignore
+        let def = v.get("default").filter(|d| !d.is_null());
+        let alternates = v
+            // i18n-ignore
+            .get("alternates")
+            .and_then(J::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .map(|a| SavedBuild {
+                        // i18n-ignore
+                        name: j_str(a, "name").unwrap_or_default(),
+                        // i18n-ignore
+                        picks: j_picks(a.get("picks")),
+                    })
+                    .filter(|a| !a.picks.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
         HeroBuilds {
             // i18n-ignore
-            default_picks: j_picks(v.get("default").and_then(|d| d.get("picks"))),
+            default_name: def.and_then(|d| j_str(d, "name")),
+            // i18n-ignore
+            default_picks: j_picks(def.and_then(|d| d.get("picks"))),
+            alternates,
             // i18n-ignore
             history_picks: j_picks(v.get("history_build").and_then(|h| h.get("picks"))),
         }
@@ -167,11 +197,17 @@ impl LobbyView {
                         // i18n-ignore
                         name: j_str(p, "name").unwrap_or_default(),
                         // i18n-ignore
+                        battletag: j_str(p, "battletag").unwrap_or_default(),
+                        // i18n-ignore
                         team: p.get("team").and_then(J::as_u64).map(|t| t as u8),
                         // i18n-ignore
                         toon_handle: j_str(p, "toon_handle"),
                         // i18n-ignore
                         history: p.get("history").and_then(PlayerHistory::from_json),
+                        // i18n-ignore
+                        party_size: p.get("party_size").and_then(J::as_u64).map(|n| n as u8),
+                        // i18n-ignore
+                        party_group: j_str(p, "party_group"),
                     })
                     .collect()
             })
@@ -231,21 +267,82 @@ impl ScoutHit {
     }
 }
 
-/// Active build picks paired with source flag (`true` = pinned default, `false` = history fallback).
+/// Active build picks paired with source flag (`true` = saved default/alternate, `false` = history fallback).
 #[must_use]
-pub fn active_build_tiers(build: &HeroBuilds) -> (Vec<(u32, String)>, bool) {
-    let (picks, is_pinned) = if !build.default_picks.is_empty() {
-        (&build.default_picks, true)
-    } else if !build.history_picks.is_empty() {
-        (&build.history_picks, false)
-    } else {
-        return (Vec::new(), false);
+pub fn active_build_tiers(
+    build: &HeroBuilds,
+    selected_alt: Option<usize>,
+) -> (Vec<(u32, String)>, bool) {
+    let (picks, is_saved) = match selected_alt.and_then(|i| build.alternates.get(i)) {
+        Some(alt) => (&alt.picks, true),
+        None if !build.default_picks.is_empty() => (&build.default_picks, true),
+        None if !build.history_picks.is_empty() => (&build.history_picks, false),
+        None => return (Vec::new(), false),
     };
     let rows = TIERS
         .iter()
         .filter_map(|(key, lvl)| picks.get(*key).map(|t| (*lvl, t.clone())))
         .collect();
-    (rows, is_pinned)
+    (rows, is_saved)
+}
+
+/// Splits `GET /api/synergies` `enemies` into `(strong, tough)` matchups (`WR >= 55%` / `<= 45%`).
+#[must_use]
+pub fn split_matchups(v: &J, limit: usize) -> (Vec<HeroCount>, Vec<HeroCount>) {
+    let rows = v
+        // i18n-ignore
+        .get("enemies")
+        .map(HeroCount::list_from_json)
+        .unwrap_or_default();
+    let rate = |h: &HeroCount| {
+        if h.games > 0 {
+            h.wins as f64 / h.games as f64
+        } else {
+            0.0
+        }
+    };
+    let mut strong: Vec<HeroCount> = rows
+        .iter()
+        .filter(|h| h.games >= 3 && win_pct(h.wins, h.games).is_some_and(|p| p >= 55))
+        .cloned()
+        .collect();
+    strong.sort_by(|a, b| {
+        rate(b)
+            .total_cmp(&rate(a))
+            .then_with(|| b.games.cmp(&a.games))
+    });
+    strong.truncate(limit);
+
+    let mut tough: Vec<HeroCount> = rows
+        .into_iter()
+        .filter(|h| h.games >= 3 && win_pct(h.wins, h.games).is_some_and(|p| p <= 45))
+        .collect();
+    tough.sort_by(|a, b| {
+        rate(a)
+            .total_cmp(&rate(b))
+            .then_with(|| b.games.cmp(&a.games))
+    });
+    tough.truncate(limit);
+    (strong, tough)
+}
+
+/// Reads hero-specific `(strong_against, weak_against)` from `GET /api/hero/{hero}/matchups`,
+/// capped at `limit` rows each.
+#[must_use]
+pub fn split_hero_matchups(v: &J, limit: usize) -> (Vec<HeroCount>, Vec<HeroCount>) {
+    let mut strong = v
+        // i18n-ignore
+        .get("strong_against")
+        .map(HeroCount::list_from_json)
+        .unwrap_or_default();
+    strong.truncate(limit);
+    let mut weak = v
+        // i18n-ignore
+        .get("weak_against")
+        .map(HeroCount::list_from_json)
+        .unwrap_or_default();
+    weak.truncate(limit);
+    (strong, weak)
 }
 
 pub type IndexedPlayer<'a> = (usize, &'a LobbyPlayer);
@@ -315,6 +412,23 @@ pub fn talent_fallback_label(hero: &str, tid: &str) -> String {
     spaced
 }
 
+/// CSS classes for a pre-game party stack pill (`A`/`B`/`C`/`D` get distinct subtle tints).
+#[must_use]
+pub fn party_group_class(group: Option<&str>) -> &'static str {
+    match group {
+        // i18n-ignore
+        Some("A") => "cmp-stack cmp-stack-a",
+        // i18n-ignore
+        Some("B") => "cmp-stack cmp-stack-b",
+        // i18n-ignore
+        Some("C") => "cmp-stack cmp-stack-c",
+        // i18n-ignore
+        Some("D") => "cmp-stack cmp-stack-d",
+        // i18n-ignore
+        _ => "cmp-stack",
+    }
+}
+
 /// CSS tone class for a win-rate percentage (`"win"`, `"loss"`, or `""`).
 #[must_use]
 pub fn wr_class(pct: u32) -> &'static str {
@@ -368,17 +482,69 @@ mod tests {
     }
 
     #[test]
-    fn active_build_prefers_default_then_history() {
+    fn active_build_prefers_selected_alt_then_default_then_history() {
         let b = HeroBuilds {
-            default_picks: HashMap::new(),
-            history_picks: HashMap::from([
-                ("Tier1Choice".into(), "A".into()),
-                ("Tier2Choice".into(), "B".into()),
-            ]),
+            default_name: Some("Default".into()),
+            default_picks: HashMap::from([("Tier1Choice".into(), "D".into())]),
+            alternates: vec![SavedBuild {
+                name: "Q Build".into(),
+                picks: HashMap::from([("Tier1Choice".into(), "Q".into())]),
+            }],
+            history_picks: HashMap::from([("Tier1Choice".into(), "H".into())]),
         };
-        let (tiers, pinned) = active_build_tiers(&b);
-        assert!(!pinned);
-        assert_eq!(tiers, vec![(1, "A".into()), (4, "B".into())]);
+        assert_eq!(
+            active_build_tiers(&b, Some(0)),
+            (vec![(1, "Q".into())], true)
+        );
+        assert_eq!(active_build_tiers(&b, None), (vec![(1, "D".into())], true));
+
+        let hist_only = HeroBuilds {
+            history_picks: HashMap::from([("Tier1Choice".into(), "A".into())]),
+            ..Default::default()
+        };
+        assert_eq!(
+            active_build_tiers(&hist_only, None),
+            (vec![(1, "A".into())], false)
+        );
+    }
+
+    #[test]
+    fn splits_strong_and_tough_matchups() {
+        let (strong, tough) = split_matchups(
+            &json!({
+                "enemies": [
+                    { "hero": "Valla", "games": 5, "wins": 4 },
+                    { "hero": "Diablo", "games": 4, "wins": 1 },
+                    { "hero": "Raynor", "games": 6, "wins": 3 },
+                    { "hero": "Nova", "games": 2, "wins": 2 }
+                ]
+            }),
+            4,
+        );
+        assert_eq!(strong.len(), 1);
+        assert_eq!(strong[0].hero, "Valla");
+        assert_eq!(tough.len(), 1);
+        assert_eq!(tough[0].hero, "Diablo");
+    }
+
+    #[test]
+    fn splits_hero_specific_matchups() {
+        let (strong, weak) = split_hero_matchups(
+            &json!({
+                "strong_against": [
+                    { "hero": "Diablo", "games": 5, "wins": 4 },
+                    { "hero": "Muradin", "games": 4, "wins": 3 }
+                ],
+                "weak_against": [
+                    { "hero": "Zeratul", "games": 4, "wins": 1 }
+                ]
+            }),
+            1,
+        );
+        assert_eq!(strong.len(), 1);
+        assert_eq!(strong[0].hero, "Diablo");
+        assert_eq!(weak.len(), 1);
+        assert_eq!(weak[0].hero, "Zeratul");
     }
 
     #[test]
@@ -424,8 +590,11 @@ mod tests {
             "match_id": 42,
             "players": [{
                 "name": "Me",
+                "battletag": "Me#1234",
                 "team": 0,
                 "toon_handle": "2-Hero-1-1",
+                "party_size": 4,
+                "party_group": "B",
                 "history": {
                     "games_against": 3,
                     "wins_against": 1,
@@ -437,18 +606,26 @@ mod tests {
                 "map_wins": 3,
                 "map_heroes": [{ "hero": "Jaina", "games": 4, "wins": 2 }]
             },
-            "build": { "history_build": { "picks": { "Tier1Choice": "A" } } }
+            "build": {
+                "default": { "name": "AA", "picks": { "Tier1Choice": "D" } },
+                "alternates": [{ "name": "Q", "picks": { "Tier1Choice": "Q" } }],
+                "history_build": { "picks": { "Tier1Choice": "A" } }
+            }
         }));
         assert_eq!(lv.map.as_deref(), Some("Cursed Hollow"));
         assert_eq!(lv.match_id, Some(42));
+        assert_eq!(lv.players[0].battletag, "Me#1234");
+        assert_eq!(lv.players[0].party_size, Some(4));
+        assert_eq!(lv.players[0].party_group.as_deref(), Some("B"));
+        assert_eq!(party_group_class(Some("A")), "cmp-stack cmp-stack-a");
+        assert_eq!(party_group_class(Some("B")), "cmp-stack cmp-stack-b");
+        assert_eq!(party_group_class(Some("C")), "cmp-stack cmp-stack-c");
+        assert_eq!(party_group_class(Some("D")), "cmp-stack cmp-stack-d");
+        assert_eq!(party_group_class(None), "cmp-stack");
         assert_eq!(lv.map_games, 5);
         assert_eq!(lv.map_wins, 3);
         assert_eq!(lv.map_heroes[0].hero, "Jaina");
-        assert_eq!(lv.players[0].history.as_ref().unwrap().games_against, 3);
-        assert_eq!(
-            lv.build.as_ref().unwrap().history_picks.get("Tier1Choice"),
-            Some(&"A".into())
-        );
+        assert_eq!(lv.build.as_ref().unwrap().alternates[0].name, "Q");
 
         let hits = ScoutHit::list_from_json(&json!({
             "players": [{

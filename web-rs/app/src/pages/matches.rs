@@ -23,8 +23,8 @@ use crate::{
     matchui::{ModeTag, SearchSelect},
     pages::compare::Picker,
     ui::{
-        archive_generation, fetch, fetch_reference, map_art, pill_class as pill,
-        use_account_options, use_dim, use_maps, Link, Portrait, Tone,
+        archive_generation, fetch_json, fetch_reference_json, map_art, pill_class as pill,
+        use_account_options, use_dim, use_maps, use_slash_focus, Link, Portrait, Tone,
     },
 };
 
@@ -88,6 +88,8 @@ pub fn Matches() -> impl IntoView {
         set_params_url.with_value(|f| f(vec![(k.to_string(), v)]))
     });
     let all_modes = NodeRef::<leptos::html::Button>::new();
+    let map_search = NodeRef::<leptos::html::Input>::new();
+    use_slash_focus(map_search);
     let reset = move || {
         // Reset disappears when the URL filters clear. Move focus while it is still mounted.
         if let Some(button) = all_modes.get_untracked() {
@@ -136,11 +138,11 @@ pub fn Matches() -> impl IntoView {
             // i18n-ignore
             let url = format!("{url}&offset={}", request.offset);
             spawn_local(async move {
-                let result = net::get_json_counted::<Vec<MatchSummary>>(&url)
+                let result = net::get_json_counted::<serde_json::Value>(&url)
                     .await
-                    .and_then(|(rows, total)| {
+                    .and_then(|(v, total)| {
                         total
-                            .map(|total| (rows, total))
+                            .map(|total| (MatchSummary::list_from_json(&v), total))
                             .ok_or_else(|| i18n::t("matches.missing_count"))
                     });
                 // Compare the live generation, not just the last completed page or scheduled reset.
@@ -205,8 +207,8 @@ pub fn Matches() -> impl IntoView {
     let has_more = move || current() && paging.with(ArchivePages::has_more);
     let more_busy = move || current() && paging.with(ArchivePages::busy);
     let reload = move || retry_generation.update(|n| *n += 1);
-    let maps = fetch::<Vec<MapStat>>(|| "/api/maps".to_string());
-    let heroes = fetch_reference::<Vec<HeroStat>>(|| "/api/heroes".to_string());
+    let maps = fetch_json(|| "/api/maps".to_string(), MapStat::list_from_json);
+    let heroes = fetch_reference_json(|| "/api/heroes".to_string(), HeroStat::list_from_json);
     let map_options = Signal::derive(move || {
         let mut v: Vec<(String, String)> = map_labels.with(|ml| {
             maps.get()
@@ -345,7 +347,7 @@ pub fn Matches() -> impl IntoView {
                         {
                             let set = move |k: &'static str, v: String| set_param_url.with_value(|f| f(k, v));
                             // i18n-ignore
-                            view! { <SearchSelect id="dl-map" clear_label=i18n::t("matches.clear_map") style="width: 170px" placeholder=i18n::t("matches.search_map") options=map_options
+                            view! { <SearchSelect id="dl-map" input_ref=map_search clear_label=i18n::t("matches.clear_map") style="width: 170px" placeholder=i18n::t("matches.search_map") options=map_options
                                 // i18n-ignore
                                 value=Signal::derive(move || filter.with(|f| f.map.clone())) on_change=move |v| set("map", v) /> }
                         }

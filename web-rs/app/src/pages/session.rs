@@ -7,6 +7,7 @@ use leptos::{prelude::*, task::spawn_local};
 use leptos_router::hooks::use_location;
 use serde_json::{json, Value};
 use storm_web_core::{
+    aggregates::has_map_art,
     dashboard::{
         by_hero, by_mode, games_label, kda, mode_fam, mode_name, my_games, pct_of, verdict,
     },
@@ -26,8 +27,8 @@ use crate::{
     layout::LiveBus,
     matchui::{AwardTag, GameCard, Pips},
     ui::{
-        fetch_operator_stats, fetch_reference, map_art, operator_stats_url, use_dim, use_maps,
-        use_operator, use_owner_toons, Link, Portrait, SecHead, Tone,
+        fetch_operator_stats_json, fetch_reference_json, map_art, operator_stats_url, use_dim,
+        use_maps, use_operator, use_owner_toons, Link, Portrait, SecHead, Tone,
     },
 };
 
@@ -38,24 +39,26 @@ pub fn Session() -> impl IntoView {
     let account =
         Memo::new(move |_| query_value(&loc.search.get(), "account").filter(|s| !s.is_empty()));
     let revision = RwSignal::new(0u32);
-    let latest = fetch_operator_stats::<SessionList>(move || {
-        revision.track();
-        account_api(
-            "/api/sessions?limit=1&prefer_open=true".into(),
-            account.get().as_deref(),
-        )
-    });
-    let windows = LocalResource::new(move || {
-        revision.track();
-        let editable = account.get().is_none();
-        async move {
-            if editable {
-                net::get_json::<SessionList>("/api/sessions/manual").await
-            } else {
-                Ok(SessionList::default())
-            }
-        }
-    });
+    let latest = fetch_operator_stats_json(
+        move || {
+            revision.track();
+            account_api(
+                "/api/sessions?limit=1&prefer_open=true".into(),
+                account.get().as_deref(),
+            )
+        },
+        SessionList::from_json,
+    );
+    let windows = crate::ui::fetch_opt_json(
+        move || {
+            revision.track();
+            account
+                .get()
+                .is_none()
+                .then(|| "/api/sessions/manual".to_string())
+        },
+        SessionList::from_json,
+    );
     let editor = Editor {
         revision,
         windows,
@@ -100,7 +103,7 @@ fn account_api(mut url: String, account: Option<&str>) -> String {
 #[derive(Clone, Copy)]
 struct Editor {
     revision: RwSignal<u32>,
-    windows: LocalResource<Result<SessionList, String>>,
+    windows: crate::ui::JsonResource<SessionList>,
     busy: RwSignal<bool>,
     error: RwSignal<Option<String>>,
 }
@@ -221,9 +224,13 @@ fn SessionView(id: i64, account: Option<String>) -> impl IntoView {
         editor.revision.track();
         account_api(format!("/api/sessions/{id}"), filter.as_deref())
     });
-    let review = LocalResource::new(move || {
+    let review = crate::ui::fetch_erased_json::<Option<Review>>(move || {
         let url = url();
-        async move { net::get_json_or_not_found::<Review>(&url).await }
+        Box::pin(async move {
+            net::get_json_or_not_found::<Value>(&url).await.map(|opt| {
+                std::rc::Rc::new(opt.map(|v| Review::from_json(&v))) as crate::ui::AnyJson
+            })
+        })
     });
     move || {
         let Some(res) = review.get() else {
@@ -313,8 +320,8 @@ fn MatchAssignment(match_id: i64, session_id: i64) -> impl IntoView {
                 // i18n-ignore
                 editor.write("PUT", format!("/api/sessions/assignments/{match_id}"), Some(body));
             }>
-                <div><label class="ds-label" for=field.clone()>{i18n::t_args("session.group_match", &[("id", match_id_s.as_str())])}</label>
-                    <select id=field.clone() class="ds-input" prop:value=move || target.get() on:change=move |e| target.set(event_target_value(&e))>
+                <div style="min-width: 0; max-width: 100%; flex: 1 1 200px"><label class="ds-label" for=field.clone()>{i18n::t_args("session.group_match", &[("id", match_id_s.as_str())])}</label>
+                    <select id=field.clone() class="ds-input" style="width: 100%; max-width: 100%; min-width: 0" prop:value=move || target.get() on:change=move |e| target.set(event_target_value(&e))>
                         <option value="">{i18n::t("session.choose_grouping")}</option>
                         <option value="automatic">{i18n::t("session.grouping_automatic")}</option>
                         <option value="window">{i18n::t("session.grouping_window")}</option>
@@ -396,7 +403,11 @@ fn SessionBody(r: Review, account: Option<String>) -> impl IntoView {
     let last_award = last.award.clone();
     let cover_style = format!(
         "margin-top: 18px; {}",
-        last.map.as_deref().map(map_art).unwrap_or_default()
+        last.map
+            .as_deref()
+            .filter(|m| has_map_art(m))
+            .map(map_art)
+            .unwrap_or_default()
     );
     let last_map = last.map.clone();
     let last_mode = mode_name(last.mode);
@@ -639,10 +650,13 @@ fn YourForm() -> impl IntoView {
     let operator = use_operator();
     let toons = use_owner_toons();
     let bus = expect_context::<LiveBus>();
-    let matches = fetch_reference::<Vec<MatchSummary>>(move || {
-        bus.matches.track(); // a parsed match re-reads the list
-        "/api/matches?limit=500".to_string()
-    });
+    let matches = fetch_reference_json(
+        move || {
+            bus.matches.track(); // a parsed match re-reads the list
+            "/api/matches?limit=500".to_string()
+        },
+        MatchSummary::list_from_json,
+    );
     move || {
         let list = matches.get()?.ok()?;
         let names = operator.get();
@@ -708,7 +722,10 @@ fn YourForm() -> impl IntoView {
 /// Keep the latest match link usable while local fight analysis loads or when it is unavailable.
 #[component]
 fn SessionMoment(id: i64) -> impl IntoView {
-    let data = fetch_reference::<MatchInsights>(move || format!("/api/matches/{id}/insights"));
+    let data = fetch_reference_json(
+        move || format!("/api/matches/{id}/insights"),
+        MatchInsights::from_json,
+    );
     view! {
         {move || data.get().and_then(Result::ok).and_then(|insights| {
             let fight = featured_fight(&insights)?;

@@ -28,6 +28,11 @@ pub struct LobbyPlayerState {
     /// Archive aggregates (task 4). `null` as long as not enriched or if the player is unknown.
     #[serde(default)]
     pub history: Option<J>,
+    /// Raw 64-bit Battle.net party identifier decoded from `replay.server.battlelobby`.
+    /// Persisted so `party_size` and `party_group` stay accurate across reloads and manual team
+    /// swaps; `#[serde(default)]` keeps pre-existing `lobby_live` rows deserialisable.
+    #[serde(default)]
+    pub party_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -87,6 +92,7 @@ impl LobbyState {
                     team_manual: false,
                     toon_handle: None,
                     history: None,
+                    party_id: p.party_id,
                 })
                 .collect(),
             map: lobby.map.clone(),
@@ -254,5 +260,22 @@ mod tests {
     #[test]
     fn une_date_illisible_n_est_jamais_trop_ancienne() {
         assert!(!lobby_trop_ancien("pas-une-date"));
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn legacy_lobby_player_without_party_id_deserializes() {
+        let raw = serde_json::json!({
+            "name": "Alice",
+            "discriminant": "1234",
+            "battletag": "Alice#1234",
+            "team": 0,
+            "team_manual": false,
+            "toon_handle": null,
+            "history": null
+        });
+        let player: super::LobbyPlayerState =
+            serde_json::from_value(raw).expect("legacy LobbyPlayerState should deserialize");
+        assert_eq!(player.party_id, None);
     }
 }

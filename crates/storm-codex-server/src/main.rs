@@ -6,6 +6,7 @@
 #[macro_use]
 mod api_error;
 mod admin;
+mod analytics;
 mod auth;
 mod azure;
 mod builds;
@@ -39,14 +40,18 @@ use std::sync::Arc;
 use tokio::sync::{broadcast, RwLock, Semaphore};
 
 /// Projector version — bump when the projection changes; drives the idempotent re-process.
-pub const PARSER_VERSION: i32 = 5;
+pub const PARSER_VERSION: i32 = 6;
 
 #[derive(Clone)]
 pub struct AppState {
     pub cfg: Arc<Config>,
     pub db: PgPool,
-    /// Limits the concurrent CPU parses (= number of cores).
+    /// Limits the concurrent CPU parses (configured via `PARSE_CONCURRENCY`).
     pub parse_sem: Arc<Semaphore>,
+    /// Bounded, version-keyed in-memory cache for heavy analytics endpoints.
+    pub analytics_cache: Arc<analytics::ResponseCache>,
+    /// Cached full `dim_talents` (`tree_id -> hero_id`) lookup for match projection.
+    pub talent_lut: Arc<project::TalentLutCache>,
     /// Real-time broadcast (WS) — `match.parsed`, backfill progress, `draft.updated`.
     pub events: broadcast::Sender<serde_json::Value>,
     /// Authoritative state of the draft simulator (singleton, persisted in `draft_live`).
@@ -79,8 +84,7 @@ pub struct AppState {
     pub standalone: Option<Arc<standalone::StandaloneState>>,
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -94,6 +98,31 @@ async fn main() {
     if args.first().map(String::as_str) == Some("refdata") {
         std::process::exit(refdata::load::cli(&args[1..]));
     }
+
+    let standalone = std::env::var("STANDALONE").is_ok_and(|v| v == "1");
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2);
+    let worker_threads = config::resolve_tokio_worker_threads(
+        std::env::var("TOKIO_WORKER_THREADS").ok().as_deref(),
+        standalone,
+        cores,
+    );
+    let max_blocking_threads = config::tokio_max_blocking_threads(standalone);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(worker_threads)
+        .max_blocking_threads(max_blocking_threads)
+        .enable_all()
+        .build()
+        .unwrap_or_else(|e| {
+            eprintln!("failed to build Tokio runtime: {e}");
+            std::process::exit(1);
+        });
+
+    runtime.block_on(async_main(args, worker_threads, max_blocking_threads));
+}
+
+async fn async_main(args: Vec<String>, worker_threads: usize, max_blocking_threads: usize) {
     if args.first().map(String::as_str) == Some("migrate") {
         match migrate_cmd::run(&args[1..]).await {
             Ok(()) => std::process::exit(0),
@@ -104,7 +133,7 @@ async fn main() {
         }
     }
 
-    if let Err(e) = run().await {
+    if let Err(e) = run(worker_threads, max_blocking_threads).await {
         tracing::error!("startup failed: {e}");
         std::process::exit(1);
     }
@@ -139,15 +168,27 @@ fn bundle_minimaps(bundle: &std::path::Path, images_dir: &std::path::Path) {
     }
 }
 
-async fn run() -> Result<(), String> {
+async fn run(worker_threads: usize, max_blocking_threads: usize) -> Result<(), String> {
     let cfg = Config::from_env()?;
     cfg.validate()?;
     std::fs::create_dir_all(&cfg.archive_dir).map_err(|e| format!("archive_dir: {e}"))?;
     std::fs::create_dir_all(&cfg.raw_cache_dir).map_err(|e| format!("raw_cache_dir: {e}"))?;
     bundle_minimaps(&cfg.minimaps_bundle_dir, &cfg.images_dir);
 
+    let limits = config::ResourceLimits::from_env(cfg.standalone);
+    tracing::info!(
+        db_max_connections = limits.db_max_connections,
+        parse_concurrency = limits.parse_concurrency,
+        insights_lazy = limits.insights_lazy,
+        raw_cache_max_bytes = cfg.raw_cache_max_bytes,
+        tokio_worker_threads = worker_threads,
+        tokio_max_blocking_threads = max_blocking_threads,
+        "server resource limits"
+    );
+
     let db = PgPoolOptions::new()
-        .max_connections(16)
+        .max_connections(limits.db_max_connections)
+        .idle_timeout(Some(std::time::Duration::from_secs(120)))
         .connect(&cfg.database_url)
         .await
         .map_err(|e| format!("Postgres connection: {e}"))?;
@@ -157,9 +198,6 @@ async fn run() -> Result<(), String> {
         .await
         .map_err(|e| format!("migrations: {e}"))?;
 
-    let cores = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4);
     let (events, _) = broadcast::channel(1024);
     // Draft state: restored from disk if present, otherwise fresh (Standard, blue first-pick, Sky Temple).
     let mut draft = draft::store::load(&db).await.unwrap_or_else(|| {
@@ -191,7 +229,9 @@ async fn run() -> Result<(), String> {
     let state = AppState {
         cfg: Arc::new(cfg),
         db,
-        parse_sem: Arc::new(Semaphore::new(cores)),
+        parse_sem: Arc::new(Semaphore::new(limits.parse_concurrency)),
+        analytics_cache: Arc::new(analytics::ResponseCache::default()),
+        talent_lut: Arc::new(project::TalentLutCache::default()),
         events,
         draft: Arc::new(RwLock::new(draft)),
         draft_version: Arc::default(),
@@ -223,6 +263,7 @@ async fn run() -> Result<(), String> {
                     st.cfg.patch_image_cache_max_bytes,
                 )
                 .await;
+                st.talent_lut.invalidate().await;
                 for (iid, name) in new_patches {
                     let _ = st.events.send(serde_json::json!({
                         "type": "patch.new", "internalId": iid, "name": name,
@@ -260,7 +301,11 @@ async fn run() -> Result<(), String> {
         Ok(n) => tracing::info!("{n} pending upload(s) resumed at startup"),
         Err(e) => tracing::error!("resuming the pending uploads: {e}"),
     }
-    insights::cache::warm_up(state.db.clone());
+    if limits.insights_lazy {
+        tracing::info!("INSIGHTS_LAZY enabled: deferring insights corpus load until first request");
+    } else {
+        insights::cache::warm_up(state.db.clone());
+    }
     let bind = state.cfg.bind_addr.clone();
     let standalone_state = state.clone();
     let app = app_router(state);
@@ -374,10 +419,21 @@ async fn shutdown_signal() {
     tracing::info!("shutdown requested: finishing the ongoing requests");
 }
 
+/// Zero-overhead `204 No Content` for browsers probing `/favicon.ico` (SPA HTML already links the PNG icon).
+async fn favicon() -> impl axum::response::IntoResponse {
+    (
+        StatusCode::NO_CONTENT,
+        [(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("public, max-age=86400"),
+        )],
+    )
+}
+
 /// The whole served app: API routes, images, the front-end (when `WEB_DIR` is set) and the
 /// global layers.
 fn app_router(state: AppState) -> Router {
-    let app = api_router(&state);
+    let app = api_router(&state).route("/favicon.ico", get(favicon));
     // the front-end: bundle files under `/v2/<bundle>/`, every page at `/` (API routes first)
     let app = match state.cfg.web_dir.as_deref() {
         Some(dir) => serve_v2_at_root(serve_v2(app, Some(dir)), dir),
@@ -387,9 +443,12 @@ fn app_router(state: AppState) -> Router {
     // Small default body limit (256 KiB) for JSON/control endpoints; raw replay/blob upload
     // routes explicitly opt into 64 MiB below.
     .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
-    // gzip/brotli according to `Accept-Encoding` (API JSON, JS/CSS bundle); the default predicate
-    // skips small responses, images and streams (WS: 101 response without a body).
-    .layer(tower_http::compression::CompressionLayer::new());
+    // gzip/brotli according to `Accept-Encoding` (dynamic API JSON; immutable `/v2/*` assets use
+    // the pre-compressed in-memory cache below); fastest quality keeps dynamic compression cheap.
+    .layer(
+        tower_http::compression::CompressionLayer::new()
+            .quality(tower_http::compression::CompressionLevel::Fastest),
+    );
     // Standalone: the server runs on a player's PC in open mode (no ADMIN_TOKEN), so every
     // request must name the loopback server (DNS rebinding) and no write may come from another
     // site (CSRF). Covers pages, images and WebSockets, as well as API routes.
@@ -426,6 +485,7 @@ fn base_router(state: &AppState) -> Router<AppState> {
     const ANALYSIS_BODY_LIMIT: usize = 512 * 1024;
     let images = Router::new()
         .fallback_service(tower_http::services::ServeDir::new(&state.cfg.images_dir))
+        .layer(axum::middleware::from_fn(images_cache_headers))
         .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
             axum::http::header::X_CONTENT_TYPE_OPTIONS,
             axum::http::HeaderValue::from_static("nosniff"),
@@ -470,6 +530,11 @@ fn base_router(state: &AppState) -> Router<AppState> {
         )
         .route("/api/players/search", get(players::api::search))
         .route("/api/players/{toon}", get(read::get_player))
+        .route(
+            "/api/players/{toon}/talents",
+            get(analytics::player_talents),
+        )
+        .route("/api/players/{toon}/deep", get(analytics::player_deep))
         .route("/api/players/{toon}/identity", get(players::api::identity))
         .route("/api/players/{toon}/chat", get(players::api::chat))
         .route(
@@ -482,19 +547,26 @@ fn base_router(state: &AppState) -> Router<AppState> {
         )
         .route("/api/heroes", get(read::list_heroes))
         .route("/api/hero/{hero}", get(read::hero_detail))
+        .route("/api/hero/{hero}/talents", get(analytics::hero_talents))
+        .route("/api/hero/{hero}/matchups", get(analytics::hero_matchups))
         .route("/api/hero/{hero}/patches", get(read::hero_patches))
         .route("/api/hero-changes", get(read::hero_changes))
         .route("/api/hero-changes/heroes", get(read::hero_changes_heroes))
         .route("/api/synergies", get(read::synergies))
+        .route("/api/compositions", get(analytics::compositions))
+        .route("/api/draft-meta", get(analytics::draft_meta))
+        .route("/api/party-stats", get(analytics::party_stats))
+        .route("/api/rank/history", get(analytics::rank_history))
         .route("/api/patches", get(read::patches_list))
         .route("/api/patches/{id}", get(read::patch_detail))
         .route("/api/maps", get(read::list_maps))
+        .route("/api/maps/{map}/deaths", get(analytics::map_deaths))
         .route("/api/dim/heroes", get(read::dim_heroes))
         .route("/api/dim/talents", get(read::dim_talents))
         .route("/api/dim/maps", get(read::dim_maps))
         .route("/api/dim/hero-attributes", get(read::dim_hero_attributes))
         .route("/api/matches.csv", get(read::matches_csv))
-        .route("/api/trends", get(manage::trends))
+        .route("/api/trends", get(read::trends))
         .route("/api/settings", get(manage::get_settings))
         .route(
             "/api/admin/settings",
@@ -738,20 +810,28 @@ fn v2_page(path: &str) -> &'static str {
     }
 }
 
-/// Handler answering the page of `v2_page` for a path (status 200, `no-cache`, read at each request so a rebuild is
-/// picked up without restarting the server); a path that looks like a file answers 404.
+/// Handler answering the page of `v2_page` for a path (status 200, `no-cache`, cached in RAM and
+/// keyed by `(mtime, len)` so rebuilds are picked up immediately without restarting the server);
+/// a path that looks like a file answers 404.
 fn v2_page_handler(
     dir: &std::path::Path,
 ) -> axum::routing::MethodRouter<(), std::convert::Infallible> {
+    #[derive(Clone)]
+    struct CachedPage {
+        mtime: std::time::SystemTime,
+        len: u64,
+        bytes: axum::body::Bytes,
+    }
     let root = dir.to_path_buf();
+    let cache: Arc<std::sync::Mutex<std::collections::HashMap<&'static str, CachedPage>>> =
+        Arc::default();
     axum::routing::get(move |uri: axum::http::Uri| {
         let root = root.clone();
+        let cache = cache.clone();
         async move {
+            use axum::http::{header, HeaderValue};
             use axum::response::IntoResponse;
-            let missing = (
-                StatusCode::NOT_FOUND,
-                [(axum::http::header::CACHE_CONTROL, "no-store")],
-            );
+            let missing = (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")]);
             let path = uri.path().strip_prefix("/v2").unwrap_or(uri.path());
             // Hero routes such as `/hero/E.T.C.`, `/hero/D.Va`, `/hero/Sgt.%20Hammer` contain dots
             // in the hero name and must still serve the SPA shell.
@@ -760,12 +840,60 @@ fn v2_page_handler(
             {
                 return missing.into_response();
             }
-            match tokio::fs::read_to_string(root.join(v2_page(path))).await {
-                Ok(html) => (
-                    [(axum::http::header::CACHE_CONTROL, "no-cache")],
-                    axum::response::Html(html),
-                )
-                    .into_response(),
+            let page = v2_page(path);
+            let file_path = root.join(page);
+            let meta = tokio::fs::metadata(&file_path).await.ok();
+            let stamp = meta
+                .as_ref()
+                .and_then(|m| m.modified().ok().map(|t| (t, m.len())));
+            if let Some((mtime, len)) = stamp {
+                if let Ok(guard) = cache.lock() {
+                    if let Some(hit) = guard.get(page) {
+                        if hit.mtime == mtime && hit.len == len {
+                            return (
+                                [
+                                    (
+                                        header::CONTENT_TYPE,
+                                        HeaderValue::from_static("text/html; charset=utf-8"),
+                                    ),
+                                    (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+                                ],
+                                hit.bytes.clone(),
+                            )
+                                .into_response();
+                        }
+                    }
+                }
+            }
+            match tokio::fs::read(&file_path).await {
+                Ok(raw) => {
+                    let bytes = axum::body::Bytes::from(raw);
+                    if let Some((mtime, len)) = stamp {
+                        if u64::try_from(bytes.len()).ok() == Some(len) {
+                            if let Ok(mut guard) = cache.lock() {
+                                guard.insert(
+                                    page,
+                                    CachedPage {
+                                        mtime,
+                                        len,
+                                        bytes: bytes.clone(),
+                                    },
+                                );
+                            }
+                        }
+                    }
+                    (
+                        [
+                            (
+                                header::CONTENT_TYPE,
+                                HeaderValue::from_static("text/html; charset=utf-8"),
+                            ),
+                            (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+                        ],
+                        bytes,
+                    )
+                        .into_response()
+                }
                 Err(_) => missing.into_response(),
             }
         }
@@ -781,10 +909,328 @@ fn serve_v2_at_root<S: Clone + Send + Sync + 'static>(
     app.fallback_service(v2_page_handler(dir).with_state(()))
 }
 
+const STATIC_COMPRESSED_CACHE_MAX_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum StaticEncoding {
+    Br,
+    Gz,
+}
+
+impl StaticEncoding {
+    fn header_value(self) -> axum::http::HeaderValue {
+        match self {
+            Self::Br => axum::http::HeaderValue::from_static("br"),
+            Self::Gz => axum::http::HeaderValue::from_static("gzip"),
+        }
+    }
+
+    fn ext(self) -> &'static str {
+        match self {
+            Self::Br => ".br",
+            Self::Gz => ".gz",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum StaticCacheVariant {
+    Sidecar(StaticEncoding),
+    DynamicGz,
+}
+
+type StaticCacheKey = (String, StaticCacheVariant);
+
+#[derive(Clone)]
+struct CachedCompressed {
+    mtime: std::time::SystemTime,
+    len: u64,
+    last_modified: Option<axum::http::HeaderValue>,
+    bytes: axum::body::Bytes,
+}
+
+struct StaticCompressedCache {
+    root: std::path::PathBuf,
+    max_bytes: usize,
+    inner: std::sync::Mutex<StaticCompressedCacheInner>,
+    #[cfg(test)]
+    dynamic_gz_compressions: std::sync::atomic::AtomicUsize,
+}
+
+#[derive(Default)]
+struct StaticCompressedCacheInner {
+    bytes: usize,
+    entries: std::collections::HashMap<StaticCacheKey, CachedCompressed>,
+    order: std::collections::VecDeque<StaticCacheKey>,
+}
+
+impl StaticCompressedCache {
+    fn new(root: std::path::PathBuf, max_bytes: usize) -> Self {
+        Self {
+            root,
+            max_bytes,
+            inner: std::sync::Mutex::default(),
+            #[cfg(test)]
+            dynamic_gz_compressions: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+
+    fn get(
+        &self,
+        key: &StaticCacheKey,
+        mtime: std::time::SystemTime,
+        len: u64,
+    ) -> Option<CachedCompressed> {
+        let guard = self.inner.lock().ok()?;
+        let hit = guard.entries.get(key)?;
+        (hit.mtime == mtime && hit.len == len).then(|| hit.clone())
+    }
+
+    fn remove(&self, key: &StaticCacheKey) {
+        if let Ok(mut guard) = self.inner.lock() {
+            if let Some(removed) = guard.entries.remove(key) {
+                guard.bytes = guard.bytes.saturating_sub(removed.bytes.len());
+                guard.order.retain(|k| k != key);
+            }
+        }
+    }
+
+    fn insert(&self, key: StaticCacheKey, value: CachedCompressed) {
+        if value.bytes.len() > self.max_bytes {
+            return;
+        }
+        let Ok(mut guard) = self.inner.lock() else {
+            return;
+        };
+        if let Some(prev) = guard.entries.insert(key.clone(), value.clone()) {
+            guard.bytes = guard.bytes.saturating_sub(prev.bytes.len());
+            guard.order.retain(|k| k != &key);
+        }
+        guard.bytes = guard.bytes.saturating_add(value.bytes.len());
+        guard.order.push_back(key);
+        while guard.bytes > self.max_bytes {
+            let Some(oldest) = guard.order.pop_front() else {
+                break;
+            };
+            if let Some(removed) = guard.entries.remove(&oldest) {
+                guard.bytes = guard.bytes.saturating_sub(removed.bytes.len());
+            }
+        }
+    }
+}
+
+fn format_http_date(time: std::time::SystemTime) -> Option<axum::http::HeaderValue> {
+    let dt: chrono::DateTime<chrono::Utc> = time.into();
+    let s = dt.format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+    axum::http::HeaderValue::from_str(&s).ok()
+}
+
+/// Trunk emits top-level name-<hex>.js/.css and name-<hex>_bg.wasm. Its u64 hash is
+/// not zero-padded. Be conservative: unusually short hashes (< 12 hex chars) just revalidate.
+fn is_fingerprinted_asset(path: &str) -> bool {
+    (|| {
+        let (bundle, name) = path.trim_start_matches('/').split_once('/')?;
+        if !matches!(bundle, "app" | "overlay" | "sources")
+            || name.contains('/')
+            || name.contains('\\')
+            || name.contains("..")
+        {
+            return None;
+        }
+        let (stem, ext) = name.rsplit_once('.')?;
+        if !matches!(ext, "js" | "css" | "wasm") {
+            return None;
+        }
+        let (_, hash) = stem.strip_suffix("_bg").unwrap_or(stem).rsplit_once('-')?;
+        (hash.len() >= 12 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some(())
+    })()
+    .is_some()
+}
+
+fn asset_content_type(path: &str) -> Option<&'static str> {
+    match path.rsplit_once('.')?.1 {
+        "wasm" => Some("application/wasm"),
+        "js" => Some("text/javascript; charset=utf-8"),
+        "css" => Some("text/css; charset=utf-8"),
+        _ => None,
+    }
+}
+
+/// Parses `Accept-Encoding` quality values for `br` and `gzip`.
+fn accepted_encodings(header_val: Option<&str>) -> (bool, bool, bool) {
+    let mut br_q = 0.0_f32;
+    let mut gz_q = 0.0_f32;
+    if let Some(raw) = header_val {
+        for part in raw.split(',') {
+            let mut segs = part.split(';').map(str::trim);
+            let Some(name) = segs.next() else {
+                continue;
+            };
+            let mut q = 1.0_f32;
+            for param in segs {
+                if let Some(val) = param.strip_prefix("q=") {
+                    if let Ok(parsed) = val.trim().parse::<f32>() {
+                        if parsed.is_finite() {
+                            q = parsed.clamp(0.0, 1.0);
+                        }
+                    }
+                }
+            }
+            if name.eq_ignore_ascii_case("br") {
+                br_q = br_q.max(q);
+            } else if name.eq_ignore_ascii_case("gzip") {
+                gz_q = gz_q.max(q);
+            }
+        }
+    }
+    let accepts_br = br_q > 0.0;
+    let accepts_gz = gz_q > 0.0;
+    let prefer_gz = accepts_gz && gz_q > br_q;
+    (accepts_br, accepts_gz, prefer_gz)
+}
+
+fn static_compressed_response(
+    content_type: &'static str,
+    encoding: StaticEncoding,
+    entry: CachedCompressed,
+) -> axum::response::Response {
+    use axum::http::{header, HeaderValue};
+    use axum::response::IntoResponse;
+
+    let mut resp = (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
+            (header::CONTENT_ENCODING, encoding.header_value()),
+            (header::VARY, HeaderValue::from_static("accept-encoding")),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static(IMMUTABLE_CACHE),
+            ),
+        ],
+        entry.bytes,
+    )
+        .into_response();
+    if let Some(lm) = entry.last_modified {
+        resp.headers_mut().insert(header::LAST_MODIFIED, lm);
+    }
+    resp
+}
+
+async fn read_sidecar_cached(
+    cache: &StaticCompressedCache,
+    rel_path: &str,
+    encoding: StaticEncoding,
+) -> Option<CachedCompressed> {
+    let key = (rel_path.to_owned(), StaticCacheVariant::Sidecar(encoding));
+    let sidecar = cache.root.join(format!("{rel_path}{}", encoding.ext()));
+    let Ok(meta) = tokio::fs::metadata(&sidecar).await else {
+        cache.remove(&key);
+        return None;
+    };
+    let mtime = meta.modified().ok()?;
+    let len = meta.len();
+    if let Some(hit) = cache.get(&key, mtime, len) {
+        return Some(hit);
+    }
+    let raw = tokio::fs::read(&sidecar).await.ok()?;
+    let entry = CachedCompressed {
+        mtime,
+        len,
+        last_modified: format_http_date(mtime),
+        bytes: axum::body::Bytes::from(raw),
+    };
+    if encoding == StaticEncoding::Gz {
+        cache.remove(&(rel_path.to_owned(), StaticCacheVariant::DynamicGz));
+    }
+    cache.insert(key, entry.clone());
+    Some(entry)
+}
+
+async fn read_or_compress_gz_cached(
+    cache: &StaticCompressedCache,
+    rel_path: &str,
+) -> Option<CachedCompressed> {
+    if let Some(hit) = read_sidecar_cached(cache, rel_path, StaticEncoding::Gz).await {
+        return Some(hit);
+    }
+    let key = (rel_path.to_owned(), StaticCacheVariant::DynamicGz);
+    let raw_path = cache.root.join(rel_path);
+    let meta = tokio::fs::metadata(&raw_path).await.ok()?;
+    let mtime = meta.modified().ok()?;
+    let len = meta.len();
+    if let Some(hit) = cache.get(&key, mtime, len) {
+        return Some(hit);
+    }
+    let raw = tokio::fs::read(&raw_path).await.ok()?;
+    #[cfg(test)]
+    cache
+        .dynamic_gz_compressions
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let compressed = tokio::task::spawn_blocking(move || {
+        use std::io::Write;
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(&raw).ok()?;
+        enc.finish().ok()
+    })
+    .await
+    .ok()??;
+    let entry = CachedCompressed {
+        mtime,
+        len,
+        last_modified: format_http_date(mtime),
+        bytes: axum::body::Bytes::from(compressed),
+    };
+    cache.insert(key, entry.clone());
+    Some(entry)
+}
+
+async fn static_compressed_middleware(
+    axum::extract::State(cache): axum::extract::State<Arc<StaticCompressedCache>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::http::{header, Method};
+
+    let path = req.uri().path();
+    let rel_path = path.trim_start_matches('/');
+    let h = req.headers();
+    if req.method() == Method::GET
+        && !h.contains_key(header::RANGE)
+        && !h.contains_key(header::IF_RANGE)
+        && !h.contains_key(header::IF_MODIFIED_SINCE)
+        && !h.contains_key(header::IF_UNMODIFIED_SINCE)
+        && !h.contains_key(header::IF_MATCH)
+        && !h.contains_key(header::IF_NONE_MATCH)
+        && is_fingerprinted_asset(path)
+    {
+        if let Some(content_type) = asset_content_type(rel_path) {
+            let accept = h.get(header::ACCEPT_ENCODING).and_then(|v| v.to_str().ok());
+            let (accepts_br, accepts_gz, prefer_gz) = accepted_encodings(accept);
+            if accepts_br && !prefer_gz {
+                if let Some(entry) = read_sidecar_cached(&cache, rel_path, StaticEncoding::Br).await
+                {
+                    return static_compressed_response(content_type, StaticEncoding::Br, entry);
+                }
+                if accepts_gz {
+                    if let Some(entry) = read_or_compress_gz_cached(&cache, rel_path).await {
+                        return static_compressed_response(content_type, StaticEncoding::Gz, entry);
+                    }
+                }
+            } else if accepts_gz {
+                if let Some(entry) = read_or_compress_gz_cached(&cache, rel_path).await {
+                    return static_compressed_response(content_type, StaticEncoding::Gz, entry);
+                }
+            }
+        }
+    }
+    next.run(req).await
+}
+
 /// Rust front-end under `/v2/` (one Trunk output per bundle: `overlay/` at `/v2/overlay/`, `sources/` at
 /// `/v2/sources/`, `app/` at `/v2/app/`): files are fingerprinted (cacheable for a
 /// year); a path that looks like a file and does not exist answers 404 (never an HTML page instead of a
-/// `.wasm`); any other path returns the page of `v2_page` (status 200, `no-cache`, read at each request so a
+/// `.wasm`); any other path returns the page of `v2_page` (status 200, `no-cache`, cached by mtime so a
 /// rebuild is picked up without restarting the server).
 fn serve_v2<S: Clone + Send + Sync + 'static>(
     app: Router<S>,
@@ -792,6 +1238,10 @@ fn serve_v2<S: Clone + Send + Sync + 'static>(
 ) -> Router<S> {
     let Some(dir) = dir else { return app };
     let page = v2_page_handler(dir);
+    let compressed_cache = Arc::new(StaticCompressedCache::new(
+        dir.to_path_buf(),
+        STATIC_COMPRESSED_CACHE_MAX_BYTES,
+    ));
     let files = tower_http::services::ServeDir::new(dir)
         .append_index_html_on_directories(false)
         .precompressed_br()
@@ -799,11 +1249,33 @@ fn serve_v2<S: Clone + Send + Sync + 'static>(
         .fallback(page);
     let files = Router::new()
         .fallback_service(files)
+        .layer(axum::middleware::from_fn_with_state(
+            compressed_cache,
+            static_compressed_middleware,
+        ))
         .layer(axum::middleware::from_fn(bundle_cache_headers));
     app.nest_service("/v2", files)
 }
 
 const IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
+const IMAGES_CACHE: &str = "public, max-age=86400";
+
+async fn images_cache_headers(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::http::{header, HeaderValue};
+
+    let mut response = next.run(req).await;
+    let cache = match response.status() {
+        StatusCode::OK | StatusCode::PARTIAL_CONTENT | StatusCode::NOT_MODIFIED => IMAGES_CACHE,
+        _ => "no-store",
+    };
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    response
+}
 
 async fn bundle_cache_headers(
     mut req: axum::extract::Request,
@@ -812,21 +1284,8 @@ async fn bundle_cache_headers(
     use axum::http::{header, HeaderValue};
 
     // Trunk emits top-level name-<hex>.js/.css and name-<hex>_bg.wasm. Its u64 hash is
-    // not zero-padded. Be conservative: unusually short hashes just revalidate.
-    let fingerprinted = (|| {
-        let (bundle, name) = req.uri().path().trim_start_matches('/').split_once('/')?;
-        if !matches!(bundle, "app" | "overlay" | "sources") || name.contains('/') {
-            return None;
-        }
-        let (stem, ext) = name.rsplit_once('.')?;
-        if !matches!(ext, "js" | "css" | "wasm") {
-            return None;
-        }
-        let (_, hash) = stem.strip_suffix("_bg").unwrap_or(stem).rsplit_once('-')?;
-        ((12..=16).contains(&hash.len()) && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-            .then_some(())
-    })()
-    .is_some();
+    // not zero-padded. Be conservative: unusually short hashes (< 12 hex chars) just revalidate.
+    let fingerprinted = is_fingerprinted_asset(req.uri().path());
     if !fingerprinted {
         // Last-Modified has only second precision: not a safe validator for local rebuilds.
         req.headers_mut().remove(header::IF_MODIFIED_SINCE);
@@ -875,6 +1334,8 @@ pub(crate) fn test_app_state(cfg: Config, db: PgPool) -> AppState {
         cfg: Arc::new(cfg),
         db,
         parse_sem: Arc::new(Semaphore::new(2)),
+        analytics_cache: Arc::new(analytics::ResponseCache::default()),
+        talent_lut: Arc::new(project::TalentLutCache::default()),
         events,
         cast: Arc::new(RwLock::new(cast::Series::new())),
         cast_version: Arc::default(),
@@ -1025,6 +1486,280 @@ mod front_end_tests {
         assert_eq!(get("/v2/app/a-1.wasm").await.0, StatusCode::OK);
         assert_eq!(get("/nothing.js").await.0, StatusCode::NOT_FOUND);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn images_serve_cache_headers_on_hit_and_no_store_on_miss() {
+        let dir = std::env::temp_dir().join(format!("storm-codex-img-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("heroes")).unwrap();
+        std::fs::write(dir.join("heroes/valla.png"), b"png-bytes").unwrap();
+        let images = axum::Router::new()
+            .fallback_service(tower_http::services::ServeDir::new(&dir))
+            .layer(axum::middleware::from_fn(super::images_cache_headers));
+        let app = axum::Router::new().nest("/images", images);
+
+        let hit = app
+            .clone()
+            .oneshot(
+                Request::get("/images/heroes/valla.png")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(hit.status(), StatusCode::OK);
+        assert_eq!(
+            hit.headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("public, max-age=86400")
+        );
+
+        let miss = app
+            .oneshot(
+                Request::get("/images/heroes/missing.png")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(miss.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            miss.headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("no-store")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn static_compressed_cache_and_page_mtime_cache() {
+        use std::io::Read;
+
+        let dir = std::env::temp_dir().join(format!("storm-codex-sc-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("app")).unwrap();
+        std::fs::create_dir_all(dir.join("overlay")).unwrap();
+        std::fs::create_dir_all(dir.join("sources")).unwrap();
+        std::fs::write(dir.join("app/index.html"), "<html>v1</html>").unwrap();
+
+        let wasm_raw = b"fake-wasm-payload-0123456789abcdef".repeat(32);
+        std::fs::write(dir.join("app/app-1234567890abcdef_bg.wasm"), &wasm_raw).unwrap();
+        std::fs::write(
+            dir.join("app/app-1234567890abcdef_bg.wasm.br"),
+            b"precompressed-br-bytes",
+        )
+        .unwrap();
+        let js_raw = b"export function init() { return 42; }\n".repeat(16);
+        std::fs::write(dir.join("app/app-abcdef1234567890.js"), &js_raw).unwrap();
+
+        let app = super::serve_v2(axum::Router::<()>::new(), Some(&dir));
+
+        // 1. Pre-compressed `.br` sidecar served directly and cached.
+        let r_br = app
+            .clone()
+            .oneshot(
+                Request::get("/v2/app/app-1234567890abcdef_bg.wasm")
+                    .header(header::ACCEPT_ENCODING, "gzip, deflate, br")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_br.status(), StatusCode::OK);
+        assert_eq!(
+            r_br.headers()
+                .get(header::CONTENT_ENCODING)
+                .and_then(|v| v.to_str().ok()),
+            Some("br")
+        );
+        assert_eq!(
+            r_br.headers()
+                .get(header::VARY)
+                .and_then(|v| v.to_str().ok()),
+            Some("accept-encoding")
+        );
+        assert_eq!(
+            r_br.headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("public, max-age=31536000, immutable")
+        );
+        assert!(r_br.headers().get(header::LAST_MODIFIED).is_some());
+        let body_br = axum::body::to_bytes(r_br.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        assert_eq!(&body_br[..], b"precompressed-br-bytes");
+
+        // Deleting the `.br` sidecar invalidates its entry and falls back to cached gzip.
+        std::fs::remove_file(dir.join("app/app-1234567890abcdef_bg.wasm.br")).unwrap();
+        let r_fallback = app
+            .clone()
+            .oneshot(
+                Request::get("/v2/app/app-1234567890abcdef_bg.wasm")
+                    .header(header::ACCEPT_ENCODING, "br, gzip")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_fallback.status(), StatusCode::OK);
+        assert_eq!(
+            r_fallback
+                .headers()
+                .get(header::CONTENT_ENCODING)
+                .and_then(|v| v.to_str().ok()),
+            Some("gzip")
+        );
+        let fallback_gz = axum::body::to_bytes(r_fallback.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let mut fallback_decoded = Vec::new();
+        flate2::read::GzDecoder::new(&fallback_gz[..])
+            .read_to_end(&mut fallback_decoded)
+            .unwrap();
+        assert_eq!(fallback_decoded, wasm_raw);
+
+        // 2. Missing sidecar: gzip-compressed once via flate2 and cached in RAM.
+        let r_gz = app
+            .clone()
+            .oneshot(
+                Request::get("/v2/app/app-abcdef1234567890.js")
+                    .header(header::ACCEPT_ENCODING, "gzip, br")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_gz.status(), StatusCode::OK);
+        assert_eq!(
+            r_gz.headers()
+                .get(header::CONTENT_ENCODING)
+                .and_then(|v| v.to_str().ok()),
+            Some("gzip")
+        );
+        let gz_bytes = axum::body::to_bytes(r_gz.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let mut decoded = Vec::new();
+        flate2::read::GzDecoder::new(&gz_bytes[..])
+            .read_to_end(&mut decoded)
+            .unwrap();
+        assert_eq!(decoded, js_raw);
+
+        // 3. `Accept-Encoding: identity` bypasses compression.
+        let r_id = app
+            .clone()
+            .oneshot(
+                Request::get("/v2/app/app-abcdef1234567890.js")
+                    .header(header::ACCEPT_ENCODING, "identity")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_id.status(), StatusCode::OK);
+        assert!(r_id.headers().get(header::CONTENT_ENCODING).is_none());
+        let id_bytes = axum::body::to_bytes(r_id.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        assert_eq!(&id_bytes[..], &js_raw[..]);
+
+        // 4. `index.html` mtime cache picks up rebuilds cleanly.
+        let r_v1 = app
+            .clone()
+            .oneshot(Request::get("/v2/").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let b_v1 = axum::body::to_bytes(r_v1.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        assert_eq!(&b_v1[..], b"<html>v1</html>");
+        std::fs::write(dir.join("app/index.html"), "<html>v2-updated</html>").unwrap();
+        let r_v2 = app
+            .oneshot(Request::get("/v2/").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let b_v2 = axum::body::to_bytes(r_v2.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        assert_eq!(&b_v2[..], b"<html>v2-updated</html>");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn missing_gz_sidecar_compresses_once_and_hits_ram_cache() {
+        use std::io::Read;
+        use std::sync::atomic::Ordering;
+
+        let dir = std::env::temp_dir().join(format!("storm-codex-gz-hit-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("app")).unwrap();
+        let raw = b"wasm-content-for-gz-cache-hit-test-0123456789".repeat(64);
+        let rel = "app/app-1122334455667788_bg.wasm";
+        std::fs::write(dir.join(rel), &raw).unwrap();
+
+        let cache = super::StaticCompressedCache::new(
+            dir.clone(),
+            super::STATIC_COMPRESSED_CACHE_MAX_BYTES,
+        );
+
+        let e1 = super::read_or_compress_gz_cached(&cache, rel)
+            .await
+            .unwrap();
+        let e2 = super::read_or_compress_gz_cached(&cache, rel)
+            .await
+            .unwrap();
+        let e3 = super::read_or_compress_gz_cached(&cache, rel)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            cache.dynamic_gz_compressions.load(Ordering::Relaxed),
+            1,
+            "missing .gz sidecar must not evict DynamicGz cache entry"
+        );
+        assert_eq!(e1.bytes.as_ptr(), e2.bytes.as_ptr());
+        assert_eq!(e2.bytes.as_ptr(), e3.bytes.as_ptr());
+        assert_eq!(e1.bytes, e2.bytes);
+
+        let mut decoded = Vec::new();
+        flate2::read::GzDecoder::new(&e1.bytes[..])
+            .read_to_end(&mut decoded)
+            .unwrap();
+        assert_eq!(decoded, raw);
+
+        // If a real `.gz` sidecar appears later, it takes precedence and drops DynamicGz.
+        let sidecar_path = dir.join(format!("{rel}.gz"));
+        std::fs::write(&sidecar_path, b"sidecar-gz-bytes").unwrap();
+        let e4 = super::read_or_compress_gz_cached(&cache, rel)
+            .await
+            .unwrap();
+        assert_eq!(&e4.bytes[..], b"sidecar-gz-bytes");
+        assert_eq!(cache.dynamic_gz_compressions.load(Ordering::Relaxed), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn accepted_encodings_respects_quality_values() {
+        assert_eq!(super::accepted_encodings(None), (false, false, false));
+        assert_eq!(
+            super::accepted_encodings(Some("identity")),
+            (false, false, false)
+        );
+        assert_eq!(
+            super::accepted_encodings(Some("gzip, deflate, br")),
+            (true, true, false)
+        );
+        assert_eq!(
+            super::accepted_encodings(Some("br;q=0, gzip;q=1")),
+            (false, true, true)
+        );
+        assert_eq!(
+            super::accepted_encodings(Some("br;q=0.5, gzip;q=1.0")),
+            (true, true, true)
+        );
     }
 }
 

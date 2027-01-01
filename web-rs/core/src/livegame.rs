@@ -2,7 +2,7 @@
 //! Spec: docs/specs/2026-10-24-feed-live-en-partie-design.md.
 
 use crate::i18n::{t, t_args, t_key, Key};
-use serde::Deserialize;
+use crate::json::{j_f64, j_i64, j_opt_i64, j_opt_str, j_str, j_vec};
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,8 +54,7 @@ pub const SCOPES: [(Scope, Key, Key); 3] = [
     ),
 ];
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ability {
     pub link: i64,
     pub cmd: i64,
@@ -63,16 +62,43 @@ pub struct Ability {
     pub recent: Vec<f64>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Ability {
+    fn from_json(v: &Value) -> Ability {
+        Ability {
+            // i18n-ignore
+            link: j_i64(v, "link"),
+            // i18n-ignore
+            cmd: j_i64(v, "cmd"),
+            // i18n-ignore
+            count: j_i64(v, "count"),
+            recent: v
+                // i18n-ignore
+                .get("recent")
+                .and_then(Value::as_array)
+                .map(|arr| arr.iter().filter_map(Value::as_f64).collect())
+                .unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Talent {
     pub tree_id: String,
-    #[serde(rename = "loop")]
     pub at_loop: f64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Talent {
+    fn from_json(v: &Value) -> Talent {
+        Talent {
+            // i18n-ignore
+            tree_id: j_str(v, "tree_id"),
+            // i18n-ignore
+            at_loop: j_f64(v, "loop"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LivePlayer {
     pub player_id: i64,
     pub team: i64,
@@ -84,10 +110,32 @@ pub struct LivePlayer {
     pub abilities: Option<Vec<Ability>>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl LivePlayer {
+    fn from_json(v: &Value) -> LivePlayer {
+        LivePlayer {
+            // i18n-ignore
+            player_id: j_i64(v, "player_id"),
+            // i18n-ignore
+            team: j_i64(v, "team"),
+            // i18n-ignore
+            hero: j_opt_str(v, "hero"),
+            // i18n-ignore
+            talents: j_vec(v, "talents", Talent::from_json),
+            // i18n-ignore
+            deaths: j_i64(v, "deaths"),
+            // i18n-ignore
+            takedowns: j_i64(v, "takedowns"),
+            abilities: v
+                // i18n-ignore
+                .get("abilities")
+                .and_then(Value::as_array)
+                .map(|arr| arr.iter().map(Ability::from_json).collect()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct FeedItem {
-    #[serde(rename = "loop")]
     pub at_loop: f64,
     pub kind: String,
     pub player: Option<i64>,
@@ -95,22 +143,59 @@ pub struct FeedItem {
     pub detail: Value,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl FeedItem {
+    fn from_json(v: &Value) -> FeedItem {
+        FeedItem {
+            // i18n-ignore
+            at_loop: j_f64(v, "loop"),
+            // i18n-ignore
+            kind: j_str(v, "kind"),
+            // i18n-ignore
+            player: j_opt_i64(v, "player"),
+            // i18n-ignore
+            team: j_opt_i64(v, "team"),
+            // i18n-ignore
+            detail: v.get("detail").cloned().unwrap_or(Value::Null),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Protocol {
     pub assumed_latest: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Protocol {
+    fn from_json(v: &Value) -> Protocol {
+        Protocol {
+            assumed_latest: v
+                // i18n-ignore
+                .get("assumed_latest")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bytes {
     pub tracker: f64,
     pub game: f64,
 }
 
+impl Bytes {
+    fn from_json(v: &Value) -> Bytes {
+        Bytes {
+            // i18n-ignore
+            tracker: j_f64(v, "tracker"),
+            // i18n-ignore
+            game: j_f64(v, "game"),
+        }
+    }
+}
+
 /// What the page needs of the filtered view of the game in progress.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LiveView {
     pub session: String,
     /// `live`, `ended` or `unreadable`.
@@ -129,6 +214,57 @@ pub struct LiveView {
     pub team_levels: [i64; 2],
     pub players: Vec<LivePlayer>,
     pub feed: Vec<FeedItem>,
+}
+
+impl LiveView {
+    #[must_use]
+    pub fn from_json(v: &Value) -> LiveView {
+        // i18n-ignore
+        let team_levels = match v.get("team_levels").and_then(Value::as_array) {
+            Some(a) => [
+                a.first().and_then(Value::as_i64).unwrap_or(0),
+                a.get(1).and_then(Value::as_i64).unwrap_or(0),
+            ],
+            None => [0, 0],
+        };
+        LiveView {
+            // i18n-ignore
+            session: j_str(v, "session"),
+            // i18n-ignore
+            status: j_str(v, "status"),
+            // i18n-ignore
+            reason: j_opt_str(v, "reason"),
+            // i18n-ignore
+            me: j_opt_i64(v, "me"),
+            // i18n-ignore
+            me_source: j_opt_str(v, "me_source"),
+            // i18n-ignore
+            map: j_opt_str(v, "map"),
+            // i18n-ignore
+            gates_loop: v.get("gates_loop").and_then(Value::as_f64),
+            // i18n-ignore
+            tracker_loop: j_f64(v, "tracker_loop"),
+            // i18n-ignore
+            game_loop: j_f64(v, "game_loop"),
+            // i18n-ignore
+            last_chunk_at: j_str(v, "last_chunk_at"),
+            protocol: v
+                // i18n-ignore
+                .get("protocol")
+                .map(Protocol::from_json)
+                .unwrap_or_default(),
+            bytes: v
+                // i18n-ignore
+                .get("bytes")
+                .map(Bytes::from_json)
+                .unwrap_or_default(),
+            team_levels,
+            // i18n-ignore
+            players: j_vec(v, "players", LivePlayer::from_json),
+            // i18n-ignore
+            feed: j_vec(v, "feed", FeedItem::from_json),
+        }
+    }
 }
 
 pub const LOOPS_PER_SEC: f64 = 16.0;

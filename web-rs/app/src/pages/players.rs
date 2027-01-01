@@ -13,7 +13,7 @@ use storm_web_core::{
     route::{app_path, query_value, uri_component},
 };
 
-use crate::ui::Link;
+use crate::ui::{use_slash_focus, Link};
 
 const MIN_CHARS: usize = 2;
 
@@ -95,6 +95,7 @@ pub fn Players() -> impl IntoView {
     });
     // `autoFocus`: a node inserted by the router does not take the attribute, so focus it by hand
     let input = NodeRef::<leptos::html::Input>::new();
+    use_slash_focus(input);
     Effect::new(move |_| {
         if let Some(el) = input.get() {
             let _ = el.focus();
@@ -139,28 +140,15 @@ pub fn Players() -> impl IntoView {
     // the last answer stays on screen while the next one loads
     let hits = RwSignal::new(None::<Vec<PlayerHit>>);
     let failed = RwSignal::new(false);
-    let refresh = crate::reference::use_reference().refresh;
-    let search = LocalResource::new(move || {
-        let t = term.get();
-        let enabled = t.chars().count() >= MIN_CHARS;
-        if enabled {
-            refresh.track();
-        }
-        async move {
-            if enabled {
-                Some(
-                    net::get_json::<PlayerSearch>(&format!(
-                        "/api/players/search?q={}",
-                        uri_component(&t)
-                    ))
-                    .await,
-                )
-            } else {
-                None
-            }
-        }
-    });
-    Effect::new(move |_| match search.get().flatten() {
+    let search = crate::ui::fetch_opt_reference_json(
+        move || {
+            let t = term.get();
+            (t.chars().count() >= MIN_CHARS)
+                .then(|| format!("/api/players/search?q={}", uri_component(&t)))
+        },
+        PlayerSearch::from_json,
+    );
+    Effect::new(move |_| match search.get() {
         Some(Ok(r)) => {
             failed.set(false);
             hits.set(Some(r.hits));

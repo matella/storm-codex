@@ -4,11 +4,13 @@ use super::*;
 
 /// Messages (parser.js:2214-2247) + BM detection via game events (2249-2346).
 /// Decodes the game events (~100k/replay) only once.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn process_messages_and_bm(
-    data: &Ctx,
+    data: &Ctx<'_>,
     match_: &mut Map<String, J>,
     players: &mut Map<String, J>,
     player_lobby_id: &HashMap<String, String>,
+    player_lobby_id_i64: &HashMap<i64, String>,
     loop_game_start: f64,
     hotkey_profiles: &mut HashMap<String, String>,
     actions: &mut HashMap<String, i64>,
@@ -28,32 +30,25 @@ pub(super) fn process_messages_and_bm(
     let mtype_chat = rt_int("MessageType", "Chat");
     let mtype_announce = rt_int("MessageType", "PlayerAnnounce");
     let mut msgs: Vec<J> = Vec::new();
-    for message in &messages {
-        let m = jval(message);
-        let mtype = get(&m, &["_eventid"]).and_then(J::as_i64);
+    for m in &messages {
+        let mtype = vget_field(m, "_eventid").and_then(SV::as_int);
         if mtype == Some(mtype_loading) {
             continue;
         }
         // `!(m_userId in playerLobbyID)` → skip non-players (observers)
-        let user_key = js_prop(get(&m, &["_userid", "m_userId"]));
+        let user_key = vprop(vget(m, &["_userid", "m_userId"]));
         let Some(player) = player_lobby_id.get(&user_key) else {
             continue;
         };
         let mut msg = Map::new();
-        msg.insert(
-            "type".into(),
-            get(&m, &["_eventid"]).cloned().unwrap_or(J::Null),
-        );
+        msg.insert("type".into(), vjval_opt(vget_field(m, "_eventid")));
         msg.insert("player".into(), J::from(player.as_str()));
         msg.insert("team".into(), team_of(players, player));
-        msg.insert(
-            "recipient".into(),
-            get(&m, &["m_recipient"]).cloned().unwrap_or(J::Null),
-        );
+        msg.insert("recipient".into(), vjval_opt(vget_field(m, "m_recipient")));
         // JS order: type, player, team, recipient, loop, time, then payload
-        let loop_ = get(&m, &["_gameloop"]).cloned().unwrap_or(J::Null);
-        let time = loop_to_sec(js_number(Some(&loop_)));
-        msg.insert("loop".into(), loop_);
+        let loop_sv = vget_field(m, "_gameloop");
+        let time = loop_to_sec(vnum(loop_sv));
+        msg.insert("loop".into(), vjval_opt(loop_sv));
         msg.insert("time".into(), jnum(time));
         if mtype == Some(mtype_ping) {
             // NB: m_point.x/y follow the Blizzard decoder; hots-parser (GaryIrick port)
@@ -61,19 +56,16 @@ pub(super) fn process_messages_and_bm(
             msg.insert(
                 "point".into(),
                 json!({
-                    "x": get(&m, &["m_point", "x"]).cloned().unwrap_or(J::Null),
-                    "y": get(&m, &["m_point", "y"]).cloned().unwrap_or(J::Null),
+                    "x": vjval_opt(vget(m, &["m_point", "x"])),
+                    "y": vjval_opt(vget(m, &["m_point", "y"])),
                 }),
             );
         } else if mtype == Some(mtype_chat) {
-            msg.insert(
-                "text".into(),
-                get(&m, &["m_string"]).cloned().unwrap_or(J::Null),
-            );
+            msg.insert("text".into(), vjval_opt(vget_field(m, "m_string")));
         } else if mtype == Some(mtype_announce) {
             msg.insert(
                 "announcement".into(),
-                get(&m, &["m_announcement"]).cloned().unwrap_or(J::Null),
+                vjval_opt(vget_field(m, "m_announcement")),
             );
         }
         msgs.push(J::Object(msg));
@@ -103,12 +95,7 @@ pub(super) fn process_messages_and_bm(
     let taunt_abil_link: f64 = if build < 68740.0 { 19.0 } else { 22.0 };
     const BSTEP_FRAME_THRESHOLD: f64 = 8.0;
 
-    // We visit the game events at the storm_replay::Value level (~100,000/replay) WITHOUT
-    // materialising them into a Vec or converting them to JSON: only the `SCmdEvent`s (eventid 27) with
-    // a relevant m_abil are processed. `srv_int` reads the typed fields directly.
-    fn srv_int(v: &storm_replay::Value, f: &str) -> Option<i64> {
-        v.field(f).and_then(storm_replay::Value::as_int)
-    }
+    // Zero-allocation fast visit of `SUserOptionsEvent` (7) and `SCmdEvent` (27).
     // playerBSeq: handle → sequences of (gameloop, m_sequence)
     let mut player_bseq: HashMap<String, Vec<Vec<(f64, f64)>>> = HashMap::new();
     // Count actions by numeric `m_userId` inside the ~100k-event hot loop, then map once.
@@ -116,94 +103,111 @@ pub(super) fn process_messages_and_bm(
     // a "JS exception" during the visit is captured here (the closure cannot `?`)
     let mut abort: Option<Abort> = None;
     data.replay
-        .visit_game_events(|ev| {
-            let eventid = srv_int(&ev, "_eventid");
-            // SUserOptionsEvent (gameloop 0): the player's hotkey profile, outside Node parity
-            // (stored separately, not in the player documents).
-            if eventid == Some(7) {
-                let user_key = ev
-                    .field("_userid")
-                    .and_then(|u| srv_int(u, "m_userId"))
-                    .map(|v| v.to_string());
-                let profile = ev.field("m_hotkeyProfile").and_then(|v| v.as_str_lossy());
-                if let (Some(k), Some(p)) = (user_key, profile) {
-                    if let Some(toon) = player_lobby_id.get(&k) {
-                        hotkey_profiles.insert(toon.clone(), p);
+        .visit_game_events_fast(|ev| match ev {
+            storm_replay::FastGameEvent::UserOptions {
+                user_id,
+                hotkey_profile,
+                ..
+            } => {
+                // SUserOptionsEvent (gameloop 0): the player's hotkey profile, outside Node parity
+                // (stored separately, not in the player documents).
+                if let (Some(u), Some(p)) = (user_id, hotkey_profile) {
+                    if let Some(toon) = player_lobby_id_i64.get(&u) {
+                        hotkey_profiles
+                            .insert(toon.clone(), String::from_utf8_lossy(p).into_owned());
                     }
                 }
-                return;
             }
-            if abort.is_some() || eventid != Some(27) {
-                return;
-            }
-            // APM: every player `SCmdEvent` after the start of the game counts as an action
-            // (moves, attacks, abilities, items). Counted before the `m_abil` filter below.
-            if srv_int(&ev, "_gameloop").is_some_and(|l| l as f64 >= loop_game_start) {
-                if let Some(u) = ev.field("_userid").and_then(|u| srv_int(u, "m_userId")) {
-                    *actions_by_uid.entry(u).or_default() += 1;
+            storm_replay::FastGameEvent::Cmd {
+                gameloop: gameloop_i64,
+                user_id,
+                abil_link,
+                abil_cmd_index,
+                sequence,
+            } => {
+                if abort.is_some() {
+                    return;
                 }
-            }
-            let Some(abil) = ev.field("m_abil") else {
-                return;
-            };
-            if matches!(abil, storm_replay::Value::Null) {
-                return;
-            }
-            // m_abilLink missing → no match (like undefined === N in JS)
-            let Some(abil_link) = srv_int(abil, "m_abilLink").map(|v| v as f64) else {
-                return;
-            };
-            let user_id = ev.field("_userid").and_then(|u| srv_int(u, "m_userId"));
-            let user_key = user_id.map_or_else(|| "undefined".into(), |v| v.to_string());
-            let gameloop = srv_int(&ev, "_gameloop").map_or(f64::NAN, |v| v as f64);
-            if abil_link == b_abil_link {
-                // "b" chain: id = playerLobbyID[playerID] (undefined → key "undefined")
-                let id = player_lobby_id
-                    .get(&user_key)
-                    .cloned()
-                    .unwrap_or_else(|| "undefined".into());
-                let seq = srv_int(&ev, "m_sequence").map_or(f64::NAN, |v| v as f64);
-                let seqs = player_bseq.entry(id).or_default();
-                if let Some(&(cur_loop, cur_sequence)) = seqs.last().and_then(|s| s.last()) {
-                    if (cur_loop - gameloop).abs() <= BSTEP_FRAME_THRESHOLD
-                        && (cur_sequence - seq).abs() > 1.0
-                    {
-                        let last = seqs.len() - 1;
-                        seqs[last].push((gameloop, seq));
+                // APM: every player `SCmdEvent` after the start of the game counts as an action
+                // (moves, attacks, abilities, items). Counted before the `m_abil` filter below.
+                if gameloop_i64 as f64 >= loop_game_start {
+                    if let Some(u) = user_id {
+                        *actions_by_uid.entry(u).or_default() += 1;
+                    }
+                }
+                let Some(abil_link) = abil_link.map(|v| v as f64) else {
+                    return;
+                };
+                if abil_link == b_abil_link {
+                    // "b" chain: id = playerLobbyID[playerID] (undefined → key "undefined")
+                    let gameloop = gameloop_i64 as f64;
+                    let id = user_id
+                        .and_then(|u| player_lobby_id_i64.get(&u))
+                        .or_else(|| {
+                            user_id
+                                .is_none()
+                                .then(|| player_lobby_id.get("undefined"))
+                                .flatten()
+                        })
+                        .map_or("undefined", String::as_str);
+                    let seq = sequence.map_or(f64::NAN, |v| v as f64);
+                    let seqs = if let Some(s) = player_bseq.get_mut(id) {
+                        s
+                    } else {
+                        player_bseq.entry(id.to_owned()).or_default()
+                    };
+                    if let Some(&(cur_loop, cur_sequence)) = seqs.last().and_then(|s| s.last()) {
+                        if (cur_loop - gameloop).abs() <= BSTEP_FRAME_THRESHOLD
+                            && (cur_sequence - seq).abs() > 1.0
+                        {
+                            let last = seqs.len() - 1;
+                            seqs[last].push((gameloop, seq));
+                        } else {
+                            seqs.push(vec![(gameloop, seq)]);
+                        }
                     } else {
                         seqs.push(vec![(gameloop, seq)]);
                     }
-                } else {
-                    seqs.push(vec![(gameloop, seq)]);
-                }
-            } else if abil_link == taunt_abil_link {
-                // taunt (abilCmdIndex 4) or dance (3) — players[id] undefined → throw (JS catch)
-                let Some(id) = player_lobby_id.get(&user_key).cloned() else {
-                    abort = Some(Abort::Throw("taunt/dance: player not mapped".into()));
-                    return;
-                };
-                let cmd = srv_int(abil, "m_abilCmdIndex").map_or(f64::NAN, |v| v as f64);
-                let field = if cmd == 4.0 {
-                    Some("taunts")
-                } else if cmd == 3.0 {
-                    Some("dances")
-                } else {
-                    None
-                };
-                if let Some(field) = field {
-                    let obj = json!({
-                        "loop": jnum(gameloop), "time": jnum(loop_to_sec(gameloop)),
-                        "kills": 0, "deaths": 0,
-                    });
-                    match players
-                        .get_mut(&id)
-                        .and_then(J::as_object_mut)
-                        .and_then(|p| p.get_mut(field))
-                        .and_then(J::as_array_mut)
-                    {
-                        Some(a) => a.push(obj),
-                        None => {
-                            abort = Some(Abort::Throw(format!("taunt/dance: unknown player {id}")))
+                } else if abil_link == taunt_abil_link {
+                    // taunt (abilCmdIndex 4) or dance (3) — players[id] undefined → throw (JS catch)
+                    let Some(id) =
+                        user_id
+                            .and_then(|u| player_lobby_id_i64.get(&u))
+                            .or_else(|| {
+                                user_id
+                                    .is_none()
+                                    .then(|| player_lobby_id.get("undefined"))
+                                    .flatten()
+                            })
+                    else {
+                        abort = Some(Abort::Throw("taunt/dance: player not mapped".into()));
+                        return;
+                    };
+                    let cmd = abil_cmd_index.map_or(f64::NAN, |v| v as f64);
+                    let field = if cmd == 4.0 {
+                        Some("taunts")
+                    } else if cmd == 3.0 {
+                        Some("dances")
+                    } else {
+                        None
+                    };
+                    if let Some(field) = field {
+                        let gameloop = gameloop_i64 as f64;
+                        let obj = json!({
+                            "loop": jnum(gameloop), "time": jnum(loop_to_sec(gameloop)),
+                            "kills": 0, "deaths": 0,
+                        });
+                        match players
+                            .get_mut(id.as_str())
+                            .and_then(J::as_object_mut)
+                            .and_then(|p| p.get_mut(field))
+                            .and_then(J::as_array_mut)
+                        {
+                            Some(a) => a.push(obj),
+                            None => {
+                                abort =
+                                    Some(Abort::Throw(format!("taunt/dance: unknown player {id}")))
+                            }
                         }
                     }
                 }
@@ -214,7 +218,7 @@ pub(super) fn process_messages_and_bm(
         return Err(a);
     }
     for (uid, count) in actions_by_uid {
-        if let Some(toon) = player_lobby_id.get(&uid.to_string()) {
+        if let Some(toon) = player_lobby_id_i64.get(&uid) {
             *actions.entry(toon.clone()).or_default() += count;
         }
     }

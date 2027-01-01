@@ -1,0 +1,42 @@
+# Low-RAM / 1–2 GB VPS deployment overlay for Storm Codex.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.low-ram.yml up -d
+#
+# What this changes vs `docker-compose.yml`:
+# - Uses the prebuilt `ghcr.io/matella/storm-codex:latest` image (never compiles Rust on the VPS).
+# - Tunes Postgres 17 for low memory and disables LLVM JIT CPU/RAM spikes while keeping full
+#   ACID durability (`synchronous_commit = on`).
+# - Caps the raw replay disk cache at 512 MiB, Postgres pool at 6 connections (idle connections
+#   reclaimed after 120 s), replay parse concurrency at 1 core, and defers the in-memory insights
+#   corpus until first `/insights` or `/sessions` visit (`INSIGHTS_LAZY=1`, ~11 MiB idle RSS).
+# - Applies container memory limits (`postgres: 384m`, `server: 256m`) so the host stays responsive.
+services:
+  postgres:
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=30
+      - -c
+      - jit=off
+      - -c
+      - max_parallel_workers=2
+      - -c
+      - max_parallel_workers_per_gather=1
+    mem_limit: 384m
+
+  server:
+    image: ghcr.io/matella/storm-codex:latest
+    pull_policy: always
+    environment:
+      RAW_CACHE_MAX_BYTES: ${RAW_CACHE_MAX_BYTES:-536870912}
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-6}
+      PARSE_CONCURRENCY: ${PARSE_CONCURRENCY:-1}
+      INSIGHTS_LAZY: ${INSIGHTS_LAZY:-1}
+    mem_limit: 256m

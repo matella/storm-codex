@@ -34,6 +34,7 @@ ureq = { version = "3", features = ["json"] }
 flate2 = "1"
 tar = "0.4"
 rust_xlsxwriter = "0.106"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

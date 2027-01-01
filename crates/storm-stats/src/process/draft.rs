@@ -198,9 +198,9 @@ pub(super) fn collect_pick_order(
     picks_first: &mut Option<J>,
 ) -> R<()> {
     for msg in &data.tracker {
-        let ev = get_str(msg, &["_event"]);
+        let ev = vget_str(msg, &["_event"]);
         if ev == Some("NNet.Replay.Tracker.SHeroPickedEvent") {
-            let key = js_prop(get(msg, &["m_controllingPlayer"]));
+            let key = vprop(vget_field(msg, "m_controllingPlayer"));
             // players[playerWorkingSlotID[id]] undefined → player.team throws (JS catch)
             let player = slot_to_toon
                 .get(&key)
@@ -216,9 +216,9 @@ pub(super) fn collect_pick_order(
                 .filter(|t| *t == 0 || *t == 1)
                 .ok_or_else(|| Abort::Throw("pick: invalid team".into()))?
                 as usize;
-            pick_order[ti].push((get_str(msg, &["m_hero"]).map(str::to_owned), key));
+            pick_order[ti].push((vget_str_cow(msg, &["m_hero"]).map(|s| s.into_owned()), key));
         } else if ev == Some("NNet.Replay.Tracker.SHeroSwappedEvent") {
-            let key = js_prop(get(msg, &["m_newControllingPlayer"]));
+            let key = vprop(vget_field(msg, "m_newControllingPlayer"));
             let player = slot_to_toon
                 .get(&key)
                 .and_then(|t| players.get(t))
@@ -228,7 +228,7 @@ pub(super) fn collect_pick_order(
                 .filter(|t| *t == 0 || *t == 1)
                 .ok_or_else(|| Abort::Throw("swap: invalid team".into()))?
                 as usize;
-            let hero = get_str(msg, &["m_hero"]).map(str::to_owned);
+            let hero = vget_str_cow(msg, &["m_hero"]).map(|s| s.into_owned());
             // findIndex → -1: pickOrder[team][-1].id throws (JS catch)
             let idx = pick_order[ti]
                 .iter()
@@ -242,50 +242,47 @@ pub(super) fn collect_pick_order(
 
 /// `processScoreArray` (parser.js:2421-2458): SScoreResultEvent → gameStats + awards.
 pub(super) fn process_score_array(
-    instances: &[J],
+    instances: &[SV],
     players: &mut Map<String, J>,
     player_id_map: &Map<String, J>,
 ) -> R<()> {
     for inst in instances {
-        let name = get_str(inst, &["m_name"])
-            .ok_or_else(|| Abort::Throw("score: m_name absent".into()))?
-            .to_owned();
-        let values = get(inst, &["m_values"])
-            .and_then(J::as_array)
-            .ok_or_else(|| Abort::Throw("score: m_values absent".into()))?
-            .clone();
+        let name = vget_str_cow(inst, &["m_name"])
+            .ok_or_else(|| Abort::Throw("score: m_name absent".into()))?;
+        let values = vget_field(inst, "m_values")
+            .and_then(SV::as_array)
+            .ok_or_else(|| Abort::Throw("score: m_values absent".into()))?;
         let is_award = name.starts_with("EndOfMatchAward");
         let mut real_index = 0i64;
-        for v in &values {
+        for v in values {
             if v.is_null() {
                 return Err(Abort::Throw("score: null entry".into()));
             }
-            let len = v.as_array().map_or(0, Vec::len);
+            let len = v.as_array().map_or(0, <[SV]>::len);
             if len == 0 {
                 continue;
             }
             let player_id = real_index + 1;
-            let m_value = get(v, &["0", "m_value"]);
+            let m_value = vget(v, &["0", "m_value"]);
             // the access players[playerIDMap[id]].gameStats (which can throw) only happens on the award side
             // when the value is 1 (parser.js:2448)
-            if !is_award || m_value.and_then(J::as_f64) == Some(1.0) {
+            if !is_award || m_value.and_then(SV::as_f64) == Some(1.0) {
                 let handle = player_id_map
                     .get(&player_id.to_string())
                     .and_then(J::as_str)
-                    .ok_or_else(|| Abort::Throw(format!("score: player {player_id} not mapped")))?
-                    .to_owned();
+                    .ok_or_else(|| Abort::Throw(format!("score: player {player_id} not mapped")))?;
                 let gs = players
-                    .get_mut(&handle)
+                    .get_mut(handle)
                     .and_then(J::as_object_mut)
                     .and_then(|p| p.get_mut("gameStats"))
                     .and_then(J::as_object_mut)
                     .ok_or_else(|| Abort::Throw(format!("score: unknown player {handle}")))?;
                 if is_award {
                     if let Some(awards) = gs.get_mut("awards").and_then(J::as_array_mut) {
-                        awards.push(J::from(name.as_str()));
+                        awards.push(J::from(name.as_ref()));
                     }
                 } else {
-                    gs.insert(name.clone(), m_value.cloned().unwrap_or(J::Null));
+                    gs.insert(name.as_ref().to_owned(), vjval_opt(m_value));
                 }
             }
             real_index += 1;

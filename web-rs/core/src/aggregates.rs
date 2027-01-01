@@ -5,9 +5,11 @@
 use crate::{
     heroes::Dim,
     i18n::{self, t_key, Key},
+    json::{j_bool, j_i64, j_opt_str, j_str},
     route::query_value,
 };
 use serde::Deserialize;
+use serde_json::Value as J;
 
 /// Filter of the aggregates (`AggFilter`): mode, own games only, account, local dates `YYYY-MM-DD`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -150,11 +152,32 @@ pub fn bar_class(tone: &str) -> &'static str {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct HeroStat {
     pub hero: String,
     pub games: i64,
     pub wins: i64,
+}
+
+impl HeroStat {
+    #[must_use]
+    pub fn from_json(v: &J) -> HeroStat {
+        HeroStat {
+            // i18n-ignore
+            hero: j_str(v, "hero"),
+            // i18n-ignore
+            games: j_i64(v, "games"),
+            // i18n-ignore
+            wins: j_i64(v, "wins"),
+        }
+    }
+
+    #[must_use]
+    pub fn list_from_json(v: &J) -> Vec<HeroStat> {
+        v.as_array()
+            .map(|arr| arr.iter().map(HeroStat::from_json).collect())
+            .unwrap_or_default()
+    }
 }
 
 /// Win rate of a hero tile (`Math.round(100 * (wins / games))`; the order of the operations matters at `.5`).
@@ -206,15 +229,41 @@ pub fn hero_rows(rows: &[HeroStat], dim: &Dim, role: &str, sort: HeroSort) -> Ve
     out
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MapStat {
     pub map: String,
     pub games: i64,
     pub blue_wins: i64,
-    #[serde(default)]
     pub avg_length: Option<f64>,
     pub my_games: i64,
     pub my_wins: i64,
+}
+
+impl MapStat {
+    #[must_use]
+    pub fn from_json(v: &J) -> MapStat {
+        MapStat {
+            // i18n-ignore
+            map: j_str(v, "map"),
+            // i18n-ignore
+            games: j_i64(v, "games"),
+            // i18n-ignore
+            blue_wins: j_i64(v, "blue_wins"),
+            // i18n-ignore
+            avg_length: v.get("avg_length").and_then(J::as_f64),
+            // i18n-ignore
+            my_games: j_i64(v, "my_games"),
+            // i18n-ignore
+            my_wins: j_i64(v, "my_wins"),
+        }
+    }
+
+    #[must_use]
+    pub fn list_from_json(v: &J) -> Vec<MapStat> {
+        v.as_array()
+            .map(|arr| arr.iter().map(MapStat::from_json).collect())
+            .unwrap_or_default()
+    }
 }
 
 /// `Math.round((100 * wins) / games)` of the Maps page (0 without games).
@@ -282,14 +331,43 @@ pub fn minimap_image(map: &str) -> String {
     format!("/images/minimaps/{}.jpg", crate::session::map_slug(map))
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Team {
     pub id: i64,
     pub name: String,
-    #[serde(default)]
     pub roster: Option<Vec<String>>,
-    #[serde(default)]
     pub league: Option<String>,
+}
+
+impl Team {
+    #[must_use]
+    pub fn from_json(v: &J) -> Team {
+        Team {
+            // i18n-ignore
+            id: j_i64(v, "id"),
+            // i18n-ignore
+            name: j_str(v, "name"),
+            roster: v
+                // i18n-ignore
+                .get("roster")
+                .and_then(J::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(J::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                }),
+            // i18n-ignore
+            league: j_opt_str(v, "league"),
+        }
+    }
+
+    #[must_use]
+    pub fn list_from_json(v: &J) -> Vec<Team> {
+        v.as_array()
+            .map(|arr| arr.iter().map(Team::from_json).collect())
+            .unwrap_or_default()
+    }
 }
 
 /// Teams grouped by league (trimmed name, localised `Unassigned` when empty), leagues alphabetical and
@@ -349,10 +427,48 @@ pub struct PatchItem {
     pub channel: Option<String>,
 }
 
+impl PatchItem {
+    #[must_use]
+    pub fn from_json(v: &J) -> PatchItem {
+        PatchItem {
+            // i18n-ignore
+            internal_id: j_str(v, "internalId"),
+            // i18n-ignore
+            patch_name: j_str(v, "patchName"),
+            // i18n-ignore
+            patch_type: j_str(v, "patchType"),
+            // i18n-ignore
+            live_date: j_opt_str(v, "liveDate"),
+            // i18n-ignore
+            hero_count: j_i64(v, "heroCount"),
+            // i18n-ignore
+            map_count: j_i64(v, "mapCount"),
+            // i18n-ignore
+            community_only: j_bool(v, "communityOnly"),
+            // i18n-ignore
+            channel: j_opt_str(v, "channel"),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct PatchList {
     #[serde(default)]
     pub items: Vec<PatchItem>,
+}
+
+impl PatchList {
+    #[must_use]
+    pub fn from_json(v: &J) -> PatchList {
+        PatchList {
+            items: v
+                // i18n-ignore
+                .get("items")
+                .and_then(J::as_array)
+                .map(|arr| arr.iter().map(PatchItem::from_json).collect())
+                .unwrap_or_default(),
+        }
+    }
 }
 
 /// Patch types present, in order of first appearance, without the empty one.
@@ -603,5 +719,51 @@ mod tests {
         assert!(!patch_banner_visible("live:2", None, live, None));
         // a patch that "arrives" before now (clock skew) is treated as just-published, not hidden
         assert!(patch_banner_visible("live:2", Some(live), live - 1.0, None));
+    }
+
+    #[test]
+    fn aggregate_rows_parse_from_json() {
+        let heroes = HeroStat::list_from_json(&serde_json::json!([
+            { "hero": "Valla", "games": 10, "wins": 6 }
+        ]));
+        assert_eq!(heroes, vec![stat("Valla", 10, 6)]);
+
+        let maps = MapStat::list_from_json(&serde_json::json!([
+            { "map": "Cursed Hollow", "games": 8, "blue_wins": 5, "avg_length": 1120.5, "my_games": 3, "my_wins": 2 }
+        ]));
+        assert_eq!(maps.len(), 1);
+        assert_eq!(maps[0].map, "Cursed Hollow");
+        assert_eq!(maps[0].avg_length, Some(1120.5));
+        assert_eq!(maps[0].my_wins, 2);
+
+        let teams = Team::list_from_json(&serde_json::json!([
+            { "id": 7, "name": "Alpha", "roster": ["A", "B"], "league": "Div 1" },
+            { "id": 8, "name": "Beta" }
+        ]));
+        assert_eq!(teams.len(), 2);
+        assert_eq!(
+            teams[0].roster.as_deref(),
+            Some(&["A".to_string(), "B".to_string()][..])
+        );
+        assert_eq!(teams[1].roster, None);
+        assert_eq!(teams[1].league, None);
+
+        let patches = PatchList::from_json(&serde_json::json!({
+            "items": [{
+                "internalId": "live:1",
+                "patchName": "2.55",
+                "patchType": "Balance",
+                "liveDate": "2026-04-20",
+                "heroCount": 12,
+                "mapCount": 2,
+                "communityOnly": true,
+                "channel": "live"
+            }]
+        }));
+        assert_eq!(patches.items.len(), 1);
+        assert_eq!(patches.items[0].internal_id, "live:1");
+        assert_eq!(patches.items[0].patch_name, "2.55");
+        assert!(patches.items[0].community_only);
+        assert_eq!(patches.items[0].channel.as_deref(), Some("live"));
     }
 }

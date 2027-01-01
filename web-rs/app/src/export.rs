@@ -10,7 +10,7 @@ use leptos::{
     web_sys,
 };
 use storm_web_core::{
-    aggregates::minimap_image,
+    aggregates::{has_map_art, minimap_image},
     i18n::{self, active},
     logic::map_image,
     net,
@@ -205,13 +205,19 @@ pub async fn export_report(r: &ScoutingReport, info: &[HeroInfo]) -> Result<Save
         }
     }
     assets.hero = got;
-    // minimap first, painted battleground art as a fallback
-    let minimaps = load_all(
-        maps.iter()
-            .map(|m| (minimap_image(m), 900.0, false))
+    // minimap first (only when bundled, avoiding 404s), painted battleground art as a fallback
+    let with_minimap: Vec<usize> = (0..maps.len()).filter(|i| has_map_art(&maps[*i])).collect();
+    let minimap_results = load_all(
+        with_minimap
+            .iter()
+            .map(|i| (minimap_image(&maps[*i]), 900.0, false))
             .collect(),
     )
     .await;
+    let mut minimaps: Vec<Option<String>> = vec![None; maps.len()];
+    for (idx, uri) in with_minimap.into_iter().zip(minimap_results) {
+        minimaps[idx] = uri;
+    }
     let missing: Vec<usize> = (0..maps.len())
         .filter(|i| minimaps.get(*i).cloned().flatten().is_none())
         .collect();

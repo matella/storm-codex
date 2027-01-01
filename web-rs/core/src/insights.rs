@@ -3,50 +3,155 @@
 //! `/api/players/{toon}/insights` answers, and the small pure helpers their pages use.
 
 use serde::Deserialize;
+use serde_json::Value as J;
 
 use crate::i18n;
+use crate::json::{j_bool, j_f64, j_i64, j_opt_bool, j_opt_f64, j_opt_str, j_str, j_u32, j_vec};
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+fn j_u8(v: &J, key: &str) -> u8 {
+    v.get(key).and_then(J::as_u64).unwrap_or(0) as u8
+}
+
+fn j_opt_u8(v: &J, key: &str) -> Option<u8> {
+    v.get(key)
+        .and_then(J::as_u64)
+        .and_then(|n| u8::try_from(n).ok())
+}
+
+fn j_pair_u32(v: &J, key: &str) -> [u32; 2] {
+    v.get(key)
+        .and_then(J::as_array)
+        .map(|a| {
+            [
+                a.first().and_then(J::as_u64).unwrap_or(0) as u32,
+                a.get(1).and_then(J::as_u64).unwrap_or(0) as u32,
+            ]
+        })
+        .unwrap_or([0, 0])
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Death {
     pub time: f64,
     pub team: u8,
     pub victim: String,
-    #[serde(default)]
     pub victim_hero: String,
-    #[serde(default)]
     pub killers: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl Death {
+    fn from_json(v: &J) -> Death {
+        Death {
+            // i18n-ignore
+            time: j_f64(v, "time"),
+            // i18n-ignore
+            team: j_u8(v, "team"),
+            // i18n-ignore
+            victim: j_str(v, "victim"),
+            // i18n-ignore
+            victim_hero: j_str(v, "victim_hero"),
+            killers: v
+                // i18n-ignore
+                .get("killers")
+                .and_then(J::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(J::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Fight {
     pub start: f64,
     pub end: f64,
     pub lost: [u32; 2],
     pub winner: Option<u8>,
-    #[serde(default)]
     pub deaths: Vec<Death>,
     pub structures_after: [u32; 2],
     pub camps_after: [u32; 2],
     pub objectives_after: [u32; 2],
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl Fight {
+    fn from_json(v: &J) -> Fight {
+        Fight {
+            // i18n-ignore
+            start: j_f64(v, "start"),
+            // i18n-ignore
+            end: j_f64(v, "end"),
+            // i18n-ignore
+            lost: j_pair_u32(v, "lost"),
+            // i18n-ignore
+            winner: j_opt_u8(v, "winner"),
+            // i18n-ignore
+            deaths: j_vec(v, "deaths", Death::from_json),
+            // i18n-ignore
+            structures_after: j_pair_u32(v, "structures_after"),
+            // i18n-ignore
+            camps_after: j_pair_u32(v, "camps_after"),
+            // i18n-ignore
+            objectives_after: j_pair_u32(v, "objectives_after"),
+        }
+    }
+}
+
+#[cfg(test)]
+impl<'de> serde::Deserialize<'de> for Fight {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let v = J::deserialize(deserializer)?;
+        Ok(Self::from_json(&v))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Camp {
     pub time: f64,
     pub team: u8,
-    #[serde(rename = "type")]
     pub kind: String,
     pub reason: String,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl Camp {
+    fn from_json(v: &J) -> Camp {
+        Camp {
+            // i18n-ignore
+            time: j_f64(v, "time"),
+            // i18n-ignore
+            team: j_u8(v, "team"),
+            // i18n-ignore
+            kind: j_str(v, "type"),
+            // i18n-ignore
+            reason: j_str(v, "reason"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlayerWindow {
     pub toon: String,
     pub takedowns: u32,
     pub deaths: u32,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl PlayerWindow {
+    fn from_json(v: &J) -> PlayerWindow {
+        PlayerWindow {
+            // i18n-ignore
+            toon: j_str(v, "toon"),
+            // i18n-ignore
+            takedowns: j_u32(v, "takedowns"),
+            // i18n-ignore
+            deaths: j_u32(v, "deaths"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct TeamWindow {
     pub level_from: u32,
     pub level_to: u32,
@@ -56,7 +161,26 @@ pub struct TeamWindow {
     pub objectives: u32,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl TeamWindow {
+    fn from_json(v: &J) -> TeamWindow {
+        TeamWindow {
+            // i18n-ignore
+            level_from: j_u32(v, "level_from"),
+            // i18n-ignore
+            level_to: j_u32(v, "level_to"),
+            // i18n-ignore
+            xp: j_opt_f64(v, "xp"),
+            // i18n-ignore
+            structures: j_u32(v, "structures"),
+            // i18n-ignore
+            camps: j_u32(v, "camps"),
+            // i18n-ignore
+            objectives: j_u32(v, "objectives"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Window {
     pub from: f64,
     pub to: f64,
@@ -66,7 +190,33 @@ pub struct Window {
     pub teams: [TeamWindow; 2],
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl Window {
+    fn from_json(v: &J) -> Window {
+        // i18n-ignore
+        let teams = match v.get("teams").and_then(J::as_array) {
+            Some(a) => [
+                a.first().map(TeamWindow::from_json).unwrap_or_default(),
+                a.get(1).map(TeamWindow::from_json).unwrap_or_default(),
+            ],
+            None => [TeamWindow::default(), TeamWindow::default()],
+        };
+        Window {
+            // i18n-ignore
+            from: j_f64(v, "from"),
+            // i18n-ignore
+            to: j_f64(v, "to"),
+            // i18n-ignore
+            xp_from: j_opt_f64(v, "xp_from"),
+            // i18n-ignore
+            xp_to: j_opt_f64(v, "xp_to"),
+            // i18n-ignore
+            players: j_vec(v, "players", PlayerWindow::from_json),
+            teams,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct TeamfightTotal {
     pub toon: String,
     pub hero_damage: Option<f64>,
@@ -74,15 +224,49 @@ pub struct TeamfightTotal {
     pub healing: Option<f64>,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl TeamfightTotal {
+    fn from_json(v: &J) -> TeamfightTotal {
+        TeamfightTotal {
+            // i18n-ignore
+            toon: j_str(v, "toon"),
+            // i18n-ignore
+            hero_damage: j_opt_f64(v, "hero_damage"),
+            // i18n-ignore
+            damage_taken: j_opt_f64(v, "damage_taken"),
+            // i18n-ignore
+            healing: j_opt_f64(v, "healing"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct MatchInsights {
     pub fights: Vec<Fight>,
     pub camps: Vec<Camp>,
-    #[serde(default)]
     pub isolated_deaths: Vec<Death>,
     pub window: Option<Window>,
-    #[serde(default)]
     pub teamfight_totals: Vec<TeamfightTotal>,
+}
+
+impl MatchInsights {
+    #[must_use]
+    pub fn from_json(v: &J) -> MatchInsights {
+        MatchInsights {
+            // i18n-ignore
+            fights: j_vec(v, "fights", Fight::from_json),
+            // i18n-ignore
+            camps: j_vec(v, "camps", Camp::from_json),
+            // i18n-ignore
+            isolated_deaths: j_vec(v, "isolated_deaths", Death::from_json),
+            window: v
+                // i18n-ignore
+                .get("window")
+                .filter(|x| x.is_object())
+                .map(Window::from_json),
+            // i18n-ignore
+            teamfight_totals: j_vec(v, "teamfight_totals", TeamfightTotal::from_json),
+        }
+    }
 }
 
 /// Choose the clearest takedown swing, using the earliest fight to break ties.
@@ -117,6 +301,29 @@ pub struct RecordRow {
     pub mine: bool,
 }
 
+impl RecordRow {
+    fn from_json(v: &J) -> RecordRow {
+        RecordRow {
+            // i18n-ignore
+            value: j_f64(v, "value"),
+            // i18n-ignore
+            toon: j_str(v, "toon"),
+            // i18n-ignore
+            name: j_opt_str(v, "name"),
+            // i18n-ignore
+            hero: j_opt_str(v, "hero"),
+            // i18n-ignore
+            map: j_opt_str(v, "map"),
+            // i18n-ignore
+            played_at: j_opt_str(v, "played_at"),
+            // i18n-ignore
+            match_id: j_i64(v, "match_id"),
+            // i18n-ignore
+            mine: j_bool(v, "mine"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct RecordStat {
     pub key: String,
@@ -124,12 +331,35 @@ pub struct RecordStat {
     pub rows: Vec<RecordRow>,
 }
 
+impl RecordStat {
+    fn from_json(v: &J) -> RecordStat {
+        RecordStat {
+            // i18n-ignore
+            key: j_str(v, "key"),
+            // i18n-ignore
+            label: j_str(v, "label"),
+            // i18n-ignore
+            rows: j_vec(v, "rows", RecordRow::from_json),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Records {
     pub stats: Vec<RecordStat>,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl Records {
+    #[must_use]
+    pub fn from_json(v: &J) -> Records {
+        Records {
+            // i18n-ignore
+            stats: j_vec(v, "stats", RecordStat::from_json),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Lead {
     pub key: String,
     pub label: String,
@@ -139,28 +369,87 @@ pub struct Lead {
     pub my_wins: u32,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl Lead {
+    fn from_json(v: &J) -> Lead {
+        Lead {
+            // i18n-ignore
+            key: j_str(v, "key"),
+            // i18n-ignore
+            label: j_str(v, "label"),
+            // i18n-ignore
+            games: j_u32(v, "games"),
+            // i18n-ignore
+            wins: j_u32(v, "wins"),
+            // i18n-ignore
+            my_games: j_u32(v, "my_games"),
+            // i18n-ignore
+            my_wins: j_u32(v, "my_wins"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct MapLeads {
     pub map: String,
     pub games: u32,
     pub leads: Vec<Lead>,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl MapLeads {
+    fn from_json(v: &J) -> MapLeads {
+        MapLeads {
+            // i18n-ignore
+            map: j_str(v, "map"),
+            // i18n-ignore
+            games: j_u32(v, "games"),
+            // i18n-ignore
+            leads: j_vec(v, "leads", Lead::from_json),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct EarlyLeads {
     pub games: u32,
     pub leads: Vec<Lead>,
     pub maps: Vec<MapLeads>,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl EarlyLeads {
+    #[must_use]
+    pub fn from_json(v: &J) -> EarlyLeads {
+        EarlyLeads {
+            // i18n-ignore
+            games: j_u32(v, "games"),
+            // i18n-ignore
+            leads: j_vec(v, "leads", Lead::from_json),
+            // i18n-ignore
+            maps: j_vec(v, "maps", MapLeads::from_json),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct HeroCount {
     pub hero: String,
     pub games: u32,
     pub wins: u32,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl HeroCount {
+    fn from_json(v: &J) -> HeroCount {
+        HeroCount {
+            // i18n-ignore
+            hero: j_str(v, "hero"),
+            // i18n-ignore
+            games: j_u32(v, "games"),
+            // i18n-ignore
+            wins: j_u32(v, "wins"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Card {
     pub toon: String,
     pub name: Option<String>,
@@ -169,23 +458,67 @@ pub struct Card {
     pub kills: Option<f64>,
     pub deaths: Option<f64>,
     pub assists: Option<f64>,
-    #[serde(default)]
     pub heroes: Vec<HeroCount>,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl Card {
+    fn from_json(v: &J) -> Card {
+        Card {
+            // i18n-ignore
+            toon: j_str(v, "toon"),
+            // i18n-ignore
+            name: j_opt_str(v, "name"),
+            // i18n-ignore
+            games: j_u32(v, "games"),
+            // i18n-ignore
+            wins: j_u32(v, "wins"),
+            // i18n-ignore
+            kills: j_opt_f64(v, "kills"),
+            // i18n-ignore
+            deaths: j_opt_f64(v, "deaths"),
+            // i18n-ignore
+            assists: j_opt_f64(v, "assists"),
+            // i18n-ignore
+            heroes: j_vec(v, "heroes", HeroCount::from_json),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Together {
     pub games: u32,
     pub wins: u32,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl Together {
+    fn from_json(v: &J) -> Together {
+        Together {
+            // i18n-ignore
+            games: j_u32(v, "games"),
+            // i18n-ignore
+            wins: j_u32(v, "wins"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Against {
     pub games: u32,
     pub a_wins: u32,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl Against {
+    fn from_json(v: &J) -> Against {
+        Against {
+            // i18n-ignore
+            games: j_u32(v, "games"),
+            // i18n-ignore
+            a_wins: j_u32(v, "a_wins"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct SharedGame {
     pub match_id: i64,
     pub map: Option<String>,
@@ -196,7 +529,28 @@ pub struct SharedGame {
     pub a_win: Option<bool>,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl SharedGame {
+    fn from_json(v: &J) -> SharedGame {
+        SharedGame {
+            // i18n-ignore
+            match_id: j_i64(v, "match_id"),
+            // i18n-ignore
+            map: j_opt_str(v, "map"),
+            // i18n-ignore
+            played_at: j_opt_str(v, "played_at"),
+            // i18n-ignore
+            together: j_bool(v, "together"),
+            // i18n-ignore
+            a_hero: j_opt_str(v, "a_hero"),
+            // i18n-ignore
+            b_hero: j_opt_str(v, "b_hero"),
+            // i18n-ignore
+            a_win: j_opt_bool(v, "a_win"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Compare {
     pub a: Card,
     pub b: Card,
@@ -205,7 +559,31 @@ pub struct Compare {
     pub shared: Vec<SharedGame>,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl Compare {
+    #[must_use]
+    pub fn from_json(v: &J) -> Compare {
+        Compare {
+            // i18n-ignore
+            a: v.get("a").map(Card::from_json).unwrap_or_default(),
+            // i18n-ignore
+            b: v.get("b").map(Card::from_json).unwrap_or_default(),
+            together: v
+                // i18n-ignore
+                .get("together")
+                .map(Together::from_json)
+                .unwrap_or_default(),
+            against: v
+                // i18n-ignore
+                .get("against")
+                .map(Against::from_json)
+                .unwrap_or_default(),
+            // i18n-ignore
+            shared: j_vec(v, "shared", SharedGame::from_json),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Nemesis {
     pub toon: String,
     pub name: Option<String>,
@@ -213,7 +591,22 @@ pub struct Nemesis {
     pub games: u32,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl Nemesis {
+    fn from_json(v: &J) -> Nemesis {
+        Nemesis {
+            // i18n-ignore
+            toon: j_str(v, "toon"),
+            // i18n-ignore
+            name: j_opt_str(v, "name"),
+            // i18n-ignore
+            kills: j_u32(v, "kills"),
+            // i18n-ignore
+            games: j_u32(v, "games"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Ranked {
     pub name: String,
     pub games: u32,
@@ -221,22 +614,59 @@ pub struct Ranked {
     pub pct: f64,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl Ranked {
+    fn from_json(v: &J) -> Ranked {
+        Ranked {
+            // i18n-ignore
+            name: j_str(v, "name"),
+            // i18n-ignore
+            games: j_u32(v, "games"),
+            // i18n-ignore
+            wins: j_u32(v, "wins"),
+            // i18n-ignore
+            pct: j_f64(v, "pct"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Count {
-    #[serde(default)]
     pub losses: u32,
-    #[serde(default)]
     pub wins: u32,
     pub count: u32,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl Count {
+    fn from_json(v: &J) -> Count {
+        Count {
+            // i18n-ignore
+            losses: j_u32(v, "losses"),
+            // i18n-ignore
+            wins: j_u32(v, "wins"),
+            // i18n-ignore
+            count: j_u32(v, "count"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct DeathCount {
     pub total: u32,
     pub isolated: u32,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+impl DeathCount {
+    fn from_json(v: &J) -> DeathCount {
+        DeathCount {
+            // i18n-ignore
+            total: j_u32(v, "total"),
+            // i18n-ignore
+            isolated: j_u32(v, "isolated"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlayerInsights {
     pub games: u32,
     pub small_sample: bool,
@@ -244,10 +674,41 @@ pub struct PlayerInsights {
     pub thrown: Count,
     pub comebacks: Count,
     pub deaths: DeathCount,
-    #[serde(default)]
     pub maps: Vec<Ranked>,
-    #[serde(default)]
     pub heroes: Vec<Ranked>,
+}
+
+impl PlayerInsights {
+    #[must_use]
+    pub fn from_json(v: &J) -> PlayerInsights {
+        PlayerInsights {
+            // i18n-ignore
+            games: j_u32(v, "games"),
+            // i18n-ignore
+            small_sample: j_bool(v, "small_sample"),
+            // i18n-ignore
+            nemesis: j_vec(v, "nemesis", Nemesis::from_json),
+            thrown: v
+                // i18n-ignore
+                .get("thrown")
+                .map(Count::from_json)
+                .unwrap_or_default(),
+            comebacks: v
+                // i18n-ignore
+                .get("comebacks")
+                .map(Count::from_json)
+                .unwrap_or_default(),
+            deaths: v
+                // i18n-ignore
+                .get("deaths")
+                .map(DeathCount::from_json)
+                .unwrap_or_default(),
+            // i18n-ignore
+            maps: j_vec(v, "maps", Ranked::from_json),
+            // i18n-ignore
+            heroes: j_vec(v, "heroes", Ranked::from_json),
+        }
+    }
 }
 
 /// Rounded percentage, 0 when there is nothing to divide.
@@ -453,8 +914,10 @@ mod tests {
             "camps":[{"time":3.0,"team":0,"type":"Siege Camp","reason":"quiet"}],
             "isolated_deaths":[],"window":null,
             "teamfight_totals":[{"toon":"t","hero_damage":10.0,"damage_taken":null,"healing":null}]}"#;
-        let m: MatchInsights = serde_json::from_str(j).unwrap();
+        let m = MatchInsights::from_json(&serde_json::from_str::<J>(j).unwrap());
         assert_eq!(m.fights[0].winner, Some(1));
+        assert_eq!(m.fights[0].lost, [2, 1]);
         assert_eq!(m.camps[0].kind, "Siege Camp");
+        assert_eq!(m.teamfight_totals[0].hero_damage, Some(10.0));
     }
 }

@@ -3,7 +3,7 @@
 //! Tags: 0 array, 1 bitblob, 2 blob, 3 choice, 4 optional, 5 struct, 6 u8, 7 u32, 8 u64, 9 vint.
 
 use crate::error::{Error, Result};
-use crate::typeinfo::TypeInfo;
+use crate::typeinfo::{TypeInfo, STRUCT_TAG_LUT_LEN};
 use crate::value::Value;
 
 /// Maximum nesting of `skip_instance` (unknown fields of a newer build). The skip is driven by
@@ -139,7 +139,25 @@ impl<'a> VersionedDecoder<'a> {
             .ok_or_else(|| Error::Corrupted("svaruint32 invalide".into()))
     }
 
+    /// Decodes an integer typeid directly as `i64` without allocating a `Value`.
+    #[inline]
+    pub fn int_value(&mut self, typeid: usize) -> Result<i64> {
+        if matches!(self.typeinfo(typeid)?, TypeInfo::Int { .. }) {
+            self.expect_skip(9)?;
+            return self.vint();
+        }
+        self.instance(typeid)?
+            .as_int()
+            .ok_or_else(|| Error::Corrupted("eventid invalide".into()))
+    }
+
     pub fn instance(&mut self, typeid: usize) -> Result<Value> {
+        self.instance_with_extra(typeid, 0)
+    }
+
+    /// Like `instance`, reserving `extra_cap` additional slots when the root value is a
+    /// `Struct` (so `protocol::annotate` appends `_event*` fields without reallocating).
+    pub fn instance_with_extra(&mut self, typeid: usize, extra_cap: usize) -> Result<Value> {
         Ok(match self.typeinfo(typeid)? {
             TypeInfo::Int { .. } => {
                 self.expect_skip(9)?;
@@ -180,7 +198,7 @@ impl<'a> VersionedDecoder<'a> {
                     .map_err(|_| Error::Corrupted("negative array length".into()))?;
                 let typeid = *typeid;
                 self.check_count(len)?;
-                let mut items = Vec::new();
+                let mut items = Vec::with_capacity(len.min(4096));
                 for _ in 0..len {
                     items.push(self.instance(typeid)?);
                 }
@@ -220,15 +238,27 @@ impl<'a> VersionedDecoder<'a> {
                     }
                 }
             }
-            TypeInfo::Struct { fields } => {
+            TypeInfo::Struct {
+                fields, tag_lut, ..
+            } => {
                 self.expect_skip(5)?;
                 let count = usize::try_from(self.vint()?)
                     .map_err(|_| Error::Corrupted("negative struct size".into()))?;
                 self.check_count(count)?;
-                let mut result: Vec<(std::sync::Arc<str>, Value)> = Vec::new();
+                let mut result: Vec<(std::sync::Arc<str>, Value)> =
+                    Vec::with_capacity(count.min(64) + extra_cap);
                 for _ in 0..count {
                     let tag = self.vint()?;
-                    match fields.iter().find(|f| f.2 == tag) {
+                    let found = if fields.len() < u16::MAX as usize
+                        && tag >= 0
+                        && (tag as usize) < STRUCT_TAG_LUT_LEN
+                    {
+                        let idx = tag_lut[tag as usize];
+                        (idx != u16::MAX).then(|| &fields[idx as usize])
+                    } else {
+                        fields.iter().find(|f| f.2 == tag)
+                    };
+                    match found {
                         Some((name, ftypeid, _)) => {
                             let (name, ftypeid) = (name.clone(), *ftypeid);
                             let v = self.instance(ftypeid)?;
@@ -250,7 +280,7 @@ impl<'a> VersionedDecoder<'a> {
         })
     }
 
-    fn skip_instance(&mut self, depth: u32) -> Result<()> {
+    pub(crate) fn skip_instance(&mut self, depth: u32) -> Result<()> {
         if depth >= MAX_SKIP_DEPTH {
             return Err(Error::Corrupted(format!(
                 "skip: nesting deeper than {MAX_SKIP_DEPTH} at byte {} (versioned)",

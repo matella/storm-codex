@@ -75,7 +75,9 @@ fn PlayerPicker(team: RwSignal<Team>, i: usize, label: String) -> impl IntoView 
                     "/api/players/search?q={}",
                     storm_web_core::route::uri_component(&q)
                 );
-                let r = net::get_json::<PlayerSearch>(&url).await;
+                let r = net::get_json::<serde_json::Value>(&url)
+                    .await
+                    .map(|v| PlayerSearch::from_json(&v));
                 if seq.load(Ordering::SeqCst) == id {
                     let _ = found.try_set(match r {
                         Ok(s) => Found::Hits(q, s.hits),

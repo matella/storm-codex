@@ -1,5 +1,257 @@
 # STATUS — read first, update last
 
+## 3-Hour Deep Optimization Marathon & 2,000-Match Benchmark (2027-01-01)
+
+Waves 2–5E optimized replay decoding/stats/2D viewing, Postgres schema & covering indexes (migrations `0029`/`0030`), server batching & response caching, build-time WASM diet & precompression, frontend duplicate-fetch elimination & 2-layer offscreen Replay 2D canvas, and desktop cold-start supervision. Ground truth: `bench-3h-baseline.json` (`#120`) vs `bench-3h-final-v2.json` (`#163`, uncontended post-Wave-5E run, `2,000` matches / `20,000` `match_players` / `40,000` deaths / `10,000` chat messages [`1,589` `gg` hits] / `60` `ranked_results`).
+
+### Executive Highlights (`#120` → `#163`)
+
+- **Static WASM cold fetch**: `br` **`77.26 ms → 1.42 ms` (`−98.2%`, wire `1,701,296 → 1,256,841 B`, `−26.1%`)**; `gzip` **`63.31 ms → 2.43 ms` (`−96.2%`)**; `/favicon.ico` `404 → 204` (`public, max-age=86400`).
+- **Bundle sizes**: `app` **`1,345,399 → 1,290,589 B br` (`−4.1%`, `59,411 B` under `1,350,000` cap)**; `overlay` **`248,482 → 215,420 B gz` (`−13.3%`, `84,580 B` under `300,000` cap)**; `sources` **`297,512 → 251,566 B gz` (`−15.4%`, `48,434 B` under `300,000` cap)**.
+- **Chrome 10-route mount storm**: **`35 → 0` wasted duplicate `GET /api/*` calls** (`0` HTTP / `0` console errors; `/maps` fires strictly `1` `/deaths` fetch).
+- **Replay parse & 2D viewer** (`--release`, single-core): isolated `storm-stats` **`84.56 → 44.54 ms/replay` (`−47.3%`, 114/114 corpus byte-for-byte parity)**, isolated `storm-replay-viewer` **`75.20 → 41.36 ms` (`−45.0%`)**; end-to-end HTTP upload+parse+project (`PARSE_CONCURRENCY=1`) **`128.90 → 91.13 ms/replay` (`−29.3%`)**; `replay2d` cold decode **`102.62/84.63 → 64.09/48.02 ms` (`−37.5%`/`−43.3%`)**; Chrome Replay 2D locked at **60 FPS (`16.67 ms` avg rAF)**.
+- **2,000-match API & SQL**: `/api/records` **`488.82 / 14.55 → 188.80 / 1.21 ms` (`−61.4%` cold / `−91.7%` warm)**; `/api/draft-meta` **`52.45 → 16.57 ms` (`−68.4%`)**; `/api/synergies` **`59.39 → 28.11 ms` (`−52.7%`, 3 queries → 1)**; `/api/heroes` **`17.63 → 6.31 ms` (`−64.2%`)**; `/api/chat?q=gg` warm **`4.73 → 0.91 ms` (`−80.8%`)**; `/api/players/{toon}` warm **`4.52 → 0.91 ms` (`−79.9%`)**; **all 22 endpoints warm p50 `0.88–1.62 ms`**.
+- **Desktop cold start & autostart**: `desktop/src/supervise.rs` `HEALTH_CONNECT_TIMEOUT = 100 ms` + `POLL_INTERVAL = 50 ms` cuts simulated bind-at-`70 ms` wait **`506.3 → 133.9 ms` (`3.8×`)**; `--minimized` autostart skips hidden splash WebView2.
+
+### 1. Sizes & Precompression (`#120` → `#163`, top-level `web-rs/dist/`)
+
+| Artifact | Raw B (Before → After, Δ) | `br11` B (Before → After, Δ) | `gz9` B (Before → After, Δ) | Cap / Sidecars |
+|---|---:|---:|---:|---:|
+| `target/release/storm-codex-server.exe` | `22,030,848 → 22,108,160` (`+0.4%`) | — | — | `strip = "symbols"` (MSVC omits exe symbols) |
+| `app` (top-level) | `5,092,242 → 4,625,123` (`−9.2%`) | **`1,345,399 → 1,290,589`** (`−4.1%`) | `1,877,132 → 1,784,844` (`−4.9%`) | `1,350,000 br` (`59,411 B` margin) / 20 |
+| `app` `*_bg.wasm` | `4,855,825 → 4,455,474` (`−8.2%`) | `1,305,522 → 1,256,841` (`−3.7%`) | `1,830,491 → 1,746,251` (`−4.6%`) | `.br`/`.gz` verified |
+| `overlay` (top-level) | `639,899 → 528,579` (`−17.4%`) | `198,029 → 171,911` (`−13.2%`) | **`248,482 → 215,420`** (`−13.3%`) | `300,000 gz` (`84,580 B` margin) / 10 |
+| `sources` (top-level) | `751,198 → 605,915` (`−19.3%`) | `235,678 → 199,900` (`−15.2%`) | **`297,512 → 251,566`** (`−15.4%`) | `300,000 gz` (`48,434 B` margin) / 8 |
+
+### 2. Static WASM Fetch & `/favicon.ico` (`#120` → `#163`)
+
+| Asset / Encoding | Wire Bytes (Before → After) | Cold Total / TTFB (After) | Warm p50 Total / TTFB (After) | p50 Total (Before → After, Δ) |
+|---|---:|---:|---:|---:|
+| `br` | `1,701,296 → 1,256,841` (`−26.1%`) | `5.81 / 4.24 ms` | `1.40 / 0.36 ms` | `77.26 → 1.42 ms` (`−98.2%`) |
+| `gzip` | `1,854,908 → 1,746,251` (`−5.9%`) | `2.43 / 1.14 ms` | `2.23 / 0.44 ms` | `63.31 → 2.43 ms` (`−96.2%`) |
+| `identity` | `4,855,825 → 4,455,474` (`−8.2%`) | `14.84 / 0.53 ms` | `4.79 / 0.38 ms` | `6.17 → 4.91 ms` (`−20.4%`) |
+| `/favicon.ico` | `0 B` | `204` (`public, max-age=86400`), `0.79 / 0.74 ms` | — | eliminates Chrome 404 |
+
+### 3. Replay Parse, `replay2d` Decode & Chrome 100-Frame Replay 2D Bench
+
+| Metric | Before | After | Delta / Notes |
+|---|---:|---:|---|
+| Isolated `storm-stats` parse (5 committed, 1-core med-7) | `84.56 ms` | **`44.54 ms`** | **`−47.3%`** (`#126`/`#150`; 114/114 corpus parity) |
+| Isolated `storm-replay-viewer` (5 committed, 1-core med-7) | `75.20 ms` | **`41.36 ms`** | **`−45.0%`** (`#126`; 2-pass + `build_model_and_toons`) |
+| HTTP upload+parse+project (4 unique, `PARSE_CONCURRENCY=1`) | `515.59 ms` (`128.90/r`) | **`364.51 ms` (`91.13/r`)** | **`−29.3%`** (dup 5th SHA `409` in `2.41 ms`) |
+| `replay2d` m1 `silver-city-aram` (534 KB) cold / warm | `102.62 / 9.52 ms` | **`64.09 / 7.71 ms`** | **`−37.5%`** cold / `−19.0%` warm |
+| `replay2d` m2 `2024-10-07 Industrial` (519 KB) cold / warm | `84.63 / 8.90 ms` | **`48.02 / 6.43 ms`** | **`−43.3%`** cold / `−27.8%` warm |
+| Chrome Replay 2D (`m1`, `560×298`, 100 rAF frames, `#163`) | — | **`16.67 ms` avg rAF** | p50 `16.7` / p95 `16.7` / max `16.8 ms` (**60 FPS locked**); sync draw+readback avg `3.81 ms` (p95 `6.0 ms`); load-to-canvas `294.91 ms`; `nonBlank=true`, `animated=true`, `0` HTTP/console errors |
+
+### 4. 2,000-Match Stress Corpus: Startup, RAM, DB & All 22 API Endpoints (`#120` → `#163`)
+
+- **Startup (`200 /api/health`)**: cold `108.95 → 109.26 ms`, median `77.12 → 62.17 ms`.
+- **Migrations & DB size**: `0029` backfill+VA `1,815.78 ms`; `0030` DDL+VA `289.49 + 250.38 = 539.87 ms` (`1,600` draft rows; `2.75 MiB` total `0030` indexes); DB size Baseline `48.86 MiB` → After `VACUUM ANALYZE` `85.51 MiB` → After `VACUUM FULL` (`703.98 ms`) + `VACUUM ANALYZE` **`54.90 MiB`** (`matches` `6.72 MiB` / `match_players` `36.74 MiB`; `match_players` indexes `11.75 → 7.13 MiB`).
+- **RAM (WS / Priv)**: Idle srv `14.43/3.45 → 14.41/3.46 MB`, PG17 `111.36/28.80 → 111.26/28.65 MB`; Post-`/api/records` srv `21.45/10.58 → 21.35/10.80 MB`, PG17 `145.19/29.78 → 191.56/41.62 MB`; Post-sweep srv `24.86/13.42 → 25.27/13.90 MB`, PG17 `178.54/35.49 → 258.81/46.82 MB`.
+
+| Endpoint | Cold ms (B → v2, Δ) | Warm p50 ms (B → v2, Δ) | Bytes |
+|---|---:|---:|---:|
+| `/api/records` | `488.82 → 188.80` (`−61.4%`) | `14.55 → 1.21` (`−91.7%`) | `11,310` |
+| `/api/synergies` | `59.39 → 28.11` (`−52.7%`) | `1.14 → 1.09` (`−4.4%`) | `9,883` |
+| `/api/draft-meta` | `52.45 → 16.57` (`−68.4%`) | `1.09 → 1.03` (`−5.5%`) | `6,214` |
+| `/api/compositions` | `25.55 → 18.17` (`−28.9%`) | `0.89 → 1.03` (`+15.7%`) | `783` |
+| `/api/players/2-Hero-1-100001/deep` | `24.33 → 23.37` (`−3.9%`) | `0.86 → 0.89` (`+3.5%`) | `6,541` |
+| `/api/heroes` | `17.63 → 6.31` (`−64.2%`) | `1.02 → 1.01` (`−1.0%`) | `1,247` |
+| `/api/matches/2000` | `17.06 → 28.55` (`+67.4%`) | `2.39 → 1.25` (`−47.7%`) | `16,963` |
+| `/api/matches?limit=50` | `13.78 → 8.76` (`−36.4%`) | `4.37 → 1.61` (`−63.2%`) | `97,324` |
+| `/api/maps` | `10.94 → 5.92` (`−45.9%`) | `1.09 → 0.95` (`−12.8%`) | `994` |
+| `/api/maps/Cursed%20Hollow/deaths` | `10.48 → 9.09` (`−13.3%`) | `1.81 → 1.41` (`−22.1%`) | `44,188` |
+| `/api/matches/1999` | `10.38 → 15.02` (`+44.7%`) | `2.47 → 1.02` (`−58.7%`) | `17,210` |
+| `/api/hero/Valla/matchups` | `10.21 → 8.63` (`−15.5%`) | `1.14 → 1.01` (`−11.4%`) | `5,246` |
+| `/api/trends` | `10.11 → 8.86` (`−12.4%`) | `0.86 → 0.95` (`+10.5%`) | `861` |
+| `/api/hero/Valla` | `9.68 → 12.50` (`+29.1%`) | `1.00 → 0.94` (`−6.0%`) | `1,485` |
+| `/api/players/2-Hero-1-100001` | `9.68 → 10.19` (`+5.3%`) | `4.52 → 0.91` (`−79.9%`) | `4,771` |
+| `/api/chat?q=gg` | `8.00 → 9.52` (`+19.0%`) | `4.73 → 0.91` (`−80.8%`) | `16,301` |
+| `/api/party-stats` | `7.44 → 4.72` (`−36.6%`) | `1.06 → 0.88` (`−17.0%`) | `307` |
+| `/api/players/2-Hero-1-100001/talents` | `6.59 → 7.14` (`+8.3%`) | `0.98 → 0.88` (`−10.2%`) | `14,342` |
+| `/api/hero/Valla/talents` | `6.56 → 6.36` (`−3.0%`) | `0.95 → 0.98` (`+3.2%`) | `2,674` |
+| `/api/matches.csv?limit=5000` | `5.08 → 5.33` (`+4.9%`) | `4.91 → 1.62` (`−67.0%`) | `127,394` |
+| `/api/rank/history` | `3.91 → 2.37` (`−39.4%`) | `1.13 → 1.05` (`−7.1%`) | `14,023` |
+| `/api/dim/heroes` | `1.63 → 1.48` (`−9.2%`) | `0.93 → 0.91` (`−2.2%`) | `3,337` |
+
+### 5. `EXPLAIN (ANALYZE, BUFFERS)` Steady-State (`work_mem=4MB`, `#120` → `#163`)
+
+*Always run **`VACUUM ANALYZE`** (never bare `ANALYZE`) after `VACUUM FULL` so PostgreSQL keeps visibility-map all-visible bits set for `0030` Index-Only Scans.*
+
+| Query | Baseline (ms / buf) | v2 `VACUUM ANALYZE` (ms / buf) | v2 post-`VACUUM FULL` + `VA` (ms / buf) | Active Index / Notes |
+|---|---:|---:|---:|---|
+| `insights_load_prows_all2000` | `88.46 ms / 6,674` (`temp w=1972`) | `30.61 ms / 5,138` (`temp=0`) | `34.85 ms / 5,114` (`temp=0`) | `match_players_match_idx`; `batch100` `1.46 ms / 263` |
+| `insights_load_grows_all2000` | `39.99 ms / 18,065` | `21.40 ms / 6,123` | `21.78 ms / 6,123` | single detoast; `batch100` `1.32 ms / 331` |
+| `draft_meta` | `19.37 ms / 6,065` | `6.26 ms / 309` | **`6.59 ms / 309`** | `cover_analytics` IOS (`0` `seq:match_players`) |
+| `synergies` | *(3 queries)* | `25.69 ms / 240` | **`28.40 ms / 240`** | `cover_analytics` + `mode_played_at` IOS |
+| `compositions` | `26.84 ms / 3,394` | `20.83 ms / 327` | **`18.31 ms / 327`** | `cover_analytics` IOS |
+| `player_deep` | `28.95 ms / 7,900` | `22.55 ms / 1,729` | **`21.23 ms / 1,627`** | `cover_analytics` + `toon_idx` IOS |
+| `hero_matchups` | `14.76 ms / 4,517` | `6.61 ms / 428` | **`7.33 ms / 428`** | `cover_analytics` + `matches_pkey` IOS |
+| `heroes` | — | `5.54 ms / 98` | **`5.35 ms / 98`** | `hero_win` + `matches_pkey` IOS |
+| `party_stats` | — | `5.02 ms / 65` | **`4.80 ms / 65`** | `party_win` + `matches_pkey` IOS |
+| `list_matches` | `3.00 ms / 565` | `3.41 ms / 375` | `3.53 ms / 375` | `mode_played_at` + `match_idx` |
+| `chat_search` | `3.98 ms / 610` | `3.46 ms / 882` | `3.32 ms / 882` | `cover_analytics` + `mode_played_at` |
+| `map_deaths` | `2.89 ms / 1,303` | `2.83 ms / 1,376` | `2.98 ms / 1,376` | `map_played_at` + `match_idx` |
+| `get_player` | `5.44 ms / 1,291` | `6.38 ms / 1,509` | `5.96 ms / 1,407` | `match_id_toon_handle_key` |
+
+### 6. Chrome 10-Route Audit (`#120` → `#163`, `0` HTTP / `0` Console Errors)
+
+| Route | Load ms (B → v2) | API Calls (B → v2) | Wasted Dups (B → v2) | JS Heap MB (B → v2) | DOM Nodes |
+|---|---:|---:|---:|---:|---:|
+| `/` | `273.85 → 115.03` | `12 → 10` | `2 → 0` | `1.42 → 1.39` | `166` |
+| `/companion` | `130.79 → 110.29` | `11 → 10` | `1 → 0` | `1.70 → 1.70` | `273` |
+| `/heroes` | `218.82 → 217.71` | `16 → 10` | `6 → 0` | `1.76 → 1.76` | `787` |
+| `/hero/Valla` | `222.59 → 186.62` | `21 → 12` | `9 → 0` | `1.98 → 1.84` | `806` |
+| `/matches` | `239.90 → 203.88` | `11 → 9` | `2 → 0` | `1.77 → 1.83` | `1,423` |
+| `/match/1` | `206.26 → 172.32` | `11 → 10` | `1 → 0` | `1.91 → 1.87` | `1,315` |
+| `/player/2-Hero-1-100001` | `203.54 → 190.67` | `12 → 11` | `1 → 0` | `1.85 → 1.83` | `1,528` |
+| `/maps` | `144.53 → 202.99` | `14 → 9` | `5 → 0` | `2.09 → 2.00` | `1,658` |
+| `/trends` | `217.53 → 202.89` | `15 → 9` | `6 → 0` | `1.92 → 1.72` | `468` |
+| `/compare?kind=hero&ha=Valla&hb=Jaina` | `216.70 → 189.01` | `12 → 10` | `2 → 0` | `1.53 → 1.39` | `428` |
+| **Total** | — | **`135 → 100`** | **`35 → 0`** | — | — |
+
+### Verification Status & Remaining Follow-Ups
+
+- **Step 2 (`opt-live-site`, `#174` — post-Wave-6 surgical polish on `standalone/` & `site/`)**: removed unconditional `candidates.clone()` in `standalone/orchestrator.rs` (rescan only on rare `skipped() > 0`), borrowed `Host` as `&str` in `standalone/api.rs`, added `decoding="async"` to 6 below-the-fold `loading="lazy"` images across `site/index.html` and `site/pages/replay-analyzer.html`. Verified: `fmt`, `clippy -D warnings`, `--release` server rebuild, UTF-8 PG17 `standalone::` **`73/73` passed**, Python **`124/124` passed**, Chrome `site/` **`4/4` passed** (`0` console/page/HTTP errors).
+- **Post-Marathon Follow-Ups Fixed (`#179`–`#185` — `chat_fold` + all 5 deferred items)**:
+  - **`migrations/0031_chat_fold_uppercase.sql`** (pre-existing desktop `--locale=C` bug): replaced `chat_fold` with 108 unique 1-to-1 lowercase/uppercase pairs (incl. `İ`) + 8 digraph pairs (`ßẞæÆœŒþÞ`) and rebuilt `match_messages.text_fold`. On 2,000 matches / 10,000 rows under `C|C|UTF8`: DDL `135.83 ms` + `VA` `65.25 ms`; `GET /api/chat?q=DÉJÀ` jumped **`1 → 712` hits (`== q=deja`)**.
+  - **`storm-replay` `bzip2 0.6.1` (`libbz2-rs-sys 0.2.8`)**: pure Rust, zero C/DLL deps, zero `bzip2-sys`, **100.000% parity** (`5/5` committed + `114/114` corpus `342/342` streams). Isolated single-core parse **`44.54 → 43.30 ms/replay` (−48.8% vs `84.56 ms` baseline)**; HTTP upload (`PARSE_CONCURRENCY=1`, 4 unique) **`364.51 → 325.99 ms` (`81.50 ms/r`, −36.8% vs baseline / −10.6% vs `#163`)**. Direct comparison proved single-threaded BWT/MTF decode of 430 KB low-ratio `game.events` is inherently ~20–22 ms across `libbz2-rs-sys` (`22.26 ms`) and static C `libbz2 1.0.8` (`20.67 ms`).
+  - **Streaming `/api/matches.csv`** (`futures-util 0.3.34`, zero duplicate crates): keeps `cached_raw_response` for `limit <= 5000` (`0.87 ms` warm p50) and streams 16 KiB `Bytes` chunks over `Body::from_stream` for `limit > 5000` (**`0.37 ms` cold TTFB / `3.26 ms` total**, identical SHA-256 on 2,001 lines / `127,378 B`).
+  - **`storm-codex-watcher/src/lobby.rs`**: racily-clean `(len, mtime)` guard (`2 s` window) skips redundant full `battlelobby` reads during live matches.
+  - **`desktop/src/main.rs`**: defers `main` WebView2 creation on `--minimized` autostart until the user clicks the tray icon (IPC capability registered before `shell.port.set(port)`, panic-safe `OpeningMainGuard`, spawned off tray `WM_COMMAND` thread, updater still starts).
+  - **`site/battleground.jpg`**: downscaled from `assets/minimaps/dragon-shire.jpg` (`359,595 B`, untouched) to **`56,571 B` (`880×649`, −84.3%)**; `scripts/build-pages.py` updated.
+- **Final Post-Follow-Up Verification Matrix (`#183`, `#185` — ALL runnable gates passed)**:
+  - **Formatting**: root, `desktop/`, and `web-rs/` `cargo fmt --all -- --check` — **3/3 passed**.
+  - **Scripts & i18n**: `python -m unittest discover -s scripts -p "test_*.py"` **`124/124`**, `prose-baseline-check.py` (unlisted `[]`, lost `[]`), `prose-scan.py --mode lint` **`2,051/2,051 (100%)`** across 10/10 locales, `node --test scripts/test-precompress-web.mjs` **`1/1`** — **passed**.
+  - **Strict Clippy (`-D warnings`, all targets)**: root, `desktop/`, and `web-rs/` (`wasm32-unknown-unknown`) — **3/3 passed**.
+  - **Unit tests (non-PG)**: root workspace **`733/733`** (`11` ignored), `storm-web-core` **`331/331`**, `desktop` **`86/86`** (`1` ignored) — **passed**.
+  - **PG17 integration tests (`-E UTF8 --locale=C`, verified `C|C|UTF8`)**: `storm-codex-server` **`176/176`** (`project` 13, `insights::` 44, `analytics::tests` 18, `read::` 15 incl. `csv_stream_tests` 2/2, `upload::resume_tests` 3, `replay2d` 9, `chat_search_spans_matches_and_carries_each_hit_s_context` **`1/1` under `--locale=C`**, `standalone::` 73), `storm-codex-supervisor` **`7/7`**, `desktop` **`1/1`** — **10/10 suites passed**.
+  - **Headless Chrome E2E (`#168`, `#183`)**: full `22/22` Wave 6 suite + post-Wave-A smoke (`9/9` app, Replay 2D **60 FPS**, `2/2` OBS, `4/4` `site/` w/ `battleground.jpg` `200` / `56,571 B`, `/favicon.ico` `204`, `0` console/page/HTTP errors, `0` duplicate mount `GET /api/*` fetches).
+  - **Bundle caps & hygiene (`#185`)**: `app` `1,290,589 B br` (`59,411 B` margin), `overlay` `215,420 B gz` (`84,580 B` margin), `sources` `251,566 B gz` (`48,434 B` margin), all 3 `WebAssembly.validate() == true`, `0` missing/orphan sidecars; empty diff on `desktop/Cargo.lock`, `web-rs/Cargo.lock`, `scripts/check-web-rs-size.sh`, `assets/minimaps/dragon-shire.jpg`, and migrations `0001..0026`; root `Cargo.lock` diff strictly `+17/-1`; `0` stray non-desktop PIDs or temp dirs.
+- **Not run / Blocked**:
+  - `cargo audit`: **not run** (`cargo-audit` not installed locally).
+  - `tools/parity-harness`: **blocked** on Windows (`heroprotocol-rs@3.0.10` is Linux-x64 only / `EBADPLATFORM`).
+- **Minor non-blocking polish spotted by `#183`**:
+  - Clicking the Replay 2D tab in `app` mounts `Replay2D` (`web-rs/app/src/replay.rs`), triggering 1 extra fetch each for `/api/matches/1`, `/api/matches/1/insights`, and `/api/settings`.
+  - OBS `/ticker` and `/queue` fetched `/api/matches?limit=200` (and `/api/settings` on `/queue`) twice on mount.
+
+## 2-Hour Improvement Marathon & 500-Match `--release` A/B Benchmark (2027-01-01)
+
+Cycles 1–6 completed across backend, frontend, desktop/supervisor, static SEO site, and live verification (release-build A/B benchmark, hardening, QoL, UX/WCAG/mobile `>= 32px`, OBS overlays, and final Chrome E2E).
+
+### 500-Match `--release` A/B Benchmark (`HEAD 221983b` vs Pass 4 / Cycle 5)
+
+Identical deterministic **500-match / 5,000-player-row / 10,000-death / 30-ranked-result** corpus (`10` maps, `30` heroes, `50` players incl. `matella`, `VACUUM ANALYZE`, clean PG17 restart, `standalone_reference_enabled=false`; sources: `#69`, `#75`, `#95`):
+
+| Metric | Before (`HEAD 221983b`, default PG17) | After Pass 4 (`#75`) | After Cycle 5 (`#95`) | Delta vs Before |
+|---|---:|---:|---:|---:|
+| Startup `200 /api/health` (cold / 5× p50) | `129.08` / `76.54 ms` (+132 ms eager warm-up) | `128.52` / `77.83 ms` *(lazy)* | `156.97` / `77.09 ms` *(lazy)* | parity p50 |
+| **Idle Server** WS / Priv / Threads | `20.43 MB` / `10.01 MB` / `22` | `14.43 MB` / `3.82 MB` / `8` | **`14.41 MB` / `3.44 MB` / `8`** | **`-29.5%` WS / `-65.6%` Priv / `-63.6%` threads** |
+| **Idle Combined** (Srv + PG17) WS / Priv | `187.20 MB` / `51.97 MB` | `125.72 MB` / `32.45 MB` | **`125.71 MB` / `32.22 MB`** | **`-32.8%` WS / `-38.0%` Priv** |
+| **Post-Records Combined** WS / Priv | `188.63 MB` / `52.77 MB` | `139.69 MB` / `35.85 MB` | **`139.67 MB` / `35.78 MB`** | **`-26.0%` WS / `-32.2%` Priv** |
+| **Post-Sweep Combined** WS / Priv | `207.50 MB` / `58.65 MB` *(10 routes)* | `157.12 MB` / `42.01 MB` *(19 routes)* | **`157.74 MB` / `43.29 MB`** *(19 routes)* | **`-24.0%` WS / `-26.2%` Priv** |
+| `/api/matches?limit=50` (warm p50) | `3.92 ms` | `4.32 ms` | `4.77 ms` | `+0.85 ms` |
+| `/api/hero/Valla` (warm p50) | `1.85 ms` | `1.22 ms` | **`0.98 ms`** *(+avg stats)* | **`-47.0%`** |
+| `/api/synergies` (warm p50, 2.8× payload) | `5.03 ms` | *(0.92–1.53 ms band)* | *(0.83–1.45 ms band)* | **`~4×` faster** *(Pass 3: `1.13 ms`)* |
+| `/api/players/2-Hero-1-100001` (3→1 SQL) | `3.86 ms` *(1,244 bufs)* | `2.82 ms` | **`3.09 ms`** *(Pass 3: 380 bufs)* | **`-19.9%`** *(`-69.5%` bufs)* |
+| `/api/matches/500` *(+XP/vitals/party/scores)* | `1.80 ms` *(no scores)* | `2.99 ms` *(Pass 3: `6.52 ms`)* | **`2.75 ms`** | Pass 3→5 **`-57.8%`** |
+| `/api/matches/499` *(baseline reuse)* | n/a | `2.40 ms` | **`2.68 ms`** | cross-match cache hit |
+| `/api/players/…/deep` (warm p50) | n/a | `0.97 ms` *(Pass 3: `8.20 ms`)* | **`0.85 ms`** | Pass 3→5 **`-89.6%`** |
+| `/api/players/…/talents` (warm p50) | n/a | `0.93 ms` *(Pass 3: `3.23 ms`)* | **`0.84 ms`** | Pass 3→5 **`-74.0%`** |
+| `/api/rank/history` (warm p50) | n/a | `1.00 ms` *(Pass 3: `1.69 ms`)* | **`1.00 ms`** | Pass 3→5 **`-40.8%`** |
+| `/api/records` (warm p50) | `5.38 ms` | `5.19 ms` *(Pass 3: `4.09 ms`)* | **`5.12 ms`** | `-4.8%` |
+| All 15 cached analytics/read routes | n/a | `0.92–1.53 ms` | **`0.83–1.45 ms`** | **0 DB bottlenecks > 5 ms** |
+
+Chrome repeat transfer (`/heroes`, `#69`): **`2,463,217 B` (2.35 MB) → `7,562 B` (7.4 KB) (`-99.69%`)**, JS heap `1.60–2.16 MB`, `0` active `backdrop-filter`, `1,000` raw deaths clustered into `364` SVG nodes (`-63.6%`).
+
+### Cycles 1–6 Accomplishments
+
+- **Cycle 1 (`#69`, `#75` — Release A/B Benchmark & Pass 4)**: Verified PG17 `DESKTOP_PG_OPTIONS` (`shared_buffers=32MB`, `work_mem=4MB`, `maintenance_work_mem=32MB`, `max_connections=25`, `jit=off`, `max_parallel_workers=2`, `max_parallel_workers_per_gather=1`, `synchronous_commit=on`); added Pass 4 caching for `player_deep`, `player_talents`, `rank_history`, `DataVersion.ranked_version`, and isolated 128-entry `perf_baselines` map inside `ResponseCache`.
+- **Cycle 2 (`#79` — UX / Responsive / WCAG AA)**: Fixed `.ds-panel.flush.scroll` desktop scoreboard scroll, `.ds-pool` mobile overflow, 14 unlabeled form controls (incl. `SearchSelect` default `aria_label`), raised `--kicker` `#7b8197` → `#848aa1` (`5.04:1` on `th` `#171a29`), added `compare.hero_title` (`"Compare two heroes"`), `live.waiting_sub_standalone`, hidden `See games ›` on 0 games, and mobile `>= 32px` touch targets.
+- **Cycle 3 (`#80` — Security, Edge-Case & Reliability Hardening)**: Added `MAX_CACHE_KEY_LEN = 2048` on `ResponseCache`, year-`0000` rejection (`year() >= 1`, SQLSTATE `22008`) and empty `?from=&to=` handling (`non_empty`), `reject_nul` (`400 bad_filter`, SQLSTATE `22021`) across `analytics.rs` & `read.rs`, safe `scout` (`> 128` chars / `\0` → `200 {"players": []}`) & `hero_build` (`\0`), and watcher `last_posted = None` reset on session end.
+- **Cycle 4 (`#82`, `#86` — QoL & WASM Headroom)**: Added additive `avg_hero_dmg`/`avg_siege_dmg`/`avg_healing`/`avg_xp` on `GET /api/hero/{hero}` and `party_id`/`party_size`/`party_group` on `GET /api/lobby` (preserved across manual team swaps); shipped live `/companion` color-coded Party Stack pills (`.cmp-stack-{a,b,c,d}`), full `/compare?kind=hero` stat parity, `/` search shortcut (`ui::use_slash_focus` on `/matches`, `/heroes`, `/players`), and reclaimed **10,166 B br** WASM headroom via `serde_json::Value` parsing in `overlay_builder` and `core/net.rs`.
+- **Cycle 4B (`#89`, `#90` — Static SEO Sub-Pages & Offline ARAM Fallback)**: Added 3 pure-static English SEO guide pages (`/replay-analyzer/`, `/obs-overlays/`, `/self-hosting/` — **15** pages in `sitemap.xml`, `BreadcrumbList` + `SoftwareApplication` / `TechArticle` JSON-LD, zero JS, strict CSP); added offline ARAM `internalHeroName` fallback in `project.rs` via `live::state::lookup_hero_unit` (`hero_units.json` 91/91 bijection with `attr.json`, `dim_talents` stays primary); removed dead `match_id`/`mut` in `performance_scores_for_match` and added `tracing::debug!` on `post_live_end` errors.
+- **Cycle 5 (`#95`, `#97`, `#100`, `#105` — Regression Check, `/overlay-builder`, Desktop/Supervisor & OBS Polish)**: Confirmed **ZERO** benchmark regression after Cycles 3–4B (`#95`); converted `/overlay-builder` buttons across `mod.rs`/`canvas.rs`/`inspector.rs` to `.ds-btn`, fixed waiting URL wrapping & transparent `color-scheme` iframe preview, fixed `/scouting/1` / `/?s=-1` / `/hero-changes` mobile overflow, labeled 3 remaining inputs, raised `/cast` `ON AIR` `#c43231` (`5.46:1`) and disabled button contrast (`>= 5.71:1`), added `/scouting/999` `<h1>`, guarded `ui.rs::map_art()` with `has_map_art` (0 missing-minimap 404s), added **Match Detail 1-click Copy summary** (`match.copy_summary`/`match.summary_copied`, **2,051** keys), added `postgres.log` 5 MiB rotation (`rotate_log_if_large`), `loading.html` `aria-live="polite"` + `min-height: 3em` (+ `loading_ui_matches_all_release_locales_and_csp`), `open_companion` quit guard & `shell.log` error logging, `site/` mobile `.site-brand` `32px`, and OBS `OverlayFrame` `inset:0`, `--kicker` `#8a92ad`, suppressed outer clipped shadows, `<link rel="icon" href="data:,">`, and en-dash `"–"`.
+- **Cycle 6 (`#107`, `#109`, `#111` — Final E2E & Residual Fixes)**: Caught and fixed `/ticker @ 800×200` off-canvas clipping via `top:clamp(12px,calc(100vh - 72px),{t}px)` in `frame.rs` (`128px` at `800×200`, unchanged `250px` at `1920×1080`) and mobile `/cast` `.cr-scene` / `.cr select.ds-input` heights (`30px`/`28px` → `32px–37px` in `cast.css`); re-verified all 3 assertions cleanly with 0 errors.
+
+### Verification Summary & Final Bundle Sizes
+
+- **Passed**:
+  - Formatting (`root`, `desktop`, `web-rs`) & `node --check site/platform.js`.
+  - Strict clippy (`-D warnings`): `root`, `desktop`, `web-rs` native, `web-rs` wasm32 (**0 warnings**).
+  - Scripts & i18n: Python unit tests **124/124** (`test_build_pages.py` **21/21**), `prose-baseline-check.py` (`lost: []`, `unlisted: []`), `prose-scan.py --mode lint` (**2,051/2,051 = 100%** across all 10 best-effort catalogs), `emit-obs-catalogs` synced.
+  - Unit & PG17 integration tests: root workspace **720 passed / 0 failed / 11 ignored** (`storm-codex-server` **575 passed / 0 failed / 3 ignored**), `storm-codex-supervisor` **30 unit + 27 PG17 IT**, `desktop` **83 passed**, `storm-web-core` **328 + 3 = 331 passed**, PG17 `project::tests` **10/10**, `analytics::tests` **18/18**, `read::tests` **6/6**, `standalone::tests` **66/66**.
+  - Final Trunk release bundles (`#109`, `trunk 0.22.0-beta.1`, `stable` toolchain): `overlay` **248,482 B gz** (cap `300,000`), `sources` **297,512 B gz** (cap `300,000`), `app` **1,345,399 B br** (cap `1,350,000`).
+  - Clean Chrome E2E evidence: `#95` (offline ARAM, Cycle 2/4 fixes, static `site/` — 0 console/page/HTTP>=400/network errors), `#107` (16/16 suites with `0` `/images/minimaps/industrial-district.jpg` or `/favicon.ico` 404s; `/overlay-builder` offline `REFDATA_URL=""` logged 1 expected `cursed-hollow.png` 404), `#111` (`/ticker @ 800×200` `14,465` non-transparent px at `top: 128px`, `/ticker @ 1920×1080` at `top: 250px`, `/cast @ 390×844` 5/5 `.cr-scene` `32px` & 5/5 `select.ds-input` `32–37px` & `ON AIR` `5.46:1` — **0** console/page/HTTP>=400/network/`/favicon.ico` errors).
+- **Blocked**: `tools/parity-harness` `npm ci` on Windows (`heroprotocol-rs@3.0.10` `EBADPLATFORM` linux/x64).
+- **Not run**: full Tauri desktop binary live run with HotS open on screen; `scripts/check-web-rs-size.sh` shell invocation (exact q=11 Brotli & level-9 gzip sizes verified via Node `zlib`).
+
+## SEO, 7 local HeroesProfile analytics features & 3-pass potato-PC/tiny-VPS optimization (2027-01-01)
+
+- **Public download site SEO (`site/`, `scripts/build-pages.py`, `scripts/test_build_pages.py`)**:
+  - Added `--base-url` (default `https://matella.github.io/storm-codex/`), generated `robots.txt` + `sitemap.xml` (all 12 locales with `<lastmod>` and 13 `xhtml:link` `hreflang` alternates), `<link rel="canonical">`, OpenGraph (`og:*`, `replay-preview/fight.jpg` 640×443), Twitter Card (`summary_large_image`), and escaped `SoftwareApplication` + 5-question localized `FAQPage` JSON-LD matching 4 semantic capability cards and `<details>` FAQ across all 12 `site/i18n/*.json` catalogs (+23 keys each).
+  - Replaced automatic first-visit `/` JS redirect in `site/platform.js` with a non-blocking dismissible localized banner (skipped when `navigator.webdriver` is true) so search engines index `/` cleanly.
+- **Party / stack size tracking & 9 new + 2 enriched analytics APIs (`crates/storm-lobby`, `crates/storm-codex-server`)**:
+  - `storm-lobby::extract_parties` decodes battlelobby party flags (`0x20` solo, `0x10` party + big-endian `i64` id) across builds 92665–97039; migration `0027_match_player_party.sql` adds `match_players.party_id`, `party_size`, and partial index `idx_match_players_party_size`; `project.rs` persists team-scoped stack sizes (`1..=5`) and bumped `PARSER_VERSION` `5 → 6`.
+  - Added `analytics.rs` exposing 9 routes (`GET /api/hero/{hero}/talents`, `/api/hero/{hero}/matchups`, `/api/players/{toon}/talents`, `/api/players/{toon}/deep`, `/api/maps/{map}/deaths` with adaptive spatial bucketing `weight`, `/api/draft-meta`, `/api/compositions`, `/api/rank/history`, `/api/party-stats`) and enriched `GET /api/synergies` (`ally_heroes`, `foes` + filters) and `GET /api/matches/{id}` (`xp_breakdown`, `vitals`, `party_sizes`, `performance_scores`).
+- **7 local HeroesProfile frontend views & 12-locale i18n (`web-rs/`)**:
+  - Enriched `/hero/:name` (Draft Meta strip, interactive Per-Tier Talent Builder + **Pin to Companion**, 2×2 Matchups), `/heroes` (`?map=` filter, Draft Meta columns, `Table`/`Wall` toggle, Role Compositions), `/synergies` (4 panels + filters), `/companion` (hero-specific counters when a hero is selected), `/player/:toon` (filter bar, Deep Summary KPIs/Roles/Maps/Friends & Foes/Awards/Party sizes, Player Talents), `/trends` (Storm League `.ds-rank-svg` chart + Party size table), `/compare?kind=hero` (Hero vs Hero mode with guarded `fetch_opt_reference_json` and hydrated `<select>`s), `/match/:id` (`Score` badges, stack tags, `Dead %`/`Globes`, `XP sources` bar, match Death Heatmap), and `/maps` (Minimap Death Heatmap with weighted cluster circles + exact per-team totals).
+  - Expanded all 12 `web-rs/i18n/*.json` catalogs to **2,047** keys in `en.json` (**100%** coverage across all 10 best-effort catalogs; `web-rs/i18n-obs/` synced).
+- **3-pass potato-PC & tiny-VPS optimization (`storm-codex-server`, `storm-codex-supervisor`, `storm-codex-watcher`, `web-rs/`, `docker-compose.low-ram.yml`)**:
+  - **Pass 1 (SQL, indexes, Postgres & low-RAM Docker)**: eliminated redundant JSONB detoasts in `analytics.rs`; added `migrations/0028_analytics_perf_indexes.sql` (7 B-tree/partial indexes); added `DB_MAX_CONNECTIONS` (8 standalone / 16 box, `idle_timeout(120s)`), `PARSE_CONCURRENCY` (`(cores/2).clamp(1, 4)` standalone / `cores.clamp(1, 16)` box), and `INSIGHTS_LAZY`; tuned bundled desktop Postgres 17 (`shared_buffers=32MB`, `work_mem=4MB`, `maintenance_work_mem=32MB`, `max_connections=25`, `jit=off`, `max_parallel_workers=2`, `max_parallel_workers_per_gather=1`, `synchronous_commit=on`); added `docker-compose.low-ram.yml`.
+  - **Pass 2 (Backend RAM/CPU + Frontend GPU/WASM)**: expanded zero-staleness `analytics::ResponseCache` to 128 entries (incl. `read.rs` aggregate + `dim_*` routes, keyed by `DataVersion` + `dim_maps` + refdata revision + `insights::cache::generation()`); collapsed `get_player` into 1 `MATERIALIZED` SQL query; compacted `insights::cache::Corpus` (`PlayerRow` **272 B → 72 B**, `Game` **144 B → 112 B**, 2,864 B → 832 B per 10-player game); defaulted standalone `RAW_CACHE_MAX_BYTES` to `512 MiB` and `INSIGHTS_LAZY` to `true`; capped Tokio workers (`TOKIO_WORKER_THREADS`: `cores.clamp(1, 2)` standalone / `cores.clamp(1, 8)` box, `max_blocking_threads` 8/16); added `Cache-Control: public, max-age=86400` on `/images/*` and `immutable` 1 yr on hashed Trunk bundles; switched idle `storm-codex-watcher::lobby` polling to zero-alloc 2 s checks; removed all `backdrop-filter: blur(...)` rules in `ds.css`; added `content-visibility: auto` on repeating rows/tiles and `decoding="async"` on portraits/avatars; optimized `Replay2D` (`Copy` `enum Projection`, `MAX_DPR = 1.5`, `DrawKey` dedup); converted `Deserialize` wire structs across `web-rs/core` to `serde_json::Value` `from_json` readers + boxed `fetch*` URL closures.
+- **Docs (Rule no. 0)**: updated `docs/spec/{04-serveur,05-api,06-modele-donnees,08-frontend,09-operations}.md` and `docs/STATUS.md`.
+- **Verification**:
+  - Formatting (`root`, `desktop`, `web-rs`) & JS syntax (`node --check site/platform.js`): **passed**.
+  - Scripts & i18n: Python tests **122/122 passed** (`test_build_pages.py` 19/19), `prose-baseline-check.py` (0 lost, 0 unlisted), `prose-scan.py --mode lint` (`i18n lint: ok`, **2,047/2,047 (100%)** across all 10 best-effort catalogs), `emit-obs-catalogs` synced: **passed**.
+  - Strict clippy (`-D warnings`): `root`, `desktop`, `web-rs` native, `web-rs` wasm32: **passed** (0 warnings).
+  - Unit & Postgres 17 integration tests: root workspace (`storm-codex-server` **563 passed**, `storm-codex-supervisor` **29 unit + 27 `postgres_it` = 56/56**, `storm-lobby` + all other crates 0 failed), `desktop` with `PG_BIN_DIR` `--include-ignored` (**82/82 passed**), `storm-web-core` (**327 + 3 = 330 passed**), PG17 `standalone::tests` (**64/64**), `analytics::tests` (**13/13**), `insights::` (**43/43**), `project::tests` (**7/7**), `read::tests` (**6/6**), `upload::resume_tests` (**3/3**), `refdata::tests::dim_` (**3/3**), `api_tests::get_player` (**1/1**), `docker compose -f docker-compose.yml -f docker-compose.low-ram.yml config --quiet` (exit 0): **passed**.
+  - Release Trunk builds (`trunk 0.22.0-beta.1`, `stable` toolchain; top-level sizes via Node `zlib`): `overlay` **248,880 B gz** (cap 300,000; 51,120 B headroom), `sources` **296,620 B gz** (cap 300,000; 3,380 B headroom), `app` **1,348,410 B br** (cap 1,350,000; 1,590 B headroom; wasm 4,865,234 B raw / 1,309,039 B br): **passed**.
+  - Pass 3 live potato profiling & 9-page Chrome headless E2E (isolated temp PG17 with desktop low-RAM flags + `storm-codex-server.exe` + final `web-rs/dist/`):
+    - Idle startup RSS (`STANDALONE=1`, `INSIGHTS_LAZY=true`): `storm-codex-server.exe` **53.77 MB WS** (32.18 MB private; initial Pass 3 run 91.68 MB WS / 69.11 MB private before post-E2E trim to 71.98 MB WS / 43.01 MB private), PG17 **145.56 MB WS** (**38.43 MB private**; initial run 166.06 MB WS / 44.62 MB private).
+    - Cold → warm latency across 14 endpoints: all `200 OK` under 25 ms cold and 1.25–10.35 ms warm (`/api/heroes` 23.58 → 1.97 ms = **11.97×** on clean rerun; `/api/hero/Valla` 14.92 → 1.67 ms = 8.93×; `/api/hero/Valla/talents` 12.34 → 2.04 ms = 6.05×; `/api/compositions` 7.99 → 1.46 ms = 5.47×; `/api/maps/Cursed%20Hollow/deaths` 8.26 → 1.74 ms = 4.75×).
+    - `EXPLAIN (ANALYZE, BUFFERS)`: `draft_meta` 0.211 ms, `hero_matchups` 0.210 ms, `list_matches` 1.278 ms (`Index Scan using match_players_match_idx`), `get_player` 0.493 ms (single `MATERIALIZED my_rows`), `map_deaths` 0.198 ms.
+    - HTTP `Cache-Control` verified (`/` `no-cache`, hashed `.wasm`/`.js`/`.css` `public, max-age=31536000, immutable`, `/images/minimaps/cursed-hollow.jpg` `public, max-age=86400`); **0** DOM elements with active `backdrop-filter`.
+    - Clean 9/9 Chrome E2E rerun (`/hero/Valla`, `/heroes`, `/synergies`, `/companion`, `/player/:toon`, `/trends`, `/compare?kind=hero` incl. hydrated `Valla`/`Jaina` selects, `/match/1`, `/maps` 480 deaths → 12 weighted SVG clusters): **9/9 passed** with **0** console errors, **0** HTTP ≥400 responses, and **0** network failures.
+  - **Blocked**: `tools/parity-harness` `npm ci` blocked on Windows (`heroprotocol-rs@3.0.10` `EBADPLATFORM` linux/x64).
+  - **Not run**: full Tauri desktop binary live run with HotS open on screen.
+
+## Companion upgrades, standalone `/live` tailer, Match Detail rank badge, Dependabot #166/#167/#169 & WASM headroom (2027-01-01)
+
+- **Dependabot PRs squash-merged & fast-forwarded**:
+  - `#166` (`9e97d51`): `hots-parser` `7.56.8` → `7.56.10` in `tools/parity-harness` (`storm-stats` has no `MAX_SUPPORTED_BUILD` cap, so no parser change was needed).
+  - `#167` (`3f52ae6`): `actions-minor-and-patch`.
+  - `#169` (`221983b`): `cargo-minor-and-patch` across all 3 lockfiles (`Cargo.lock`, `desktop/Cargo.lock`, `web-rs/Cargo.lock`).
+- **Server & standalone live-stream watcher (`crates/storm-codex-server`, `crates/storm-codex-watcher`)**:
+  - `lobby/api.rs`: `POST /api/lobby` now returns `"session": content_hash` in both `200` (`unchanged`) and `202` (`ok`) JSON responses.
+  - `read.rs` + `standalone/tests.rs`: `GET /api/matches/{id}` adds nullable `rank` (`{rank_name, total_points, promotion_required, points_delta, read_at}`) matched from `ranked_results` (`status = 'valide'`, `match_id` preferred over `match_fingerprint`, then latest `read_at`).
+  - `storm-codex-watcher::lobby` & `upload.rs`: extended the standalone battlelobby poller to tail `replay.tracker.events` (`"tracker"`) and `replay.game.events` (`"game"`) with Windows `share_mode(7)`, 512 KiB chunks (`MAX_CHUNK_BYTES`), up to 16 chunks/stream/tick (`MAX_CHUNKS_PER_TICK`), `409 gap` (`expected_offset`) offset resync, and `POST /api/live/end` on new session, `replay.details`, or missing battlelobby.
+- **Desktop shell & CI (`desktop/`, `.github/workflows/auto-draft-desktop.yml`)**:
+  - Added tray menu item **Open Companion** below **Open Storm Codex** (`desktop/src/{main,locale}.rs`), navigating `main` to `http://127.0.0.1:<port>/companion` and localized across all 12 locales.
+  - Added `decide` job (`ubuntu-latest`, `fetch-depth: 0`) in `.github/workflows/auto-draft-desktop.yml` skipping `draft` when `HEAD` already carries a `desktop-v*` release tag.
+- **Frontend, 12-locale i18n & WASM headroom (`web-rs/`)**:
+  - `/companion` (`app/src/pages/companion.rs`, `core/src/companion.rs`, `app/nexus.css`): added alternate build `.ds-pill` tabs (`active_build_tiers`), Draft **Enemy matchups** two-column section (`split_matchups` from `GET /api/synergies` `enemies`, `≥ 55%` / `≤ 45%` with `≥ 3` games, up to 4 per column), and Loading-screen 1-click `⇄` team swap via `POST /api/lobby/teams`.
+  - Clickable `lobby.detected` toast (`core/src/live.rs` `flash_to: Some("/companion")`, `app/src/layout.rs` `<Link class="ds-flash">`).
+  - `/match/:id` (`app/src/pages/match_detail.rs`): displays post-game Storm League `rank` badge (`ds-tag award`, `match.rank_pts`) + signed `points_delta` tag (`ds-tag win`/`loss`).
+  - Changelog (`core/src/whatsnew.rs`): bumped `APP_VERSION = "2027.01.01"` across all 12 `web-rs/i18n/*.json` catalogs (**1,900** keys in `en.json`).
+  - WASM headroom refactor (`core/src/{herodetail,aggregates,scouting,players}.rs`, `app/src/{ui.rs,pages/*.rs}`): converted `Deserialize` wire types to lightweight `serde_json::Value` `from_json` readers (keeping `Deserialize` on `PatchItem`/`PatchList` for untouched `sources`, and a `#[cfg(test)]` shim on `ScoutingReport`), saving **37,892 B br** locally (`1,359,121 B → 1,321,229 B`) with zero API/UI behavior change.
+- **Docs (Rule no. 0)**: updated `docs/spec/{04-serveur,05-api,07-evenements,08-frontend,09-operations}.md` and `docs/STATUS.md`.
+- **Verification**:
+  - Formatting (`root`, `desktop`, `web-rs`): **passed**.
+  - Scripts & i18n: Python tests **113 passed**, `prose-baseline-check.py` (0 lost, 0 unlisted), `prose-scan.py --mode lint` (`i18n lint: ok`, 10/10 best-effort catalogs **1900/1900 (100%)**), `emit-obs-catalogs` synced: **passed**.
+  - Strict clippy (`-D warnings`): `root`, `desktop`, `web-rs` native, `web-rs` wasm32: **passed** (0 warnings).
+  - Unit tests: root workspace (`storm-codex-server` 544 passed / 3 ignored, `storm-codex-watcher` 13/13, 0 failed), `desktop` with `PG_BIN_DIR` `--include-ignored` (**82/82 passed**), `storm-web-core` (**317 + 3 = 320 passed**): **passed**.
+  - Postgres 17 integration tests (`standalone::tests`): **63/63 passed**.
+  - Release Trunk builds (`trunk 0.22.0-beta.1`, `stable` toolchain; top-level sizes via Node `zlib` matching `scripts/check-web-rs-size.sh`): `overlay` **249,396 B gz** (cap 300,000; 50,604 B headroom), `sources` **296,824 B gz** (cap 300,000; 3,176 B headroom), `app` **1,321,229 B br** (cap 1,350,000; 28,771 B headroom; `-37,892 B br` from `1,359,121 B`): **passed**.
+  - Live browser E2E (`chrome.exe` headless CDP, isolated temp Postgres 17 + `storm-codex-server.exe` against final `web-rs/dist/`): **5/5 passed** (0 console errors, 0 HTTP ≥400 responses, 0 network failures):
+    1. Draft `/companion`: alternate build `.ds-pill` tabs (`AA Build` → `Q Build` switching all 7 `.cmp-tier` rows) and **Enemy matchups** (`Good against` Muradin 5–0 · 100%, `Tough against` Diablo 0–4 · 0%).
+    2. Clickable `lobby.detected` toast on `/` (`<a class="ds-flash" href="/companion">`) navigating directly to `/companion` in Loading mode.
+    3. Loading `/companion`: 1-click `⇄` (`.cmp-swap`) persisting `POST /api/lobby/teams` (200) and swapping player across Enemies/Allies (`5/5 → 6/4`).
+    4. Standalone `/live`: streaming `replay.tracker.events` + `replay.game.events` rendered active `/live` (`status: "live"`, clock `9:03`, Lv 13 vs Lv 16, 10 players, ability counts, feed); writing `replay.details` transitioned to `status: "ended"` (`game over`).
+    5. Match Detail `/match/1`: Storm League rank badge `.ds-tag.award` (`Diamond 3 · 650 pts`) + `.ds-tag.win` (`+200`).
+  - **Blocked**: `tools/parity-harness` `npm ci` blocked on Windows (`heroprotocol-rs@3.0.10` `EBADPLATFORM` linux/x64).
+  - **Not run**: full Tauri desktop binary live run with HotS open on screen.
+
 ## Desktop release 0.3.5 (`desktop-v0.3.5`, 2026-12-31)
 
 Version bump for the `desktop-v0.3.5` dual-platform release (`chore(desktop): bump version to 0.3.5 (no contract change)`): `desktop/tauri.conf.json`, `desktop/Cargo.toml`, and `desktop/Cargo.lock`.

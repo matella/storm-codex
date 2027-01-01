@@ -16,7 +16,7 @@ use axum::{
 };
 use std::collections::HashMap;
 use storm_replay::Replay;
-use storm_replay_viewer::{build_model, player_toons, VIEWER_VERSION};
+use storm_replay_viewer::{build_model_and_toons, VIEWER_VERSION};
 
 /// `match_players` metadata joined by toon_handle: `(name, hero, team, win)`.
 type PlayerMeta = (Option<String>, Option<String>, Option<i32>, Option<bool>);
@@ -94,9 +94,7 @@ pub async fn get_replay2d(State(s): State<AppState>, Path(id): Path<i64>) -> Res
                 let decoded = tokio::task::spawn_blocking(
                     move || -> Result<_, storm_replay_viewer::Error> {
                         let r = Replay::open(file)?;
-                        let model = build_model(&r)?;
-                        let toons = player_toons(&r)?;
-                        Ok((model, toons))
+                        build_model_and_toons(&r)
                     },
                 )
                 .await;
@@ -401,7 +399,8 @@ mod tests {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../storm-replay-viewer/tests/data/silver-city-aram.StormReplay");
         let r = Replay::open(file).unwrap();
-        let e = Entry::new(&build_model(&r).unwrap(), player_toons(&r).unwrap()).unwrap();
+        let (model, toons) = build_model_and_toons(&r).unwrap();
+        let e = Entry::new(&model, toons).unwrap();
         let out: serde_json::Value = serde_json::from_slice(&e.splice(b"[]")).unwrap();
         assert!(out["meta"].is_object() && out["heroes"].is_array());
     }

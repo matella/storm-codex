@@ -2,9 +2,23 @@
 //! wire types and the formatting of the Session page's "Review" section. No I/O.
 
 use crate::i18n::{t, t_args, t_key, tk, Key};
+use crate::json::{j_bool, j_f64, j_i64, j_opt_f64, j_opt_i64, j_opt_str, j_str, j_u32, j_vec};
 use crate::session::{MatchPlayer, MatchSummary};
 use serde::Deserialize;
+use serde_json::Value as J;
 use std::collections::BTreeMap;
+
+fn j_f64_map(v: &J, key: &str) -> BTreeMap<String, f64> {
+    let mut out = BTreeMap::new();
+    if let Some(obj) = v.get(key).and_then(J::as_object) {
+        for (k, val) in obj {
+            if let Some(n) = val.as_f64() {
+                out.insert(k.clone(), n);
+            }
+        }
+    }
+    out
+}
 
 /// The compared stats in display order, with their labels.
 pub const STATS: [(&str, Key); 7] = [
@@ -28,6 +42,22 @@ pub struct SessionMeta {
 }
 
 impl SessionMeta {
+    #[must_use]
+    pub fn from_json(v: &J) -> SessionMeta {
+        SessionMeta {
+            // i18n-ignore
+            manual: j_bool(v, "manual"),
+            // i18n-ignore
+            open: j_bool(v, "open"),
+            // i18n-ignore
+            name: j_opt_str(v, "name"),
+            // i18n-ignore
+            opened_at: j_opt_str(v, "opened_at"),
+            // i18n-ignore
+            closed_at: j_opt_str(v, "closed_at"),
+        }
+    }
+
     pub fn label(&self) -> String {
         self.name
             .clone()
@@ -130,6 +160,183 @@ pub struct Review {
     pub next: Option<i64>,
     #[serde(flatten)]
     pub meta: SessionMeta,
+}
+
+impl SessionItem {
+    fn from_json(v: &J) -> SessionItem {
+        SessionItem {
+            // i18n-ignore
+            id: j_i64(v, "id"),
+            // i18n-ignore
+            start: j_str(v, "start"),
+            // i18n-ignore
+            end: j_str(v, "end"),
+            // i18n-ignore
+            games: j_u32(v, "games"),
+            // i18n-ignore
+            wins: j_u32(v, "wins"),
+            meta: SessionMeta::from_json(v),
+        }
+    }
+}
+
+impl SessionList {
+    #[must_use]
+    pub fn from_json(v: &J) -> SessionList {
+        SessionList {
+            // i18n-ignore
+            sessions: j_vec(v, "sessions", SessionItem::from_json),
+        }
+    }
+}
+
+impl ReviewGame {
+    fn from_json(v: &J) -> ReviewGame {
+        ReviewGame {
+            // i18n-ignore
+            match_id: j_i64(v, "match_id"),
+            // i18n-ignore
+            played_at: j_str(v, "played_at"),
+            // i18n-ignore
+            hero: j_opt_str(v, "hero"),
+            // i18n-ignore
+            map: j_opt_str(v, "map"),
+            // i18n-ignore
+            mode: j_opt_i64(v, "mode"),
+            // i18n-ignore
+            win: j_bool(v, "win"),
+            // i18n-ignore
+            length: j_opt_f64(v, "length"),
+            // i18n-ignore
+            kills: j_opt_f64(v, "kills"),
+            // i18n-ignore
+            deaths: j_opt_f64(v, "deaths"),
+            // i18n-ignore
+            assists: j_opt_f64(v, "assists"),
+            // i18n-ignore
+            award: j_opt_str(v, "award"),
+            // i18n-ignore
+            deltas: j_f64_map(v, "deltas"),
+            // i18n-ignore
+            baseline: j_str(v, "baseline"),
+        }
+    }
+}
+
+impl Record {
+    fn from_json(v: &J) -> Record {
+        Record {
+            // i18n-ignore
+            wins: j_u32(v, "wins"),
+            // i18n-ignore
+            losses: j_u32(v, "losses"),
+        }
+    }
+}
+
+impl Streaks {
+    fn from_json(v: &J) -> Streaks {
+        Streaks {
+            // i18n-ignore
+            best_win: j_u32(v, "best_win"),
+            // i18n-ignore
+            worst_loss: j_u32(v, "worst_loss"),
+            // i18n-ignore
+            current: j_i64(v, "current") as i32,
+        }
+    }
+}
+
+impl Row {
+    fn from_json(v: &J) -> Row {
+        Row {
+            // i18n-ignore
+            name: j_str(v, "name"),
+            // i18n-ignore
+            games: j_u32(v, "games"),
+            // i18n-ignore
+            wins: j_u32(v, "wins"),
+            // i18n-ignore
+            base_games: j_u32(v, "base_games"),
+            // i18n-ignore
+            base_wins: j_u32(v, "base_wins"),
+            // i18n-ignore
+            small_sample: j_bool(v, "small_sample"),
+        }
+    }
+}
+
+impl Baseline {
+    fn from_json(v: &J) -> Baseline {
+        Baseline {
+            // i18n-ignore
+            from: j_str(v, "from"),
+            // i18n-ignore
+            to: j_str(v, "to"),
+            modes: v
+                // i18n-ignore
+                .get("modes")
+                .and_then(J::as_array)
+                .map(|arr| arr.iter().map(J::as_i64).collect())
+                .unwrap_or_default(),
+            // i18n-ignore
+            games: j_u32(v, "games"),
+            // i18n-ignore
+            wins: j_u32(v, "wins"),
+            // i18n-ignore
+            averages: j_f64_map(v, "averages"),
+            // i18n-ignore
+            small_sample: j_bool(v, "small_sample"),
+        }
+    }
+}
+
+impl Review {
+    #[must_use]
+    pub fn from_json(v: &J) -> Review {
+        Review {
+            // i18n-ignore
+            id: j_i64(v, "id"),
+            // i18n-ignore
+            start: j_str(v, "start"),
+            // i18n-ignore
+            end: j_str(v, "end"),
+            // i18n-ignore
+            span_s: j_f64(v, "span_s"),
+            // i18n-ignore
+            played_s: j_f64(v, "played_s"),
+            // i18n-ignore
+            games: j_vec(v, "games", ReviewGame::from_json),
+            record: v
+                // i18n-ignore
+                .get("record")
+                .map(Record::from_json)
+                .unwrap_or_default(),
+            streaks: v
+                // i18n-ignore
+                .get("streaks")
+                .map(Streaks::from_json)
+                .unwrap_or_default(),
+            // i18n-ignore
+            best: j_opt_i64(v, "best"),
+            // i18n-ignore
+            worst: j_opt_i64(v, "worst"),
+            // i18n-ignore
+            heroes: j_vec(v, "heroes", Row::from_json),
+            // i18n-ignore
+            maps: j_vec(v, "maps", Row::from_json),
+            baseline: v
+                // i18n-ignore
+                .get("baseline")
+                .map(Baseline::from_json)
+                .unwrap_or_default(),
+            // i18n-ignore
+            prev: j_opt_i64(v, "prev"),
+            // i18n-ignore
+            next: j_opt_i64(v, "next"),
+            meta: SessionMeta::from_json(v),
+        }
+    }
 }
 
 /// `?s=<id>` of the Session page.
@@ -265,7 +472,7 @@ mod tests {
 
     #[test]
     fn decodes_the_review_body() {
-        let r: Review = serde_json::from_value(serde_json::json!({
+        let raw = serde_json::json!({
             "id": 3, "start": "a", "end": "b", "span_s": 10.0, "played_s": 8.0,
             "games": [{"match_id": 3, "played_at": "a", "hero": "Valla", "map": "M", "mode": 50091, "win": true,
                        "length": 600.0, "kills": 1.0, "deaths": 0.0, "assists": 2.0, "award": null,
@@ -275,8 +482,9 @@ mod tests {
             "baseline": {"from": "x", "to": "a", "modes": [50091], "games": 0, "wins": 0, "averages": {},
                          "small_sample": true},
             "prev": 1, "next": null
-        }))
-        .unwrap();
+        });
+        let r: Review = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(Review::from_json(&raw), r);
         assert_eq!(r.games[0].deltas["kills"], 1.5);
         assert_eq!(r.baseline.modes, vec![Some(50091)]);
         assert_eq!((r.prev, r.next), (Some(1), None));

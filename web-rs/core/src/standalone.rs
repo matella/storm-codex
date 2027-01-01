@@ -27,15 +27,51 @@ pub struct Rejected {
 }
 
 /// Read-only identity from the replay projection; unknown folders have neither name nor toon.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FolderIdentity {
     pub folder: String,
     pub toon: Option<String>,
     pub name: Option<String>,
     pub aliases: Vec<String>,
     /// `true` when this toon is in the persisted confirmed set (absent from older servers).
-    #[serde(default)]
     pub confirmed: bool,
+}
+
+impl FolderIdentity {
+    fn from_json(v: &Value) -> FolderIdentity {
+        let j_opt_str = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
+        FolderIdentity {
+            // i18n-ignore
+            folder: j_opt_str("folder").unwrap_or_default(),
+            // i18n-ignore
+            toon: j_opt_str("toon"),
+            // i18n-ignore
+            name: j_opt_str("name"),
+            aliases: v
+                // i18n-ignore
+                .get("aliases")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            confirmed: v
+                // i18n-ignore
+                .get("confirmed")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        }
+    }
+
+    #[must_use]
+    pub fn list_from_json(v: &Value) -> Vec<FolderIdentity> {
+        v.as_array()
+            .map(|a| a.iter().map(FolderIdentity::from_json).collect())
+            .unwrap_or_default()
+    }
 }
 
 /// One choice per verified toon, plus the manual names (which keep name-based matching).
@@ -152,6 +188,105 @@ pub struct Status {
     pub reprocess_done: u64,
 }
 
+impl Phase {
+    fn from_json(v: &Value) -> Option<Phase> {
+        match v.as_str()? {
+            // i18n-ignore
+            "seeding" => Some(Self::Seeding),
+            // i18n-ignore
+            "importing" => Some(Self::Importing),
+            // i18n-ignore
+            "ready" => Some(Self::Ready),
+            // i18n-ignore
+            "no-folders" => Some(Self::NoFolders),
+            // i18n-ignore
+            "disk-full" => Some(Self::DiskFull),
+            // i18n-ignore
+            "error" => Some(Self::Error),
+            _ => None,
+        }
+    }
+}
+
+impl Status {
+    #[must_use]
+    pub fn from_json(v: &Value) -> Option<Status> {
+        // i18n-ignore
+        let phase = Phase::from_json(v.get("phase")?)?;
+        let str_list = |k: &str| {
+            v.get(k)
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let u64_of = |k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0);
+        let rejected = v
+            // i18n-ignore
+            .get("rejected")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .map(|r| Rejected {
+                        file: r
+                            // i18n-ignore
+                            .get("file")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned(),
+                        reason: r
+                            // i18n-ignore
+                            .get("reason")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(Status {
+            phase,
+            // i18n-ignore
+            folders: str_list("folders"),
+            // i18n-ignore
+            extra_folders: str_list("extraFolders"),
+            // i18n-ignore
+            total: u64_of("total"),
+            // i18n-ignore
+            done: u64_of("done"),
+            // i18n-ignore
+            duplicates: u64_of("duplicates"),
+            rejected,
+            // i18n-ignore
+            failed: str_list("failed"),
+            // i18n-ignore
+            free_bytes: v.get("freeBytes").and_then(Value::as_u64),
+            // i18n-ignore
+            needed_bytes: v.get("neededBytes").and_then(Value::as_u64),
+            data_dir: v
+                // i18n-ignore
+                .get("dataDir")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            version: v
+                // i18n-ignore
+                .get("version")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            // i18n-ignore
+            reprocess_total: u64_of("reprocessTotal"),
+            // i18n-ignore
+            reprocess_done: u64_of("reprocessDone"),
+        })
+    }
+}
+
 /// Standalone reference sync is independent of replay import and the app updater.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -187,6 +322,70 @@ pub struct ReferenceStatus {
 }
 
 impl ReferenceStatus {
+    #[must_use]
+    pub fn from_json(v: &Value) -> Option<ReferenceStatus> {
+        // i18n-ignore
+        let enabled = v.get("enabled")?.as_bool()?;
+        // i18n-ignore
+        let phase = match v.get("phase")?.as_str()? {
+            // i18n-ignore
+            "waiting" => ReferencePhase::Waiting,
+            // i18n-ignore
+            "syncing" => ReferencePhase::Syncing,
+            // i18n-ignore
+            "ready" => ReferencePhase::Ready,
+            // i18n-ignore
+            "error" => ReferencePhase::Error,
+            _ => return None,
+        };
+        // i18n-ignore
+        let revision = v.get("revision")?.as_str()?.to_owned();
+        let locales = v
+            // i18n-ignore
+            .get("locales")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .map(|l| LocaleCount {
+                        code: l
+                            // i18n-ignore
+                            .get("code")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned(),
+                        missing: l
+                            // i18n-ignore
+                            .get("missing")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(ReferenceStatus {
+            enabled,
+            phase,
+            version: v
+                // i18n-ignore
+                .get("version")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            revision,
+            artwork: v
+                // i18n-ignore
+                .get("artwork")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            locale: v
+                // i18n-ignore
+                .get("locale")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            locales,
+        })
+    }
+
     /// Even a disabled, syncing or failed check can have an active dataset.
     pub fn active_revision(&self) -> Option<&str> {
         self.version.as_ref().map(|_| self.revision.as_str())
@@ -434,14 +633,22 @@ pub struct UpdateStatus {
     pub progress: Option<DownloadProgress>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DownloadProgress {
     pub downloaded_bytes: u64,
     pub total_bytes: Option<u64>,
 }
 
 impl DownloadProgress {
+    fn from_json(v: &Value) -> Option<DownloadProgress> {
+        Some(DownloadProgress {
+            // i18n-ignore
+            downloaded_bytes: v.get("downloadedBytes")?.as_u64()?,
+            // i18n-ignore
+            total_bytes: v.get("totalBytes").and_then(Value::as_u64),
+        })
+    }
+
     pub fn percent(self) -> Option<u64> {
         self.total_bytes.filter(|total| *total != 0).map(|total| {
             ((u128::from(self.downloaded_bytes) * 100 / u128::from(total)).min(100)) as u64
@@ -479,7 +686,7 @@ pub fn parse_update_status(v: &Value) -> UpdateStatus {
         progress: v
             // i18n-ignore
             .get("progress")
-            .and_then(|p| DownloadProgress::deserialize(p).ok()),
+            .and_then(DownloadProgress::from_json),
     }
 }
 
@@ -1244,13 +1451,12 @@ mod identity_tests {
 
     #[test]
     fn account_options_keep_manual_names_and_show_only_latest_labels_for_verified_toons() {
-        let folders: Vec<FolderIdentity> = serde_json::from_value(serde_json::json!([
+        let folders = FolderIdentity::list_from_json(&serde_json::json!([
             {"folder":"primary","toon":"2-Hero-1-10","name":"New","aliases":["New","Old"]},
             {"folder":"backup","toon":"2-Hero-1-10","name":"New","aliases":["New","Old"]},
             {"folder":"flat","toon":null,"name":null,"aliases":[]},
             {"folder":"alt","toon":"1-Hero-1-99","name":"New","aliases":["New"]}
-        ]))
-        .unwrap();
+        ]));
         assert_eq!(
             account_options(&["Manual".into()], &folders),
             [

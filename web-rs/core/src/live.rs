@@ -24,6 +24,8 @@ pub struct Effects {
     pub new_patch: bool,
     /// Toast text (disappears after 6 s).
     pub flash: Option<String>,
+    /// Optional internal route to navigate to when the toast is clicked.
+    pub flash_to: Option<&'static str>,
 }
 
 /// Effects of an event of this `kind` (`map` of a parsed match, `name` of a new patch).
@@ -78,6 +80,8 @@ pub fn effects(kind: &str, map: Option<&str>, name: Option<&str>) -> Effects {
             lobby_changed: true,
             online: true,
             flash: Some(i18n::t("live.toast_lobby")),
+            // i18n-ignore
+            flash_to: Some("/companion"),
             ..Effects::default()
         },
         // i18n-ignore
@@ -149,8 +153,9 @@ mod tests {
     fn lobby_events_refresh_companion_and_flash_only_on_detected() {
         let d = effects("lobby.detected", None, None);
         assert!(d.lobby_changed && d.online && d.flash.is_some());
+        assert_eq!(d.flash_to, Some("/companion"));
         let u = effects("lobby.updated", None, None);
-        assert!(u.lobby_changed && u.flash.is_none());
+        assert!(u.lobby_changed && u.flash.is_none() && u.flash_to.is_none());
     }
 
     #[test]

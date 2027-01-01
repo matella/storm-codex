@@ -11,6 +11,17 @@ Crate: `crates/storm-replay` (public library, MIT). Showcase: its `README.md`.
   `replay.message.events`, `replay.game.events`, `replay.tracker.events`.
 - **Lazy decoding**: `Replay::open` only decodes the header; each stream on demand
   (`details()`, `tracker_events()`, `message_events()`, …).
+- **Zero-copy `Value` accessors & fast filtered visitors** (`value.rs`, `typeinfo.rs`, `bitpacked.rs`,
+  `versioned.rs`, `protocol.rs`, `lib.rs`):
+  - Zero-copy `Value` readers: `get`, `get_path`, `is_null`, `as_i64`, `as_u64`, `as_f64`,
+    `as_bool`, `as_bytes`, `as_slice`, plus `as_str` / `as_str_lossy` (supporting `Fourcc`).
+  - Precomputed schema accelerators: `TypeInfo::Struct::tag_lut` (dense `Box<[u16; 64]>`
+    O(1) field lookup), `Struct::fixed_bits: Option<u64>` (O(1) bitpacked struct/fixed-array skip),
+    and `Choice::fast_typeids: Box<[usize]>` (O(1) bitpacked choice lookup).
+  - Selective decoders: `Replay::visit_tracker_events_filtered` (skips unused tracker `_eventid`s
+    via `VersionedDecoder::skip_instance`), `Replay::visit_game_events_filtered`, and
+    `Replay::visit_game_events_fast` (emits zero-alloc `FastGameEvent` for `SUserOptionsEvent` and
+    `SCmdEvent` with schema validation and fallback to full `instance()` decoding).
 - **Typed errors** (`thiserror`), stable classes — the server uses them to classify
   upload failures (`error_class`).
 - **Raw streams**: `battlelobby_raw()`, `tracker_events_raw()`, `game_events_raw()` return the
@@ -58,9 +69,13 @@ header and no build.
 ## Performance
 
 Median 102 ms for all 7 streams (p95 205 ms, bzip2 floor ~50–115 ms, incompressible); stats hot
-path (header+details+tracker) ~12 ms. The `fast-alloc` feature (mimalloc) is recommended for any
-heavy consumer (~×1.6 on Windows). Real archive: 2,821/2,821 decoded (22 builds
-2024→2026).
+path (header+details+tracker) ~12 ms. After the 2027-01-01 zero-copy/skip optimizations and `bzip2 0.6.1` (`libbz2-rs-sys 0.2.8`, pure Rust,
+zero C/DLL deps; single-core `--release`, 5 committed replays, median of 7 runs), `storm-stats` full
+parse dropped **84.56 ms → 43.30 ms (−48.8%)** and `storm-replay-viewer` (`build_model_and_toons`)
+dropped **75.20 ms → 41.36 ms (−45.0%)**; single-threaded BWT/MTF decompression of `replay.game.events`
+(430 KB low-ratio bz2) is inherently ~20–22 ms across both `libbz2-rs-sys` (`22.26 ms`) and static C
+`libbz2 1.0.8` (`20.67 ms`). The `fast-alloc` feature (mimalloc) is recommended for any heavy consumer (~×1.6 on
+Windows). Real archive: 2,821/2,821 decoded (22 builds 2024→2026).
 
 ## Diagnostic binaries
 

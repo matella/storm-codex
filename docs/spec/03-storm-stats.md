@@ -15,7 +15,15 @@ before/after on the 114 replays of the local corpus, and the parity diff green a
 
 ## Contract
 
-- **Input**: path to a `.StormReplay` + file name (used by some heuristics).
+- **Input**: path to a `.StormReplay` + file name (`process_replay`), an already-opened `&Replay`
+  (`process_open_replay`), or single-open extraction returning the raw battlelobby alongside stats
+  (`process_replay_with_battlelobby`, used by the server upload/reprocess paths to avoid opening the
+  MPQ archive twice).
+- **Direct `Value` reading**: `src/process/` reads `&storm_replay::Value` directly via `js.rs`
+  helpers (`SV`, `vget`, `vget_field`, `vstr_cow`, `vget_str_cow`, `vget_str`, `vjval_opt`, `vnum`,
+  `vprop`, `v_strict_eq`), avoiding `jval()` DOM conversions on tracker, message, `details`,
+  `initdata`, and `header` (except emitting `header.m_version` once), and consuming
+  `Replay::visit_tracker_events_filtered` and `Replay::visit_game_events_fast`.
 - **Output**: `Output { match_, players, status }` → `to_json()` reproduces exactly the
   `{match, players, status}` shape of hots-parser. `status == 1` = complete parse; the other
   statuses reproduce the reference's rejections (see `reject_class` on the server side).
@@ -111,5 +119,9 @@ like the match page's "Team total" row.
 
 ## Performance
 
-133 ms median full parse (decode + stats, single-threaded, `fast-alloc`) — budget < 150 ms.
+Historical baseline: 133 ms median full parse (decode + stats, single-threaded, `fast-alloc`) —
+budget < 150 ms. After the 2027-01-01 Wave 2 & 5C direct-`Value` and filtered-visitor optimizations
+(single-core `--release`, 5 committed replays, median of 7 runs, 114/114 corpus byte-for-byte
+parity): **84.56 ms → 44.54 ms mean (−47.3%)**; `storm-stats` CPU logic is now ~3 ms/replay, with
+pure-Rust `bzip2-rs` decompression accounting for ~29 ms/replay (~65%).
 Bench: `storm-stats-dump --bench <dir>` (separates complete parses and rejections).

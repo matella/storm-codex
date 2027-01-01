@@ -385,7 +385,17 @@ a.cmp-name:hover { color: var(--accent); }
 .cmp-stat { font-size: 12px; white-space: nowrap; }
 .cmp-stat.win { color: var(--win); }
 .cmp-stat.loss { color: var(--loss-soft); }
+.cmp-stack { text-transform: uppercase; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+.cmp-stack-a { border-color: rgba(88, 166, 255, .55); color: #7cc0ff; background: rgba(88, 166, 255, .10); }
+.cmp-stack-b { border-color: rgba(240, 173, 78, .55); color: #f6c26b; background: rgba(240, 173, 78, .10); }
+.cmp-stack-c { border-color: rgba(186, 132, 255, .55); color: #caa4ff; background: rgba(186, 132, 255, .10); }
+.cmp-stack-d { border-color: rgba(63, 207, 142, .55); color: #67dfa6; background: rgba(63, 207, 142, .10); }
 .cmp-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.cmp-swap {
+  padding: 2px 6px; border: 1px solid var(--line-2); border-radius: 5px;
+  background: transparent; color: var(--muted); cursor: pointer; font: 600 12px/1 var(--mono);
+}
+.cmp-swap:hover { border-color: var(--accent); color: var(--accent); }
 .cmp-hero-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .cmp-hero-card {
   display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer;
@@ -404,3 +414,66 @@ a.cmp-name:hover { color: var(--accent); }
   .cmp-tier { border-bottom: 1px solid var(--line); }
 }
 @media (max-width: 770px) { .cmp-teams { grid-template-columns: minmax(0, 1fr); } }
+
+/* Hero meta strip, interactive talent builder, hero pool & compositions tables */
+.hero-dmeta { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.hero-dmeta .hot, .hero-table-wrap .hot { color: var(--win); }
+.hero-dmeta .cold, .hero-table-wrap .cold { color: var(--loss-soft); }
+.hero-talents { display: flex; flex-direction: column; gap: 14px; }
+.hero-talents-hd { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.hero-talents-sum, .hero-talents-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.hero-talents-sum strong.hot { color: var(--win); }
+.hero-talents-sum strong.cold { color: var(--loss-soft); }
+.hero-tier-list { display: flex; flex-direction: column; gap: 10px; }
+.hero-tier-row { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 10px; align-items: start; padding-top: 10px; border-top: 1px solid var(--line); }
+.hero-tier-row:first-child { padding-top: 0; border-top: 0; }
+.hero-tier-lvl { font: 700 11px var(--mono); color: var(--accent); padding-top: 8px; }
+.hero-tier-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.hero-talent {
+  display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; text-align: start; cursor: pointer;
+  border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel-2); color: inherit;
+}
+.hero-talent:hover { border-color: var(--accent); }
+.hero-talent.on { border-color: var(--accent); background: #afa9ec1c; box-shadow: inset 2px 0 0 var(--accent); }
+.hero-talent-name { font-size: 13px; font-weight: 600; color: var(--text); }
+.hero-talent-meta { display: flex; justify-content: space-between; gap: 8px; font: 11px var(--mono); }
+.hero-talent-meta .wr.hot { color: var(--win); }
+.hero-talent-meta .wr.cold { color: var(--loss-soft); }
+.hero-talent .ds-bar { width: 100%; }
+.hero-table-wrap { overflow-x: auto; padding: 0; }
+.hero-cell { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-weight: 600; text-decoration: none; }
+.hero-cell:hover { color: var(--accent); }
+.hero-wr-cell { display: flex; align-items: center; gap: 8px; min-width: 110px; }
+.hero-wr-cell .wr { font: 700 12px var(--mono); min-width: 42px; }
+.hero-wr-cell .wr.hot { color: var(--win); }
+.hero-wr-cell .wr.cold { color: var(--loss-soft); }
+.hero-wr-cell .ds-bar { flex: 1; }
+.hero-comp-roles { display: flex; flex-wrap: wrap; gap: 5px; }
+@media (max-width: 680px) { .hero-tier-row { grid-template-columns: 1fr; } }
+
+/* Match score badge, stack tag, XP source breakdown, death heatmaps */
+.ds-score-badge { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.ds-stack { margin-inline-start: 6px; font-size: 10px; opacity: 0.85; border-color: var(--line-2); color: var(--muted); }
+.ds-xp-stack { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.ds-xp-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 52px; gap: 10px; align-items: center; }
+.ds-xp-side { font: 700 10px var(--mono); letter-spacing: 0.04em; }
+.ds-xp-bar-track { height: 14px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.ds-xp-bar { display: flex; height: 100%; }
+.ds-xp-seg { height: 100%; }
+.ds-xp-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 4px; font-size: 11px; color: var(--muted); }
+.ds-xp-leg-item { display: inline-flex; align-items: center; gap: 6px; }
+.ds-xp-leg-item i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+.ds-xp-leg-item em { font-style: normal; color: var(--text); font-family: var(--mono); }
+.ds-heatmap-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 12px; font-family: var(--mono); }
+.ds-heatmap-wrap { width: 100%; max-width: 560px; margin: 0 auto; aspect-ratio: 1 / 1; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ds-heatmap-svg { display: block; width: 100%; height: 100%; }
+
+/* Player deep layout, pool row talent button, rank SVG chart, compare two-column grid */
+.ds-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.ds-poolrow-wrap { display: flex; align-items: center; gap: 10px; }
+.ds-poolrow-wrap .ds-poolrow { flex: 1; min-width: 0; }
+.ds-poolrow-btn { flex-shrink: 0; font-size: 11px; padding: 3px 8px; text-decoration: none; }
+.ds-rank-svg { display: block; width: 100%; height: auto; }
+@media (max-width: 860px) {
+  .ds-two-col { grid-template-columns: 1fr; }
+}

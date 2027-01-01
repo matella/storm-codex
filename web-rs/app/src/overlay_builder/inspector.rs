@@ -131,18 +131,18 @@ fn Options(editor: Editor, id: String) -> impl IntoView {
             {simulation.map(|kind| {
                 let active = move || editor.simulate.with(|state| state.active(kind));
                 view! {
-                    <button type="button" class="btn" class:primary=active
+                    <button type="button" class="ds-btn" class:primary=active
                         aria-pressed=move || active().to_string()
                         on:click=move |_| editor.simulate.update(|state| state.set(kind, !state.active(kind)))>
                         {i18n::t("builder.simulate")}
                     </button>
                 }
             })}
-            <button type="button" class="btn" disabled=move || placement.with(|p| p.as_ref().is_none_or(|p| p.z_order == 0))
+            <button type="button" class="ds-btn" disabled=move || placement.with(|p| p.as_ref().is_none_or(|p| p.z_order == 0))
                 on:click=move |_| editor.draft.update(|draft| id.with_value(|id| draft.layer(id, -1)))>{i18n::t("builder.move_layer_back")}</button>
-            <button type="button" class="btn" disabled=move || placement.with(|p| p.as_ref().is_none_or(|p| editor.draft.with(|draft| p.z_order as usize + 1 >= draft.widgets.len())))
+            <button type="button" class="ds-btn" disabled=move || placement.with(|p| p.as_ref().is_none_or(|p| editor.draft.with(|draft| p.z_order as usize + 1 >= draft.widgets.len())))
                 on:click=move |_| editor.draft.update(|draft| id.with_value(|id| draft.layer(id, 1)))>{i18n::t("builder.move_layer_forward")}</button>
-            <button type="button" class="btn" on:click=move |_| editor.remove_selected()>{i18n::t("builder.remove_widget")}</button>
+            <button type="button" class="ds-btn danger" on:click=move |_| editor.remove_selected()>{i18n::t("builder.remove_widget")}</button>
         </div>
     }
 }

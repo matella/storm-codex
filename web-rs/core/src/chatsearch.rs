@@ -2,7 +2,7 @@
 //! and the highlight of the matched fragment. Pure; the page is `app/src/pages/chat.rs`.
 //! Design `docs/specs/2026-11-30-chat-visibility-design.md` (tier 3).
 
-use serde::Deserialize;
+use serde_json::Value as J;
 
 use crate::players::Segment;
 
@@ -12,20 +12,32 @@ pub const MIN_CHARS: usize = 2;
 
 /// The message before or after a hit, in the same game: the context that makes a one-line hit
 /// readable. Every field is optional because the neighbour may not exist.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChatLine {
     pub toon: Option<String>,
     pub time_s: Option<f64>,
     pub text: Option<String>,
 }
 
+impl ChatLine {
+    fn from_json(v: &J) -> ChatLine {
+        ChatLine {
+            // i18n-ignore
+            toon: v.get("toon").and_then(J::as_str).map(str::to_owned),
+            // i18n-ignore
+            time_s: v.get("time_s").and_then(J::as_f64),
+            // i18n-ignore
+            text: v.get("text").and_then(J::as_str).map(str::to_owned),
+        }
+    }
+}
+
 /// One matching message, with its game and its author resolved by the server.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChatHit {
     pub match_id: i64,
     pub seq: i64,
     /// Game loop of the message: the `#msg-<loop>` anchor of the match page's chat feed.
-    #[serde(rename = "loop")]
     pub game_loop: Option<i64>,
     pub time_s: Option<f64>,
     pub toon: Option<String>,
@@ -41,6 +53,54 @@ pub struct ChatHit {
 }
 
 impl ChatHit {
+    #[must_use]
+    pub fn from_json(v: &J) -> ChatHit {
+        let j_opt_str = |k: &str| v.get(k).and_then(J::as_str).map(str::to_owned);
+        let j_opt_i64 = |k: &str| v.get(k).and_then(J::as_i64);
+        ChatHit {
+            // i18n-ignore
+            match_id: j_opt_i64("match_id").unwrap_or(0),
+            // i18n-ignore
+            seq: j_opt_i64("seq").unwrap_or(0),
+            // i18n-ignore
+            game_loop: j_opt_i64("loop"),
+            // i18n-ignore
+            time_s: v.get("time_s").and_then(J::as_f64),
+            // i18n-ignore
+            toon: j_opt_str("toon"),
+            // i18n-ignore
+            name: j_opt_str("name"),
+            // i18n-ignore
+            team: j_opt_i64("team"),
+            // i18n-ignore
+            recipient: j_opt_i64("recipient"),
+            // i18n-ignore
+            text: j_opt_str("text").unwrap_or_default(),
+            // i18n-ignore
+            played_at: j_opt_str("played_at"),
+            // i18n-ignore
+            map: j_opt_str("map"),
+            // i18n-ignore
+            mode: j_opt_i64("mode"),
+            prev: v
+                // i18n-ignore
+                .get("prev")
+                .filter(|x| x.is_object())
+                .map(ChatLine::from_json),
+            next: v
+                // i18n-ignore
+                .get("next")
+                .filter(|x| x.is_object())
+                .map(ChatLine::from_json),
+        }
+    }
+
+    #[must_use]
+    pub fn list_from_json(v: &J) -> Vec<ChatHit> {
+        v.as_array()
+            .map(|a| a.iter().map(ChatHit::from_json).collect())
+            .unwrap_or_default()
+    }
     /// Link to the match page, anchored on this message's row in the chat feed. Without a `loop`
     /// (never seen in practice: the parser always carries one) the link still opens the match.
     pub fn href(&self) -> String {

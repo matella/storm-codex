@@ -11,7 +11,7 @@ use storm_web_core::{
 
 use crate::{
     layout::LiveBus,
-    ui::{fetch_reference, pill_class as pill, Link},
+    ui::{fetch_reference_json, pill_class as pill, Link},
 };
 
 /// Date block `20 / Apr 2026` of a patch row.
@@ -31,10 +31,13 @@ pub fn Patches() -> impl IntoView {
     let kind = RwSignal::new(String::new());
     let reference = crate::reference::use_reference();
     let bus = expect_context::<LiveBus>();
-    let data = fetch_reference::<PatchList>(move || {
-        bus.patches.track(); // a new patch re-reads the list
-        "/api/patches".to_string()
-    });
+    let data = fetch_reference_json(
+        move || {
+            bus.patches.track(); // a new patch re-reads the list
+            "/api/patches".to_string()
+        },
+        PatchList::from_json,
+    );
     let items = move || match data.get() {
         Some(Ok(l)) => l.items,
         _ => Vec::new(),

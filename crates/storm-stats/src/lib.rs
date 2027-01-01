@@ -9,4 +9,4 @@ pub mod constants;
 mod convert;
 mod process;
 
-pub use process::{process_replay, Output};
+pub use process::{process_open_replay, process_replay, process_replay_with_battlelobby, Output};

@@ -22,7 +22,7 @@ pub(crate) fn waves(tracker: &[Value]) -> (Vec<Objective>, Vec<String>) {
         if event_name(e) != "SUnitBornEvent" {
             continue;
         }
-        let Some(type_name) = e.field("m_unitTypeName").and_then(Value::as_str_lossy) else {
+        let Some(type_name) = e.field("m_unitTypeName").and_then(Value::as_str) else {
             continue;
         };
         let is_zerg_unit = type_name.starts_with("Zerg")

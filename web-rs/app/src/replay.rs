@@ -37,10 +37,14 @@ use storm_web_core::{
 
 use crate::{
     clip,
-    ui::{fetch, fetch_reference, portrait_src, use_dim, use_talents, Avatar},
+    ui::{
+        fetch, fetch_reference, fetch_reference_json, portrait_src, use_dim, use_talents, Avatar,
+    },
 };
 
 const CANVAS_SIZE: f64 = 640.0;
+const CANVAS_DISPLAY_MAX: f64 = 560.0;
+const MAX_DPR: f64 = 1.5;
 const HERO_R: f64 = 10.0;
 const SPEEDS: [f64; 5] = [0.5, 1.0, 2.0, 4.0, 8.0];
 /// A talent pick stays "recent" (badge on the portrait) this long after `t`.
@@ -171,105 +175,362 @@ fn circle(ctx: &web_sys::CanvasRenderingContext2d, cx: f64, cy: f64, r: f64) {
     let _ = ctx.arc(cx, cy, r, 0.0, std::f64::consts::TAU);
 }
 
+#[derive(PartialEq, Eq)]
+struct HeroStyle {
+    team: usize,
+    initials: Option<String>,
+    icon_url: Option<String>,
+    ring_color: String,
+}
+
+type AnchorKey = Option<([u64; 2], [u64; 2], Option<u64>)>;
+type BgKey = (String, bool, u32, u32, u32);
+type StructKey = (AnchorKey, u32, u32);
+
+fn anchor_key(a: Option<&Anchor>) -> AnchorKey {
+    a.map(|a| {
+        (
+            [a.blue[0].to_bits(), a.blue[1].to_bits()],
+            [a.red[0].to_bits(), a.red[1].to_bits()],
+            a.vscale.map(f64::to_bits),
+        )
+    })
+}
+
+struct CachedLayer {
+    canvas: web_sys::HtmlCanvasElement,
+    ctx: web_sys::CanvasRenderingContext2d,
+}
+
+impl CachedLayer {
+    fn new(bw: u32, bh: u32) -> Option<Self> {
+        let doc = web_sys::window()?.document()?;
+        let canvas: web_sys::HtmlCanvasElement = doc
+            .create_element("canvas") // i18n-ignore
+            .ok()?
+            .dyn_into()
+            .ok()?;
+        canvas.set_width(bw);
+        canvas.set_height(bh);
+        let ctx = canvas
+            // i18n-ignore
+            .get_context("2d")
+            .ok()
+            .flatten()
+            .and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok())?;
+        Some(Self { canvas, ctx })
+    }
+
+    fn ensure_size(&self, bw: u32, bh: u32) {
+        if self.canvas.width() != bw {
+            self.canvas.set_width(bw);
+        }
+        if self.canvas.height() != bh {
+            self.canvas.set_height(bh);
+        }
+    }
+}
+
+#[derive(Default)]
+struct RenderCache {
+    main_canvas: Option<web_sys::HtmlCanvasElement>,
+    main_ctx: Option<web_sys::CanvasRenderingContext2d>,
+    bg_layer: Option<CachedLayer>,
+    bg_key: Option<BgKey>,
+    struct_layer: Option<CachedLayer>,
+    struct_key: Option<StructKey>,
+    destroyed_mask: Vec<u64>,
+    scratch_mask: Vec<u64>,
+    proj_key: Option<(AnchorKey, u64, u64)>,
+    projection: Option<Projection>,
+}
+
+impl RenderCache {
+    fn main_context(
+        &mut self,
+        canvas: &web_sys::HtmlCanvasElement,
+    ) -> Option<web_sys::CanvasRenderingContext2d> {
+        let matches = self
+            .main_canvas
+            .as_ref()
+            .is_some_and(|prev| prev.is_same_node(Some(canvas)));
+        if !matches || self.main_ctx.is_none() {
+            let ctx = canvas
+                // i18n-ignore
+                .get_context("2d")
+                .ok()
+                .flatten()
+                .and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok())?;
+            self.main_canvas = Some(canvas.clone());
+            self.main_ctx = Some(ctx);
+        }
+        self.main_ctx.clone()
+    }
+}
+
 struct Scene<'a> {
     data: &'a Model,
     t: f64,
     bg: Option<&'a Bg>,
+    bg_gen: u32,
     anchor: Option<Anchor>,
     show_minions: bool,
     team_color: &'a [String; 2],
-    players: &'a HashMap<i64, PlayerMeta>,
-    icon: &'a dyn Fn(&str) -> Option<String>,
-    ring: &'a dyn Fn(Option<&str>) -> String,
+    neutral_color: &'a str,
+    hero_styles: &'a [HeroStyle],
 }
 
-fn draw(ctx: &web_sys::CanvasRenderingContext2d, w: f64, h: f64, s: &Scene) {
-    ctx.clear_rect(0.0, 0.0, w, h);
-    let t = s.t;
-    // Projection game → canvas. The map is drawn straight; the overlays are projected through a similarity fitted on
-    // the two cores (the game's coordinate frame is rotated/stretched relative to the minimap). Default: identity + flip Y.
-    let mut project: Box<dyn Fn(f64, f64) -> (f64, f64)> =
-        Box::new(move |gx, gy| (gx * w, (1.0 - gy) * h));
-    if let Some(bg) = s.bg {
+#[derive(Clone, Copy)]
+enum Projection {
+    Default {
+        w: f64,
+        h: f64,
+    },
+    Similarity {
+        a: f64,
+        b: f64,
+        c: f64,
+        d: f64,
+        e: f64,
+        f: f64,
+        vs: f64,
+        w: f64,
+        h: f64,
+    },
+}
+
+impl Projection {
+    #[inline]
+    fn map(self, gx: f64, gy: f64) -> (f64, f64) {
+        match self {
+            Self::Default { w, h } => (gx * w, (1.0 - gy) * h),
+            Self::Similarity {
+                a,
+                b,
+                c,
+                d,
+                e,
+                f,
+                vs,
+                w,
+                h,
+            } => {
+                let vy = 0.5 + vs * (1.0 - gy - 0.5);
+                ((a * gx + c * vy + e) * w, (b * gx + d * vy + f) * h)
+            }
+        }
+    }
+}
+
+fn compute_projection(
+    data: &Model,
+    bg: Option<&Bg>,
+    anchor: Option<&Anchor>,
+    w: f64,
+    h: f64,
+) -> Projection {
+    if bg.is_some() {
         let core = |team| {
-            s.data
-                .structures
+            data.structures
                 .iter()
                 // i18n-ignore
                 .find(|st| st.kind == "core" && st.team == team)
         };
-        if let (Some(cal), Some(blue), Some(red)) = (&s.anchor, core(0), core(1)) {
+        if let (Some(cal), Some(blue), Some(red)) = (anchor, core(0), core(1)) {
             // game (y up) → image (y down) BEFORE the similarity, then `vscale` stretches around the centre
             let vs = cal.vscale.unwrap_or(1.0);
-            let vy = move |gy: f64| 0.5 + vs * (1.0 - gy - 0.5);
+            let vy = |gy: f64| 0.5 + vs * (1.0 - gy - 0.5);
             let [a, b, c, d, e, f] = solve_similarity(
                 (blue.x, vy(blue.y)),
                 (red.x, vy(red.y)),
                 (cal.blue[0], cal.blue[1]),
                 (cal.red[0], cal.red[1]),
             );
-            project = Box::new(move |gx, gy| {
-                ((a * gx + c * vy(gy) + e) * w, (b * gx + d * vy(gy) + f) * h)
-            });
+            return Projection::Similarity {
+                a,
+                b,
+                c,
+                d,
+                e,
+                f,
+                vs,
+                w,
+                h,
+            };
         }
-        let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(&bg.img, 0.0, 0.0, w, h);
-        // i18n-ignore
-        ctx.set_fill_style_str("rgba(12,14,22,0.30)");
-        ctx.fill_rect(0.0, 0.0, w, h);
+    }
+    Projection::Default { w, h }
+}
+
+fn draw(
+    ctx: &web_sys::CanvasRenderingContext2d,
+    cache: &mut RenderCache,
+    bw: u32,
+    bh: u32,
+    w: f64,
+    h: f64,
+    s: &Scene,
+) {
+    let bw_f = f64::from(bw);
+    let bh_f = f64::from(bh);
+    let sx = bw_f / w.max(1.0);
+    let sy = bh_f / h.max(1.0);
+    let t = s.t;
+    let ak = anchor_key(s.bg.and(s.anchor.as_ref()));
+
+    // Cache Projection game → canvas; invalidated only when (anchor, lw, lh) changes.
+    let pk = (ak, w.to_bits(), h.to_bits());
+    let projection = if cache.proj_key == Some(pk) {
+        if let Some(p) = cache.projection {
+            p
+        } else {
+            let p = compute_projection(s.data, s.bg, s.anchor.as_ref(), w, h);
+            cache.projection = Some(p);
+            p
+        }
+    } else {
+        let p = compute_projection(s.data, s.bg, s.anchor.as_ref(), w, h);
+        cache.proj_key = Some(pk);
+        cache.projection = Some(p);
+        p
+    };
+    let project = |gx: f64, gy: f64| projection.map(gx, gy);
+
+    // Clear main canvas at identity transform.
+    let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    ctx.clear_rect(0.0, 0.0, bw_f, bh_f);
+
+    // Layer 1: offscreen cached background + scrim (invalidated only on bg slug/minimap/gen/size).
+    if let Some(bg) = s.bg {
+        let bkey = (bg.slug.clone(), bg.minimap, s.bg_gen, bw, bh);
+        if cache.bg_key.as_ref() != Some(&bkey) || cache.bg_layer.is_none() {
+            if cache.bg_layer.is_none() {
+                cache.bg_layer = CachedLayer::new(bw, bh);
+            }
+            if let Some(layer) = cache.bg_layer.as_ref() {
+                layer.ensure_size(bw, bh);
+                let _ = layer.ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+                layer.ctx.clear_rect(0.0, 0.0, bw_f, bh_f);
+                let _ = layer.ctx.draw_image_with_html_image_element_and_dw_and_dh(
+                    &bg.img, 0.0, 0.0, bw_f, bh_f,
+                );
+                // i18n-ignore
+                layer.ctx.set_fill_style_str("rgba(12,14,22,0.30)");
+                layer.ctx.fill_rect(0.0, 0.0, bw_f, bh_f);
+                cache.bg_key = Some(bkey);
+            }
+        }
+        if let Some(layer) = cache.bg_layer.as_ref() {
+            let _ = ctx.draw_image_with_html_canvas_element(&layer.canvas, 0.0, 0.0);
+        }
+    } else {
+        cache.bg_key = None;
     }
 
-    // minions and camps go below structures and heroes: discreet dots, ±5 s window
+    // Minions and camps go below structures and heroes: discreet dots, ±5 s window, batched into 3 color paths.
+    let _ = ctx.set_transform(sx, 0.0, 0.0, sy, 0.0, 0.0);
     if s.show_minions {
-        // i18n-ignore
-        let neutral = resolve_color("var(--muted-2)");
-        ctx.set_global_alpha(0.55);
+        let r = 3.5;
+        let tau = std::f64::consts::TAU;
+        let mut pts: [Vec<(f64, f64)>; 3] = [Vec::new(), Vec::new(), Vec::new()];
         for m in minions_near(&s.data.minions, t) {
-            let (cx, cy) = project(m.x, m.y);
-            circle(ctx, cx, cy, 3.5);
-            let colour = match m.team {
-                1 => &s.team_color[1],
-                0 => &s.team_color[0],
-                _ => &neutral,
+            let bucket = match m.team {
+                0 => 0,
+                1 => 1,
+                _ => 2,
             };
-            ctx.set_fill_style_str(colour);
+            pts[bucket].push(project(m.x, m.y));
+        }
+        let colors = [
+            s.team_color[0].as_str(),
+            s.team_color[1].as_str(),
+            s.neutral_color,
+        ];
+        ctx.set_global_alpha(0.55);
+        for (bucket, coords) in pts.iter().enumerate() {
+            if coords.is_empty() {
+                continue;
+            }
+            ctx.begin_path();
+            for &(cx, cy) in coords {
+                ctx.move_to(cx + r, cy);
+                let _ = ctx.arc(cx, cy, r, 0.0, tau);
+            }
+            ctx.set_fill_style_str(colors[bucket]);
             ctx.fill();
         }
         ctx.set_global_alpha(1.0);
     }
 
-    // structures first (under the heroes): team squares, the core larger; destroyed → grey with a cross
-    for st in &s.data.structures {
+    // Layer 2: offscreen cached structures (invalidated only on anchor, size, or destroyed bitmask).
+    cache.scratch_mask.clear();
+    cache
+        .scratch_mask
+        .resize(s.data.structures.len().div_ceil(64), 0);
+    for (i, st) in s.data.structures.iter().enumerate() {
         // i18n-ignore
         if st.kind == "other" {
             continue;
         }
-        let (cx, cy) = project(st.x, st.y);
-        let destroyed = st.destroyed_at.is_some_and(|d| t >= d);
-        // i18n-ignore
-        let size = if st.kind == "core" { 9.0 } else { 5.0 };
-        ctx.set_fill_style_str(if destroyed {
-            // i18n-ignore
-            "#5a5d6b"
-        } else {
-            &s.team_color[usize::from(st.team == 1)]
-        });
-        ctx.fill_rect(cx - size / 2.0, cy - size / 2.0, size, size);
-        if destroyed {
-            // i18n-ignore
-            ctx.set_stroke_style_str("#e8eaf2");
-            ctx.set_line_width(1.0);
-            ctx.begin_path();
-            cross(ctx, cx, cy, size / 2.0 + 1.0);
-            ctx.stroke();
+        if st.destroyed_at.is_some_and(|d| t >= d) {
+            cache.scratch_mask[i / 64] |= 1u64 << (i % 64);
         }
     }
+    let skey: StructKey = (ak, bw, bh);
+    let struct_dirty = cache.struct_layer.is_none()
+        || cache.struct_key != Some(skey)
+        || cache.destroyed_mask != cache.scratch_mask;
+    if struct_dirty {
+        if cache.struct_layer.is_none() {
+            cache.struct_layer = CachedLayer::new(bw, bh);
+        }
+        if let Some(layer) = cache.struct_layer.as_ref() {
+            layer.ensure_size(bw, bh);
+            let lctx = &layer.ctx;
+            let _ = lctx.set_transform(sx, 0.0, 0.0, sy, 0.0, 0.0);
+            lctx.clear_rect(0.0, 0.0, w, h);
+            for (i, st) in s.data.structures.iter().enumerate() {
+                // i18n-ignore
+                if st.kind == "other" {
+                    continue;
+                }
+                let (cx, cy) = project(st.x, st.y);
+                let destroyed = (cache.scratch_mask[i / 64] & (1u64 << (i % 64))) != 0;
+                // i18n-ignore
+                let size = if st.kind == "core" { 9.0 } else { 5.0 };
+                lctx.set_fill_style_str(if destroyed {
+                    // i18n-ignore
+                    "#5a5d6b"
+                } else {
+                    &s.team_color[usize::from(st.team == 1)]
+                });
+                lctx.fill_rect(cx - size / 2.0, cy - size / 2.0, size, size);
+                if destroyed {
+                    // i18n-ignore
+                    lctx.set_stroke_style_str("#e8eaf2");
+                    lctx.set_line_width(1.0);
+                    lctx.begin_path();
+                    cross(lctx, cx, cy, size / 2.0 + 1.0);
+                    lctx.stroke();
+                }
+            }
+            cache.struct_key = Some(skey);
+            cache.destroyed_mask.clear();
+            cache.destroyed_mask.extend_from_slice(&cache.scratch_mask);
+        }
+    }
+    if let Some(layer) = cache.struct_layer.as_ref() {
+        let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+        let _ = ctx.draw_image_with_html_canvas_element(&layer.canvas, 0.0, 0.0);
+        let _ = ctx.set_transform(sx, 0.0, 0.0, sy, 0.0, 0.0);
+    }
 
-    for track in &s.data.heroes {
+    for (idx, track) in s.data.heroes.iter().enumerate() {
         let Some((px, py, alive)) = sample_at(track, t) else {
             continue;
         };
-        let meta = s.players.get(&track.player_id);
-        let team = usize::from(meta.and_then(|m| m.team) == Some(1));
+        let style = &s.hero_styles[idx];
+        let team = style.team;
         let (cx, cy) = project(px, py);
         ctx.set_global_alpha(if alive { 1.0 } else { 0.4 });
 
@@ -280,10 +541,9 @@ fn draw(ctx: &web_sys::CanvasRenderingContext2d, w: f64, h: f64, s: &Scene) {
         ctx.stroke();
 
         // fill: portrait clipped to a circle when loaded, otherwise a team dot with initials
-        let hero = meta.and_then(|m| m.hero.as_deref());
         let mut drew = false;
-        if let Some(url) = hero.and_then(|h| (s.icon)(h)) {
-            if let Some(img) = cached_icon(&url) {
+        if let Some(url) = style.icon_url.as_deref() {
+            if let Some(img) = cached_icon(url) {
                 ctx.save();
                 circle(ctx, cx, cy, HERO_R);
                 ctx.clip();
@@ -302,7 +562,7 @@ fn draw(ctx: &web_sys::CanvasRenderingContext2d, w: f64, h: f64, s: &Scene) {
             circle(ctx, cx, cy, HERO_R);
             ctx.set_fill_style_str(&s.team_color[team]);
             ctx.fill();
-            if let Some(h) = hero {
+            if let Some(ini) = style.initials.as_deref() {
                 // i18n-ignore
                 ctx.set_fill_style_str("#0b0c11");
                 // i18n-ignore
@@ -311,14 +571,14 @@ fn draw(ctx: &web_sys::CanvasRenderingContext2d, w: f64, h: f64, s: &Scene) {
                 ctx.set_text_align("center");
                 // i18n-ignore
                 ctx.set_text_baseline("middle");
-                let _ = ctx.fill_text(&crate::ui::initials(h), cx, cy);
+                let _ = ctx.fill_text(ini, cx, cy);
             }
         }
 
         // hero universe ring (on top, like `<Avatar>`)
         circle(ctx, cx, cy, HERO_R);
         ctx.set_line_width(1.5);
-        ctx.set_stroke_style_str(&(s.ring)(hero));
+        ctx.set_stroke_style_str(&style.ring_color);
         ctx.stroke();
 
         // ability cast flash: a white ring that pulses and fades, about 0.6 s after each cast
@@ -492,13 +752,13 @@ pub(crate) struct ReplayClock {
 pub(crate) fn Replay2D(#[prop(into)] id: String, clock: ReplayClock) -> impl IntoView {
     let model = {
         let url = format!("/api/matches/{id}/replay2d");
-        fetch_reference::<Model>(move || url.clone())
+        fetch_reference_json(move || url.clone(), Model::from_json)
     };
     let match_data = {
         let url = format!("/api/matches/{id}");
-        fetch_reference::<Value>(move || url.clone())
+        fetch_reference(move || url.clone())
     };
-    let settings = fetch::<Value>(|| "/api/settings".to_string());
+    let settings = fetch(|| "/api/settings".to_string());
     let talents = use_talents();
     let dim = use_dim();
 
@@ -538,7 +798,7 @@ fn Viewer(
                     .and_then(|r| r.as_ref().ok())
                     // i18n-ignore
                     .and_then(|s| s.get("minimap_anchors").and_then(|a| a.get(&slug)))
-                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .and_then(Anchor::from_json)
             })
         })
     };
@@ -648,10 +908,16 @@ fn Viewer(
                 .and_then(Value::as_object)
                 .cloned()
                 .unwrap_or_default();
-            all.insert(
-                slug.clone(),
-                serde_json::to_value(&edit).unwrap_or(Value::Null),
-            );
+            let mut anchor = serde_json::Map::new();
+            // i18n-ignore
+            anchor.insert("blue".into(), serde_json::json!(edit.blue));
+            // i18n-ignore
+            anchor.insert("red".into(), serde_json::json!(edit.red));
+            if let Some(vs) = edit.vscale {
+                // i18n-ignore
+                anchor.insert("vscale".into(), serde_json::json!(vs));
+            }
+            all.insert(slug.clone(), Value::Object(anchor));
             let body = Value::Object(all).to_string();
             cal_saving.set(true);
             spawn_local(async move {
@@ -734,21 +1000,53 @@ fn Viewer(
         // i18n-ignore
         resolve_color("var(--tm-red)"),
     ];
+    // i18n-ignore
+    let neutral_color = resolve_color("var(--muted-2)");
     let players: HashMap<i64, PlayerMeta> = data
         .players
         .iter()
         .map(|p| (p.player_id, p.clone()))
         .collect();
     let players = Arc::new(players);
+    let hero_styles = {
+        let (data, players) = (data.clone(), players.clone());
+        Memo::new(move |_| {
+            dim.track();
+            let rev = revision.get();
+            dim.with_untracked(|d| {
+                data.heroes
+                    .iter()
+                    .map(|track| {
+                        let meta = players.get(&track.player_id);
+                        let team = usize::from(meta.and_then(|m| m.team) == Some(1));
+                        let hero = meta.and_then(|m| m.hero.as_deref());
+                        HeroStyle {
+                            team,
+                            initials: hero.map(crate::ui::initials),
+                            icon_url: hero
+                                .and_then(|h| d.icon(h).map(|p| portrait_src(p, rev.as_deref()))),
+                            ring_color: resolve_color(d.ring_var(hero)),
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })
+        })
+    };
 
     // background: in-game minimap first, painted art second, the container's gradient last
     let bg_aspect = RwSignal::new(1.0_f64);
+    let bg_gen = RwSignal::new(0u32);
     let bg: StoredValue<Option<Bg>, LocalStorage> = StoredValue::new_local(None);
     {
         let (map, slug) = (map.clone(), slug.clone());
         let img = web_sys::HtmlImageElement::new().ok();
         if let Some(img) = img {
-            let stage = Rc::new(Cell::new(0u8));
+            let start_stage = if storm_web_core::aggregates::has_map_art(&map) {
+                0u8
+            } else {
+                1u8
+            };
+            let stage = Rc::new(Cell::new(start_stage));
             let urls = [
                 format!("/images/minimaps/{slug}.jpg"),
                 format!("/images/battlegrounds/{slug}.png"),
@@ -766,6 +1064,7 @@ fn Viewer(
                         f64::from(img2.natural_width()) / f64::from(img2.natural_height()),
                     );
                 }
+                let _ = bg_gen.try_update(|n| *n = n.wrapping_add(1));
                 let _ = redraw.try_update(|n| *n += 1);
             });
             let (img3, stage3, urls3) = (img.clone(), stage.clone(), urls.clone());
@@ -775,13 +1074,13 @@ fn Viewer(
                     img3.set_src(&urls3[1]);
                 } else {
                     let _ = bg.try_set_value(None);
+                    let _ = bg_gen.try_update(|n| *n = n.wrapping_add(1));
                     let _ = redraw.try_update(|n| *n += 1);
                 }
             });
             img.set_onload(Some(on_load.as_ref().unchecked_ref()));
             img.set_onerror(Some(on_error.as_ref().unchecked_ref()));
-            let _ = map;
-            img.set_src(&urls[0]);
+            img.set_src(&urls[start_stage as usize]);
             let handle = StoredValue::new_local((img, on_load, on_error));
             on_cleanup(move || {
                 handle.with_value(|(img, _, _)| {
@@ -793,8 +1092,10 @@ fn Viewer(
     }
 
     let match_id = id.clone();
-    let insights =
-        fetch_reference::<MatchInsights>(move || format!("/api/matches/{match_id}/insights"));
+    let insights = fetch_reference_json(
+        move || format!("/api/matches/{match_id}/insights"),
+        MatchInsights::from_json,
+    );
     let review_data = data.clone();
     let stops = Memo::new(move |_| {
         let insights = insights.get().and_then(Result::ok);
@@ -902,8 +1203,11 @@ fn Viewer(
                 if gen.load(Ordering::Relaxed) != my || !playing.get_untracked() {
                     return false;
                 }
-                let (nt, going) = advance(t.get_untracked(), dt, speed.get_untracked(), duration);
-                t.set(nt);
+                let prev_t = t.get_untracked();
+                let (nt, going) = advance(prev_t, dt, speed.get_untracked(), duration);
+                if (nt - prev_t).abs() > f64::EPSILON {
+                    t.set(nt);
+                }
                 if !going {
                     playing.set(false);
                 }
@@ -1015,74 +1319,122 @@ fn Viewer(
         });
     }
 
-    // drawing
-    {
-        let (data, players, slug) = (data.clone(), players.clone(), slug.clone());
-        let team_color = team_color.clone();
-        Effect::new(move |_| {
-            let now = t.get();
-            let (_, _) = (redraw.get(), show_minions.get());
-            let (cal_on, edit) = (calibrating.get(), edit_anchors.get());
-            let saved_a = saved_anchor.get();
-            let live = live_cal.get();
-            dim.track();
-            let rev = revision.get();
-            let Some(canvas) = canvas_ref.get() else {
-                return;
-            };
-            let Some(ctx) = canvas
-                // i18n-ignore
-                .get_context("2d")
-                .ok()
-                .flatten()
-                .and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok())
-            else {
-                return;
-            };
-            let icon = |h: &str| {
-                dim.with_untracked(|d| d.icon(h).map(|p| portrait_src(p, rev.as_deref())))
-            };
-            let ring = |h: Option<&str>| resolve_color(dim.with_untracked(|d| d.ring_var(h)));
-            bg.with_value(|bg| {
-                let anchor = bg.as_ref().filter(|b| b.minimap).and_then(|b| {
-                    if cal_on && edit.is_some() {
-                        edit.clone()
-                    } else {
-                        saved_a
-                            .clone()
-                            .or_else(|| live.clone().filter(|(s, _)| *s == b.slug).map(|(_, a)| a))
-                            .or_else(|| baked_anchor(&b.slug))
-                    }
-                });
-                let _ = &slug;
-                draw(
-                    &ctx,
-                    f64::from(canvas.width()),
-                    f64::from(canvas.height()),
-                    &Scene {
-                        data: &data,
-                        t: now,
-                        bg: bg.as_ref(),
-                        anchor,
-                        show_minions: show_minions.get_untracked(),
-                        team_color: &team_color,
-                        players: &players,
-                        icon: &icon,
-                        ring: &ring,
-                    },
-                );
-            });
-        });
-    }
-
+    // Cap canvas backing-store DPR at 1.5 (and logical size <= CANVAS_SIZE) to cut iGPU fill rate on HiDPI screens.
+    let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio().clamp(1.0, MAX_DPR));
+    let backing_max = (CANVAS_DISPLAY_MAX * dpr).round().min(CANVAS_SIZE);
+    let logical_dims = move || {
+        let a = bg_aspect.get();
+        if a >= 1.0 {
+            (CANVAS_SIZE, (CANVAS_SIZE / a).round())
+        } else {
+            ((CANVAS_SIZE * a).round(), CANVAS_SIZE)
+        }
+    };
     let canvas_dims = move || {
         let a = bg_aspect.get();
         if a >= 1.0 {
-            (CANVAS_SIZE as u32, (CANVAS_SIZE / a).round() as u32)
+            (backing_max as u32, (backing_max / a).round() as u32)
         } else {
-            ((CANVAS_SIZE * a).round() as u32, CANVAS_SIZE as u32)
+            ((backing_max * a).round() as u32, backing_max as u32)
         }
     };
+
+    // drawing
+    {
+        let (data, slug) = (data.clone(), slug.clone());
+        let team_color = team_color.clone();
+        let neutral_color = neutral_color.clone();
+        let render_cache = StoredValue::new_local(RenderCache::default());
+        type DrawKey = (
+            u64,
+            u32,
+            u32,
+            bool,
+            bool,
+            AnchorKey,
+            AnchorKey,
+            Option<String>,
+            u32,
+            u32,
+        );
+        let last_key = StoredValue::new_local(None::<DrawKey>);
+        Effect::new(move |_| {
+            let now = t.get();
+            let red = redraw.get();
+            let bgen = bg_gen.get();
+            let minions_on = show_minions.get();
+            let (cal_on, edit) = (calibrating.get(), edit_anchors.get());
+            let saved_a = saved_anchor.get();
+            let live = live_cal.get();
+            hero_styles.track();
+            let rev = revision.get();
+            let (lw, lh) = logical_dims();
+            let (bw, bh) = canvas_dims();
+            let Some(canvas) = canvas_ref.get() else {
+                return;
+            };
+            let active_edit = if cal_on { edit.clone() } else { None };
+            let active_saved = saved_a.clone().or_else(|| live.clone().map(|(_, a)| a));
+            let key: DrawKey = (
+                now.to_bits(),
+                red,
+                bgen,
+                minions_on,
+                cal_on,
+                anchor_key(active_edit.as_ref()),
+                anchor_key(active_saved.as_ref()),
+                rev.clone(),
+                bw,
+                bh,
+            );
+            if last_key.with_value(|prev| prev.as_ref() == Some(&key)) {
+                return;
+            }
+            last_key.set_value(Some(key));
+            let _ = &slug;
+            render_cache.update_value(|cache| {
+                let Some(ctx) = cache.main_context(&canvas) else {
+                    return;
+                };
+                let (cw, ch) = (canvas.width(), canvas.height());
+                hero_styles.with_untracked(|styles| {
+                    bg.with_value(|bg| {
+                        let anchor = bg.as_ref().filter(|b| b.minimap).and_then(|b| {
+                            if cal_on && edit.is_some() {
+                                edit.clone()
+                            } else {
+                                saved_a
+                                    .clone()
+                                    .or_else(|| {
+                                        live.clone().filter(|(s, _)| *s == b.slug).map(|(_, a)| a)
+                                    })
+                                    .or_else(|| baked_anchor(&b.slug))
+                            }
+                        });
+                        draw(
+                            &ctx,
+                            cache,
+                            cw,
+                            ch,
+                            lw,
+                            lh,
+                            &Scene {
+                                data: &data,
+                                t: now,
+                                bg: bg.as_ref(),
+                                bg_gen: bgen,
+                                anchor,
+                                show_minions: minions_on,
+                                team_color: &team_color,
+                                neutral_color: &neutral_color,
+                                hero_styles: styles,
+                            },
+                        );
+                    });
+                });
+            });
+        });
+    }
     let warnings = data.warnings.clone();
     let player_rows = |team: i64| {
         data.players

@@ -298,7 +298,10 @@ pub async fn render(card: &Card, art: &Art) -> Result<web_sys::HtmlCanvasElement
         .ok_or("no 2d context")?
         .dyn_into()
         .map_err(|_| "no 2d context".to_string())?;
-    let mut urls = vec![(String::new(), art.minimap.clone())];
+    let mut urls = Vec::new();
+    if !art.minimap.is_empty() {
+        urls.push((String::new(), art.minimap.clone()));
+    }
     for (hero, (icon, _)) in &art.heroes {
         if let Some(icon) = icon {
             urls.push((hero.clone(), icon.clone()));

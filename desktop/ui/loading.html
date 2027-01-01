@@ -6,14 +6,16 @@
 <link rel="stylesheet" href="activity.css">
 <style>
   html, body { margin: 0; height: 100%; background: #0b0d15; }
+  body.activity-startup { padding-inline: 1.5rem; }
   h1, p { margin: 0; }
   h1 { font-size: 22px; }
+  p[role="status"] { min-height: 3em; }
 </style>
 </head>
 <body class="activity-startup">
   <h1>Storm Codex</h1>
   <span class="activity-mark working" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-  <p role="status">Starting the database and the server…</p>
+  <p role="status" aria-live="polite">Starting the database and the server…</p>
   <script src="loading.js"></script>
 </body>
 </html>

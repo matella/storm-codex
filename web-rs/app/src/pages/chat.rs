@@ -164,23 +164,24 @@ pub fn Chat() -> impl IntoView {
     // The last answer stays on screen while the next one loads.
     let found = RwSignal::new(None::<(Vec<ChatHit>, Option<u64>)>);
     let failed = RwSignal::new(None::<String>);
-    let search = LocalResource::new(move || {
+    let search = crate::ui::fetch_erased_json::<(Vec<ChatHit>, Option<u64>)>(move || {
         let t = q.get();
         let on = t.chars().count() >= MIN_CHARS;
-        async move {
+        Box::pin(async move {
             if !on {
-                return None;
+                return Ok(crate::ui::skipped_json());
             }
-            Some(
-                net::get_json_counted::<Vec<ChatHit>>(&format!(
-                    "/api/chat?q={}&limit={PAGE}",
-                    uri_component(&t)
-                ))
-                .await,
-            )
-        }
+            net::get_json_counted::<serde_json::Value>(&format!(
+                "/api/chat?q={}&limit={PAGE}",
+                uri_component(&t)
+            ))
+            .await
+            .map(|(v, total)| {
+                std::rc::Rc::new((ChatHit::list_from_json(&v), total)) as crate::ui::AnyJson
+            })
+        })
     });
-    Effect::new(move |_| match search.get().flatten() {
+    Effect::new(move |_| match search.get() {
         Some(Ok(r)) => {
             failed.set(None);
             found.set(Some(r));

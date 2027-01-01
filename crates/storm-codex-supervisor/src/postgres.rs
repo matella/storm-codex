@@ -57,6 +57,22 @@ const ALLOWED_TOC_KINDS: &[&str] = &[
 const PASSWORD_FILE: &str = "pg-password";
 /// Random bytes in the generated password (hex-encoded: 64 characters).
 const PASSWORD_BYTES: usize = 32;
+/// Conservative, fully durable Postgres 17 startup flags for the bundled desktop cluster:
+/// keeps idle RAM low while HotS + OBS are running and avoids LLVM JIT CPU/memory spikes.
+/// Durability (`synchronous_commit = on`, `fsync = on`) is intentionally preserved.
+const DESKTOP_PG_OPTIONS: &str = "-c listen_addresses=127.0.0.1 \
+    -c shared_buffers=32MB \
+    -c work_mem=4MB \
+    -c maintenance_work_mem=32MB \
+    -c max_connections=25 \
+    -c jit=off \
+    -c max_parallel_workers=2 \
+    -c max_parallel_workers_per_gather=1";
+
+/// Size threshold above which `postgres.log` is rotated to `postgres.prev.log` before start
+/// so repeated restarts cannot grow the log file without bound.
+const MAX_POSTGRES_LOG_BYTES: u64 = 5 * 1024 * 1024;
+
 /// Seconds `pg_ctl` waits for start/stop.
 const PG_CTL_TIMEOUT_SECS: u64 = 60;
 /// Ceiling for `pg_ctl` itself (its own `-t` plus margin).
@@ -251,6 +267,11 @@ impl Postgres {
         self.data_dir.with_file_name(name)
     }
 
+    /// Builds the `pg_ctl -o` server options string for loopback port `port`.
+    fn start_options(port: u16) -> String {
+        format!("-p {port} {DESKTOP_PG_OPTIONS}")
+    }
+
     /// Removes `postmaster.pid` when its PID is dead or belongs to another process.
     /// Preserves the file when process ownership cannot be established.
     pub fn clean_stale(&self) -> Result<(), PgError> {
@@ -279,13 +300,15 @@ impl Postgres {
         let out_path = logs.join("pg_ctl.log");
         let out = File::create(&out_path).map_err(io_err(&out_path))?;
         let err = out.try_clone().map_err(io_err(&out_path))?;
+        let pg_log = logs.join("postgres.log");
+        rotate_log_if_large(&pg_log, MAX_POSTGRES_LOG_BYTES);
 
         cmd.args(["start", "-w", "-t", &PG_CTL_TIMEOUT_SECS.to_string(), "-D"])
             .arg(self.tool_path(&self.data_dir)?)
             .arg("-l")
-            .arg(self.tool_path(&logs.join("postgres.log"))?)
+            .arg(self.tool_path(&pg_log)?)
             .arg("-o")
-            .arg(format!("-p {} -c listen_addresses=127.0.0.1", self.port))
+            .arg(Self::start_options(self.port))
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(err);
@@ -911,6 +934,19 @@ fn hide_console(cmd: &mut Command) {
 #[cfg(not(windows))]
 fn hide_console(_cmd: &mut Command) {}
 
+/// Best-effort rotation of `log` to `<stem>.prev.log` once it exceeds `max_bytes`.
+fn rotate_log_if_large(log: &Path, max_bytes: u64) {
+    let Ok(meta) = std::fs::metadata(log) else {
+        return;
+    };
+    if meta.len() < max_bytes {
+        return;
+    }
+    let prev = log.with_extension("prev.log");
+    let _ = std::fs::remove_file(&prev);
+    let _ = std::fs::rename(log, &prev);
+}
+
 /// Hard byte cap per pipe (stdout or stderr) in [`output_limited`]: prevents a crafted
 /// `pg_dump -Fc` with high internal compression from OOM-crashing the desktop shell during
 /// `pg_restore -l` or `pg_restore -t _sqlx_migrations`.
@@ -1482,6 +1518,58 @@ mod tests {
         pg.ensure_password_file().expect("reuse");
         assert_eq!(pg.password().expect("reread"), first);
         assert!(pg.database_url("db").contains(&format!(":{first}@")));
+    }
+
+    #[test]
+    fn start_options_apply_low_ram_durable_flags() {
+        let opts = Postgres::start_options(55432);
+        for flag in [
+            "-p 55432",
+            "-c listen_addresses=127.0.0.1",
+            "-c shared_buffers=32MB",
+            "-c work_mem=4MB",
+            "-c maintenance_work_mem=32MB",
+            "-c max_connections=25",
+            "-c jit=off",
+            "-c max_parallel_workers=2",
+            "-c max_parallel_workers_per_gather=1",
+        ] {
+            assert!(opts.contains(flag), "missing {flag} in {opts}");
+        }
+        assert!(
+            !opts.contains("synchronous_commit=off") && !opts.contains("fsync=off"),
+            "durability must never be weakened: {opts}"
+        );
+    }
+
+    #[test]
+    fn rotate_log_if_large_rotates_only_above_threshold() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let log = tmp.path().join("postgres.log");
+        let prev = tmp.path().join("postgres.prev.log");
+        rotate_log_if_large(&log, 10);
+        assert!(!log.exists() && !prev.exists());
+
+        std::fs::write(&log, "short").expect("write small log");
+        rotate_log_if_large(&log, 10);
+        assert!(log.exists() && !prev.exists());
+
+        std::fs::write(&log, "0123456789").expect("write threshold log");
+        rotate_log_if_large(&log, 10);
+        assert!(!log.exists());
+        assert_eq!(
+            std::fs::read_to_string(&prev).expect("read prev"),
+            "0123456789"
+        );
+
+        // Replaces an older prev log rather than failing.
+        std::fs::write(&log, "abcdefghij").expect("write second log");
+        rotate_log_if_large(&log, 10);
+        assert!(!log.exists());
+        assert_eq!(
+            std::fs::read_to_string(&prev).expect("read new prev"),
+            "abcdefghij"
+        );
     }
 
     #[test]

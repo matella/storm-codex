@@ -8,11 +8,11 @@ use storm_web_core::{
     i18n,
 };
 
-use crate::ui::{fetch, Link, SecHead};
+use crate::ui::{fetch_json, Link, SecHead};
 
 #[component]
 pub fn Leagues() -> impl IntoView {
-    let teams = fetch::<Vec<Team>>(|| "/api/teams".to_string());
+    let teams = fetch_json(|| "/api/teams".to_string(), Team::list_from_json);
     view! {
         <div class="ds-page">
             <header class="ds-cover" style="margin-top: 18px">

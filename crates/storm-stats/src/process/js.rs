@@ -106,6 +106,61 @@ pub(super) fn js_num_str(x: f64) -> String {
     }
 }
 
+/// Zero-allocation JS `ToString(number)` into a caller-supplied stack buffer.
+#[inline]
+pub(super) fn js_num_to_buf(x: f64, buf: &mut [u8; 32]) -> &str {
+    if x.is_nan() {
+        return "NaN";
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "Infinity" } else { "-Infinity" };
+    }
+    if x == 0.0 {
+        return "0";
+    }
+    // Fast path for exact integer indices (the 99.99% case in UnitPositions).
+    if x.fract() == 0.0 && x >= 0.0 && x <= u64::MAX as f64 {
+        let mut n = x as u64;
+        let mut pos = buf.len();
+        while n > 0 {
+            pos -= 1;
+            buf[pos] = b'0' + (n % 10) as u8;
+            n /= 10;
+        }
+        // SAFETY: `buf[pos..]` contains only ASCII digits `b'0'..=b'9'`.
+        return std::str::from_utf8(&buf[pos..]).unwrap_or("0");
+    }
+    struct BufWriter<'a> {
+        buf: &'a mut [u8],
+        pos: usize,
+    }
+    impl std::fmt::Write for BufWriter<'_> {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            let bytes = s.as_bytes();
+            let end = self.pos + bytes.len();
+            if end > self.buf.len() {
+                return Err(std::fmt::Error);
+            }
+            self.buf[self.pos..end].copy_from_slice(bytes);
+            self.pos = end;
+            Ok(())
+        }
+    }
+    let mut w = BufWriter { buf, pos: 0 };
+    let _ = std::fmt::Write::write_fmt(&mut w, format_args!("{x}"));
+    let len = w.pos;
+    std::str::from_utf8(&buf[..len]).unwrap_or("")
+}
+
+/// Leading-digit bucket (`0..=9`, or `10` for non-digit prefixes) for `startsWith` indexing.
+#[inline]
+pub(super) fn leading_digit_bucket(s: &str) -> usize {
+    match s.as_bytes().first() {
+        Some(&b) if b.is_ascii_digit() => (b - b'0') as usize,
+        _ => 10,
+    }
+}
+
 /// JS `parseInt(<number>)` (ToString then parseInt): for our magnitudes (< 1e21, never
 /// exponential notation), equivalent to a truncation towards zero; NaN/Infinity → NaN.
 pub(super) fn js_parse_int_num(x: f64) -> f64 {
@@ -227,4 +282,143 @@ pub(super) fn get<'a>(v: &'a J, path: &[&str]) -> Option<&'a J> {
 
 pub(super) fn get_str<'a>(v: &'a J, path: &[&str]) -> Option<&'a str> {
     get(v, path).and_then(J::as_str)
+}
+
+// ===== Direct `storm_replay::Value` (SV) helpers — zero `jval()` conversion on hot paths =====
+
+pub(super) type SV = storm_replay::Value;
+
+#[inline]
+pub(super) fn vget<'a>(v: &'a SV, path: &[&str]) -> Option<&'a SV> {
+    v.get_path(path)
+}
+
+#[inline]
+pub(super) fn vget_field<'a>(v: &'a SV, name: &str) -> Option<&'a SV> {
+    v.field(name)
+}
+
+/// Exact string view matching `jval(v).as_str()`: zero-alloc borrow for `Str` and valid UTF-8
+/// `Blob`/`Fourcc`, lossy allocation only for invalid UTF-8 bytes.
+#[inline]
+pub(super) fn vstr_cow(v: &SV) -> Option<std::borrow::Cow<'_, str>> {
+    match v {
+        SV::Str(s) => Some(std::borrow::Cow::Borrowed(s.as_ref())),
+        SV::Blob(b) => Some(String::from_utf8_lossy(b)),
+        SV::Fourcc(b) => Some(String::from_utf8_lossy(b)),
+        _ => None,
+    }
+}
+
+#[inline]
+pub(super) fn vget_str_cow<'a>(v: &'a SV, path: &[&str]) -> Option<std::borrow::Cow<'a, str>> {
+    vget(v, path).and_then(vstr_cow)
+}
+
+/// Borrowed UTF-8 `&str` for protocol-ASCII/UTF-8 names (returns `None` on non-UTF-8).
+#[inline]
+pub(super) fn vget_str<'a>(v: &'a SV, path: &[&str]) -> Option<&'a str> {
+    vget(v, path).and_then(SV::as_str)
+}
+
+/// Converts a single scalar/value to `serde_json::Value`, returning `J::Null` if absent.
+#[inline]
+pub(super) fn vjval_opt(v: Option<&SV>) -> J {
+    v.map_or(J::Null, jval)
+}
+
+/// JS `Number(x)` coercion directly on `storm_replay::Value` (matches `js_number(Some(&jval(v)))`).
+#[inline]
+pub(super) fn vnum(v: Option<&SV>) -> f64 {
+    match v {
+        None => f64::NAN,
+        Some(SV::Null) => 0.0,
+        Some(SV::Bool(b)) => {
+            if *b {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        Some(SV::Int(i)) => *i as f64,
+        Some(SV::Real(f)) => {
+            if f.is_finite() {
+                *f
+            } else {
+                // `jval` maps non-finite Real to J::Null, and Number(null) === 0.
+                0.0
+            }
+        }
+        Some(SV::Str(s)) => parse_js_num_str(s),
+        Some(SV::Blob(b)) => parse_js_num_str(&String::from_utf8_lossy(b)),
+        Some(SV::Fourcc(b)) => parse_js_num_str(&String::from_utf8_lossy(b)),
+        Some(_) => f64::NAN,
+    }
+}
+
+#[inline]
+fn parse_js_num_str(s: &str) -> f64 {
+    let t = s.trim_matches(is_js_ws);
+    if t.is_empty() {
+        0.0
+    } else {
+        t.parse::<f64>().unwrap_or(f64::NAN)
+    }
+}
+
+/// JS property key directly on `storm_replay::Value` (matches `js_prop(Some(&jval(v)))`).
+#[inline]
+pub(super) fn vprop(v: Option<&SV>) -> String {
+    match v {
+        None => "undefined".into(),
+        Some(SV::Null) => "null".into(),
+        Some(SV::Bool(b)) => b.to_string(),
+        Some(SV::Int(i)) => {
+            if (*i).unsigned_abs() <= (1u64 << 53) {
+                i.to_string()
+            } else {
+                js_num_str(*i as f64)
+            }
+        }
+        Some(SV::Real(f)) => {
+            if f.is_finite() {
+                js_num_str(*f)
+            } else {
+                "null".into()
+            }
+        }
+        Some(SV::Str(s)) => s.to_string(),
+        Some(SV::Blob(b)) => String::from_utf8_lossy(b).into_owned(),
+        Some(SV::Fourcc(b)) => String::from_utf8_lossy(b).into_owned(),
+        Some(other) => jval(other).to_string(),
+    }
+}
+
+/// Zero-allocation JS `===` between a `&storm_replay::Value` and a `&serde_json::Value`.
+#[inline]
+pub(super) fn v_strict_eq(a: Option<&SV>, b: Option<&J>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(SV::Null), Some(J::Null)) => true,
+        (Some(SV::Int(x)), Some(J::Number(y))) => (*x as f64) == y.as_f64().unwrap_or(f64::NAN),
+        (Some(SV::Real(x)), Some(J::Number(y))) => {
+            if x.is_finite() {
+                *x == y.as_f64().unwrap_or(f64::NAN)
+            } else {
+                false
+            }
+        }
+        (Some(SV::Real(x)), Some(J::Null)) => !x.is_finite(),
+        (Some(SV::Bool(x)), Some(J::Bool(y))) => x == y,
+        (Some(SV::Str(x)), Some(J::String(y))) => x.as_ref() == y.as_str(),
+        (Some(SV::Blob(x)), Some(J::String(y))) => match std::str::from_utf8(x) {
+            Ok(s) => s == y.as_str(),
+            Err(_) => String::from_utf8_lossy(x).as_ref() == y.as_str(),
+        },
+        (Some(SV::Fourcc(x)), Some(J::String(y))) => match std::str::from_utf8(x) {
+            Ok(s) => s == y.as_str(),
+            Err(_) => String::from_utf8_lossy(x).as_ref() == y.as_str(),
+        },
+        _ => false,
+    }
 }

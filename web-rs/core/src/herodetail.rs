@@ -1,12 +1,12 @@
 //! Hero page: wire types and the pure rules (best map, talent build steps).
 //! Port of the logic of `web/src/pages/Hero.tsx`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
-use serde::Deserialize;
+use crate::json::{j_f64, j_i64, j_opt_str, j_str, j_vec};
+use serde_json::Value as J;
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct HeroMap {
     /// `null` for the games without a known map.
     pub map: Option<String>,
@@ -14,8 +14,21 @@ pub struct HeroMap {
     pub wins: i64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl HeroMap {
+    #[must_use]
+    pub fn from_json(v: &J) -> HeroMap {
+        HeroMap {
+            // i18n-ignore
+            map: j_opt_str(v, "map"),
+            // i18n-ignore
+            games: j_i64(v, "games"),
+            // i18n-ignore
+            wins: j_i64(v, "wins"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct HeroBuild {
     /// `TierNChoice` → talent tree id.
     pub talents: BTreeMap<String, String>,
@@ -23,9 +36,30 @@ pub struct HeroBuild {
     pub wins: i64,
 }
 
+impl HeroBuild {
+    #[must_use]
+    pub fn from_json(v: &J) -> HeroBuild {
+        let mut talents = BTreeMap::new();
+        // i18n-ignore
+        if let Some(obj) = v.get("talents").and_then(J::as_object) {
+            for (k, val) in obj {
+                if let Some(s) = val.as_str() {
+                    talents.insert(k.clone(), s.to_owned());
+                }
+            }
+        }
+        HeroBuild {
+            talents,
+            // i18n-ignore
+            games: j_i64(v, "games"),
+            // i18n-ignore
+            wins: j_i64(v, "wins"),
+        }
+    }
+}
+
 /// `GET /api/hero/:name`.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct HeroDetail {
     pub hero: String,
     pub games: i64,
@@ -33,27 +67,450 @@ pub struct HeroDetail {
     pub avg_kills: Option<f64>,
     pub avg_deaths: Option<f64>,
     pub avg_takedowns: Option<f64>,
+    pub avg_hero_dmg: Option<f64>,
+    pub avg_siege_dmg: Option<f64>,
+    pub avg_healing: Option<f64>,
+    pub avg_xp: Option<f64>,
     pub by_map: Vec<HeroMap>,
     pub builds: Vec<HeroBuild>,
 }
 
+impl HeroDetail {
+    #[must_use]
+    pub fn from_json(v: &J) -> HeroDetail {
+        HeroDetail {
+            // i18n-ignore
+            hero: j_str(v, "hero"),
+            // i18n-ignore
+            games: j_i64(v, "games"),
+            // i18n-ignore
+            wins: j_i64(v, "wins"),
+            // i18n-ignore
+            avg_kills: v.get("avg_kills").and_then(J::as_f64),
+            // i18n-ignore
+            avg_deaths: v.get("avg_deaths").and_then(J::as_f64),
+            // i18n-ignore
+            avg_takedowns: v.get("avg_takedowns").and_then(J::as_f64),
+            // i18n-ignore
+            avg_hero_dmg: v.get("avg_hero_dmg").and_then(J::as_f64),
+            // i18n-ignore
+            avg_siege_dmg: v.get("avg_siege_dmg").and_then(J::as_f64),
+            // i18n-ignore
+            avg_healing: v.get("avg_healing").and_then(J::as_f64),
+            // i18n-ignore
+            avg_xp: v.get("avg_xp").and_then(J::as_f64),
+            by_map: v
+                // i18n-ignore
+                .get("by_map")
+                .and_then(J::as_array)
+                .map(|arr| arr.iter().map(HeroMap::from_json).collect())
+                .unwrap_or_default(),
+            builds: v
+                // i18n-ignore
+                .get("builds")
+                .and_then(J::as_array)
+                .map(|arr| arr.iter().map(HeroBuild::from_json).collect())
+                .unwrap_or_default(),
+        }
+    }
+}
+
 /// One talent of the reference data (`GET /api/dim/talents`, keyed by talent tree id).
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct DimTalent {
     pub name: String,
     pub tier: i64,
-    #[serde(rename = "displayName")]
     pub display_name: Option<String>,
 }
 
 impl DimTalent {
+    #[must_use]
+    pub fn from_json(v: &J) -> DimTalent {
+        DimTalent {
+            // i18n-ignore
+            name: j_str(v, "name"),
+            // i18n-ignore
+            tier: j_i64(v, "tier"),
+            // i18n-ignore
+            display_name: j_opt_str(v, "displayName"),
+        }
+    }
+
+    #[must_use]
+    pub fn map_from_json(v: &J) -> HashMap<String, DimTalent> {
+        let mut out = HashMap::new();
+        if let Some(obj) = v.as_object() {
+            for (k, val) in obj {
+                out.insert(k.clone(), DimTalent::from_json(val));
+            }
+        }
+        out
+    }
+
     /// Localized talent name, falling back to the English `name`.
     pub fn label(&self) -> &str {
         self.display_name
             .as_deref()
             .filter(|s| !s.is_empty())
             .unwrap_or(&self.name)
+    }
+}
+
+/// Canonical HotS talent tier unlock levels in display order.
+pub const TALENT_TIER_LEVELS: [i64; 7] = [1, 4, 7, 10, 13, 16, 20];
+
+/// Query parameter name (`t1`..`t20`) for a talent unlock level.
+#[must_use]
+pub fn tier_param_key(tier: i64) -> Option<&'static str> {
+    match tier {
+        // i18n-ignore
+        1 => Some("t1"),
+        // i18n-ignore
+        4 => Some("t4"),
+        // i18n-ignore
+        7 => Some("t7"),
+        // i18n-ignore
+        10 => Some("t10"),
+        // i18n-ignore
+        13 => Some("t13"),
+        // i18n-ignore
+        16 => Some("t16"),
+        // i18n-ignore
+        20 => Some("t20"),
+        _ => None,
+    }
+}
+
+/// `builds.picks` key (`Tier1Choice`..`Tier7Choice`) for a talent unlock level.
+#[must_use]
+pub fn tier_choice_key(tier: i64) -> Option<&'static str> {
+    match tier {
+        // i18n-ignore
+        1 => Some("Tier1Choice"),
+        // i18n-ignore
+        4 => Some("Tier2Choice"),
+        // i18n-ignore
+        7 => Some("Tier3Choice"),
+        // i18n-ignore
+        10 => Some("Tier4Choice"),
+        // i18n-ignore
+        13 => Some("Tier5Choice"),
+        // i18n-ignore
+        16 => Some("Tier6Choice"),
+        // i18n-ignore
+        20 => Some("Tier7Choice"),
+        _ => None,
+    }
+}
+
+/// Encodes active conditional tier picks (`1`..`20` → `tree_id`) as query params (`t1=...&t4=...`).
+#[must_use]
+pub fn talent_selection_query(selected: &BTreeMap<i64, String>) -> String {
+    let mut parts = Vec::new();
+    for (&tier, tid) in selected {
+        if tid.is_empty() {
+            continue;
+        }
+        if let Some(k) = tier_param_key(tier) {
+            // i18n-ignore
+            parts.push(format!("{k}={}", crate::aggregates::form_encode(tid)));
+        }
+    }
+    parts.join("&")
+}
+
+/// Converts selected conditional tier picks (`1`..`20` → `tree_id`) to `POST /api/builds` `picks`.
+#[must_use]
+pub fn selection_to_build_picks(selected: &BTreeMap<i64, String>) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (&tier, tid) in selected {
+        if tid.is_empty() {
+            continue;
+        }
+        if let Some(k) = tier_choice_key(tier) {
+            out.insert(k.to_owned(), tid.clone());
+        }
+    }
+    out
+}
+
+/// One talent option inside a tier of `GET /api/hero/{hero}/talents`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TalentStat {
+    pub tree_id: String,
+    pub name: String,
+    pub icon: Option<String>,
+    pub picks: i64,
+    pub wins: i64,
+    pub pick_rate: f64,
+    pub win_rate: f64,
+}
+
+impl TalentStat {
+    fn from_json(v: &J) -> TalentStat {
+        TalentStat {
+            // i18n-ignore
+            tree_id: j_str(v, "tree_id"),
+            // i18n-ignore
+            name: j_str(v, "name"),
+            // i18n-ignore
+            icon: j_opt_str(v, "icon"),
+            // i18n-ignore
+            picks: j_i64(v, "picks"),
+            // i18n-ignore
+            wins: j_i64(v, "wins"),
+            // i18n-ignore
+            pick_rate: j_f64(v, "pick_rate"),
+            // i18n-ignore
+            win_rate: j_f64(v, "win_rate"),
+        }
+    }
+}
+
+/// One tier row (`1`, `4`, `7`, `10`, `13`, `16`, `20`) of `GET /api/hero/{hero}/talents`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TalentTier {
+    pub tier: i64,
+    pub total_picks: i64,
+    pub talents: Vec<TalentStat>,
+}
+
+impl TalentTier {
+    fn from_json(v: &J) -> TalentTier {
+        TalentTier {
+            // i18n-ignore
+            tier: j_i64(v, "tier"),
+            // i18n-ignore
+            total_picks: j_i64(v, "total_picks"),
+            // i18n-ignore
+            talents: j_vec(v, "talents", TalentStat::from_json),
+        }
+    }
+}
+
+/// `GET /api/hero/{hero}/talents`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HeroTalents {
+    pub hero: String,
+    pub games: i64,
+    pub wins: i64,
+    pub tiers: Vec<TalentTier>,
+    pub selected: BTreeMap<i64, String>,
+}
+
+impl HeroTalents {
+    #[must_use]
+    pub fn from_json(v: &J) -> HeroTalents {
+        let mut selected = BTreeMap::new();
+        // i18n-ignore
+        if let Some(obj) = v.get("selected").and_then(J::as_object) {
+            for &tier in &TALENT_TIER_LEVELS {
+                if let Some(k) = tier_param_key(tier) {
+                    if let Some(tid) = obj.get(k).and_then(J::as_str).filter(|s| !s.is_empty()) {
+                        selected.insert(tier, tid.to_owned());
+                    }
+                }
+            }
+        }
+        HeroTalents {
+            // i18n-ignore
+            hero: j_str(v, "hero"),
+            // i18n-ignore
+            games: j_i64(v, "games"),
+            // i18n-ignore
+            wins: j_i64(v, "wins"),
+            // i18n-ignore
+            tiers: j_vec(v, "tiers", TalentTier::from_json),
+            selected,
+        }
+    }
+}
+
+/// One row of `GET /api/hero/{hero}/matchups`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MatchupEntry {
+    pub hero: String,
+    pub games: i64,
+    pub wins: i64,
+    pub win_rate: f64,
+}
+
+impl MatchupEntry {
+    fn from_json(v: &J) -> MatchupEntry {
+        MatchupEntry {
+            // i18n-ignore
+            hero: j_str(v, "hero"),
+            // i18n-ignore
+            games: j_i64(v, "games"),
+            // i18n-ignore
+            wins: j_i64(v, "wins"),
+            // i18n-ignore
+            win_rate: j_f64(v, "win_rate"),
+        }
+    }
+}
+
+/// `GET /api/hero/{hero}/matchups`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HeroMatchups {
+    pub hero: String,
+    pub games: i64,
+    pub wins: i64,
+    pub strong_against: Vec<MatchupEntry>,
+    pub weak_against: Vec<MatchupEntry>,
+    pub best_with: Vec<MatchupEntry>,
+    pub worst_with: Vec<MatchupEntry>,
+}
+
+impl HeroMatchups {
+    #[must_use]
+    pub fn from_json(v: &J) -> HeroMatchups {
+        HeroMatchups {
+            // i18n-ignore
+            hero: j_str(v, "hero"),
+            // i18n-ignore
+            games: j_i64(v, "games"),
+            // i18n-ignore
+            wins: j_i64(v, "wins"),
+            // i18n-ignore
+            strong_against: j_vec(v, "strong_against", MatchupEntry::from_json),
+            // i18n-ignore
+            weak_against: j_vec(v, "weak_against", MatchupEntry::from_json),
+            // i18n-ignore
+            best_with: j_vec(v, "best_with", MatchupEntry::from_json),
+            // i18n-ignore
+            worst_with: j_vec(v, "worst_with", MatchupEntry::from_json),
+        }
+    }
+
+    pub fn has_any(&self) -> bool {
+        !self.strong_against.is_empty()
+            || !self.weak_against.is_empty()
+            || !self.best_with.is_empty()
+            || !self.worst_with.is_empty()
+    }
+}
+
+/// One hero row of `GET /api/draft-meta`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DraftMetaHero {
+    pub hero: String,
+    pub games: i64,
+    pub wins: i64,
+    pub win_rate: f64,
+    pub bans: i64,
+    pub ban_rate: f64,
+    pub pick_rate: f64,
+    pub popularity: f64,
+    pub early_picks: i64,
+    pub early_wins: i64,
+    pub late_picks: i64,
+    pub late_wins: i64,
+    pub influence: f64,
+}
+
+impl DraftMetaHero {
+    fn from_json(v: &J) -> DraftMetaHero {
+        DraftMetaHero {
+            // i18n-ignore
+            hero: j_str(v, "hero"),
+            // i18n-ignore
+            games: j_i64(v, "games"),
+            // i18n-ignore
+            wins: j_i64(v, "wins"),
+            // i18n-ignore
+            win_rate: j_f64(v, "win_rate"),
+            // i18n-ignore
+            bans: j_i64(v, "bans"),
+            // i18n-ignore
+            ban_rate: j_f64(v, "ban_rate"),
+            // i18n-ignore
+            pick_rate: j_f64(v, "pick_rate"),
+            // i18n-ignore
+            popularity: j_f64(v, "popularity"),
+            // i18n-ignore
+            early_picks: j_i64(v, "early_picks"),
+            // i18n-ignore
+            early_wins: j_i64(v, "early_wins"),
+            // i18n-ignore
+            late_picks: j_i64(v, "late_picks"),
+            // i18n-ignore
+            late_wins: j_i64(v, "late_wins"),
+            // i18n-ignore
+            influence: j_f64(v, "influence"),
+        }
+    }
+}
+
+/// `GET /api/draft-meta`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DraftMeta {
+    pub total_draft_games: i64,
+    pub heroes: Vec<DraftMetaHero>,
+}
+
+impl DraftMeta {
+    #[must_use]
+    pub fn from_json(v: &J) -> DraftMeta {
+        DraftMeta {
+            // i18n-ignore
+            total_draft_games: j_i64(v, "total_draft_games"),
+            // i18n-ignore
+            heroes: j_vec(v, "heroes", DraftMetaHero::from_json),
+        }
+    }
+
+    pub fn by_hero(&self, hero: &str) -> Option<&DraftMetaHero> {
+        self.heroes.iter().find(|h| h.hero == hero)
+    }
+
+    pub fn hero_map(&self) -> HashMap<String, DraftMetaHero> {
+        self.heroes
+            .iter()
+            .map(|h| (h.hero.clone(), h.clone()))
+            .collect()
+    }
+}
+
+/// One 5-role composition row of `GET /api/compositions`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Composition {
+    pub roles: Vec<String>,
+    pub games: i64,
+    pub wins: i64,
+    pub win_rate: f64,
+    pub avg_length: f64,
+}
+
+impl Composition {
+    fn from_json(v: &J) -> Composition {
+        Composition {
+            roles: v
+                // i18n-ignore
+                .get("roles")
+                .and_then(J::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(J::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            // i18n-ignore
+            games: j_i64(v, "games"),
+            // i18n-ignore
+            wins: j_i64(v, "wins"),
+            // i18n-ignore
+            win_rate: j_f64(v, "win_rate"),
+            // i18n-ignore
+            avg_length: j_f64(v, "avg_length"),
+        }
+    }
+
+    #[must_use]
+    pub fn list_from_json(v: &J) -> Vec<Composition> {
+        // i18n-ignore
+        j_vec(v, "compositions", Composition::from_json)
     }
 }
 
@@ -164,18 +621,160 @@ mod tests {
 
     #[test]
     fn dim_talent_label_prefers_display_name() {
-        let fr: DimTalent = serde_json::from_str(
-            r#"{"name":"Pressurized Glands","tier":1,"displayName":"Glandes pressurisées"}"#,
-        )
-        .unwrap();
+        let parse = |s: &str| DimTalent::from_json(&serde_json::from_str::<J>(s).unwrap());
+        let fr =
+            parse(r#"{"name":"Pressurized Glands","tier":1,"displayName":"Glandes pressurisées"}"#);
         assert_eq!(fr.label(), "Glandes pressurisées");
         assert_eq!(fr.name, "Pressurized Glands");
+        assert_eq!(fr.tier, 1);
 
-        let empty: DimTalent =
-            serde_json::from_str(r#"{"name":"Alpha Wolf","tier":16,"displayName":""}"#).unwrap();
+        let empty = parse(r#"{"name":"Alpha Wolf","tier":16,"displayName":""}"#);
         assert_eq!(empty.label(), "Alpha Wolf");
 
-        let legacy: DimTalent = serde_json::from_str(r#"{"name":"Alpha Wolf","tier":16}"#).unwrap();
+        let legacy = parse(r#"{"name":"Alpha Wolf","tier":16}"#);
         assert_eq!(legacy.label(), "Alpha Wolf");
+
+        let map = DimTalent::map_from_json(&serde_json::json!({
+            "GreymaneAlphaWolf": { "name": "Alpha Wolf", "tier": 16 }
+        }));
+        assert_eq!(map["GreymaneAlphaWolf"].label(), "Alpha Wolf");
+    }
+
+    #[test]
+    fn hero_detail_parses_from_json() {
+        let detail = HeroDetail::from_json(&serde_json::json!({
+            "hero": "Valla",
+            "games": 12,
+            "wins": 8,
+            "avg_kills": 5.5,
+            "avg_deaths": 2,
+            "avg_takedowns": null,
+            "avg_hero_dmg": 62500,
+            "avg_siege_dmg": 48200,
+            "avg_healing": 0,
+            "avg_xp": null,
+            "by_map": [
+                { "map": "Cursed Hollow", "games": 6, "wins": 4 },
+                { "map": null, "games": 1, "wins": 1 }
+            ],
+            "builds": [
+                { "talents": { "Tier1Choice": "VallaHotPursuit" }, "games": 4, "wins": 3 }
+            ]
+        }));
+        assert_eq!(detail.hero, "Valla");
+        assert_eq!(detail.games, 12);
+        assert_eq!(detail.wins, 8);
+        assert_eq!(detail.avg_kills, Some(5.5));
+        assert_eq!(detail.avg_deaths, Some(2.0));
+        assert_eq!(detail.avg_takedowns, None);
+        assert_eq!(detail.avg_hero_dmg, Some(62500.0));
+        assert_eq!(detail.avg_siege_dmg, Some(48200.0));
+        assert_eq!(detail.avg_healing, Some(0.0));
+        assert_eq!(detail.avg_xp, None);
+        assert_eq!(detail.by_map.len(), 2);
+        assert_eq!(detail.by_map[0].map.as_deref(), Some("Cursed Hollow"));
+        assert_eq!(detail.by_map[1].map, None);
+        assert_eq!(
+            detail.builds[0]
+                .talents
+                .get("Tier1Choice")
+                .map(String::as_str),
+            Some("VallaHotPursuit")
+        );
+    }
+
+    #[test]
+    fn hero_talents_query_and_build_picks_round_trip() {
+        let parsed = HeroTalents::from_json(&serde_json::json!({
+            "hero": "Valla",
+            "games": 8,
+            "wins": 5,
+            "tiers": [{
+                "tier": 1,
+                "total_picks": 8,
+                "talents": [{
+                    "tree_id": "VallaHotPursuit",
+                    "name": "Hot Pursuit",
+                    "icon": null,
+                    "picks": 6,
+                    "wins": 4,
+                    "pick_rate": 75.0,
+                    "win_rate": 66.7
+                }]
+            }],
+            "selected": { "t1": "VallaHotPursuit", "t10": "VallaStrafe" }
+        }));
+        assert_eq!(parsed.hero, "Valla");
+        assert_eq!(parsed.games, 8);
+        assert_eq!(parsed.wins, 5);
+        assert_eq!(parsed.tiers[0].talents[0].pick_rate, 75.0);
+        assert_eq!(
+            talent_selection_query(&parsed.selected),
+            "t1=VallaHotPursuit&t10=VallaStrafe"
+        );
+        let picks = selection_to_build_picks(&parsed.selected);
+        assert_eq!(
+            picks.get("Tier1Choice").map(String::as_str),
+            Some("VallaHotPursuit")
+        );
+        assert_eq!(
+            picks.get("Tier4Choice").map(String::as_str),
+            Some("VallaStrafe")
+        );
+    }
+
+    #[test]
+    fn matchups_draft_meta_and_compositions_parse_from_json() {
+        let mu = HeroMatchups::from_json(&serde_json::json!({
+            "hero": "Valla",
+            "games": 10,
+            "wins": 6,
+            "strong_against": [{ "hero": "Diablo", "games": 4, "wins": 3, "win_rate": 75.0 }],
+            "weak_against": [{ "hero": "Zeratul", "games": 3, "wins": 1, "win_rate": 33.3 }],
+            "best_with": [],
+            "worst_with": []
+        }));
+        assert!(mu.has_any());
+        assert_eq!(mu.strong_against[0].hero, "Diablo");
+        assert_eq!(mu.weak_against[0].win_rate, 33.3);
+
+        let dm = DraftMeta::from_json(&serde_json::json!({
+            "total_draft_games": 20,
+            "heroes": [{
+                "hero": "Valla",
+                "games": 10,
+                "wins": 6,
+                "win_rate": 60.0,
+                "bans": 5,
+                "ban_rate": 25.0,
+                "pick_rate": 50.0,
+                "popularity": 75.0,
+                "early_picks": 6,
+                "early_wins": 4,
+                "late_picks": 4,
+                "late_wins": 2,
+                "influence": 7.5
+            }]
+        }));
+        assert_eq!(dm.total_draft_games, 20);
+        let v = dm.by_hero("Valla").unwrap();
+        assert_eq!(v.ban_rate, 25.0);
+        assert_eq!(v.popularity, 75.0);
+        assert_eq!(v.influence, 7.5);
+        assert!(dm.by_hero("Unknown").is_none());
+
+        let comps = Composition::list_from_json(&serde_json::json!({
+            "compositions": [{
+                "roles": ["Bruiser", "Healer", "Ranged Assassin", "Ranged Assassin", "Tank"],
+                "games": 6,
+                "wins": 4,
+                "win_rate": 66.7,
+                "avg_length": 1140.0
+            }]
+        }));
+        assert_eq!(comps.len(), 1);
+        assert_eq!(comps[0].roles.len(), 5);
+        assert_eq!(comps[0].win_rate, 66.7);
+        assert_eq!(comps[0].avg_length, 1140.0);
     }
 }

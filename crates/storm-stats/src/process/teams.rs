@@ -59,44 +59,33 @@ pub(super) fn build_teams(
             a.push(J::from(handle.as_str()));
         }
     }
-    let team_ids: [Vec<J>; 2] = [
+    let team_ids: [&[J]; 2] = [
         teams[0]
             .get("ids")
             .and_then(J::as_array)
-            .cloned()
-            .unwrap_or_default(),
+            .map_or(&[], Vec::as_slice),
         teams[1]
             .get("ids")
             .and_then(J::as_array)
-            .cloned()
-            .unwrap_or_default(),
+            .map_or(&[], Vec::as_slice),
     ];
 
-    // ---- collectTeamStats (parser.js:2659-2787) ----
-    let empty = Map::new();
+    // ---- collectTeamStats (parser.js:2659-2787) — borrow `match_` immutably (no deep clones) ----
     let mercs_captures = match_
         .get("mercs")
         .and_then(|m| get(m, &["captures"]))
         .and_then(J::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let mercs_units: Vec<J> = match_
+        .map_or(&[][..], Vec::as_slice);
+    let mercs_units = match_
         .get("mercs")
         .and_then(|m| get(m, &["units"]))
-        .and_then(J::as_object)
-        .map(|u| u.values().cloned().collect())
-        .unwrap_or_default();
-    let structures_all: Vec<J> = match_
-        .get("structures")
-        .and_then(J::as_object)
-        .map(|s| s.values().cloned().collect())
-        .unwrap_or_default();
+        .and_then(J::as_object);
+    let structures_all = match_.get("structures").and_then(J::as_object);
     let takedowns = match_
         .get("takedowns")
         .and_then(J::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let level_times = match_.get("levelTimes").cloned().unwrap_or(J::Null);
+        .map_or(&[][..], Vec::as_slice);
+    let level_times = match_.get("levelTimes").unwrap_or(&J::Null);
 
     const TOTAL_KEYS: [&str; 16] = [
         "DamageTaken",
@@ -135,15 +124,17 @@ pub(super) fn build_teams(
 
         // merc uptime (combine intervals, sum of the durations)
         let mut intervals: Vec<(f64, f64)> = Vec::new();
-        for unit in &mercs_units {
-            if team_eq(get(unit, &["team"]), t) {
-                let time = js_number(get(unit, &["time"]));
-                let end = if get(unit, &["duration"]).is_none() {
-                    length
-                } else {
-                    time + js_number(get(unit, &["duration"]))
-                };
-                intervals.push((time, end));
+        if let Some(mu) = mercs_units {
+            for unit in mu.values() {
+                if team_eq(get(unit, &["team"]), t) {
+                    let time = js_number(get(unit, &["time"]));
+                    let end = if get(unit, &["duration"]).is_none() {
+                        length
+                    } else {
+                        time + js_number(get(unit, &["duration"]))
+                    };
+                    intervals.push((time, end));
+                }
             }
         }
         let merged = combine_intervals(intervals);
@@ -153,29 +144,31 @@ pub(super) fn build_teams(
 
         // structures by name {lost, destroyed, first}
         let mut structures: Map<String, J> = Map::new();
-        for s in &structures_all {
-            let name = js_prop(get(s, &["name"]));
-            if !structures.contains_key(&name) {
-                structures.insert(
-                    name.clone(),
-                    json!({"lost": 0, "destroyed": 0, "first": jnum(length)}),
-                );
-            }
-            if get(s, &["destroyed"]).is_some() {
-                let st = get(s, &["team"]);
-                let entry = structures.get_mut(&name).and_then(J::as_object_mut);
-                if let Some(entry) = entry {
-                    if team_eq(st, t) {
-                        let v = entry.get("lost").and_then(J::as_i64).unwrap_or(0) + 1;
-                        entry.insert("lost".into(), J::from(v));
-                    } else if team_eq(st, other) {
-                        let v = entry.get("destroyed").and_then(J::as_i64).unwrap_or(0) + 1;
-                        entry.insert("destroyed".into(), J::from(v));
-                        let first = js_min(
-                            js_number(entry.get("first")),
-                            js_number(get(s, &["destroyed"])),
-                        );
-                        entry.insert("first".into(), jnum(first));
+        if let Some(sa) = structures_all {
+            for s in sa.values() {
+                let name = js_prop(get(s, &["name"]));
+                if !structures.contains_key(&name) {
+                    structures.insert(
+                        name.clone(),
+                        json!({"lost": 0, "destroyed": 0, "first": jnum(length)}),
+                    );
+                }
+                if get(s, &["destroyed"]).is_some() {
+                    let st = get(s, &["team"]);
+                    let entry = structures.get_mut(&name).and_then(J::as_object_mut);
+                    if let Some(entry) = entry {
+                        if team_eq(st, t) {
+                            let v = entry.get("lost").and_then(J::as_i64).unwrap_or(0) + 1;
+                            entry.insert("lost".into(), J::from(v));
+                        } else if team_eq(st, other) {
+                            let v = entry.get("destroyed").and_then(J::as_i64).unwrap_or(0) + 1;
+                            entry.insert("destroyed".into(), J::from(v));
+                            let first = js_min(
+                                js_number(entry.get("first")),
+                                js_number(get(s, &["destroyed"])),
+                            );
+                            entry.insert("first".into(), jnum(first));
+                        }
                     }
                 }
             }
@@ -187,11 +180,11 @@ pub(super) fn build_teams(
 
         // people per kill
         let mut ppk = 0.0;
-        for td in &takedowns {
-            let victim = get(td, &["victim", "player"]).cloned().unwrap_or(J::Null);
+        for td in takedowns {
+            let victim = get(td, &["victim", "player"]);
             if team_ids[other]
                 .iter()
-                .any(|id| js_strict_eq(Some(id), Some(&victim)))
+                .any(|id| js_strict_eq(Some(id), victim))
             {
                 ppk += get(td, &["killers"])
                     .and_then(J::as_array)
@@ -201,7 +194,7 @@ pub(super) fn build_teams(
         stats.insert("PPK".into(), jnum(ppk / js_max(team_td[t], 1.0)));
 
         // timeTo10 / timeTo20 (conditional keys)
-        let lt = get(&level_times, &[t.to_string().as_str()]).unwrap_or(&J::Null);
+        let lt = get(level_times, &[if t == 0 { "0" } else { "1" }]).unwrap_or(&J::Null);
         for lvl in ["10", "20"] {
             if let Some(e) = get(lt, &[lvl]) {
                 stats.insert(
@@ -230,19 +223,17 @@ pub(super) fn build_teams(
         totals.insert("avgTimeSpentDead".into(), jnum(avg_dead));
         totals.insert("timeDeadPct".into(), jnum(avg_dead / length));
         stats.insert("totals".into(), J::Object(totals));
-        let _ = &empty;
     }
 
     // ---- analyzeLevelAdv (parser.js:3047-3081) depuis match.levelAdvTimeline ----
     let timeline = match_
         .get("levelAdvTimeline")
         .and_then(J::as_array)
-        .cloned()
-        .unwrap_or_default();
+        .map_or(&[][..], Vec::as_slice);
     let mut adv_time = [0.0f64, 0.0];
     let mut max_adv = [0.0f64, 0.0];
     let mut lvl_avg = [0.0f64, 0.0];
-    for lv in &timeline {
+    for lv in timeline {
         let diff = js_number(get(lv, &["levelDiff"]));
         let len = js_number(get(lv, &["length"]));
         let idx = if diff > 0.0 {
@@ -382,9 +373,8 @@ pub(super) fn analyze_team_uptime(
         let lifespan = p
             .and_then(|p| get(p, &["lifespan"]))
             .and_then(J::as_array)
-            .cloned()
-            .unwrap_or_default();
-        for life in &lifespan {
+            .map_or(&[][..], Vec::as_slice);
+        for life in lifespan {
             let l0 = js_number(get(life, &["0"]));
             let l1 = js_number(get(life, &["1"]));
             if l0 > 0.0 {

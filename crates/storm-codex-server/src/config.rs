@@ -51,6 +51,7 @@ pub struct Config {
 impl Config {
     pub fn from_env() -> Result<Config, String> {
         let var = |k: &str| std::env::var(k).map_err(|_| format!("variable {k} missing"));
+        let standalone = std::env::var("STANDALONE").is_ok_and(|v| v == "1");
         Ok(Config {
             database_url: var("DATABASE_URL")?,
             bind_addr: std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8088".into()),
@@ -60,10 +61,10 @@ impl Config {
             raw_cache_dir: PathBuf::from(
                 std::env::var("RAW_CACHE_DIR").unwrap_or_else(|_| "./.raw-cache".into()),
             ),
-            raw_cache_max_bytes: std::env::var("RAW_CACHE_MAX_BYTES")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(5 * 1024 * 1024 * 1024),
+            raw_cache_max_bytes: resolve_raw_cache_max_bytes(
+                std::env::var("RAW_CACHE_MAX_BYTES").ok().as_deref(),
+                standalone,
+            ),
             admin_token: std::env::var("ADMIN_TOKEN").ok().filter(|s| !s.is_empty()),
             web_dir: std::env::var("WEB_DIR")
                 .ok()
@@ -80,7 +81,7 @@ impl Config {
                 Ok(v) => Some(v),
                 Err(_) => Some(crate::refdata::load::DEFAULT_URL.to_string()),
             },
-            standalone: std::env::var("STANDALONE").is_ok_and(|v| v == "1"),
+            standalone,
             referential_file: std::env::var("REFERENTIAL_FILE")
                 .ok()
                 .filter(|s| !s.is_empty())
@@ -187,6 +188,113 @@ impl Config {
             }
         }
         Ok(())
+    }
+}
+
+/// Runtime resource & concurrency limits tuned for low-RAM PCs and small VPSes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResourceLimits {
+    /// Maximum Postgres pool connections (`DB_MAX_CONNECTIONS`, clamped `2..=64`).
+    /// Default: `8` in standalone mode, `16` in box mode.
+    pub db_max_connections: u32,
+    /// Maximum concurrent CPU replay parses (`PARSE_CONCURRENCY`, clamped `1..=32`).
+    /// Default: `(cores / 2).clamp(1, 4)` in standalone mode so backfill/reprocess never starves
+    /// HotS or OBS on a 2–4 core PC; `cores.clamp(1, 16)` in box mode.
+    pub parse_concurrency: usize,
+    /// When `true` (`INSIGHTS_LAZY=1`/`true`), skips eager startup `insights::cache::warm_up` so
+    /// small VPSes boot at ~11 MiB RSS and load the corpus on first `/insights` or `/sessions` hit.
+    pub insights_lazy: bool,
+}
+
+impl ResourceLimits {
+    pub fn from_env(standalone: bool) -> Self {
+        let cores = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4);
+        Self {
+            db_max_connections: resolve_db_max_connections(
+                std::env::var("DB_MAX_CONNECTIONS").ok().as_deref(),
+                standalone,
+            ),
+            parse_concurrency: resolve_parse_concurrency(
+                std::env::var("PARSE_CONCURRENCY").ok().as_deref(),
+                standalone,
+                cores,
+            ),
+            insights_lazy: resolve_insights_lazy(
+                std::env::var("INSIGHTS_LAZY").ok().as_deref(),
+                standalone,
+            ),
+        }
+    }
+}
+
+/// Default `RAW_CACHE_MAX_BYTES` in standalone mode (512 MiB).
+pub const STANDALONE_RAW_CACHE_MAX_BYTES: u64 = 512 * 1024 * 1024;
+/// Default `RAW_CACHE_MAX_BYTES` in box mode (5 GiB).
+pub const BOX_RAW_CACHE_MAX_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+
+/// Resolves `RAW_CACHE_MAX_BYTES` (default 512 MiB standalone, 5 GiB box).
+pub fn resolve_raw_cache_max_bytes(raw: Option<&str>, standalone: bool) -> u64 {
+    let default = if standalone {
+        STANDALONE_RAW_CACHE_MAX_BYTES
+    } else {
+        BOX_RAW_CACHE_MAX_BYTES
+    };
+    raw.and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(default)
+}
+
+/// Resolves `DB_MAX_CONNECTIONS` (default `8` standalone, `16` box; clamped `2..=64`).
+pub fn resolve_db_max_connections(raw: Option<&str>, standalone: bool) -> u32 {
+    let default = if standalone { 8 } else { 16 };
+    raw.and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or(default)
+        .clamp(2, 64)
+}
+
+/// Resolves `PARSE_CONCURRENCY` (default `(cores / 2).clamp(1, 4)` standalone, `cores.clamp(1, 16)`
+/// box; explicit values clamped `1..=32`).
+pub fn resolve_parse_concurrency(raw: Option<&str>, standalone: bool, cores: usize) -> usize {
+    if let Some(n) = raw.and_then(|s| s.trim().parse::<usize>().ok()) {
+        return n.clamp(1, 32);
+    }
+    if standalone {
+        (cores / 2).clamp(1, 4)
+    } else {
+        cores.clamp(1, 16)
+    }
+}
+
+/// Resolves `INSIGHTS_LAZY` (`1`/`true` → lazy, `0`/`false` → eager, case-insensitive;
+/// when unset, defaults to `true` in standalone mode and `false` in box mode).
+pub fn resolve_insights_lazy(raw: Option<&str>, standalone: bool) -> bool {
+    match raw.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(v) if v == "1" || v.eq_ignore_ascii_case("true") => true,
+        Some(v) if v == "0" || v.eq_ignore_ascii_case("false") => false,
+        _ => standalone,
+    }
+}
+
+/// Resolves `TOKIO_WORKER_THREADS` (clamped `1..=16`; default `cores.clamp(1, 2)` in standalone
+/// mode, `cores.clamp(1, 8)` in box mode).
+pub fn resolve_tokio_worker_threads(raw: Option<&str>, standalone: bool, cores: usize) -> usize {
+    if let Some(n) = raw.and_then(|s| s.trim().parse::<usize>().ok()) {
+        return n.clamp(1, 16);
+    }
+    if standalone {
+        cores.clamp(1, 2)
+    } else {
+        cores.clamp(1, 8)
+    }
+}
+
+/// Tokio `max_blocking_threads` cap (`8` in standalone mode, `16` in box mode).
+pub const fn tokio_max_blocking_threads(standalone: bool) -> usize {
+    if standalone {
+        8
+    } else {
+        16
     }
 }
 
@@ -317,5 +425,78 @@ mod tests {
     #[test]
     fn non_standalone_allows_any_bind() {
         assert!(cfg("0.0.0.0:8088", false).validate().is_ok());
+    }
+
+    #[test]
+    fn resource_limits_defaults_and_clamping() {
+        // DB_MAX_CONNECTIONS: standalone=8, box=16, clamped 2..=64
+        assert_eq!(resolve_db_max_connections(None, true), 8);
+        assert_eq!(resolve_db_max_connections(None, false), 16);
+        assert_eq!(resolve_db_max_connections(Some("6"), false), 6);
+        assert_eq!(resolve_db_max_connections(Some("0"), true), 2);
+        assert_eq!(resolve_db_max_connections(Some("1"), false), 2);
+        assert_eq!(resolve_db_max_connections(Some("999"), false), 64);
+        assert_eq!(resolve_db_max_connections(Some("bogus"), true), 8);
+
+        // PARSE_CONCURRENCY: standalone=(cores/2).clamp(1,4), box=cores.clamp(1,16)
+        assert_eq!(resolve_parse_concurrency(None, true, 1), 1);
+        assert_eq!(resolve_parse_concurrency(None, true, 2), 1);
+        assert_eq!(resolve_parse_concurrency(None, true, 4), 2);
+        assert_eq!(resolve_parse_concurrency(None, true, 8), 4);
+        assert_eq!(resolve_parse_concurrency(None, true, 16), 4);
+        assert_eq!(resolve_parse_concurrency(None, false, 1), 1);
+        assert_eq!(resolve_parse_concurrency(None, false, 8), 8);
+        assert_eq!(resolve_parse_concurrency(None, false, 32), 16);
+        assert_eq!(resolve_parse_concurrency(Some("1"), false, 8), 1);
+        assert_eq!(resolve_parse_concurrency(Some("0"), false, 8), 1);
+        assert_eq!(resolve_parse_concurrency(Some("99"), false, 8), 32);
+        assert_eq!(resolve_parse_concurrency(Some("nope"), true, 4), 2);
+
+        // RAW_CACHE_MAX_BYTES: standalone=512 MiB, box=5 GiB, explicit overrides both
+        assert_eq!(
+            resolve_raw_cache_max_bytes(None, true),
+            STANDALONE_RAW_CACHE_MAX_BYTES
+        );
+        assert_eq!(
+            resolve_raw_cache_max_bytes(None, false),
+            BOX_RAW_CACHE_MAX_BYTES
+        );
+        assert_eq!(
+            resolve_raw_cache_max_bytes(Some("1048576"), true),
+            1_048_576
+        );
+        assert_eq!(
+            resolve_raw_cache_max_bytes(Some("bogus"), true),
+            STANDALONE_RAW_CACHE_MAX_BYTES
+        );
+
+        // INSIGHTS_LAZY: standalone defaults true, box defaults false, explicit 0/false/1/true overrides
+        assert!(!resolve_insights_lazy(None, false));
+        assert!(resolve_insights_lazy(None, true));
+        assert!(!resolve_insights_lazy(Some(""), false));
+        assert!(resolve_insights_lazy(Some(""), true));
+        assert!(!resolve_insights_lazy(Some("0"), false));
+        assert!(!resolve_insights_lazy(Some("0"), true));
+        assert!(!resolve_insights_lazy(Some("false"), false));
+        assert!(!resolve_insights_lazy(Some("FALSE"), true));
+        assert!(resolve_insights_lazy(Some("1"), false));
+        assert!(resolve_insights_lazy(Some("1"), true));
+        assert!(resolve_insights_lazy(Some("true"), false));
+        assert!(resolve_insights_lazy(Some("TRUE"), false));
+        assert!(resolve_insights_lazy(Some(" True "), false));
+
+        // TOKIO_WORKER_THREADS: standalone=cores.clamp(1,2), box=cores.clamp(1,8), explicit clamped 1..=16
+        assert_eq!(resolve_tokio_worker_threads(None, true, 1), 1);
+        assert_eq!(resolve_tokio_worker_threads(None, true, 4), 2);
+        assert_eq!(resolve_tokio_worker_threads(None, true, 16), 2);
+        assert_eq!(resolve_tokio_worker_threads(None, false, 1), 1);
+        assert_eq!(resolve_tokio_worker_threads(None, false, 4), 4);
+        assert_eq!(resolve_tokio_worker_threads(None, false, 16), 8);
+        assert_eq!(resolve_tokio_worker_threads(Some("0"), true, 4), 1);
+        assert_eq!(resolve_tokio_worker_threads(Some("6"), true, 4), 6);
+        assert_eq!(resolve_tokio_worker_threads(Some("99"), false, 4), 16);
+        assert_eq!(resolve_tokio_worker_threads(Some("bad"), true, 8), 2);
+        assert_eq!(tokio_max_blocking_threads(true), 8);
+        assert_eq!(tokio_max_blocking_threads(false), 16);
     }
 }

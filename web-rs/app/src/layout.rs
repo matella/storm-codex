@@ -218,7 +218,7 @@ pub fn Layout() -> impl IntoView {
             .with(|s| s.as_ref().is_some_and(|s| s.phase != Phase::Ready))
     };
     let online = RwSignal::new(false);
-    let flash = RwSignal::new(None::<String>);
+    let flash = RwSignal::new(None::<(String, Option<&'static str>)>);
     let flash_generation = RwSignal::new(0u32);
     let new_patch = RwSignal::new(false);
     let tour = RwSignal::new(false);
@@ -249,7 +249,7 @@ pub fn Layout() -> impl IntoView {
             // Identical messages still have distinct lifetimes (e.g. replays on the same map).
             let generation = flash_generation.get_untracked().wrapping_add(1);
             flash_generation.set(generation);
-            flash.set(Some(text));
+            flash.set(Some((text, e.flash_to)));
             net::after_ms(6000, move || {
                 if flash_generation.get_untracked() == generation {
                     flash.set(None);
@@ -460,7 +460,12 @@ pub fn Layout() -> impl IntoView {
                     <UpdateBanner />
                     <main class="ds-shell" id="main" tabindex="-1"
                         data-nexus-view=move || nexus_view(app_path(&loc.pathname.get()))>
-                        {move || flash.get().map(|t| view! { <div class="ds-flash">{t}</div> })}
+                        {move || flash.get().map(|(t, to)| match to {
+                            Some(path) => view! {
+                                <Link to=path class="ds-flash" on:click=move |_| flash.set(None)>{t}</Link>
+                            }.into_any(),
+                            None => view! { <div class="ds-flash">{t}</div> }.into_any(),
+                        })}
                         <Outlet />
                     </main>
                 </div>

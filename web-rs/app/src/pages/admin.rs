@@ -6,7 +6,7 @@ use storm_web_core::{goal::GoalKind, i18n, net};
 
 use crate::{
     standalone::{use_standalone, ThisPc, CSS as STANDALONE_CSS},
-    ui::{fetch, use_operator, FolderIdentities},
+    ui::{fetch, fetch_json, use_operator, FolderIdentities},
 };
 
 const CSS: &str = r#"
@@ -115,7 +115,7 @@ pub fn Admin() -> impl IntoView {
     let refresh = move |_: String| {
         let _ = bump.try_update(|b| *b += 1);
     };
-    let settings = fetch::<Value>(|| "/api/settings".to_string());
+    let settings = fetch(|| "/api/settings".to_string());
     let admin_open = move || {
         settings
             .get()
@@ -123,46 +123,44 @@ pub fn Admin() -> impl IntoView {
             // i18n-ignore
             .is_some_and(|s| s.get("admin_open").and_then(Value::as_bool) == Some(true))
     };
-    let health = LocalResource::new(move || {
-        let (t, open) = (token.get(), admin_open());
-        async move {
-            if t.is_empty() && !open {
-                return None;
-            }
-            // i18n-ignore
-            let (status, body) = net::write("GET", "/api/admin/uploads", None, Some(&t))
-                .await
-                .ok()?;
-            if !(200..300).contains(&status) {
-                return None;
-            }
-            serde_json::from_str::<Value>(&body).ok()
-        }
-    });
-    let goal = LocalResource::new(move || {
-        let (t, open) = (token.get(), admin_open());
-        async move {
-            if t.is_empty() && !open {
-                return None;
-            }
-            // i18n-ignore
-            let (status, body) = net::write("GET", "/api/admin/goal", None, Some(&t))
-                .await
-                .ok()?;
-            if !(200..300).contains(&status) {
-                return None;
-            }
-            serde_json::from_str::<Value>(&body).ok()
-        }
-    });
-    let teams = fetch::<Vec<Value>>(move || {
-        bump.track();
-        "/api/teams".to_string()
-    });
-    let collections = fetch::<Vec<Value>>(move || {
-        bump.track();
-        "/api/collections".to_string()
-    });
+    let admin_get = move |path: &'static str| {
+        crate::ui::fetch_erased_json::<Value>(move || {
+            let (t, open) = (token.get(), admin_open());
+            Box::pin(async move {
+                if t.is_empty() && !open {
+                    return Ok(crate::ui::skipped_json());
+                }
+                // i18n-ignore
+                let Ok((status, body)) = net::write("GET", path, None, Some(&t)).await else {
+                    return Ok(crate::ui::skipped_json());
+                };
+                if !(200..300).contains(&status) {
+                    return Ok(crate::ui::skipped_json());
+                }
+                Ok(serde_json::from_str::<Value>(&body)
+                    .map(|v| std::rc::Rc::new(v) as crate::ui::AnyJson)
+                    .unwrap_or_else(|_| crate::ui::skipped_json()))
+            })
+        })
+    };
+    // i18n-ignore
+    let health = admin_get("/api/admin/uploads");
+    // i18n-ignore
+    let goal = admin_get("/api/admin/goal");
+    let teams = fetch_json(
+        move || {
+            bump.track();
+            "/api/teams".to_string()
+        },
+        |v| v.as_array().cloned().unwrap_or_default(),
+    );
+    let collections = fetch_json(
+        move || {
+            bump.track();
+            "/api/collections".to_string()
+        },
+        |v| v.as_array().cloned().unwrap_or_default(),
+    );
     let teams_l = move || teams.get().and_then(Result::ok).unwrap_or_default();
     let colls_l = move || collections.get().and_then(Result::ok).unwrap_or_default();
 
@@ -418,7 +416,7 @@ pub fn Admin() -> impl IntoView {
     let goal_kind_value = move || {
         goal_kind.get().unwrap_or_else(|| {
             goal.get()
-                .flatten()
+                .and_then(Result::ok)
                 // i18n-ignore
                 .and_then(|g| g.get("kind").and_then(Value::as_str).map(str::to_string))
                 .unwrap_or_else(|| GoalKind::WinsToday.as_str().to_string())
@@ -427,7 +425,7 @@ pub fn Admin() -> impl IntoView {
     let goal_target_value = move || {
         goal_target.get().unwrap_or_else(|| {
             goal.get()
-                .flatten()
+                .and_then(Result::ok)
                 // i18n-ignore
                 .and_then(|g| g.get("target").and_then(Value::as_i64))
                 .map(|t| t.to_string())
@@ -436,7 +434,7 @@ pub fn Admin() -> impl IntoView {
     };
     let goal_is_set = move || {
         goal.get()
-            .flatten()
+            .and_then(Result::ok)
             // i18n-ignore
             .is_some_and(|g| g.get("kind").is_some_and(|k| !k.is_null()))
     };
@@ -503,7 +501,7 @@ pub fn Admin() -> impl IntoView {
         });
     };
 
-    let has_health = move || health.get().flatten().is_some();
+    let has_health = move || health.get().and_then(Result::ok).is_some();
     let n_goal = Signal::derive(|| 2);
     let n_health = Signal::derive(|| 3);
     let n_tokens = Signal::derive(move || if has_health() { 4 } else { 3 });
@@ -547,7 +545,7 @@ pub fn Admin() -> impl IntoView {
                         </div>
                     </Show>
                     <div class="arow">
-                        <input class="ds-input" style="flex: 1" placeholder=i18n::t("admin.identity_placeholder")
+                        <input class="ds-input" style="flex: 1" aria-label=i18n::t("admin.identity_title") placeholder=i18n::t("admin.identity_placeholder")
                             prop:value=op_value on:input=move |e| op_names.set(Some(event_target_value(&e)))
                             // i18n-ignore
                             on:keydown=move |e| if e.key() == "Enter" { e.prevent_default(); save_operator(); } />
@@ -560,7 +558,7 @@ pub fn Admin() -> impl IntoView {
                     <p class="ahint">{i18n::t("admin.identity_hint")}</p>
                     <div class="arow" style="margin-top: 14px">
                         <span class="ds-label" style="margin: 0">{i18n::t("admin.brief_label")}</span>
-                        <select class="ds-input" style="width: 140px" prop:value=brief_voice_value
+                        <select class="ds-input" style="width: 140px" aria-label=i18n::t("admin.brief_label") prop:value=brief_voice_value
                             on:change=move |e| brief_voice.set(Some(event_target_value(&e)))>
                             // i18n-ignore
                             <option value="on" selected=move || brief_voice_value() == "on">{i18n::t("common.on")}</option>
@@ -580,13 +578,13 @@ pub fn Admin() -> impl IntoView {
             <Sec num=n_goal title=i18n::t("admin.goal_title") note=ViewFn::from(|| i18n::t("admin.goal_note"))>
                 <div class="ds-panel">
                     <div class="arow">
-                        <select class="ds-input" style="width: 220px" prop:value=goal_kind_value
+                        <select class="ds-input" style="width: 220px" aria-label=i18n::t("admin.goal_title") prop:value=goal_kind_value
                             on:change=move |e| goal_kind.set(Some(event_target_value(&e)))>
                             {GoalKind::ALL.iter().map(|k| view! {
                                 <option value=k.as_str() selected=move || goal_kind_value() == k.as_str()>{k.label()}</option>
                             }).collect_view()}
                         </select>
-                        <input class="ds-input" style="width: 100px" type="number" min="1" placeholder=i18n::t("admin.goal_target_placeholder")
+                        <input class="ds-input" style="width: 100px" type="number" min="1" aria-label=i18n::t("admin.goal_target_placeholder") placeholder=i18n::t("admin.goal_target_placeholder")
                             prop:value=goal_target_value on:input=move |e| goal_target.set(Some(event_target_value(&e))) />
                         <button class="ds-btn primary" on:click=move |_| save_goal()>{i18n::t("common.save")}</button>
                         <button class="ds-btn" disabled=move || !goal_is_set() on:click=move |_| clear_goal()>{i18n::t("common.clear")}</button>
@@ -599,7 +597,7 @@ pub fn Admin() -> impl IntoView {
                 </div>
             </Sec>
 
-            {move || health.get().flatten().map(|h| {
+            {move || health.get().and_then(Result::ok).map(|h| {
                 // i18n-ignore
                 let (by_status, by_class) = (entries(&h, "by_status"), entries(&h, "by_error_class"));
                 // i18n-ignore
@@ -641,7 +639,7 @@ pub fn Admin() -> impl IntoView {
             <Sec num=n_tokens title=i18n::t("admin.tokens_title") note=ViewFn::from(|| i18n::t("admin.tokens_note"))>
                 <div class="ds-panel">
                     <div class="arow">
-                        <input class="ds-input" placeholder=i18n::t("admin.tokens_placeholder") prop:value=move || token_name.get() on:input=move |e| token_name.set(event_target_value(&e)) />
+                        <input class="ds-input" aria-label=i18n::t("admin.tokens_title") placeholder=i18n::t("admin.tokens_placeholder") prop:value=move || token_name.get() on:input=move |e| token_name.set(event_target_value(&e)) />
                         <button class="ds-btn primary" on:click=move |_| create_token()>{i18n::t("common.create")}</button>
                     </div>
                     {move || new_token.get().map(|t| view! {
@@ -657,8 +655,8 @@ pub fn Admin() -> impl IntoView {
                 <Sec num=n_teams title=i18n::t("admin.teams_title") note=ViewFn::from(move || teams_l().len().to_string())>
                     <div class="ds-panel flush">
                         <div class="arow pad">
-                            <input class="ds-input" style="flex: 1" placeholder=i18n::t("admin.teams_name_placeholder") prop:value=move || team_name.get() on:input=move |e| team_name.set(event_target_value(&e)) />
-                            <input class="ds-input" style="width: 140px" placeholder=i18n::t("admin.teams_league_placeholder") prop:value=move || team_league.get() on:input=move |e| team_league.set(event_target_value(&e)) />
+                            <input class="ds-input" style="flex: 1" aria-label=i18n::t("admin.teams_name_placeholder") placeholder=i18n::t("admin.teams_name_placeholder") prop:value=move || team_name.get() on:input=move |e| team_name.set(event_target_value(&e)) />
+                            <input class="ds-input" style="width: 140px" aria-label=i18n::t("admin.teams_league_placeholder") placeholder=i18n::t("admin.teams_league_placeholder") prop:value=move || team_league.get() on:input=move |e| team_league.set(event_target_value(&e)) />
                             <button class="ds-btn primary" on:click=move |_| create_team()>{i18n::t("common.add")}</button>
                         </div>
                         <For each=teams_l key=|t| t.to_string() let:t>
@@ -681,7 +679,7 @@ pub fn Admin() -> impl IntoView {
                                 view! {
                                     <div class="lrow">
                                         <strong>{team_title}</strong>
-                                        <input class="ds-input small" placeholder=i18n::t("admin.teams_league_short") value=team_league_val on:blur=move |e| {
+                                        <input class="ds-input small" aria-label=i18n::t("admin.teams_league_short") placeholder=i18n::t("admin.teams_league_short") value=team_league_val on:blur=move |e| {
                                             let next = event_target_value(&e);
                                             if next.trim() != initial_league.trim() {
                                                 set_league(id, next);
@@ -700,7 +698,7 @@ pub fn Admin() -> impl IntoView {
                 <Sec num=n_colls title=i18n::t("admin.collections_title") note=ViewFn::from(move || colls_l().len().to_string())>
                     <div class="ds-panel flush">
                         <div class="arow pad">
-                            <input class="ds-input" style="flex: 1" placeholder=i18n::t("admin.collections_placeholder") prop:value=move || coll_name.get() on:input=move |e| coll_name.set(event_target_value(&e)) />
+                            <input class="ds-input" style="flex: 1" aria-label=i18n::t("admin.collections_placeholder") placeholder=i18n::t("admin.collections_placeholder") prop:value=move || coll_name.get() on:input=move |e| coll_name.set(event_target_value(&e)) />
                             <button class="ds-btn primary" on:click=move |_| create_coll()>{i18n::t("common.add")}</button>
                         </div>
                         <For each=colls_l key=|c| c.to_string() let:c>

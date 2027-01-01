@@ -52,6 +52,22 @@ pub struct Progress {
     pub reset_at: Option<String>,
 }
 
+impl Progress {
+    #[must_use]
+    pub fn from_json(v: &serde_json::Value) -> Progress {
+        Progress {
+            // i18n-ignore
+            kind: crate::json::j_opt_str(v, "kind"),
+            // i18n-ignore
+            target: crate::json::j_opt_i64(v, "target"),
+            // i18n-ignore
+            done: crate::json::j_i64(v, "done"),
+            // i18n-ignore
+            reset_at: crate::json::j_opt_str(v, "reset_at"),
+        }
+    }
+}
+
 /// `true` when there is an active goal to render; the `/goal` source draws a blank transparent frame
 /// (no placeholder message) otherwise, since an empty OBS source should not draw a visible box.
 pub fn is_active(p: &Progress) -> bool {

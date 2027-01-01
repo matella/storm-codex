@@ -2,12 +2,13 @@ mod canvas;
 mod inspector;
 
 use leptos::{ev, prelude::*, web_sys};
-use serde::de::DeserializeOwned;
+use serde_json::Value as J;
 use storm_web_app::overlay_builder_model::Draft;
 use storm_web_core::{
     i18n, net,
     overlay_layout::{
-        simulation::Simulations, valid_text, OverlayLayout, OverlayLayoutSummary, SaveOverlayLayout,
+        parse_layout, parse_summaries, save_layout_json, simulation::Simulations, valid_text,
+        OverlayLayoutSummary, SaveOverlayLayout,
     },
     route::app_href,
 };
@@ -21,10 +22,7 @@ async fn request(
     path: &str,
     body: Option<SaveOverlayLayout>,
 ) -> Result<String, String> {
-    let body = body
-        .map(|data| serde_json::to_string(&data))
-        .transpose()
-        .map_err(|_| i18n::t("builder.err_encode"))?;
+    let body = body.map(|data| save_layout_json(&data));
     let (status, text) = net::write(method, path, body, None)
         .await
         .map_err(|_| i18n::t("builder.err_unreachable"))?;
@@ -39,13 +37,15 @@ async fn request(
     }
 }
 
-async fn read<T: DeserializeOwned>(
+async fn read<T>(
     method: &str,
     path: &str,
     body: Option<SaveOverlayLayout>,
+    parse: fn(&J) -> Option<T>,
 ) -> Result<T, String> {
-    serde_json::from_str(&request(method, path, body).await?)
-        .map_err(|_| i18n::t("builder.err_unreadable"))
+    let v: J = serde_json::from_str(&request(method, path, body).await?)
+        .map_err(|_| i18n::t("builder.err_unreadable"))?;
+    parse(&v).ok_or_else(|| i18n::t("builder.err_unreadable"))
 }
 
 #[derive(Clone, Copy)]
@@ -159,7 +159,7 @@ impl Editor {
         }
         spawn_local(async move {
             // i18n-ignore
-            let result = read("GET", API, None).await;
+            let result = read("GET", API, None, parse_summaries).await;
             self.finish(result, |layouts| {
                 self.layouts.set(layouts);
                 self.available.set(true);
@@ -173,7 +173,7 @@ impl Editor {
         }
         spawn_local(async move {
             // i18n-ignore
-            let result: Result<OverlayLayout, _> = read("GET", &format!("{API}/{id}"), None).await;
+            let result = read("GET", &format!("{API}/{id}"), None, parse_layout).await;
             self.finish(result, |layout| {
                 let mut draft = Draft {
                     id: Some(layout.summary.id),
@@ -203,7 +203,7 @@ impl Editor {
             None => ("POST", API.into()),
         };
         spawn_local(async move {
-            let result: Result<OverlayLayout, _> = read(method, &url, Some(payload)).await;
+            let result = read(method, &url, Some(payload), parse_layout).await;
             self.finish(result, |layout| {
                 self.draft.update(|draft| draft.apply_save(&layout));
                 self.saved.set(self.draft.with_untracked(Draft::payload));
@@ -268,9 +268,8 @@ pub fn OverlayBuilder() -> impl IntoView {
                 <div class="ds-kicker">{i18n::t("builder.kicker")}</div>
                 <h1 class="ds-title" tabindex="-1">{i18n::t("nav.overlay_builder")}</h1>
                 <p>{i18n::t("builder.subtitle")}</p>
-                <p>
+                <p class="ob-waiting-url">
                     <label for="ob-field-waiting-url">{i18n::t("loading.waiting_scene")}</label>
-                    " "
                     <input id="ob-field-waiting-url" class="ds-input" type="url" readonly
                         prop:value=format!("{}{}?scene=waiting", net::origin(), app_href("/overlay/custom")) />
                 </p>
@@ -291,8 +290,8 @@ pub fn OverlayBuilder() -> impl IntoView {
                         view! { <option value=id.clone() selected=move || current_id.with(|current| current.as_ref() == Some(&id))>{summary.name}</option> }
                     }).collect_view()}
                 </select>
-                <button type="button" class="btn" disabled=move || editor.busy.get() on:click=move |_| editor.reload()>{i18n::t("builder.reload_layouts")}</button>
-                <button type="button" class="btn" disabled=move || editor.busy.get() || !editor.available.get()
+                <button type="button" class="ds-btn" disabled=move || editor.busy.get() on:click=move |_| editor.reload()>{i18n::t("builder.reload_layouts")}</button>
+                <button type="button" class="ds-btn" disabled=move || editor.busy.get() || !editor.available.get()
                     on:click=move |_| if editor.can_discard() {
                         editor.error.set(None);
                         editor.notice.set(String::new());
@@ -311,9 +310,9 @@ pub fn OverlayBuilder() -> impl IntoView {
                         <label for="ob-field-layout-name">{i18n::t("builder.layout_name")}</label>
                         <input id="ob-field-layout-name" type="text" prop:value=move || editor.draft.with(|draft| draft.name.clone())
                             on:input=move |ev| editor.draft.update(|draft| draft.name = event_target_value(&ev)) />
-                        <button type="button" class="btn primary" disabled=move || !name_valid() || (current_id.get().is_some() && !editor.dirty())
+                        <button type="button" class="ds-btn primary" disabled=move || !name_valid() || (current_id.get().is_some() && !editor.dirty())
                             on:click=move |_| editor.save()>{i18n::t("builder.save_layout")}</button>
-                        <button type="button" class="btn" disabled=move || current_id.get().is_none()
+                        <button type="button" class="ds-btn" disabled=move || current_id.get().is_none()
                             on:click=move |_| editor.delete()>{i18n::t("builder.delete_layout")}</button>
                         <span role="status">
                             {move || editor.busy.get().then(|| view! { <crate::loading::ActivityText label=i18n::t("loading.refresh") /> })}
@@ -325,7 +324,7 @@ pub fn OverlayBuilder() -> impl IntoView {
                         <div class="ob-toolbar ob-url">
                             <label for="ob-field-obs-url">{i18n::t("builder.obs_url")}</label>
                             <input id="ob-field-obs-url" type="text" readonly prop:value=move || editor.obs_url().unwrap_or_default() />
-                            <button type="button" class="btn" on:click=move |_| {
+                            <button type="button" class="ds-btn" on:click=move |_| {
                                 let Some(url) = editor.obs_url() else { return; };
                                 spawn_local(async move {
                                     let result = net::copy_text(&url).await;

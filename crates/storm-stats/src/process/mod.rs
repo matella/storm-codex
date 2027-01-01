@@ -4,7 +4,7 @@
 use crate::constants::{hero_attribute, replay_types, rt_int, rt_str, status};
 use crate::convert::jval;
 use serde_json::{json, Map, Value as J};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use storm_replay::Replay;
 
@@ -102,7 +102,7 @@ pub(super) struct TakedownRef {
 }
 
 /// `getBattletags(buffer, playerList)` — regex over the raw battlelobby.
-fn get_battletags(buffer: &[u8], player_list: &[J]) -> Vec<J> {
+fn get_battletags(buffer: &[u8], player_list: &[SV]) -> Vec<J> {
     // XRegExp('(\\p{L}|\\d){3,24}#\\d{4,10}[zØ]?', 'g') over buffer.toString()
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = RE.get_or_init(|| {
@@ -116,18 +116,18 @@ fn get_battletags(buffer: &[u8], player_list: &[J]) -> Vec<J> {
         let Some(hash) = full.find('#') else { continue };
         let (name, tag) = (&full[..hash], &full[hash + 1..]);
         let Some(p) = player_list.get(i) else { break };
-        if get_str(p, &["m_name"]) == Some(name) {
+        if vget_str_cow(p, &["m_name"]).as_deref() == Some(name) {
             let toon = format!(
                 "{}-{}-{}-{}",
-                get(p, &["m_toon", "m_region"])
-                    .and_then(J::as_i64)
+                vget(p, &["m_toon", "m_region"])
+                    .and_then(SV::as_int)
                     .unwrap_or_default(),
-                get_str(p, &["m_toon", "m_programId"]).unwrap_or_default(),
-                get(p, &["m_toon", "m_realm"])
-                    .and_then(J::as_i64)
+                vget_str_cow(p, &["m_toon", "m_programId"]).unwrap_or_default(),
+                vget(p, &["m_toon", "m_realm"])
+                    .and_then(SV::as_int)
                     .unwrap_or_default(),
-                get(p, &["m_toon", "m_id"])
-                    .and_then(J::as_i64)
+                vget(p, &["m_toon", "m_id"])
+                    .and_then(SV::as_int)
                     .unwrap_or_default(),
             );
             tag_map.push(json!({"tag": tag, "name": name, "full": full, "ToonHandle": toon}));
@@ -138,15 +138,14 @@ fn get_battletags(buffer: &[u8], player_list: &[J]) -> Vec<J> {
 }
 
 /// Data decoded once (equivalent of `parse(file, AllReplayData)`).
-pub(crate) struct Ctx {
-    pub header: J,
-    pub details: J,
-    pub initdata: J,
+pub(crate) struct Ctx<'a> {
+    pub details: SV,
+    pub initdata: SV,
     pub attributes: J,
-    pub tracker: Vec<J>,
+    pub tracker: Vec<SV>,
     pub tags: Vec<J>,
     // game/message events decoded on demand (large streams)
-    pub replay: Replay,
+    pub replay: &'a Replay,
 }
 
 fn attributes_json(a: &storm_replay::Attributes) -> J {
@@ -176,33 +175,102 @@ fn attributes_json(a: &storm_replay::Attributes) -> J {
 }
 
 pub fn process_replay(path: &Path, filename: &str) -> Output {
-    match process_inner(path, filename) {
-        Ok(out) => out,
-        Err(Abort::Status(s)) => Output::rejected(s),
+    let replay = match Replay::open(path) {
+        Ok(r) => r,
+        Err(e) => {
+            if std::env::var_os("STORM_STATS_DEBUG").is_some() {
+                eprintln!("throw: {e}");
+            }
+            return Output::rejected(status::FAILURE);
+        }
+    };
+    process_open_replay(&replay, filename)
+}
+
+/// Processes an already-opened [`Replay`] without re-opening the MPQ archive.
+pub fn process_open_replay(replay: &Replay, filename: &str) -> Output {
+    let (out, _) = process_open_replay_inner(replay, filename, false);
+    out
+}
+
+/// Opens and processes a replay in a single MPQ open, returning the raw
+/// `replay.server.battlelobby` bytes alongside [`Output`] so callers (e.g. party extraction)
+/// never re-open the archive or decompress `battlelobby` a second time.
+pub fn process_replay_with_battlelobby(path: &Path, filename: &str) -> (Output, Option<Vec<u8>>) {
+    let replay = match Replay::open(path) {
+        Ok(r) => r,
+        Err(e) => {
+            if std::env::var_os("STORM_STATS_DEBUG").is_some() {
+                eprintln!("throw: {e}");
+            }
+            return (Output::rejected(status::FAILURE), None);
+        }
+    };
+    process_open_replay_inner(&replay, filename, true)
+}
+
+fn process_open_replay_inner(
+    replay: &Replay,
+    filename: &str,
+    return_lobby: bool,
+) -> (Output, Option<Vec<u8>>) {
+    let mut lobby_out: Option<Vec<u8>> = None;
+    let res = process_inner(replay, filename, return_lobby, &mut lobby_out);
+    match res {
+        Ok(out) => (out, lobby_out),
+        Err(Abort::Status(s)) => (Output::rejected(s), lobby_out),
         Err(Abort::Throw(msg)) => {
             if std::env::var_os("STORM_STATS_DEBUG").is_some() {
                 eprintln!("throw: {msg}");
             }
-            Output::rejected(status::FAILURE)
+            (Output::rejected(status::FAILURE), lobby_out)
         }
     }
 }
 
-fn load(path: &Path) -> R<Ctx> {
-    let replay = Replay::open(path)?;
-    let header = jval(&replay.header_raw);
-    let details = jval(&replay.details_raw()?);
-    let initdata = jval(&replay.initdata_raw()?);
+fn load<'a>(replay: &'a Replay, return_lobby: bool, lobby_out: &mut Option<Vec<u8>>) -> R<Ctx<'a>> {
+    let details = replay.details_raw()?;
+    let initdata = replay.initdata_raw()?;
     let attributes = attributes_json(&replay.attributes()?);
-    let tracker: Vec<J> = replay.tracker_events()?.iter().map(jval).collect();
+
+    // Skip unused tracker event types (`UnitInit`, `UnitDone`, `UnitTypeChange`,
+    // `Upgrade`, `PlayerSetup`, `HeroBanned`) directly in the bitstream, and keep
+    // all remaining tracker events as `storm_replay::Value` (zero `jval()` conversion).
+    let keep_born = rt_int("TrackerEvent", "UnitBorn");
+    let keep_died = rt_int("TrackerEvent", "UnitDied");
+    let keep_owner = rt_int("TrackerEvent", "UnitOwnerChange");
+    let keep_pos = rt_int("TrackerEvent", "UnitPositions");
+    let keep_stat = rt_int("TrackerEvent", "Stat");
+    let keep_score = rt_int("TrackerEvent", "Score");
+    let keep_revived = rt_int("TrackerEvent", "UnitRevived");
+    let keep_picked = rt_int("TrackerEvent", "HeroPicked");
+    let keep_swapped = rt_int("TrackerEvent", "HeroSwapped");
+    let mut tracker = Vec::with_capacity(4096);
+    replay.visit_tracker_events_filtered(
+        |x| {
+            x == keep_born
+                || x == keep_died
+                || x == keep_owner
+                || x == keep_pos
+                || x == keep_stat
+                || x == keep_score
+                || x == keep_revived
+                || x == keep_picked
+                || x == keep_swapped
+        },
+        |ev| tracker.push(ev),
+    )?;
+
     let lobby = replay.battlelobby_raw()?;
-    let empty = Vec::new();
-    let player_list = get(&details, &["m_playerList"])
-        .and_then(J::as_array)
-        .unwrap_or(&empty);
+    let empty: &[SV] = &[];
+    let player_list = vget_field(&details, "m_playerList")
+        .and_then(SV::as_array)
+        .unwrap_or(empty);
     let tags = get_battletags(&lobby, player_list);
+    if return_lobby {
+        *lobby_out = Some(lobby);
+    }
     Ok(Ctx {
-        header,
         details,
         initdata,
         attributes,
@@ -212,32 +280,33 @@ fn load(path: &Path) -> R<Ctx> {
     })
 }
 
-fn process_inner(path: &Path, filename: &str) -> R<Output> {
-    let data = load(path)?;
+fn process_inner(
+    replay: &Replay,
+    filename: &str,
+    return_lobby: bool,
+    lobby_out: &mut Option<Vec<u8>>,
+) -> R<Output> {
+    let data = load(replay, return_lobby, lobby_out)?;
     let mut match_ = Map::new();
     let mut players = Map::new();
 
     // ===== Identity phase (parser.js:256-465) =====
     match_.insert(
         "version".into(),
-        get(&data.header, &["m_version"])
-            .cloned()
-            .unwrap_or(J::Null),
+        vjval_opt(vget_field(&replay.header_raw, "m_version")),
     );
     // (no MAX_SUPPORTED_BUILD check: we are always in overrideVerifiedBuild)
     match_.insert(
         "type".into(),
-        get(&data.header, &["m_type"]).cloned().unwrap_or(J::Null),
+        vjval_opt(vget_field(&replay.header_raw, "m_type")),
     );
     match_.insert(
         "loopLength".into(),
-        get(&data.header, &["m_elapsedGameLoops"])
-            .cloned()
-            .unwrap_or(J::Null),
+        vjval_opt(vget_field(&replay.header_raw, "m_elapsedGameLoops")),
     );
     match_.insert("filename".into(), J::from(filename));
 
-    let mut mode = get(
+    let mut mode = vjval_opt(vget(
         &data.initdata,
         &[
             "m_syncLobbyState",
@@ -245,9 +314,7 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
             "m_gameOptions",
             "m_ammId",
         ],
-    )
-    .cloned()
-    .unwrap_or(J::Null);
+    ));
     if mode.is_null() {
         mode = J::from(-1);
     }
@@ -257,10 +324,11 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
     let stat_eventid = rt_int("TrackerEvent", "Stat");
     let eog_talent_choices = rt_str("StatEventType", "EndOfGameTalentChoices");
     for event in &data.tracker {
-        if get(event, &["_eventid"]).and_then(J::as_i64) == Some(stat_eventid)
-            && get_str(event, &["m_eventName"]) == Some(eog_talent_choices)
+        if vget_field(event, "_eventid").and_then(SV::as_int) == Some(stat_eventid)
+            && vget_str_cow(event, &["m_eventName"]).as_deref() == Some(eog_talent_choices)
         {
-            let internal = get_str(event, &["m_stringData", "2", "m_value"]).unwrap_or("");
+            let internal_cow = vget_str_cow(event, &["m_stringData", "2", "m_value"]);
+            let internal = internal_cow.as_deref().unwrap_or("");
             match replay_types()["MapType"].get(internal) {
                 Some(pretty) => {
                     match_.insert("map".into(), pretty.clone());
@@ -277,62 +345,49 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
         return Err(Abort::Status(status::UNSUPPORTED));
     }
 
-    let time_utc = get(&data.details, &["m_timeUTC"])
-        .and_then(J::as_f64)
+    let time_utc = vget_field(&data.details, "m_timeUTC")
+        .and_then(SV::as_f64)
         .ok_or_else(|| Abort::Throw("m_timeUTC absent".into()))?;
     match_.insert("date".into(), J::from(win_file_time_to_date(time_utc)));
     match_.insert(
         "rawDate".into(),
-        get(&data.details, &["m_timeUTC"])
-            .cloned()
-            .unwrap_or(J::Null),
+        vjval_opt(vget_field(&data.details, "m_timeUTC")),
     );
 
     // preliminary players
-    let empty = Vec::new();
-    let player_details = get(&data.details, &["m_playerList"])
-        .and_then(J::as_array)
-        .unwrap_or(&empty)
-        .clone();
+    let empty: &[SV] = &[];
+    let player_details = vget_field(&data.details, "m_playerList")
+        .and_then(SV::as_array)
+        .unwrap_or(empty);
     let mut player_ids: Vec<J> = Vec::new();
     for (i, pdata) in player_details.iter().enumerate() {
         let mut pdoc = Map::new();
-        let mut hero = get(pdata, &["m_hero"]).cloned().unwrap_or(J::Null);
+        let mut hero = vjval_opt(vget_field(pdata, "m_hero"));
         if hero.as_str() == Some("Lúcio") {
             hero = J::from("Lucio");
         }
         pdoc.insert("hero".into(), hero);
-        pdoc.insert(
-            "name".into(),
-            get(pdata, &["m_name"]).cloned().unwrap_or(J::Null),
-        );
-        pdoc.insert(
-            "uuid".into(),
-            get(pdata, &["m_toon", "m_id"]).cloned().unwrap_or(J::Null),
-        );
+        pdoc.insert("name".into(), vjval_opt(vget_field(pdata, "m_name")));
+        pdoc.insert("uuid".into(), vjval_opt(vget(pdata, &["m_toon", "m_id"])));
         pdoc.insert(
             "region".into(),
-            get(pdata, &["m_toon", "m_region"])
-                .cloned()
-                .unwrap_or(J::Null),
+            vjval_opt(vget(pdata, &["m_toon", "m_region"])),
         );
         pdoc.insert(
             "realm".into(),
-            get(pdata, &["m_toon", "m_realm"])
-                .cloned()
-                .unwrap_or(J::Null),
+            vjval_opt(vget(pdata, &["m_toon", "m_realm"])),
         );
         let toon = format!(
             "{}-{}-{}-{}",
-            get(pdata, &["m_toon", "m_region"])
-                .and_then(J::as_i64)
+            vget(pdata, &["m_toon", "m_region"])
+                .and_then(SV::as_int)
                 .unwrap_or_default(),
-            get_str(pdata, &["m_toon", "m_programId"]).unwrap_or_default(),
-            get(pdata, &["m_toon", "m_realm"])
-                .and_then(J::as_i64)
+            vget_str_cow(pdata, &["m_toon", "m_programId"]).unwrap_or_default(),
+            vget(pdata, &["m_toon", "m_realm"])
+                .and_then(SV::as_int)
                 .unwrap_or_default(),
-            get(pdata, &["m_toon", "m_id"])
-                .and_then(J::as_i64)
+            vget(pdata, &["m_toon", "m_id"])
+                .and_then(SV::as_int)
                 .unwrap_or_default(),
         );
         pdoc.insert("ToonHandle".into(), J::from(toon.clone()));
@@ -349,14 +404,9 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
 
         match_.insert(
             "region".into(),
-            get(pdata, &["m_toon", "m_region"])
-                .cloned()
-                .unwrap_or(J::Null),
+            vjval_opt(vget(pdata, &["m_toon", "m_region"])),
         );
-        pdoc.insert(
-            "team".into(),
-            get(pdata, &["m_teamId"]).cloned().unwrap_or(J::Null),
-        );
+        pdoc.insert("team".into(), vjval_opt(vget_field(pdata, "m_teamId")));
 
         pdoc.insert("gameStats".into(), json!({"awards": []}));
         pdoc.insert("talents".into(), json!({}));
@@ -374,9 +424,7 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
         pdoc.insert("date".into(), match_["date"].clone());
         pdoc.insert(
             "build".into(),
-            get(&data.header, &["m_version", "m_build"])
-                .cloned()
-                .unwrap_or(J::Null),
+            vjval_opt(vget(&replay.header_raw, &["m_version", "m_build"])),
         );
         pdoc.insert("mode".into(), match_["mode"].clone());
         pdoc.insert("version".into(), match_["version"].clone());
@@ -392,37 +440,40 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
     // playerIDMap (PlayerInit) + GatesOpen + hero/heroLevel from attributes
     // + core detection (parser.js:424-479): their death gives the real end of game (T4)
     let mut player_id_map: Map<String, J> = Map::new();
-    let mut cores: HashSet<String> = HashSet::new();
+    let mut unit_index = UnitIndex::new();
     match_.insert("loopGameStart".into(), J::from(0));
     let player_init = rt_str("StatEventType", "PlayerInit");
     let gates_open = rt_str("StatEventType", "GatesOpen");
     let unit_born_eventid = rt_int("TrackerEvent", "UnitBorn");
     for event in &data.tracker {
-        let eid = get(event, &["_eventid"]).and_then(J::as_i64);
+        let eid = vget_field(event, "_eventid").and_then(SV::as_int);
         if eid == Some(unit_born_eventid) {
-            let t = get_str(event, &["m_unitTypeName"]);
+            let t_cow = vget_str_cow(event, &["m_unitTypeName"]);
+            let t = t_cow.as_deref();
             if t == Some(rt_str("UnitType", "KingsCore"))
                 || t == Some(rt_str("UnitType", "VanndarStormpike"))
                 || t == Some(rt_str("UnitType", "DrekThar"))
             {
-                cores.insert(unit_uid(event));
+                unit_index.insert_core(event);
             }
             continue;
         }
         if eid != Some(stat_eventid) {
             continue;
         }
-        let name = get_str(event, &["m_eventName"]).unwrap_or("");
+        let name_cow = vget_str_cow(event, &["m_eventName"]);
+        let name = name_cow.as_deref().unwrap_or("");
         if name == player_init {
-            if get_str(event, &["m_stringData", "0", "m_value"]) == Some("Computer") {
+            if vget_str_cow(event, &["m_stringData", "0", "m_value"]).as_deref() == Some("Computer")
+            {
                 return Err(Abort::Status(status::COMPUTER_PLAYER_FOUND));
             }
-            let tracker_id = get(event, &["m_intData", "0", "m_value"])
-                .and_then(J::as_i64)
+            let tracker_id = vget(event, &["m_intData", "0", "m_value"])
+                .and_then(SV::as_int)
                 .ok_or_else(|| Abort::Throw("PlayerInit without id".into()))?;
-            let handle = get_str(event, &["m_stringData", "1", "m_value"])
+            let handle = vget_str_cow(event, &["m_stringData", "1", "m_value"])
                 .ok_or_else(|| Abort::Throw("PlayerInit without handle".into()))?
-                .to_owned();
+                .into_owned();
             player_id_map.insert(tracker_id.to_string(), J::from(handle.clone()));
 
             let scope_path = tracker_id.to_string();
@@ -452,7 +503,7 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
         } else if name == gates_open {
             match_.insert(
                 "loopGameStart".into(),
-                get(event, &["_gameloop"]).cloned().unwrap_or(J::from(0)),
+                vget_field(event, "_gameloop").map_or_else(|| J::from(0), jval),
             );
         }
     }
@@ -472,17 +523,17 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
     };
     match_.insert("length".into(), jnum(length_secs));
 
-    let slots = get(
+    let slots = vget(
         &data.initdata,
         &["m_syncLobbyState", "m_lobbyState", "m_slots"],
     )
-    .and_then(J::as_array)
-    .ok_or_else(|| Abort::Throw("m_slots absent".into()))?
-    .clone();
+    .and_then(SV::as_array)
+    .ok_or_else(|| Abort::Throw("m_slots absent".into()))?;
     // playerLobbyID: m_userId (JS property key) → ToonHandle
     let mut player_lobby_id: HashMap<String, String> = HashMap::new();
-    for p in &slots {
-        let Some(id) = get_str(p, &["m_toonHandle"]).map(str::to_owned) else {
+    let mut player_lobby_id_i64: HashMap<i64, String> = HashMap::new();
+    for p in slots {
+        let Some(id) = vget_str_cow(p, &["m_toonHandle"]).map(|s| s.into_owned()) else {
             continue;
         };
         if id.is_empty() || !players.contains_key(&id) {
@@ -499,35 +550,40 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
             ("m_mount", "mount"),
             ("m_hasSilencePenalty", "silenced"),
         ] {
-            if let Some(v) = get(p, &[src]) {
-                pdoc.insert(dst.into(), v.clone());
+            if let Some(v) = vget_field(p, src) {
+                pdoc.insert(dst.into(), jval(v));
             }
         }
-        if let Some(v) = get(p, &["m_hasVoiceSilencePenalty"]) {
-            pdoc.insert("voiceSilenced".into(), v.clone());
+        if let Some(v) = vget_field(p, "m_hasVoiceSilencePenalty") {
+            pdoc.insert("voiceSilenced".into(), jval(v));
         }
         pdoc.insert("length".into(), jnum(length_secs));
-        player_lobby_id.insert(js_prop(get(p, &["m_userId"])), id);
+        let uid_v = vget_field(p, "m_userId");
+        if let Some(uid_i) = uid_v.and_then(SV::as_int) {
+            player_lobby_id_i64.insert(uid_i, id.clone());
+        }
+        player_lobby_id.insert(vprop(uid_v), id);
     }
 
     // playerWorkingSlotID (parser.js:510-534) — NB: 'Hero' hard-coded (not m_programId)
     let mut slot_to_toon: HashMap<String, String> = HashMap::new();
-    for pl in &player_details {
-        let toon_obj = get(pl, &["m_toon"]).ok_or_else(|| Abort::Throw("m_toon absent".into()))?;
+    for pl in player_details {
+        let toon_obj =
+            vget_field(pl, "m_toon").ok_or_else(|| Abort::Throw("m_toon absent".into()))?;
         let toon = format!(
             "{}-Hero-{}-{}",
-            js_prop(get(toon_obj, &["m_region"])),
-            js_prop(get(toon_obj, &["m_realm"])),
-            js_prop(get(toon_obj, &["m_id"]))
+            vprop(vget_field(toon_obj, "m_region")),
+            vprop(vget_field(toon_obj, "m_realm")),
+            vprop(vget_field(toon_obj, "m_id"))
         );
-        slot_to_toon.insert(js_prop(get(pl, &["m_workingSetSlotId"])), toon);
+        slot_to_toon.insert(vprop(vget_field(pl, "m_workingSetSlotId")), toon);
     }
     if slot_to_toon.contains_key("null") {
         // fallback: rebuilt from m_slots via playerLobbyID
         slot_to_toon.clear();
-        for slot in &slots {
-            if let Some(toon) = player_lobby_id.get(&js_prop(get(slot, &["m_userId"]))) {
-                slot_to_toon.insert(js_prop(get(slot, &["m_workingSetSlotId"])), toon.clone());
+        for slot in slots {
+            if let Some(toon) = player_lobby_id.get(&vprop(vget_field(slot, "m_userId"))) {
+                slot_to_toon.insert(vprop(vget_field(slot, "m_workingSetSlotId")), toon.clone());
             }
         }
     }
@@ -647,25 +703,16 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
         .get("loopGameStart")
         .and_then(J::as_f64)
         .unwrap_or(f64::NAN);
-    let player_handles: Vec<String> = js_for_in_keys(&player_id_map)
-        .iter()
-        .map(|pid| {
-            player_id_map
-                .get(pid)
-                .and_then(J::as_str)
-                .unwrap_or_default()
-                .to_owned()
-        })
-        .collect();
     for event in &data.tracker {
-        let eid = get(event, &["_eventid"]).and_then(J::as_i64);
+        let eid = vget_field(event, "_eventid").and_then(SV::as_int);
         if eid == Some(score_eventid) {
-            let instances = get(event, &["m_instanceList"])
-                .and_then(J::as_array)
+            let instances = vget_field(event, "m_instanceList")
+                .and_then(SV::as_array)
                 .ok_or_else(|| Abort::Throw("m_instanceList absent".into()))?;
             process_score_array(instances, &mut players, &player_id_map)?;
         } else if eid == Some(stat_eventid) {
-            let name = get_str(event, &["m_eventName"]).unwrap_or("");
+            let name_cow = vget_str_cow(event, &["m_eventName"]);
+            let name = name_cow.as_deref().unwrap_or("");
             if name == eog_talent_choices {
                 process_talent_choices(event, &mut players, &player_id_map)?;
             } else if name == periodic_xp {
@@ -691,22 +738,15 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
             } else if name == loot_spray || name == loot_voice_line {
                 // T6 (BM): players.*.sprays / players.*.voiceLines (parser.js:942-973).
                 // Identical structures; only the target array differs.
-                let id = get_str(event, &["m_stringData", "1", "m_value"])
-                    .ok_or_else(|| Abort::Throw("loot: m_stringData[1] absent".into()))?
-                    .to_owned();
-                let kind = get(event, &["m_stringData", "2", "m_value"])
-                    .cloned()
-                    .unwrap_or(J::Null);
-                let x = get(event, &["m_fixedData", "0", "m_value"])
-                    .cloned()
-                    .unwrap_or(J::Null);
-                let y = get(event, &["m_fixedData", "1", "m_value"])
-                    .cloned()
-                    .unwrap_or(J::Null);
-                let gameloop = get(event, &["_gameloop"]).cloned().unwrap_or(J::Null);
-                let time = (js_number(Some(&gameloop)) - loop_game_start) / 16.0;
+                let id = vget_str_cow(event, &["m_stringData", "1", "m_value"])
+                    .ok_or_else(|| Abort::Throw("loot: m_stringData[1] absent".into()))?;
+                let kind = vjval_opt(vget(event, &["m_stringData", "2", "m_value"]));
+                let x = vjval_opt(vget(event, &["m_fixedData", "0", "m_value"]));
+                let y = vjval_opt(vget(event, &["m_fixedData", "1", "m_value"]));
+                let gameloop_sv = vget_field(event, "_gameloop");
+                let time = (vnum(gameloop_sv) - loop_game_start) / 16.0;
                 let obj = json!({
-                    "kind": kind, "x": x, "y": y, "loop": gameloop,
+                    "kind": kind, "x": x, "y": y, "loop": vjval_opt(gameloop_sv),
                     "time": jnum(time), "kills": 0, "deaths": 0,
                 });
                 let field = if name == loot_spray {
@@ -715,7 +755,7 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
                     "voiceLines"
                 };
                 players
-                    .get_mut(&id)
+                    .get_mut(id.as_ref())
                     .and_then(J::as_object_mut)
                     .and_then(|p| p.get_mut(field))
                     .and_then(J::as_array_mut)
@@ -736,40 +776,35 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
                 )?;
             } else if name == upvote {
                 // parser.js:1201-1203 — direct assignment: the last event wins
-                let key = js_prop(get(event, &["m_intData", "0", "m_value"]));
+                let key = vprop(vget(event, &["m_intData", "0", "m_value"]));
                 let handle = player_id_map
                     .get(&key)
                     .and_then(J::as_str)
-                    .ok_or_else(|| Abort::Throw(format!("votes: tracker id {key} not mapped")))?
-                    .to_owned();
+                    .ok_or_else(|| Abort::Throw(format!("votes: tracker id {key} not mapped")))?;
                 // m_intData[2] missing → undefined.m_value throws (JS catch)
-                let d2 = get(event, &["m_intData", "2"])
+                let d2 = vget(event, &["m_intData", "2"])
                     .ok_or_else(|| Abort::Throw("votes: m_intData[2] absent".into()))?;
                 let pdoc = players
-                    .get_mut(&handle)
+                    .get_mut(handle)
                     .and_then(J::as_object_mut)
                     .ok_or_else(|| Abort::Throw(format!("votes: unknown player {handle}")))?;
-                pdoc.insert(
-                    "votes".into(),
-                    get(d2, &["m_value"]).cloned().unwrap_or(J::Null),
-                );
+                pdoc.insert("votes".into(), vjval_opt(vget_field(d2, "m_value")));
             } else if name == regen_globe {
                 // parser.js:1205-1213
-                let gameloop = get(event, &["_gameloop"]);
+                let gameloop_sv = vget_field(event, "_gameloop");
                 let time =
-                    (gameloop.and_then(J::as_f64).unwrap_or(f64::NAN) - loop_game_start) / 16.0;
+                    (gameloop_sv.and_then(SV::as_f64).unwrap_or(f64::NAN) - loop_game_start) / 16.0;
                 let globe = json!({
-                    "loop": gameloop.cloned().unwrap_or(J::Null),
+                    "loop": vjval_opt(gameloop_sv),
                     "time": jnum(time),
                 });
-                let key = js_prop(get(event, &["m_intData", "0", "m_value"]));
+                let key = vprop(vget(event, &["m_intData", "0", "m_value"]));
                 let handle = player_id_map
                     .get(&key)
                     .and_then(J::as_str)
-                    .ok_or_else(|| Abort::Throw(format!("globes: tracker id {key} not mapped")))?
-                    .to_owned();
+                    .ok_or_else(|| Abort::Throw(format!("globes: tracker id {key} not mapped")))?;
                 let globes = players
-                    .get_mut(&handle)
+                    .get_mut(handle)
                     .and_then(J::as_object_mut)
                     .and_then(|p| p.get_mut("globes"))
                     .and_then(J::as_object_mut)
@@ -791,15 +826,16 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
                 loop_game_start,
                 &mut possible_minion_xp,
                 &mut ost,
+                &mut unit_index,
             )?;
         } else if eid == Some(unit_revived_eventid) {
-            process_unit_revived(event, &mut players, &player_handles, loop_game_start)?;
+            process_unit_revived(event, &mut players, &unit_index, loop_game_start)?;
         } else if eid == Some(unit_positions_eventid) {
             process_unit_positions(
                 event,
                 &mut match_,
                 &mut players,
-                &player_handles,
+                &unit_index,
                 loop_game_start,
             )?;
         } else if eid == Some(unit_died_eventid) {
@@ -807,8 +843,7 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
                 event,
                 &mut match_,
                 &mut players,
-                &player_handles,
-                &cores,
+                &mut unit_index,
                 loop_game_start,
             )?;
             // per-map branches of UnitDied (parser.js:1655-1896)
@@ -956,6 +991,7 @@ fn process_inner(path: &Path, filename: &str) -> R<Output> {
         &mut match_,
         &mut players,
         &player_lobby_id,
+        &player_lobby_id_i64,
         loop_game_start,
         &mut hotkey_profiles,
         &mut actions,

@@ -49,6 +49,7 @@ pub fn Live() -> impl IntoView {
 #[component]
 fn LiveGame() -> impl IntoView {
     let bus = expect_context::<LiveBus>();
+    let standalone = crate::standalone::use_standalone();
     let scope = RwSignal::new(parse_scope(net::storage_get(scope_key()).as_deref()));
     let manual_me = RwSignal::new(None::<i64>);
     let tick = RwSignal::new(0u32);
@@ -58,7 +59,10 @@ fn LiveGame() -> impl IntoView {
     use_interval(1_000, move || now.set(net::now_ms() as f64));
     let reading = RwSignal::new(false);
     let generation = StoredValue::new(0_u64);
-    let data = LocalResource::new(move || {
+    let data = crate::ui::fetch_erased_json::<(
+        (Scope, Option<i64>),
+        Result<Option<LiveView>, String>,
+    )>(move || {
         bus.live.track();
         tick.track();
         let mut url = format!("/api/live?scope={}", scope.get().id());
@@ -70,18 +74,20 @@ fn LiveGame() -> impl IntoView {
         let request = generation.get_value().wrapping_add(1);
         generation.set_value(request);
         reading.set(true);
-        async move {
-            let result = net::get_json_opt::<LiveView>(&url).await;
+        Box::pin(async move {
+            let result = net::get_json_opt::<serde_json::Value>(&url)
+                .await
+                .map(|opt| opt.map(|v| LiveView::from_json(&v)));
             if generation.try_get_value() == Some(request) {
                 let _ = reading.try_set(false);
             }
-            ((request_scope, request_player), result)
-        }
+            Ok(std::rc::Rc::new(((request_scope, request_player), result)) as crate::ui::AnyJson)
+        })
     });
     // "I am" belongs to one game: reloaded when the session changes (ignore transient fetch errors).
     let session = RwSignal::new(None::<String>);
     Effect::new(move |_| {
-        if let Some((_, Ok(maybe))) = data.get() {
+        if let Some(Ok((_, Ok(maybe)))) = data.get() {
             let next = maybe.map(|v| v.session);
             if session.get_untracked() != next {
                 session.set(next);
@@ -110,6 +116,7 @@ fn LiveGame() -> impl IntoView {
     let current = move || {
         let selected = (scope.get(), manual_me.get());
         data.get()
+            .and_then(Result::ok)
             .and_then(|(key, result)| (key == selected).then_some(result))
     };
     view! {
@@ -122,7 +129,11 @@ fn LiveGame() -> impl IntoView {
             Some(Ok(None)) => view! {
                 <div class="ds-empty ds-lv-idle">
                     <b>{i18n::t("live.waiting_title")}</b>
-                    <span>{i18n::t("live.waiting_sub")}</span>
+                    <span>{move || if standalone.status.with(Option::is_some) {
+                        i18n::t("live.waiting_sub_standalone")
+                    } else {
+                        i18n::t("live.waiting_sub")
+                    }}</span>
                 </div>
             }.into_any(),
             Some(Ok(Some(v))) => view! {

@@ -28,6 +28,34 @@ pub struct Lobby {
     pub content_hash: String,
 }
 
+impl LobbyPlayer {
+    fn from_json(v: &serde_json::Value) -> LobbyPlayer {
+        LobbyPlayer {
+            team: v
+                // i18n-ignore
+                .get("team")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|n| u8::try_from(n).ok()),
+            // i18n-ignore
+            toon_handle: crate::json::j_opt_str(v, "toon_handle"),
+        }
+    }
+}
+
+impl Lobby {
+    #[must_use]
+    pub fn from_json(v: &serde_json::Value) -> Lobby {
+        Lobby {
+            // i18n-ignore
+            players: crate::json::j_vec(v, "players", LobbyPlayer::from_json),
+            // i18n-ignore
+            me: crate::json::j_opt_usize(v, "me"),
+            // i18n-ignore
+            content_hash: crate::json::j_str(v, "content_hash"),
+        }
+    }
+}
+
 /// Resolved, de-duplicated opponent toons, sorted. Empty until the operator's slot and at least
 /// one opponent's team *and* toon are known, so a lobby mid-detection (teams not deduced yet, or a
 /// player not yet matched to the archive) never names the wrong player or guesses at a badge.

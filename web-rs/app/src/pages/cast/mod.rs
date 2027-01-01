@@ -28,7 +28,7 @@ use storm_web_core::{
 
 use crate::{
     layout::LiveBus,
-    ui::{fetch, use_dim, Link},
+    ui::{fetch_json, use_dim, Link},
 };
 use api::Runner;
 
@@ -262,10 +262,13 @@ fn InGame(s: Memo<CastSeries>, run: Runner) -> impl IntoView {
 pub fn Cast() -> impl IntoView {
     let search = use_location().search;
     let bus = expect_context::<LiveBus>();
-    let data = fetch::<CastSeries>(move || {
-        bus.cast.get();
-        "/api/cast".to_string()
-    });
+    let data = fetch_json(
+        move || {
+            bus.cast.get();
+            "/api/cast".to_string()
+        },
+        CastSeries::from_json,
+    );
     // last good state: a failed refresh keeps what is on screen (react-query keeps the previous data)
     let latest = RwSignal::new(None::<CastSeries>);
     Effect::new(move |_| {

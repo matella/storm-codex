@@ -140,10 +140,11 @@ async fn operator_names(db: &sqlx::PgPool) -> Result<Vec<String>, sqlx::Error> {
     Ok(v)
 }
 
-fn is_op(ops: &[String], toons: &[String], p: &cache::PlayerRow) -> bool {
-    toons.contains(&p.toon)
-        || p.name
-            .as_deref()
+fn is_op(corpus: &Corpus, ops: &[String], toons: &[String], p: &cache::PlayerRow) -> bool {
+    let toon = corpus.toon_str(p);
+    toons.iter().any(|t| t == toon)
+        || corpus
+            .name(p)
             .is_some_and(|n| ops.contains(&n.to_lowercase()))
 }
 
@@ -158,13 +159,9 @@ pub fn top_records(
     let keep: Vec<(&cache::PlayerRow, &cache::Game)> = corpus
         .rows()
         .filter(|(_, g)| q.mode.is_none_or(|m| g.mode == Some(m)))
-        .filter(|(_, g)| q.map.as_deref().is_none_or(|m| g.map.as_deref() == Some(m)))
-        .filter(|(p, _)| {
-            q.hero
-                .as_deref()
-                .is_none_or(|h| p.hero.as_deref() == Some(h))
-        })
-        .filter(|(p, _)| !q.mine || is_op(ops, toons, p))
+        .filter(|(_, g)| q.map.as_deref().is_none_or(|m| corpus.map(g) == Some(m)))
+        .filter(|(p, _)| q.hero.as_deref().is_none_or(|h| corpus.hero(p) == Some(h)))
+        .filter(|(p, _)| !q.mine || is_op(corpus, ops, toons, p))
         .collect();
     RECORD_STATS
         .iter()
@@ -172,7 +169,7 @@ pub fn top_records(
         .map(|(k, (key, label))| {
             let mut rows: Vec<(f64, &cache::PlayerRow, &cache::Game)> = keep
                 .iter()
-                .filter_map(|(p, g)| Some((p.stats[k].filter(|v| *v > 0.0)?, *p, *g)))
+                .filter_map(|(p, g)| Some((p.stat(k).filter(|v| *v > 0.0)?, *p, *g)))
                 .collect();
             rows.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.2.played_at.cmp(&a.2.played_at)));
             let rows: Vec<J> = rows
@@ -180,9 +177,10 @@ pub fn top_records(
                 .take(limit)
                 .map(|(v, p, g)| {
                     json!({
-                        "value": v, "toon": p.toon, "name": p.name, "hero": p.hero, "map": g.map,
+                        "value": v, "toon": corpus.toon_str(p), "name": corpus.name(p),
+                        "hero": corpus.hero(p), "map": corpus.map(g),
                         "mode": g.mode, "played_at": g.played_at, "match_id": g.id,
-                        "mine": is_op(ops, toons, p),
+                        "mine": is_op(corpus, ops, toons, p),
                     })
                 })
                 .collect();
@@ -194,12 +192,23 @@ pub fn top_records(
 /// GET /api/records?mode=&map=&hero=&mine= — the best single games per stat (top 5 by default).
 pub async fn records(State(s): State<AppState>, Query(q): Query<RecordsQuery>) -> Resp {
     let limit = q.limit.unwrap_or(5).clamp(1, 20) as usize;
-    let corpus = cache::corpus(&s.db).await.map_err(db_err)?;
-    let ops = operator_names(&s.db).await.map_err(db_err)?;
     let toons = crate::standalone::operator_toons(&s).await;
-    Ok(Json(
-        json!({ "stats": top_records(&corpus, &ops, &toons, &q, limit) }),
-    ))
+    let cache_key = json!([
+        "records",
+        q.mode,
+        q.map.as_deref(),
+        q.hero.as_deref(),
+        q.mine,
+        limit,
+        &toons,
+    ])
+    .to_string();
+    crate::analytics::cached_response(&s, cache_key, || async {
+        let corpus = cache::corpus(&s.db).await.map_err(db_err)?;
+        let ops = operator_names(&s.db).await.map_err(db_err)?;
+        Ok(json!({ "stats": top_records(&corpus, &ops, &toons, &q, limit) }))
+    })
+    .await
 }
 
 // ── F2: early leads ─────────────────────────────────────────────────────────
@@ -314,27 +323,31 @@ pub async fn early_leads(State(s): State<AppState>, Query(q): Query<AggQuery>) -
             let me = match raw_account {
                 Some(raw) => {
                     if let Some(toon) = raw.strip_prefix("toon:") {
-                        g.players
-                            .iter()
-                            .find(|p| p.toon == toon && toons.contains(&p.toon))
+                        g.players.iter().find(|p| {
+                            let pt = corpus.toon_str(p);
+                            pt == toon && toons.iter().any(|t| t == pt)
+                        })
                     } else {
                         let needle = account.as_deref().unwrap_or("");
                         g.players.iter().find(|p| {
-                            p.name.as_deref().map(str::to_lowercase).as_deref() == Some(needle)
+                            corpus.name(p).map(str::to_lowercase).as_deref() == Some(needle)
                         })
                     }
                 }
                 None => g
                     .players
                     .iter()
-                    .find(|p| toons.contains(&p.toon))
-                    .or_else(|| g.players.iter().find(|p| is_op(&ops, &[], p))),
+                    .find(|p| {
+                        let pt = corpus.toon_str(p);
+                        toons.iter().any(|t| t == pt)
+                    })
+                    .or_else(|| g.players.iter().find(|p| is_op(&corpus, &ops, &[], p))),
             };
             if restrict && me.is_none() {
                 return None;
             }
             Some(LeadGame {
-                map: g.map.clone().unwrap_or_default(),
+                map: corpus.map(g).unwrap_or_default().to_string(),
                 winner: g.winner,
                 my_team: me.and_then(|p| p.team),
                 leads: g.leads,
@@ -356,16 +369,16 @@ pub struct CompareQuery {
 pub fn player_card(corpus: &Corpus, toon: &str, name: Option<String>) -> J {
     let rows: Vec<&cache::PlayerRow> = corpus
         .rows()
-        .filter(|(p, _)| p.toon == toon)
+        .filter(|(p, _)| corpus.toon_str(p) == toon)
         .map(|(p, _)| p)
         .collect();
     let avg = |k: usize| {
-        let v: Vec<f64> = rows.iter().filter_map(|p| p.stats[k]).collect();
+        let v: Vec<f64> = rows.iter().filter_map(|p| p.stat(k)).collect();
         (!v.is_empty()).then(|| (v.iter().sum::<f64>() / v.len() as f64 * 10.0).round() / 10.0)
     };
     let mut heroes: HashMap<&str, (u32, u32)> = HashMap::new();
     for p in &rows {
-        if let Some(h) = p.hero.as_deref() {
+        if let Some(h) = corpus.hero(p) {
             let e = heroes.entry(h).or_default();
             e.0 += 1;
             e.1 += u32::from(p.win);
@@ -512,8 +525,10 @@ pub fn ranked(rows: impl Iterator<Item = (String, bool)>) -> Vec<J> {
 pub async fn player_insights(State(s): State<AppState>, Path(toon): Path<String>) -> Resp {
     let corpus = cache::corpus(&s.db).await.map_err(db_err)?;
     let out = tokio::task::spawn_blocking(move || {
-        let mine: Vec<(&cache::PlayerRow, &cache::Game)> =
-            corpus.rows().filter(|(p, _)| p.toon == toon).collect();
+        let mine: Vec<(&cache::PlayerRow, &cache::Game)> = corpus
+            .rows()
+            .filter(|(p, _)| corpus.toon_str(p) == toon)
+            .collect();
         let games: Vec<PlayerGame> = mine
             .iter()
             .filter_map(|(p, g)| {
@@ -534,13 +549,15 @@ pub async fn player_insights(State(s): State<AppState>, Path(toon): Path<String>
                 .collect();
             if !wanted.is_empty() {
                 for (p, g) in corpus.rows() {
-                    if let (Some(name), Some(slot)) = (&p.name, wanted.get_mut(&p.toon)) {
+                    if let (Some(name), Some(slot)) =
+                        (corpus.name(p), wanted.get_mut(corpus.toon_str(p)))
+                    {
                         let replace = match slot {
                             None => true,
                             Some((prev_ts, _)) => g.played_at > *prev_ts,
                         };
                         if replace {
-                            *slot = Some((g.played_at, name.clone()));
+                            *slot = Some((g.played_at, name.to_string()));
                         }
                     }
                 }
@@ -555,11 +572,11 @@ pub async fn player_insights(State(s): State<AppState>, Path(toon): Path<String>
         }
         out["maps"] = json!(ranked(
             mine.iter()
-                .filter_map(|(p, g)| Some((g.map.clone()?, p.win)))
+                .filter_map(|(p, g)| Some((corpus.map(g)?.to_string(), p.win)))
         ));
         out["heroes"] = json!(ranked(
             mine.iter()
-                .filter_map(|(p, _)| Some((p.hero.clone()?, p.win)))
+                .filter_map(|(p, _)| Some((corpus.hero(p)?.to_string(), p.win)))
         ));
         out
     })
@@ -1024,8 +1041,8 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO match_players (match_id, toon_handle, name, hero, team, win, kills, data)
-             VALUES ($1, $2, 'x', 'Valla', 0, true, 7, '{\"gameStats\": {\"Assists\": 3}}')",
+            "INSERT INTO match_players (match_id, toon_handle, name, hero, team, win, kills, assists, data)
+             VALUES ($1, $2, 'x', 'Valla', 0, true, 7, 3, '{\"gameStats\": {\"Assists\": 3}}')",
         )
         .bind(id)
         .bind(format!("toon-{tag}"))
@@ -1051,9 +1068,9 @@ mod tests {
         for snapshot in [&after, &again] {
             let rows = &snapshot.games[&id].players;
             assert_eq!(rows.len(), 1);
-            assert_eq!(rows[0].toon, format!("toon-{tag}"));
-            assert_eq!(rows[0].stats[0], Some(7.0));
-            assert_eq!(rows[0].stats[2], Some(3.0));
+            assert_eq!(snapshot.toon_str(&rows[0]), format!("toon-{tag}"));
+            assert_eq!(rows[0].stat(0), Some(7.0));
+            assert_eq!(rows[0].stat(2), Some(3.0));
         }
     }
 
@@ -1164,8 +1181,10 @@ mod tests {
         ] {
             sqlx::query(
                 "INSERT INTO match_players (match_id, toon_handle, name, hero, team, win, kills, deaths,
-                                            takedowns, hero_damage, healing, experience, data)
+                                            takedowns, hero_damage, healing, experience,
+                                            siege_damage, first_award, awards, data)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $7 + 4, 1000 * $7, 0, 9000,
+                         20000, 'EndOfMatchAwardMVPBoolean', ARRAY['EndOfMatchAwardMVPBoolean'],
                          '{\"gameStats\": {\"SiegeDamage\": 20000, \"awards\": [\"EndOfMatchAwardMVPBoolean\"]}}')",
             )
             .bind(id)

@@ -12,6 +12,7 @@ pub mod herodetail;
 pub mod heroes;
 pub mod i18n;
 pub mod insights;
+mod json;
 pub mod live;
 pub mod livegame;
 pub mod logic;

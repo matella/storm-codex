@@ -14,7 +14,7 @@
   --muted-2: #8d93a8;
   /* A2: raised from #5d6275 (3.0:1 on --panel-2) to >=4.5:1 on --panel-2/--panel/--bg, verified
      (docs/specs/2026-11-19-web-audit-fixes.md). --kicker still doubles as a border/rule colour. */
-  --kicker: #7b8197;
+  --kicker: #848aa1;
   --accent: #7f77dd;
   --win: #5dcaa5;
   --loss: #e24b4a;

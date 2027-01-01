@@ -82,16 +82,16 @@ impl Feeds {
         let lobby = RwSignal::new(None);
 
         let load_dim = refresh(dim, async || {
-            net::get_json::<std::collections::HashMap<String, DimHero>>(&dim_url("/api/dim/heroes"))
+            net::get_value(&dim_url("/api/dim/heroes"))
                 .await
                 .ok()
-                .map(Dim::new)
+                .map(|v| Dim::new(DimHero::map_from_json(&v)))
         });
         let load_maps = refresh(maps, async || {
-            net::get_json::<std::collections::HashMap<String, DimMap>>(&dim_url("/api/dim/maps"))
+            net::get_value(&dim_url("/api/dim/maps"))
                 .await
                 .ok()
-                .map(MapLabels::new)
+                .map(|v| MapLabels::new(DimMap::map_from_json(&v)))
         });
         let load_settings = move || {
             spawn_local(async move {
@@ -106,21 +106,25 @@ impl Feeds {
         let load_review = refresh(review, || crate::frame::fetch_review(true));
         let load_recap = refresh(recap, || crate::frame::fetch_review(false));
         let load_progress = refresh(progress, async || {
-            net::get_json("/api/goal/progress").await.ok()
-        });
-        let load_patch = refresh(patch, async || {
-            net::get_json::<PatchList>("/api/patches")
+            net::get_value("/api/goal/progress")
                 .await
                 .ok()
-                .map(|p| p.items.into_iter().next())
+                .map(|v| Progress::from_json(&v))
+        });
+        let load_patch = refresh(patch, async || {
+            net::get_value("/api/patches")
+                .await
+                .ok()
+                .map(|v| PatchList::from_json(&v).items.into_iter().next())
         });
         // Clear badges on an absent or unreadable lobby rather than showing the wrong opponent.
         let load_lobby = refresh(lobby, async || {
             Some(
-                net::get_json_opt::<Lobby>("/api/lobby")
+                net::get_value_opt("/api/lobby")
                     .await
                     .ok()
-                    .flatten(),
+                    .flatten()
+                    .map(|v| Lobby::from_json(&v)),
             )
         });
         let request = move |bits| {
@@ -268,9 +272,10 @@ fn watch_record(
     let record = RwSignal::new(None);
     let load = refresh(record, move || async move {
         let id = id.try_get_untracked().flatten()?;
-        let r = net::get_json::<Records>("/api/records?mine=true&limit=1")
+        let r = net::get_value("/api/records?mine=true&limit=1")
             .await
-            .ok()?;
+            .ok()
+            .map(|v| Records::from_json(&v))?;
         Some(Some((id, new_personal_record(&r.stats, id))))
     });
     Effect::new(move |_| {

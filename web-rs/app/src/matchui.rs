@@ -109,11 +109,14 @@ pub fn SearchSelect(
     value: Signal<String>,
     on_change: impl Fn(String) + Copy + Send + Sync + 'static,
     #[prop(into)] placeholder: String,
+    #[prop(optional, into)] aria_label: Option<String>,
     #[prop(into)] style: String,
     id: &'static str,
     #[prop(into)] clear_label: String,
+    #[prop(optional)] input_ref: Option<NodeRef<leptos::html::Input>>,
 ) -> impl IntoView {
-    let input_ref = NodeRef::<leptos::html::Input>::new();
+    let input_ref = input_ref.unwrap_or_default();
+    let aria_label = aria_label.unwrap_or_else(|| placeholder.clone());
     let pad = move || {
         if value.with(String::is_empty) {
             String::new()
@@ -126,6 +129,7 @@ pub fn SearchSelect(
             <input node_ref=input_ref list=id class="ds-input"
                 prop:value=move || options.with(|o| display_option_label(&value.get(), o))
                 placeholder=placeholder
+                aria-label=aria_label
                 style=move || format!("{style}{}", pad())
                 on:input=move |e| {
                     let typed = event_target_value(&e);

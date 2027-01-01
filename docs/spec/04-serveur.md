@@ -1,7 +1,7 @@
 # storm-codex-server — pipeline & configuration
 
 Crate: `crates/storm-codex-server` (axum 0.8 + sqlx 0.9 + tokio). A single binary: API + front-end
-+ overlays. `PARSER_VERSION` (in `main.rs`) drives re-processing — **bump it on every
++ overlays. `PARSER_VERSION` (in `main.rs`, currently **6**) drives re-processing — **bump it on every
 projection change**.
 
 ## Upload pipeline (`upload.rs`)
@@ -43,20 +43,6 @@ POST /api/upload(-raw)  [personal Bearer token]
   stuck.
 - **Attempt cap** (migration 0023, security review C1 defence in depth): `run_parse` increments
   `uploads.parse_attempts` **before** parsing, so an attempt that kills the whole process (an
-
-## Standalone live battlelobby watcher (`storm-codex-watcher::lobby`)
-
-In standalone mode (`STANDALONE=1`), `standalone::orchestrator` starts a background battlelobby
-poller once the internal upload token is provisioned (including when no replay folders exist yet,
-and independent of the disk-space gate) and aborts it on shutdown:
-- Polls `STORM_CODEX_LOBBY_DIR` if set and non-empty, otherwise the platform's
-  `Heroes of the Storm/TempWriteReplayP1` directory (`%TEMP%` on Windows, `dirs::data_dir()/Blizzard/...`
-  plus temp on macOS, temp on Linux).
-- Skips any directory containing `replay.details` alongside `replay.server.battlelobby` so finished
-  games never reopen a stale lobby.
-- Opens `replay.server.battlelobby` with Windows `share_mode(7)` (`READ|WRITE|DELETE`) while HotS
-  holds the file open, re-reads after a 350 ms settle delay, deduplicates identical payloads in
-  memory, and posts raw bytes (`≤ 8 MiB`) to `POST /api/lobby` via `Uploader::post_lobby`.
   allocation abort is not a panic: `spawn_blocking` does not catch it) is still counted. The
   worker keeps its parse permit and retries a failed bookkeeping write twice (250 ms, then
   500 ms backoff; 1 s timeout per write). The decoder never starts without a confirmed update.
@@ -69,16 +55,64 @@ and independent of the disk-space gate) and aborts it on shutdown:
 - **Status writes logged**: a failure to write `uploads.status` (parsed or
   parse_failed) is logged at `error`, never swallowed.
 
+## Standalone live battlelobby watcher (`storm-codex-watcher::lobby`)
+
+In standalone mode (`STANDALONE=1`), `standalone::orchestrator` starts a background battlelobby
+and live-stream poller once the internal upload token is provisioned (including when no replay
+folders exist yet, and independent of the disk-space gate) and aborts it on shutdown:
+- Polls `STORM_CODEX_LOBBY_DIR` if set and non-empty, otherwise the platform's
+  `Heroes of the Storm/TempWriteReplayP1` directory (`%TEMP%` on Windows, `dirs::data_dir()/Blizzard/...`
+  plus temp on macOS, temp on Linux). Precomputes lobby/details paths once before the loop; when idle
+  (no active session and no pending `battlelobby`), runs a zero-allocation `exists()` check and sleeps
+  `2 × poll_interval` (**2 s** with `DEFAULT_POLL_INTERVAL = 1 s`), switching to **1 s** polling once
+  a battlelobby or live game is active.
+- Skips any directory containing `replay.details` alongside `replay.server.battlelobby` so finished
+  games never reopen a stale lobby.
+- Opens `replay.server.battlelobby` with Windows `share_mode(7)` (`READ|WRITE|DELETE`) while HotS
+  holds the file open, re-reads after a 350 ms settle delay, deduplicates identical payloads in
+  memory, and posts raw bytes (`≤ 8 MiB`) to `POST /api/lobby` via `Uploader::post_lobby`, reading
+  the returned `"session"` hash (`200` / `202`).
+- Once a new `"session"` hash is received, ends any previous active live session (`POST /api/live/end`)
+  and tails `replay.tracker.events` (`"tracker"`) and `replay.game.events` (`"game"`) in that
+  directory from offset 0 using `open_shared` (Windows `share_mode(7)`): reads up to **512 KiB**
+  (`MAX_CHUNK_BYTES`) per chunk, drains up to **16 chunks** per stream per poll tick
+  (`MAX_CHUNKS_PER_TICK`, stopping promptly on shutdown), and posts each chunk to
+  `POST /api/live/chunk` (`Uploader::post_live_chunk`, headers `X-Session`, `X-Stream`, `X-Offset`).
+- On `409` `{status: "gap", expected_offset}`, resyncs the stream offset to `expected_offset` and
+  continues draining.
+- When `replay.details` appears or `replay.server.battlelobby` disappears, clears the active live
+  session, resets `last_posted = None` (so a subsequent game with identical lobby bytes after
+  `replay.details` is cleared still re-posts cleanly), and sends `POST /api/live/end`
+  (`Uploader::post_live_end`, logging errors at `debug!` instead of silently discarding them).
+
 ## Process lifecycle (`main.rs`)
 
-- **Insights corpus warm-up** (`insights::cache::warm_up`): spawned at startup, loads the in-memory corpus of the
-  local insights in the background (see `05-api.md`, "Local insights"; it also serves the session review `/api/sessions`);
-  failures are logged, never fatal.
-- **Insights corpus concurrency** (`insights::cache::corpus`): the initial version query runs without
+- **Runtime & resource limits (`config.rs`, `main.rs`)**: `main.rs` builds an explicit
+  `tokio::runtime::Builder::new_multi_thread()` (`TOKIO_WORKER_THREADS` clamped `1..=16`, default
+  `cores.clamp(1, 2)` standalone / `cores.clamp(1, 8)` box; `max_blocking_threads` **8** standalone /
+  **16** box; `refdata` CLI exits before building the runtime). The Postgres pool uses
+  `DB_MAX_CONNECTIONS` (default **8** standalone / **16** box, clamped `2..=64`) with
+  `idle_timeout(120s)` to release idle backend RAM. `parse_sem` uses `PARSE_CONCURRENCY` (default
+  `(cores/2).clamp(1, 4)` standalone / `cores.clamp(1, 16)` box, explicit clamped `1..=32`).
+- **Insights corpus warm-up & compaction (`insights::cache`)**: controlled by `INSIGHTS_LAZY`
+  (default **`true`** in `STANDALONE=1` so idle/low-RAM installs skip eager startup warm-up, **`false`**
+  in box mode). When loaded, `Corpus` stores compact structs (`PlayerRow` **272 B → 72 B** via
+  `[f32; 12]` NaN-sentinel stats and interned `toon: u32`, `name: Option<u32>`, `hero: Option<u16>`,
+  `Game` **144 B → 112 B** via interned `map: Option<u16>` and boxed `players: Box<[PlayerRow]>`;
+  2,864 B → 832 B per 10-player game); `Corpus::toons`/`names` use `Arc<str>` interning. `load()`
+  raises `BATCH = 100`, runs `grows` and `prows` concurrently via `tokio::try_join!`, reads typed
+  `match_players` columns from migration `0029` (**0** `mp.data` reads), detoasts `matches.data`
+  **once** per row via `LATERAL jsonb_to_record(m.data)` returning raw `takedowns`/`levelAdvTimeline`,
+  and parses them with minimal fault-tolerant `serde::Deserialize` identifier-enum visitors
+  (`RawTakedowns`, `RawLevelAdv`) and stack-inline `ToonBuf` (zero `serde_json::Value` DOM trees,
+  zero heap allocs for standard HotS toon handles). `/api/records` responses are cached in
+  `analytics::ResponseCache`. Failures are logged, never fatal.
+- **Insights corpus concurrency (`insights::cache::corpus`)**: the initial version query runs without
   any lock; a hit returns a shared `Arc` without taking the refresh guard. A miss takes that guard,
   rechecks the version, and reloads (id scan + `load`) only if still needed. The corpus lock is held
   only briefly to snapshot or publish. `invalidate` (reference hero repair) never waits for the refresh
-  guard: it bumps a generation. If that generation changed during the guarded version recheck or
+  guard: it bumps a generation exposed via `insights::cache::generation()` (also read by
+  `analytics::ResponseCache`). If that generation changed during the guarded version recheck or
   reload, the caller retries instead of publishing or returning the invalidated result.
 
 - **Graceful shutdown**: Ctrl-C or SIGTERM (`docker stop`) — or, in standalone mode,
@@ -100,13 +134,22 @@ and independent of the disk-space gate) and aborts it on shutdown:
   manifest, `game.json`, `patches.json`, `assets.json`, `locales/enus.json` and the hero/map images the app uses
   (no talent icons, no other locale). Prints the dataset version, file count, size and SHA-256. Exit codes:
   **0** written; **2** usage; **1** any refusal or I/O error. Run by the desktop release workflow (`09-operations.md`).
-- **Compression**: `/v2/` serves an accepted `.br` or `.gz` sibling before falling back to
-  the original. Representations vary on `Accept-Encoding`; MIME types come from the original
-  path. The global `CompressionLayer` skips already-encoded responses and handles eligible
-  originals on the fly (its default predicate skips small responses, images and streams).
-- **SPA HTTP cache**: successful fingerprinted Trunk CSS, JS and WASM assets get
-  `Cache-Control: public, max-age=31536000, immutable`. HTML and unversioned assets (including
-  copied fonts) get `no-cache`. Missing assets return 404 with `no-store`, not the SPA HTML.
+- **Compression & `StaticCompressedCache`**: `/v2/` serves an accepted `.br` or `.gz` sibling via a
+  bounded `16 MiB` `StaticCompressedCache` keyed by `StaticCacheKey = (String, StaticCacheVariant)`
+  (`Sidecar(StaticEncoding)` separated from `DynamicGz` so a missing `.gz` sidecar never evicts a
+  cached `DynamicGz` entry, while a newly appearing `.gz` sidecar wins and drops `DynamicGz`).
+  Entries validate disk `(mtime, len)` and emit `Content-Encoding`, `Vary: accept-encoding`,
+  `Last-Modified`, and `Cache-Control: public, max-age=31536000, immutable`. `HEAD`, `Range`,
+  conditional headers, and `identity` delegate straight to `ServeDir`. `v2_page_handler` caches
+  `index.html` in RAM keyed by `(mtime, len)`. The global `CompressionLayer` uses
+  `CompressionLevel::Fastest`, skips already-encoded responses, and handles eligible originals on
+  the fly. `GET /favicon.ico` returns `204 No Content` (`Cache-Control: public, max-age=86400`).
+- **SPA & static HTTP cache**: fingerprinted Trunk CSS, JS and WASM assets (`-[0-9a-f]{12,}[_bg].(wasm|js|css)`)
+  get `Cache-Control: public, max-age=31536000, immutable`. HTML (`index.html`) and unversioned assets
+  (including copied fonts) get `no-cache`. Missing assets return 404 with `no-store`, not the SPA HTML.
+  `/images/*` `ServeDir` responses get `Cache-Control: public, max-age=86400` on `200`/`206`/`304` and
+  `no-store` on errors (standalone digest-verified hero/battleground artwork retains its `?ref=<revision>`
+  immutable / `no-cache` rules).
 - **Referrer and MIME safety**: every application response sends `Referrer-Policy: no-referrer`,
   including standalone access-guard rejections; `/images` responses send
   `X-Content-Type-Options: nosniff`.
@@ -258,7 +301,11 @@ Outpost, build 98348: all 10 parser heroes are wrong, Kel'Thuzad comes out as "K
 storm-stats remains a faithful port; the correction lives in the projection:
 
 - played hero = **majority vote of the player's talents** via `dim_talents.tree_id → hero_id`
-  (`talent_hero`); no resolvable talent or empty reference data → parser hero kept;
+  (`talent_hero`), falling back offline to `internal_hero(p)` (`internalHeroName` mapped via
+  `live::state::lookup_hero_unit` over `hero_units.json`, an exact 91/91 bijection with
+  `crates/storm-stats/data/attr.json`'s `heroAttribute`) when `dim_talents` yields no match
+  (`talent_hero(p, lut).or_else(|| internal_hero(p))`). No resolvable talent or known unit name →
+  parser hero kept; `dim_talents` always stays primary;
 - resolved **before** `matches.data` is written, and applied everywhere storm-stats copied the
   hero at event time: `players[].hero` (original recorded in `heroCorrectedFrom`),
   `victim.hero` / `victim.killedBy.hero` / `killers[].hero` of `players[].deaths`,
@@ -295,10 +342,65 @@ builder serves the JSON page and the CSV. The JSON list uses one SQL statement: 
 and sort keys once, then count and page that set in the same snapshot.
 The operator perspective row is joined only when a filter reads it, as one `DISTINCT ON (match_id)` pass
 over the perspective rows (no JSON read); the page is chosen on match IDs first, then only its rows are
-expanded (players JSON, per-row perspective lookup), so a deep `offset` does not expand skipped rows.
-Postgres aggregates JSON records and the handler relays that JSON text without a second serialization.
-The MVP filter is an `EXISTS` on the same `(match_id, toon_handle)` row, served by the partial index of
-migration 0018.
+expanded via a single lateral `match_players` lookup (reading typed `mp.first_award`, **0**
+`mp.data` reads), so a deep `offset` does not expand skipped rows. Postgres aggregates JSON records
+and the handler relays that JSON text without a second serialization. `list_matches` and
+`matches_csv` (`limit <= 5000`, pre-sized buffer, zero per-row temp `String` allocs) are cached via
+`analytics::cached_raw_response` after `archive_search` validation (preserving `400` errors and
+`X-Total-Count` / CSV headers). For `limit > 5000` (up to `50,000`), `matches_csv` streams 16 KiB
+`Bytes` chunks via `sqlx::fetch` + `mpsc::channel(16)` + `axum::body::Body::from_stream`
+(`futures-util 0.3.34`) in constant RAM with byte-for-byte parity. `chat::search` (`read/chat.rs`) materializes only
+`(match_id, seq, played_at)` in `hit`, paginates before PK-joining neighbors, and is also cached
+via `cached_raw_response` after validation. `synergies` runs in **1** SQL query (previously 3) over
+`match_players_cover_analytics_idx`. `get_player` runs in a single SQL query using a `MATERIALIZED`
+`my_rows` CTE reading typed `mp.first_award` (**0** `mp.data` reads), wrapped in
+`cached_response` (`404` uncached). `get_match` is wrapped in `cached_raw_response_with_ver`
+(`404` uncached) so its sub-call to `performance_scores_for_match_with_ver` reuses the already
+fetched `DataVersion` and fetches `dim_heroes` roles and baselines concurrently via
+`tokio::try_join!`. The MVP filter is an `EXISTS` on the same `(match_id, toon_handle)` row, served
+by the partial index of migration 0018.
+
+## Local analytics & response cache (`analytics.rs`)
+
+`analytics::ResponseCache` is a bounded **128-entry** (`ANALYTICS_CACHE_CAPACITY = 128`) in-memory
+`RwLock` cache (oldest-entry eviction) with zero-staleness invalidation keyed by a single non-JSONB
+`DataVersion` snapshot: `matches` (`count`, `max(id)`, `sum(parser_version)`), `operator_names`,
+`dim_heroes` + `dim_talents` + `dim_maps` row counts, `ranked_results` (`ranked_version`: counts,
+`max(id)`, `match_id`/`match_fingerprint` counts, valid count, point/delta sums, `max(read_at)`),
+`app_settings` refdata revision keys (`refdata_dataset_version`, `standalone_reference_active`), and
+`insights::cache::generation()`. Keys exceeding `MAX_CACHE_KEY_LEN = 2048` bytes bypass cache lookup,
+insertion, and `current_data_version` to prevent memory bloat. Pre-serialized JSON/CSV/text routes
+use `raw_entries` via `cached_raw_response` / `cached_raw_response_with_ver` (capped at
+`MAX_RAW_CACHE_BODY_LEN = 512 KiB`, same `DataVersion` and 128-entry bound). It backs `draft_meta`
+(reading stored generated `m.bans_json`/`m.picks_json` + Hash Join, **0** `matches.data` detoasts),
+`compositions`, `hero_matchups`, `hero_talents`, `map_deaths`, `party_stats`, `player_deep` (1
+round-trip, single `peers AS MATERIALIZED` scan, party sizes folded into `base`, typed `mp.assists`/
+`mp.siege_damage`/`mp.awards`, **0** `mp.data` reads), `player_talents`, `rank_history`, and
+`/api/records`, plus `read.rs` routes (`list_heroes`, `hero_detail`, `synergies`, `list_maps`,
+`trends`, `get_player`, `get_match`, `list_matches`, `matches_csv`, `chat::search`, `dim_heroes`,
+`dim_talents`, `dim_maps`). Match-detail performance baselines live in an isolated 128-entry
+`perf_baselines` map inside `ResponseCache` (keyed by `DataVersion`) for cross-match reuse. Queries
+avoid fetching full `matches.data` / `match_players.data` blobs (using `MATERIALIZED` CTEs,
+migration `0029` typed columns, migration `0030` covering indexes / generated columns, and 0-death
+guards). Input hardening: `validate_dates` requires `year() >= 1` (rejecting year-`0000` dates that
+trigger Postgres SQLSTATE `22008`) and treats empty `?from=&to=` as unset (`non_empty(...)`);
+`reject_nul` rejects NUL bytes (`%00`, SQLSTATE `22021`) with `400 bad_filter` across SQL-bound
+string params in `analytics.rs` and `read.rs`.
+
+## Projection batching & release profiles (`project.rs`, `Cargo.toml`)
+
+- **`project.rs`**: batches 10 `INSERT INTO match_players` rows into 1 `UNNEST` (populating all 9
+  typed columns from migration `0029`), batches 10 autocommit `players` upserts into 1 `UNNEST ...
+  ORDER BY toon_handle` outside the transaction, filters chat messages (`type == 0`) in Rust and
+  inserts via `UNNEST` (skipping the query when empty), and caches the active talent lookup inside
+  `TalentLutCache` (`project_match_with_parties_cached`, keyed on `(insights::cache::generation(),
+  count, xor_hash)` checked inside the projection tx; invalidated on `refdata::load::refresh`).
+  `upload.rs` (`run_parse`) and `admin.rs` (`reprocess_one`) use
+  `storm_stats::process_replay_with_battlelobby` (single MPQ open), and `replay2d.rs` uses
+  `storm_replay_viewer::build_model_and_toons` (single 2-pass decode).
+- **Release profiles**: root `Cargo.toml` `[profile.release]` sets `lto = "thin"`,
+  `codegen-units = 1`, `strip = "symbols"`; `desktop/Cargo.toml` sets the same `[profile.release]`
+  (`strip = "symbols"` strips ELF/Mach-O release binaries; MSVC Windows omits symbols from `.exe`).
 
 ## Fingerprints (two-level dedup)
 
@@ -577,7 +679,7 @@ stream → `413`, feed bounded to 2,000 items, ability timelines limited to 3 mi
 `unreadable` (a decoding error freezes the session without ever inventing state). `state.rs`:
 **pure** reducer (heroes, team levels, talents, deaths/takedowns, camps, objectives, ability
 orders by `_userid` with 0.3 s dedup) and view filtered by level `self`/`allies`/`all`.
-Heroes: `hero_units.json` (tracker unit → canonical name, 90/90), derived from the archive by
+Heroes: `hero_units.json` (tracker unit → canonical name, **91/91** bijection with `crates/storm-stats/data/attr.json` `heroAttribute`, exposed via `live::state::lookup_hero_unit`), derived from the archive by
 `examples/derive_hero_units.rs`. End-to-end simulator: `examples/live_sim.rs`.
 Design: `docs/specs/2026-10-24-feed-live-en-partie-design.md`.
 
@@ -616,7 +718,11 @@ are a thin SQL layer on top, same shape as `manage.rs`'s settings handlers.
 | `DATABASE_URL` | **required** | Postgres |
 | `BIND_ADDR` | `127.0.0.1:8088` | HTTP listen address |
 | `ARCHIVE_DIR` | `./.archive` | raw replays (source of truth) |
-| `RAW_CACHE_DIR` / `RAW_CACHE_MAX_BYTES` | `./.raw-cache` / 5 GiB | LRU cache of dumps |
+| `RAW_CACHE_DIR` / `RAW_CACHE_MAX_BYTES` | `./.raw-cache` / 512 MiB (standalone) or 5 GiB (box) | LRU cache of decoded dumps |
+| `DB_MAX_CONNECTIONS` | 8 (standalone) / 16 (box), clamped `2..=64` | Postgres pool size (`idle_timeout = 120s`) |
+| `PARSE_CONCURRENCY` | `(cores/2).clamp(1, 4)` (standalone) / `cores.clamp(1, 16)` (box), clamped `1..=32` | `parse_sem` permits for replay parsing & cold decodes |
+| `INSIGHTS_LAZY` | `true` (standalone) / `false` (box) | skip eager startup `insights::cache::warm_up` (`0`/`false` forces eager) |
+| `TOKIO_WORKER_THREADS` | `cores.clamp(1, 2)` (standalone) / `cores.clamp(1, 8)` (box), clamped `1..=16` | Tokio multi-thread runtime workers (`max_blocking_threads` 8 standalone / 16 box) |
 | `ADMIN_TOKEN` | empty = **open mode** | empty: no admin auth (LAN/Tailscale self-hosting); set: Bearer required on admin writes |
 | `WEB_DIR` | empty = API only | built front-end (`web-rs/dist`: `overlay/`, `sources/`, `app/`, one Trunk output each) served by the binary. Every page answers at `/`, after the API routes: `/cast/overlay` and `/draft/overlay` get `overlay/index.html`; `/ticker`, `/widget`, `/queue`, `/recap`, `/stream-pool`, `/patch-banner`, `/record-flash`, `/nemesis`, `/goal` and `/overlay/custom` get `sources/index.html`; everything else (including `/overlay-builder`) gets `app/index.html` (`no-cache`, read at each request). The bundles' files are under `/v2/<bundle>/` (fingerprinted, cached for a year; a missing file-like path answers 404, never an HTML page); `/v2/...` pages still work. The Docker image sets `/app/web` |
 | `IMAGES_DIR` | `./.images` | vendored images, served on `/images` |

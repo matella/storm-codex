@@ -4,7 +4,9 @@
 //! each game come from the caller.
 
 use crate::i18n::{t, t_args, t_key, tk_args, Key};
+use crate::json::{j_opt_i64, j_opt_str, j_opt_u32};
 use serde::Deserialize;
+use serde_json::Value as J;
 
 /// One player of `GET /api/matches` (`MatchPlayer` in api.ts, only what the sources read).
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -55,6 +57,93 @@ pub enum BriefVoice {
     #[serde(alias = "fr", alias = "en")]
     On,
     Off,
+}
+
+impl MatchPlayer {
+    fn from_json(v: &J) -> MatchPlayer {
+        MatchPlayer {
+            // i18n-ignore
+            toon: j_opt_str(v, "toon"),
+            // i18n-ignore
+            name: j_opt_str(v, "name"),
+            // i18n-ignore
+            hero: j_opt_str(v, "hero"),
+            // i18n-ignore
+            team: j_opt_i64(v, "team"),
+            // i18n-ignore
+            win: v.get("win").and_then(J::as_bool),
+            // i18n-ignore
+            kills: j_opt_u32(v, "kills"),
+            // i18n-ignore
+            deaths: j_opt_u32(v, "deaths"),
+            // i18n-ignore
+            takedowns: j_opt_u32(v, "takedowns"),
+            // i18n-ignore
+            award: j_opt_str(v, "award"),
+        }
+    }
+}
+
+impl MatchSummary {
+    #[must_use]
+    pub fn from_json(v: &J) -> MatchSummary {
+        MatchSummary {
+            // i18n-ignore
+            id: v.get("id").and_then(J::as_i64).unwrap_or(0),
+            // i18n-ignore
+            map: j_opt_str(v, "map"),
+            // i18n-ignore
+            mode: j_opt_i64(v, "mode"),
+            // i18n-ignore
+            played_at: j_opt_str(v, "played_at"),
+            // i18n-ignore
+            length: v.get("length").and_then(J::as_f64),
+            // i18n-ignore
+            winner: j_opt_i64(v, "winner"),
+            players: v
+                // i18n-ignore
+                .get("players")
+                .and_then(J::as_array)
+                .map(|arr| arr.iter().map(MatchPlayer::from_json).collect()),
+            // i18n-ignore
+            perspective_toon: j_opt_str(v, "perspective_toon"),
+        }
+    }
+
+    #[must_use]
+    pub fn list_from_json(v: &J) -> Vec<MatchSummary> {
+        v.as_array()
+            .map(|arr| arr.iter().map(MatchSummary::from_json).collect())
+            .unwrap_or_default()
+    }
+}
+
+impl Settings {
+    #[must_use]
+    pub fn from_json(v: &J) -> Settings {
+        Settings {
+            operator_names: v
+                // i18n-ignore
+                .get("operator_names")
+                .and_then(J::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(J::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            brief_voice: match v
+                // i18n-ignore
+                .get("brief_voice")
+                .and_then(J::as_str)
+            {
+                // i18n-ignore
+                Some("off") => BriefVoice::Off,
+                _ => BriefVoice::On,
+            },
+        }
+    }
 }
 
 /// `modeBadge`: short label and CSS class of a game mode (official storm-stats codes).

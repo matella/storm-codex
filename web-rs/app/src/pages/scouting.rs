@@ -3,18 +3,12 @@
 use crate::loading::{LoadingBlock, Shape};
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::hooks::use_navigate;
-use serde::Deserialize;
 use storm_web_core::{
     i18n, net,
     scouting::{day, ScoutingListItem},
 };
 
-use crate::ui::{fetch, Link, SecHead};
-
-#[derive(Deserialize)]
-struct Created {
-    id: i64,
-}
+use crate::ui::{fetch_json, Link, SecHead};
 
 #[component]
 fn ReportCard(r: ScoutingListItem) -> impl IntoView {
@@ -57,7 +51,10 @@ fn ReportCard(r: ScoutingListItem) -> impl IntoView {
 
 #[component]
 pub fn Scouting() -> impl IntoView {
-    let reports = fetch::<Vec<ScoutingListItem>>(|| "/api/scouting".to_string());
+    let reports = fetch_json(
+        || "/api/scouting".to_string(),
+        ScoutingListItem::list_from_json,
+    );
     let nav = use_navigate();
     let title = RwSignal::new(String::new());
     let target = RwSignal::new(String::new());
@@ -90,13 +87,17 @@ pub fn Scouting() -> impl IntoView {
                         &[("status", st.as_str())],
                     )));
                 }
-                Ok((_, text)) => match serde_json::from_str::<Created>(&text) {
-                    Ok(c) => nav(&format!("/scouting/{}", c.id), Default::default()),
-                    Err(e) => {
-                        let es = e.to_string();
+                Ok((_, text)) => match serde_json::from_str::<serde_json::Value>(&text)
+                    .ok()
+                    // i18n-ignore
+                    .and_then(|v| v.get("id")?.as_i64())
+                {
+                    Some(id) => nav(&format!("/scouting/{id}"), Default::default()),
+                    None => {
                         msg.set(Some(i18n::t_args(
                             "scouting.error_flash",
-                            &[("error", es.as_str())],
+                            // i18n-ignore
+                            &[("error", "invalid response")],
                         )));
                     }
                 },
@@ -132,9 +133,9 @@ pub fn Scouting() -> impl IntoView {
                     {i18n::t("scouting.subtitle")}
                 </div>
                 <div class="ds-edit" style="margin-top: 22px">
-                    <input class="ds-input big" placeholder=i18n::t("admin.teams_name_placeholder") prop:value=move || target.get()
+                    <input class="ds-input big" aria-label=i18n::t("admin.teams_name_placeholder") placeholder=i18n::t("admin.teams_name_placeholder") prop:value=move || target.get()
                         on:input=move |e| target.set(event_target_value(&e)) on:keydown=on_enter />
-                    <input class="ds-input" style="flex: 2; min-width: 220px" placeholder=i18n::t("scouting.title_placeholder")
+                    <input class="ds-input" style="flex: 2; min-width: 220px" aria-label=i18n::t("scouting.report_title_placeholder") placeholder=i18n::t("scouting.title_placeholder")
                         prop:value=move || title.get() on:input=move |e| title.set(event_target_value(&e)) on:keydown=on_enter2 />
                     <button type="button" class="ds-btn primary" style="align-self: center" aria-disabled=move || creating.get().to_string() on:click=move |_| create()>
                         {move || creating.get().then(|| view! { <crate::loading::ActivityText label=i18n::t("loading.create_report") /> })}

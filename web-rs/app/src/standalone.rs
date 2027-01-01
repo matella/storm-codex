@@ -34,6 +34,7 @@ pub struct Standalone {
     pub status: RwSignal<Option<Status>>,
     pub known: RwSignal<bool>,
     requests: RwSignal<StatusRequests>,
+    last_fetched_ms: StoredValue<u64>,
 }
 
 pub fn use_standalone() -> Standalone {
@@ -47,12 +48,17 @@ pub fn provide_standalone() -> Standalone {
         status: RwSignal::new(None),
         known: RwSignal::new(false),
         requests: RwSignal::new(StatusRequests::default()),
+        last_fetched_ms: StoredValue::new(0),
     };
     provide_context(ctx);
     let nav = leptos_router::hooks::use_navigate();
     let location = leptos_router::hooks::use_location();
     spawn_local(async move {
-        let status = net::fetch_standalone_status().await.ok().flatten();
+        let status = net::get_value_or_not_found("/api/standalone/status")
+            .await
+            .ok()
+            .flatten()
+            .and_then(|v| Status::from_json(&v));
         if let Some(s) = &status {
             if net::session_get(WELCOME_DECIDED_KEY).is_none() {
                 // one decision per session: redirected now, or ready -> never redirected again
@@ -71,6 +77,7 @@ pub fn provide_standalone() -> Standalone {
                 }
             }
         }
+        let _ = ctx.last_fetched_ms.try_set_value(net::now_ms());
         ctx.status.set(status);
         ctx.known.set(true);
     });
@@ -88,8 +95,20 @@ pub fn use_status_poll(ctx: Standalone) {
             net::after_ms(300, move || step(ctx, alive));
             return;
         }
-        if ctx.status.get_untracked().is_none() {
+        let Some(interval) = ctx
+            .status
+            .with_untracked(|s| s.as_ref().map(|s| poll_ms(s.phase)))
+        else {
             return; // box deployment: nothing to poll
+        };
+        let last = ctx.last_fetched_ms.try_get_value().unwrap_or(0);
+        if last > 0 {
+            let elapsed = net::now_ms().saturating_sub(last);
+            if elapsed < u64::from(interval) {
+                let wait = (u64::from(interval) - elapsed) as u32;
+                net::after_ms(wait.max(100), move || step(ctx, alive));
+                return;
+            }
         }
         let Some(request) = ctx
             .requests
@@ -100,14 +119,19 @@ pub fn use_status_poll(ctx: Standalone) {
             return;
         };
         spawn_local(async move {
-            let response = net::fetch_standalone_status().await;
+            let response = net::get_value_or_not_found("/api/standalone/status")
+                .await
+                .map(|opt| opt.and_then(|v| Status::from_json(&v)));
             if !alive.load(Ordering::Relaxed) {
                 return;
             }
+            let _ = ctx.last_fetched_ms.try_set_value(net::now_ms());
             if let Ok(status) = response {
                 if ctx.requests.try_update(|r| r.accept_poll(request)) == Some(true) {
                     let absent = status.is_none();
-                    ctx.status.set(status);
+                    if ctx.status.try_with_untracked(|old| *old != status) == Some(true) {
+                        ctx.status.set(status);
+                    }
                     if absent {
                         return;
                     }
@@ -132,9 +156,11 @@ async fn put_folders(folders: Vec<String>) -> Result<Status, String> {
     let body = serde_json::json!({ "folders": folders }).to_string();
     // i18n-ignore
     match net::write("PUT", "/api/standalone/folders", Some(body), None).await {
-        Ok((s, t)) if (200..300).contains(&s) => {
-            serde_json::from_str::<Status>(&t).map_err(|e| e.to_string())
-        }
+        Ok((s, t)) if (200..300).contains(&s) => serde_json::from_str::<serde_json::Value>(&t)
+            .ok()
+            .and_then(|v| Status::from_json(&v))
+            // i18n-ignore
+            .ok_or_else(|| "invalid status".to_string()),
         Ok((s, t)) => Err(error_message(s, &t)),
         Err(_) => Err(i18n::t("standalone.network_error")),
     }
@@ -276,7 +302,7 @@ pub fn FolderEditor() -> impl IntoView {
                 }
             }}
             <div class="sa-row">
-                <input class="ds-input" style="flex: 1; min-width: 240px" placeholder=i18n::t("standalone.folder_placeholder")
+                <input class="ds-input" style="flex: 1; min-width: 240px" aria-label=i18n::t("standalone.folder_placeholder") placeholder=i18n::t("standalone.folder_placeholder")
                     prop:value=move || path.get() on:input=move |e| path.set(event_target_value(&e))
                     // i18n-ignore
                     on:keydown=move |e| if e.key() == "Enter" { add() } />

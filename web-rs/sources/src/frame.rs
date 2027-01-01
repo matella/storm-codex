@@ -18,11 +18,8 @@ pub fn provide_dim() {
     let dim = RwSignal::new(Dim::default());
     provide_context(dim);
     spawn_local(async move {
-        if let Ok(m) =
-            net::get_json::<std::collections::HashMap<String, DimHero>>(&dim_url("/api/dim/heroes"))
-                .await
-        {
-            dim.set(Dim::new(m));
+        if let Ok(v) = net::get_value(&dim_url("/api/dim/heroes")).await {
+            dim.set(Dim::new(DimHero::map_from_json(&v)));
         }
     });
 }
@@ -32,11 +29,8 @@ pub fn provide_maps() {
     let maps = RwSignal::new(MapLabels::default());
     provide_context(maps);
     spawn_local(async move {
-        if let Ok(m) =
-            net::get_json::<std::collections::HashMap<String, DimMap>>(&dim_url("/api/dim/maps"))
-                .await
-        {
-            maps.set(MapLabels::new(m));
+        if let Ok(v) = net::get_value(&dim_url("/api/dim/maps")).await {
+            maps.set(MapLabels::new(DimMap::map_from_json(&v)));
         }
     });
 }
@@ -124,13 +118,15 @@ pub async fn fetch_review(automatic: bool) -> Option<Option<storm_web_core::revi
     } else {
         "prefer_open=true" // i18n-ignore
     };
-    let list = net::get_json::<SessionList>(&format!("/api/sessions?limit=1&{query}"))
+    let list = net::get_value(&format!("/api/sessions?limit=1&{query}"))
         .await
-        .ok()?;
+        .ok()
+        .map(|v| SessionList::from_json(&v))?;
     match list.sessions.first() {
-        Some(s) => net::get_json_or_not_found(&format!("/api/sessions/{}?{query}", s.id))
+        Some(s) => net::get_value_or_not_found(&format!("/api/sessions/{}?{query}", s.id))
             .await
-            .ok(),
+            .ok()
+            .map(|opt| opt.map(|v| storm_web_core::review::Review::from_json(&v))),
         None => Some(None),
     }
 }
@@ -152,8 +148,15 @@ pub fn OverlayFrame(
             ..Offsets::default()
         },
     );
+    let pos = match top {
+        Some(t) => pos.replace(
+            &format!("top:{t}px"),
+            &format!("top:clamp(12px,calc(100vh - 72px),{t}px)"),
+        ),
+        None => pos,
+    };
     view! {
-        <div style="position:fixed;top:0;left:0;width:1920px;height:1080px;overflow:hidden">
+        <div style="position:fixed;inset:0;overflow:hidden">
             <div style=format!("position:absolute;{pos}")>{children()}</div>
         </div>
     }

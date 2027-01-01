@@ -113,10 +113,10 @@ pub(crate) async fn local_requests_only(
 ) -> Response {
     let bound = state.standalone.as_ref().and_then(|st| st.port());
     let host = match request.headers().get(header::HOST) {
-        Some(value) => value.to_str().ok().map(str::to_owned),
-        None => request.uri().authority().map(|a| a.as_str().to_owned()),
+        Some(value) => value.to_str().ok(),
+        None => request.uri().authority().map(|a| a.as_str()),
     };
-    if !host.is_some_and(|h| is_local_host(&h, bound)) {
+    if !host.is_some_and(|h| is_local_host(h, bound)) {
         return error(StatusCode::FORBIDDEN, code!("bad_host"));
     }
     let foreign = request

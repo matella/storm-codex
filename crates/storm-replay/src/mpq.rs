@@ -435,12 +435,9 @@ fn append_sector(
             expected,
             rest.len(),
         ),
-        COMPRESSION_BZ2 => inflate_bounded(
-            bzip2_rs::DecoderReader::new(rest),
-            out,
-            expected,
-            rest.len(),
-        ),
+        COMPRESSION_BZ2 => {
+            inflate_bounded(bzip2::read::BzDecoder::new(rest), out, expected, rest.len())
+        }
         other => Err(format!("unsupported compression type {other}")),
     }
 }
@@ -459,7 +456,7 @@ fn inflate_bounded(
         .map_err(|e| format!("output allocation: {e}"))?;
     let limit = (expected as u64).saturating_add(1);
     let mut limited = reader.take(limit);
-    let mut chunk = [0u8; 8192];
+    let mut chunk = [0u8; 65536];
     loop {
         let n = limited
             .read(&mut chunk)
@@ -473,8 +470,10 @@ fn inflate_bounded(
                 "decompressed sector exceeds its expected {expected} B"
             ));
         }
-        out.try_reserve(n)
-            .map_err(|e| format!("output allocation: {e}"))?;
+        if out.capacity() - out.len() < n {
+            out.try_reserve(n)
+                .map_err(|e| format!("output allocation: {e}"))?;
+        }
         out.extend_from_slice(&chunk[..n]);
     }
     let produced = out.len() - start;

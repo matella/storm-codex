@@ -9,6 +9,7 @@ pub const UI_LOCALE_FILE: &str = "ui-locale";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShellStrings {
     pub open: &'static str,
+    pub open_companion: &'static str,
     pub restart_update: &'static str,
     pub quit: &'static str,
     #[allow(dead_code)] // kept in lockstep with `desktop/ui/loading.js` and tested here
@@ -39,72 +40,84 @@ pub fn strings(code: &str) -> ShellStrings {
     match normalize_locale(code).unwrap_or("en") {
         "fr" => ShellStrings {
             open: "Ouvrir Storm Codex",
+            open_companion: "Ouvrir Compagnon",
             restart_update: "Redémarrer pour mettre à jour",
             quit: "Quitter",
             starting: "Démarrage de la base de données et du serveur…",
         },
         "de" => ShellStrings {
             open: "Storm Codex öffnen",
+            open_companion: "Begleiter öffnen",
             restart_update: "Zum Aktualisieren neu starten",
             quit: "Beenden",
             starting: "Datenbank und Server werden gestartet…",
         },
         "es" => ShellStrings {
             open: "Abrir Storm Codex",
+            open_companion: "Abrir Compañero",
             restart_update: "Reiniciar para actualizar",
             quit: "Salir",
             starting: "Iniciando la base de datos y el servidor…",
         },
         "es-MX" => ShellStrings {
             open: "Abrir Storm Codex",
+            open_companion: "Abrir Compañero",
             restart_update: "Reiniciar para actualizar",
             quit: "Salir",
             starting: "Iniciando la base de datos y el servidor…",
         },
         "it" => ShellStrings {
             open: "Apri Storm Codex",
+            open_companion: "Apri Compagno",
             restart_update: "Riavvia per aggiornare",
             quit: "Esci",
             starting: "Avvio del database e del server…",
         },
         "pl" => ShellStrings {
             open: "Otwórz Storm Codex",
+            open_companion: "Otwórz Towarzysz",
             restart_update: "Uruchom ponownie, aby zaktualizować",
             quit: "Zakończ",
             starting: "Uruchamianie bazy danych i serwera…",
         },
         "pt-BR" => ShellStrings {
             open: "Abrir Storm Codex",
+            open_companion: "Abrir Companheiro",
             restart_update: "Reiniciar para atualizar",
             quit: "Sair",
             starting: "Iniciando o banco de dados e o servidor…",
         },
         "ru" => ShellStrings {
             open: "Открыть Storm Codex",
+            open_companion: "Открыть Компаньон",
             restart_update: "Перезапустить для обновления",
             quit: "Выход",
             starting: "Запуск базы данных и сервера…",
         },
         "ko" => ShellStrings {
             open: "Storm Codex 열기",
+            open_companion: "컴패니언 열기",
             restart_update: "업데이트를 위해 다시 시작",
             quit: "종료",
             starting: "데이터베이스와 서버를 시작하는 중…",
         },
         "zh-Hans" => ShellStrings {
             open: "打开 Storm Codex",
+            open_companion: "打开助手",
             restart_update: "重启以更新",
             quit: "退出",
             starting: "正在启动数据库和服务器…",
         },
         "zh-Hant" => ShellStrings {
             open: "開啟 Storm Codex",
+            open_companion: "開啟助手",
             restart_update: "重新啟動以更新",
             quit: "結束",
             starting: "正在啟動資料庫與伺服器…",
         },
         _ => ShellStrings {
             open: "Open Storm Codex",
+            open_companion: "Open Companion",
             restart_update: "Restart to update",
             quit: "Quit",
             starting: "Starting the database and the server…",
@@ -145,6 +158,7 @@ mod tests {
             assert_eq!(normalize_locale(code), Some(code));
             let s = strings(code);
             assert!(!s.open.is_empty(), "{code}");
+            assert!(!s.open_companion.is_empty(), "{code}");
             assert!(!s.restart_update.is_empty(), "{code}");
             assert!(!s.quit.is_empty(), "{code}");
             assert!(!s.starting.is_empty(), "{code}");
@@ -167,5 +181,42 @@ mod tests {
         assert_eq!(read_saved_locale(tmp.path()), "zh-Hant");
         std::fs::write(tmp.path().join(UI_LOCALE_FILE), "garbage").expect("write");
         assert_eq!(read_saved_locale(tmp.path()), "en");
+    }
+
+    #[test]
+    fn loading_ui_matches_all_release_locales_and_csp() {
+        let ui_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let js = std::fs::read_to_string(ui_dir.join("loading.js")).expect("read loading.js");
+        let mut matched = 0usize;
+        for line in js.lines().map(str::trim) {
+            let Some((raw_key, raw_val)) = line.split_once(": [") else {
+                continue;
+            };
+            let key = raw_key.trim_matches('"');
+            assert_eq!(
+                normalize_locale(key),
+                Some(key),
+                "unexpected locale key in loading.js: {key}"
+            );
+            let inner = raw_val
+                .trim_end_matches(',')
+                .strip_suffix(']')
+                .expect("closing bracket");
+            let (tag, msg) = inner.split_once(", ").expect("tuple");
+            assert_eq!(tag.trim_matches('"'), key, "lang tag mismatch for {key}");
+            assert_eq!(
+                msg.trim_matches('"'),
+                strings(key).starting,
+                "starting string drift for {key}"
+            );
+            matched += 1;
+        }
+        assert_eq!(matched, ALL_LOCALES.len(), "loading.js locale count");
+
+        let html = std::fs::read_to_string(ui_dir.join("loading.html")).expect("read loading.html");
+        assert!(html.contains(r#"role="status""#));
+        assert!(html.contains(r#"aria-live="polite""#));
+        assert!(html.contains(r#"<script src="loading.js"></script>"#));
+        assert_eq!(html.matches("<script").count(), 1, "no inline scripts");
     }
 }

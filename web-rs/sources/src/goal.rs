@@ -23,8 +23,8 @@ fn use_progress() -> RwSignal<Progress> {
     let progress = RwSignal::new(Progress::default());
     let fetch = move || {
         spawn_local(async move {
-            if let Ok(p) = storm_web_core::net::get_json::<Progress>("/api/goal/progress").await {
-                progress.set(p);
+            if let Ok(v) = storm_web_core::net::get_value("/api/goal/progress").await {
+                progress.set(Progress::from_json(&v));
             }
         })
     };

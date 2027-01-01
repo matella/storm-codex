@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use serde_json::Value as J;
 use sqlx::PgPool;
 
-use crate::lobby::LobbyState;
+use crate::lobby::{LobbyPlayerState, LobbyState};
 
 /// `name#tag` → `toon_handle` for all the players of the lobby in one query (LATERAL join on an
 /// `UNNEST` of the two columns): a single round trip whatever the number of players. The order
@@ -314,4 +314,67 @@ pub async fn enrich(db: &PgPool, state: &mut LobbyState, owner_toons: &[String])
         Some(h) => hero_builds(db, h, owner_toons).await,
         None => None,
     };
+}
+
+/// Computes dynamic party stack badges across the **whole lobby** from each player's raw
+/// `party_id`.
+///
+/// Counting across the whole lobby (rather than per team) is intentional: friends who queued
+/// together stay in the same party group even after a manual team reassignment via
+/// `POST /api/lobby/teams` (common in custom games where battlelobby order is arbitrary).
+///
+/// Only multi-player stacks (`count >= 2`) receive `(Some(count), Some(label))`, where labels
+/// (`"A"`, `"B"`, `"C"`, …; fallback `"P27"`, …) are assigned in order of first appearance.
+/// Solo and unknown players yield `(None, None)`.
+#[must_use]
+pub fn party_badges(players: &[LobbyPlayerState]) -> Vec<(Option<u8>, Option<String>)> {
+    let mut counts: HashMap<i64, u8> = HashMap::new();
+    for p in players {
+        if let Some(pid) = p.party_id {
+            let entry = counts.entry(pid).or_insert(0);
+            *entry = entry.saturating_add(1);
+        }
+    }
+    let mut labels: HashMap<i64, String> = HashMap::new();
+    let mut next_label = 0usize;
+    players
+        .iter()
+        .map(|p| {
+            let Some(pid) = p.party_id else {
+                return (None, None);
+            };
+            let count = counts.get(&pid).copied().unwrap_or(0);
+            if count < 2 {
+                return (None, None);
+            }
+            let label = labels.entry(pid).or_insert_with(|| {
+                let s = if next_label < 26 {
+                    char::from(b'A' + next_label as u8).to_string()
+                } else {
+                    format!("P{}", next_label + 1)
+                };
+                next_label += 1;
+                s
+            });
+            (Some(count), Some(label.clone()))
+        })
+        .collect()
+}
+
+/// Serializes a [`LobbyState`] for API responses, adding dynamically computed `party_size` and
+/// `party_group` fields to each item in `players[]` without breaking any existing field or
+/// changing `LOBBY_SCHEMA_VERSION`.
+#[must_use]
+pub fn lobby_view(state: &LobbyState) -> J {
+    let mut v = serde_json::to_value(state).unwrap_or(J::Null);
+    let badges = party_badges(&state.players);
+    if let Some(players) = v.get_mut("players").and_then(J::as_array_mut) {
+        for (player_json, (party_size, party_group)) in players.iter_mut().zip(badges) {
+            if let Some(obj) = player_json.as_object_mut() {
+                obj.insert("party_size".into(), serde_json::json!(party_size));
+                obj.insert("party_group".into(), serde_json::json!(party_group));
+            }
+        }
+    }
+    v
 }

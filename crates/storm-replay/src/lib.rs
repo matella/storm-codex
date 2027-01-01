@@ -30,7 +30,7 @@ mod versioned;
 pub use attributes::{AttributeValue, Attributes};
 pub use error::{Error, Result};
 pub use mpq::MAX_STREAM_BYTES;
-pub use protocol::{StreamKind, LATEST_BUILD};
+pub use protocol::{FastGameEvent, StreamKind, LATEST_BUILD};
 pub use stream::StreamDecoder;
 pub use value::Value;
 
@@ -228,6 +228,24 @@ impl Replay {
             .decode_tracker_events(&self.stream("replay.tracker.events")?)
     }
 
+    /// Visits only tracker events whose numeric `eventid` passes `keep`, skipping all other
+    /// events directly in the byte stream with zero heap allocations.
+    pub fn visit_tracker_events_filtered<P: FnMut(i64) -> bool, F: FnMut(Value)>(
+        &self,
+        keep: P,
+        f: F,
+    ) -> Result<()> {
+        self.protocol
+            .visit_tracker_events_filtered(&self.stream("replay.tracker.events")?, keep, f)
+    }
+
+    /// Zero-allocation visitor for `SUserOptionsEvent` (7) and `SCmdEvent` (27) in
+    /// `replay.game.events`.
+    pub fn visit_game_events_fast<F: FnMut(FastGameEvent<'_>)>(&self, f: F) -> Result<()> {
+        self.protocol
+            .visit_game_events_fast(&self.stream("replay.game.events")?, f)
+    }
+
     /// `replay.game.events` — player inputs (orders, selections, talents…).
     pub fn game_events(&self) -> Result<Vec<Value>> {
         self.protocol
@@ -239,6 +257,17 @@ impl Replay {
     pub fn visit_game_events<F: FnMut(Value)>(&self, f: F) -> Result<()> {
         self.protocol
             .visit_game_events(&self.stream("replay.game.events")?, f)
+    }
+
+    /// Visits only game events whose numeric `eventid` passes `keep`, skipping all other
+    /// events directly in the bitstream with zero heap allocations.
+    pub fn visit_game_events_filtered<P: FnMut(i64) -> bool, F: FnMut(Value)>(
+        &self,
+        keep: P,
+        f: F,
+    ) -> Result<()> {
+        self.protocol
+            .visit_game_events_filtered(&self.stream("replay.game.events")?, keep, f)
     }
 
     /// `replay.message.events` — chat and pings.

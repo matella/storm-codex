@@ -41,7 +41,30 @@ env:
   TRUNK_SHA256: "d8bb35a396c6bc3df97ce108b945cb4b2f15f71b8be0972efd48b5e02664bcef"
   RUST_TOOLCHAIN: "1.100.1"
 jobs:
+  decide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      skip: ${{ steps.tag_check.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: skip when HEAD already carries a desktop-v* release tag
+        id: tag_check
+        run: |
+          if [ -n "$(git tag --points-at HEAD 'desktop-v*')" ]; then
+            echo "HEAD has a desktop-v* tag; skipping auto-draft preview."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
   draft:
+    needs: [decide]
+    if: needs.decide.outputs.skip != 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:

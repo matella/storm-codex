@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 
 use crate::i18n;
-use serde::Deserialize;
+use crate::json::{j_i64, j_opt_str, j_str, j_vec};
+use serde_json::Value as J;
 
 /// `ptagClass`: class of the classification pill (`BUFF`, `NERF`, `MIXED`, `BUGFIX`; anything else is an update).
 pub fn ptag_class(c: Option<&str>) -> &'static str {
@@ -80,8 +81,7 @@ pub fn patch_headings(raw: &str) -> String {
 }
 
 /// A section of a patch about a hero (`GET /api/hero/:name/patches`, `GET /api/hero-changes`).
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct HeroPatchSection {
     pub patch_internal_id: String,
     pub patch_name: Option<String>,
@@ -93,9 +93,38 @@ pub struct HeroPatchSection {
     pub content: Option<String>,
 }
 
+impl HeroPatchSection {
+    fn from_json(v: &J) -> HeroPatchSection {
+        HeroPatchSection {
+            // i18n-ignore
+            patch_internal_id: j_str(v, "patchInternalId"),
+            // i18n-ignore
+            patch_name: j_opt_str(v, "patchName"),
+            // i18n-ignore
+            live_date: j_opt_str(v, "liveDate"),
+            // i18n-ignore
+            anchor: j_str(v, "anchor"),
+            // i18n-ignore
+            hero_name: j_str(v, "heroName"),
+            // i18n-ignore
+            classification: j_opt_str(v, "classification"),
+            // i18n-ignore
+            short_summary: j_opt_str(v, "shortSummary"),
+            // i18n-ignore
+            content: j_opt_str(v, "content"),
+        }
+    }
+
+    #[must_use]
+    pub fn list_from_json(v: &J) -> Vec<HeroPatchSection> {
+        v.as_array()
+            .map(|arr| arr.iter().map(HeroPatchSection::from_json).collect())
+            .unwrap_or_default()
+    }
+}
+
 /// `GET /api/hero-changes/heroes`: one row per hero.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct HeroChangeSummary {
     pub hero_name: String,
     pub count: i64,
@@ -103,8 +132,29 @@ pub struct HeroChangeSummary {
     pub latest_class: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+impl HeroChangeSummary {
+    fn from_json(v: &J) -> HeroChangeSummary {
+        HeroChangeSummary {
+            // i18n-ignore
+            hero_name: j_str(v, "heroName"),
+            // i18n-ignore
+            count: j_i64(v, "count"),
+            // i18n-ignore
+            latest_date: j_opt_str(v, "latestDate"),
+            // i18n-ignore
+            latest_class: j_opt_str(v, "latestClass"),
+        }
+    }
+
+    #[must_use]
+    pub fn list_from_json(v: &J) -> Vec<HeroChangeSummary> {
+        v.as_array()
+            .map(|arr| arr.iter().map(HeroChangeSummary::from_json).collect())
+            .unwrap_or_default()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TocEntry {
     pub heading_level: i64,
     pub title: String,
@@ -113,17 +163,45 @@ pub struct TocEntry {
     pub hero_name: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+impl TocEntry {
+    fn from_json(v: &J) -> TocEntry {
+        TocEntry {
+            // i18n-ignore
+            heading_level: j_i64(v, "headingLevel"),
+            // i18n-ignore
+            title: j_str(v, "title"),
+            // i18n-ignore
+            anchor: j_str(v, "anchor"),
+            // i18n-ignore
+            section_type: j_str(v, "sectionType"),
+            // i18n-ignore
+            hero_name: j_opt_str(v, "heroName"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PatchSection {
     pub section_type: String,
     pub anchor: String,
     pub classification: String,
 }
 
+impl PatchSection {
+    fn from_json(v: &J) -> PatchSection {
+        PatchSection {
+            // i18n-ignore
+            section_type: j_str(v, "sectionType"),
+            // i18n-ignore
+            anchor: j_str(v, "anchor"),
+            // i18n-ignore
+            classification: j_str(v, "classification"),
+        }
+    }
+}
+
 /// `GET /api/patches/:id` (`null` when the patch is unknown).
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PatchDetail {
     pub patch_name: String,
     pub patch_type: String,
@@ -134,6 +212,36 @@ pub struct PatchDetail {
     pub sections: Vec<PatchSection>,
     /// Only community sources: labelled "Community notes", never presented as official.
     pub community_only: bool,
+}
+
+impl PatchDetail {
+    #[must_use]
+    pub fn opt_from_json(v: &J) -> Option<PatchDetail> {
+        if v.is_null() {
+            return None;
+        }
+        Some(PatchDetail {
+            // i18n-ignore
+            patch_name: j_str(v, "patchName"),
+            // i18n-ignore
+            patch_type: j_str(v, "patchType"),
+            // i18n-ignore
+            live_date: j_opt_str(v, "liveDate"),
+            // i18n-ignore
+            official_link: j_opt_str(v, "officialLink"),
+            // i18n-ignore
+            content: j_opt_str(v, "content"),
+            // i18n-ignore
+            table_of_contents: j_vec(v, "tableOfContents", TocEntry::from_json),
+            // i18n-ignore
+            sections: j_vec(v, "sections", PatchSection::from_json),
+            community_only: v
+                // i18n-ignore
+                .get("communityOnly")
+                .and_then(J::as_bool)
+                .unwrap_or(false),
+        })
+    }
 }
 
 /// Table of contents without the `Quick Navigation` entry (the page itself is the navigation).

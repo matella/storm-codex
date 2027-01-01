@@ -10,7 +10,7 @@
 .cr-scene:hover { color: var(--text); border-color: var(--accent); }
 .cr-scene.on { color: var(--gold); border-color: var(--gold); }
 .cr-scene.ed { color: var(--text); border-color: var(--accent); border-style: dashed; }
-.cr-air { font: 700 9px var(--mono); font-style: normal; background: var(--loss); color: #fff; padding: 2px 5px; letter-spacing: .1em; }
+.cr-air { font: 700 9px var(--mono); font-style: normal; background: #c43231; color: #fff; padding: 2px 5px; letter-spacing: .1em; }
 .cr-inactive { font: 11px var(--mono); color: var(--muted-2); margin-left: auto; }
 .cr-err { border: 1px solid var(--loss); background: rgba(226, 75, 74, .1); color: var(--loss-soft); padding: 8px 12px; font: 12px var(--mono); }
 .cr-err .ds-btn { margin-left: 10px; }
@@ -208,3 +208,17 @@
 .drp .dur{width:60px;background:var(--panel-2,#10131c);border:1px solid var(--line-2,#2a3142);border-radius:8px;padding:8px;color:var(--text,#e7ebf5);text-align:center;font:inherit}
 .drp .cd{margin-left:auto;color:#e8c66a;font-weight:800;font-variant-numeric:tabular-nums}
 .drp .cd.done{color:var(--text-3,#9aa3bd)}
+
+@media (max-width: 640px) {
+  .cr-scene,
+  .cr select.ds-input,
+  fieldset.cr-team input.ds-input,
+  .cr-pk-row input,
+  .cr-pk-row button,
+  .cr-pl2 input,
+  .cr-pl2 button,
+  .cr-obs-row button.ds-btn.small,
+  .cr-logo input[type=file] {
+    min-height: 32px;
+  }
+}

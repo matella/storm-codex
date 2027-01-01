@@ -317,12 +317,19 @@ async fn run_parse(
     let path = archived.clone();
     // catch_unwind via spawn_blocking: a worker panic does not bring the server down
     let parsed = tokio::task::spawn_blocking(move || {
-        storm_stats::process_replay(&path, &path.to_string_lossy())
+        let fname = path.to_string_lossy();
+        let (out, lobby) = storm_stats::process_replay_with_battlelobby(&path, &fname);
+        let parties = (out.status == 1)
+            .then_some(lobby)
+            .flatten()
+            .map(|blob| storm_lobby::extract_parties(&blob))
+            .filter(|p| !p.is_empty());
+        (out, parties)
     })
     .await;
 
-    let out = match parsed {
-        Ok(out) => out,
+    let (out, parties) = match parsed {
+        Ok(pair) => pair,
         Err(_) => {
             mark_failed(&state.db, upload_id, "panic", "worker panic").await;
             return Outcome {
@@ -371,7 +378,16 @@ async fn run_parse(
         .and_then(|v| v.as_i64())
         .map(|v| v as i32);
 
-    match project::project_match(&state.db, &fp, PARSER_VERSION, &out).await {
+    match project::project_match_with_parties_cached(
+        &state.db,
+        &fp,
+        PARSER_VERSION,
+        &out,
+        parties.as_ref(),
+        Some(&state.talent_lut),
+    )
+    .await
+    {
         Ok(match_id) => {
             if let Err(e) = sqlx::query(
                 "UPDATE uploads SET status='parsed', parser_version=$2, build=$3, match_id=$4,
@@ -893,6 +909,7 @@ mod lobby_link_tests {
                     team_manual: false,
                     toon_handle: None,
                     history: None,
+                    party_id: None,
                 }
             })
             .collect();

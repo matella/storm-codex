@@ -49,3 +49,8 @@ windows-sys = { version = "0.101", features = [
 [lints.clippy]
 unwrap_used = "deny"
 expect_used = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

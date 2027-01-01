@@ -31,7 +31,8 @@ fn watch_patch_banner() -> Memo<Option<PatchItem>> {
     let latest = RwSignal::new(None::<PatchItem>);
     let fetch = move || {
         spawn_local(async move {
-            if let Ok(list) = net::get_json::<PatchList>("/api/patches").await {
+            if let Ok(v) = net::get_value("/api/patches").await {
+                let list = PatchList::from_json(&v);
                 let next = list.items.into_iter().next();
                 let changed = latest.with_untracked(|cur| {
                     cur.as_ref().map(|p| p.internal_id.as_str())

@@ -41,16 +41,29 @@ impl std::fmt::Debug for Uploader {
         f.debug_struct("Uploader")
             .field("url", &self.url)
             .field("lobby_url", &self.lobby_url)
+            .field("live_chunk_url", &self.live_chunk_url)
+            .field("live_end_url", &self.live_end_url)
             .field("backoff_unit", &self.backoff_unit)
             .field("token", &self.token.as_ref().map(|_| "<redacted>"))
             .finish_non_exhaustive()
     }
 }
 
+/// Reply of `POST /api/live/chunk`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LiveChunkReply {
+    Ok,
+    /// Server is missing bytes starting at `expected_offset` (HTTP 409).
+    Gap(u64),
+    Rejected(u16),
+}
+
 #[derive(Clone)]
 pub struct Uploader {
     url: String,
     lobby_url: String,
+    live_chunk_url: String,
+    live_end_url: String,
     agent: Arc<ureq::Agent>,
     backoff_unit: Duration,
     token: Option<Arc<str>>,
@@ -67,6 +80,8 @@ impl Uploader {
         Uploader {
             url: format!("{base}/api/upload"),
             lobby_url: format!("{base}/api/lobby"),
+            live_chunk_url: format!("{base}/api/live/chunk"),
+            live_end_url: format!("{base}/api/live/end"),
             agent: Arc::new(config.into()),
             backoff_unit: Duration::from_secs(1),
             token: None,
@@ -155,25 +170,98 @@ impl Uploader {
     }
 
     /// Posts raw `replay.server.battlelobby` bytes to `POST {base}/api/lobby` (single attempt).
-    /// Returns the HTTP status code on response, or an error string on transport/task failure.
-    pub async fn post_lobby(&self, bytes: Vec<u8>) -> Result<u16, String> {
+    /// Returns `(status_code, optional_session_hash)` parsed from JSON `{"session": ...}`.
+    pub async fn post_lobby(&self, bytes: Vec<u8>) -> Result<(u16, Option<String>), String> {
         let agent = self.agent.clone();
         let url = self.lobby_url.clone();
         let token = self.token.clone();
-        tokio::task::spawn_blocking(move || -> Result<u16, String> {
+        tokio::task::spawn_blocking(move || -> Result<(u16, Option<String>), String> {
             let mut request = agent
                 .post(&url)
                 .header("Content-Type", "application/octet-stream");
             if let Some(token) = token {
                 request = request.header("Authorization", &format!("Bearer {token}"));
             }
-            let response = request
+            let mut response = request
                 .send(&bytes[..])
+                .map_err(|e| format!("network error: {e}"))?;
+            let status = response.status().as_u16();
+            let body = response.body_mut().read_to_string().unwrap_or_default();
+            let session = serde_json::from_str::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| v.get("session").and_then(|s| s.as_str()).map(str::to_owned))
+                .filter(|s| !s.is_empty());
+            Ok((status, session))
+        })
+        .await
+        .map_err(|e| format!("lobby upload task failed: {e}"))?
+    }
+
+    /// Posts one appended byte chunk of `replay.tracker.events` (`"tracker"`) or
+    /// `replay.game.events` (`"game"`) to `POST {base}/api/live/chunk`.
+    pub async fn post_live_chunk(
+        &self,
+        session: &str,
+        stream: &str,
+        offset: u64,
+        bytes: Vec<u8>,
+    ) -> Result<LiveChunkReply, String> {
+        let agent = self.agent.clone();
+        let url = self.live_chunk_url.clone();
+        let token = self.token.clone();
+        let session = session.to_owned();
+        let stream = stream.to_owned();
+        let offset_str = offset.to_string();
+        tokio::task::spawn_blocking(move || -> Result<LiveChunkReply, String> {
+            let mut request = agent
+                .post(&url)
+                .header("Content-Type", "application/octet-stream")
+                .header("X-Session", &session)
+                .header("X-Stream", &stream)
+                .header("X-Offset", &offset_str);
+            if let Some(token) = token {
+                request = request.header("Authorization", &format!("Bearer {token}"));
+            }
+            let mut response = request
+                .send(&bytes[..])
+                .map_err(|e| format!("network error: {e}"))?;
+            let status = response.status().as_u16();
+            if (200..=299).contains(&status) {
+                return Ok(LiveChunkReply::Ok);
+            }
+            if status == 409 {
+                let body = response.body_mut().read_to_string().unwrap_or_default();
+                if let Some(expected) = serde_json::from_str::<serde_json::Value>(&body)
+                    .ok()
+                    .and_then(|v| v.get("expected_offset").and_then(|n| n.as_u64()))
+                {
+                    return Ok(LiveChunkReply::Gap(expected));
+                }
+            }
+            Ok(LiveChunkReply::Rejected(status))
+        })
+        .await
+        .map_err(|e| format!("live chunk task failed: {e}"))?
+    }
+
+    /// Signals end of a live game session (`POST {base}/api/live/end`).
+    pub async fn post_live_end(&self, session: &str) -> Result<u16, String> {
+        let agent = self.agent.clone();
+        let url = self.live_end_url.clone();
+        let token = self.token.clone();
+        let payload = serde_json::json!({ "session": session }).to_string();
+        tokio::task::spawn_blocking(move || -> Result<u16, String> {
+            let mut request = agent.post(&url).header("Content-Type", "application/json");
+            if let Some(token) = token {
+                request = request.header("Authorization", &format!("Bearer {token}"));
+            }
+            let response = request
+                .send(payload.as_bytes())
                 .map_err(|e| format!("network error: {e}"))?;
             Ok(response.status().as_u16())
         })
         .await
-        .map_err(|e| format!("lobby upload task failed: {e}"))?
+        .map_err(|e| format!("live end task failed: {e}"))?
     }
 }
 
@@ -365,22 +453,105 @@ mod tests {
                 }
             }
             let req = String::from_utf8_lossy(&buf).into_owned();
-            let _ = stream.write_all(
-                b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            let body = r#"{"status":"ok","session":"abc123"}"#;
+            let resp = format!(
+                "HTTP/1.1 202 Accepted\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
             );
+            let _ = stream.write_all(resp.as_bytes());
             req
         });
         let uploader = Uploader::new(format!("http://{addr}")).with_token("secret-tok".into());
-        let status = uploader
+        let (status, session) = uploader
             .post_lobby(b"lobby-bytes".to_vec())
             .await
             .expect("post_lobby");
         assert_eq!(status, 202);
+        assert_eq!(session.as_deref(), Some("abc123"));
         let req = server.join().expect("join");
         assert!(req.starts_with("POST /api/lobby HTTP/1.1"));
         assert!(req
             .to_ascii_lowercase()
             .contains("authorization: bearer secret-tok"));
         assert!(req.ends_with("lobby-bytes"));
+    }
+
+    #[tokio::test]
+    #[allow(clippy::expect_used)]
+    async fn post_live_chunk_and_end_handle_ok_gap_and_json() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            let responses = [
+                ("200 OK", r#"{"status":"applied"}"#),
+                ("409 Conflict", r#"{"status":"gap","expected_offset":42}"#),
+                ("200 OK", r#"{"status":"ended"}"#),
+            ];
+            for (st, body) in responses {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                let mut header_end = None;
+                let mut content_len = 0usize;
+                loop {
+                    let n = stream.read(&mut chunk).expect("read");
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    if header_end.is_none() {
+                        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            header_end = Some(pos + 4);
+                            let head = String::from_utf8_lossy(&buf[..pos]);
+                            for line in head.lines() {
+                                if let Some(v) =
+                                    line.to_ascii_lowercase().strip_prefix("content-length:")
+                                {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                    }
+                    if let Some(end) = header_end {
+                        if buf.len() >= end + content_len {
+                            break;
+                        }
+                    }
+                }
+                seen.push(String::from_utf8_lossy(&buf).into_owned());
+                let resp = format!(
+                    "HTTP/1.1 {st}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+            seen
+        });
+        let uploader = Uploader::new(format!("http://{addr}")).with_token("tok".into());
+        assert_eq!(
+            uploader
+                .post_live_chunk("sess1", "tracker", 0, b"ev1".to_vec())
+                .await
+                .expect("chunk ok"),
+            LiveChunkReply::Ok
+        );
+        assert_eq!(
+            uploader
+                .post_live_chunk("sess1", "game", 100, b"ev2".to_vec())
+                .await
+                .expect("chunk gap"),
+            LiveChunkReply::Gap(42)
+        );
+        assert_eq!(uploader.post_live_end("sess1").await.expect("end"), 200);
+        let seen = server.join().expect("join");
+        assert!(seen[0].starts_with("POST /api/live/chunk HTTP/1.1"));
+        assert!(seen[0].to_ascii_lowercase().contains("x-session: sess1"));
+        assert!(seen[0].to_ascii_lowercase().contains("x-stream: tracker"));
+        assert!(seen[0].to_ascii_lowercase().contains("x-offset: 0"));
+        assert!(seen[1].to_ascii_lowercase().contains("x-stream: game"));
+        assert!(seen[2].starts_with("POST /api/live/end HTTP/1.1"));
+        assert!(seen[2].contains(r#""session":"sess1""#));
     }
 }

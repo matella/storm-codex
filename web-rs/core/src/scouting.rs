@@ -2,11 +2,21 @@
 //! `humanize` / `compactEvidence` from `web/src/reportHtml.ts`.
 
 use crate::i18n::{t, t_args};
-use serde::Deserialize;
+use crate::json::{
+    j_bool, j_f64, j_i64, j_opt_bool, j_opt_f64, j_opt_i64, j_opt_str, j_str, j_str_vec, j_vec,
+};
+use serde_json::Value as J;
 use std::collections::HashMap;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+fn j_obj<T: Default>(v: &J, key: &str, f: fn(&J) -> T) -> T {
+    v.get(key).map(f).unwrap_or_default()
+}
+
+fn j_opt_obj<T>(v: &J, key: &str, f: fn(&J) -> T) -> Option<T> {
+    v.get(key).filter(|x| x.is_object()).map(f)
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ReportStatus {
     #[default]
     Empty,
@@ -16,6 +26,19 @@ pub enum ReportStatus {
 }
 
 impl ReportStatus {
+    #[must_use]
+    pub fn from_json(v: &J) -> ReportStatus {
+        match v.as_str() {
+            // i18n-ignore
+            Some("ready") => Self::Ready,
+            // i18n-ignore
+            Some("analyzed") => Self::Analyzed,
+            // i18n-ignore
+            Some("stale") => Self::Stale,
+            _ => Self::Empty,
+        }
+    }
+
     pub fn class(self) -> &'static str {
         match self {
             // i18n-ignore
@@ -38,16 +61,26 @@ impl ReportStatus {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rate {
     pub k: i64,
     pub n: i64,
 }
 
+impl Rate {
+    #[must_use]
+    pub fn from_json(v: &J) -> Rate {
+        Rate {
+            // i18n-ignore
+            k: j_i64(v, "k"),
+            // i18n-ignore
+            n: j_i64(v, "n"),
+        }
+    }
+}
+
 /// One line of `GET /api/scouting`.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScoutingListItem {
     pub id: i64,
     pub title: String,
@@ -60,6 +93,39 @@ pub struct ScoutingListItem {
     pub status: ReportStatus,
 }
 
+impl ScoutingListItem {
+    #[must_use]
+    pub fn from_json(v: &J) -> ScoutingListItem {
+        ScoutingListItem {
+            // i18n-ignore
+            id: j_i64(v, "id"),
+            // i18n-ignore
+            title: j_str(v, "title"),
+            // i18n-ignore
+            target_name: j_opt_str(v, "target_name"),
+            // i18n-ignore
+            created_at: j_str(v, "created_at"),
+            // i18n-ignore
+            games: j_i64(v, "games"),
+            // i18n-ignore
+            record: j_opt_obj(v, "record", Rate::from_json),
+            // i18n-ignore
+            first_date: j_opt_str(v, "first_date"),
+            // i18n-ignore
+            last_date: j_opt_str(v, "last_date"),
+            // i18n-ignore
+            status: j_obj(v, "status", ReportStatus::from_json),
+        }
+    }
+
+    #[must_use]
+    pub fn list_from_json(v: &J) -> Vec<ScoutingListItem> {
+        v.as_array()
+            .map(|arr| arr.iter().map(ScoutingListItem::from_json).collect())
+            .unwrap_or_default()
+    }
+}
+
 /// `day`: the date part of an ISO timestamp, `?` when missing.
 pub fn day(iso: Option<&str>) -> String {
     iso.map_or("?".to_string(), |s| s.chars().take(10).collect())
@@ -67,8 +133,7 @@ pub fn day(iso: Option<&str>) -> String {
 
 // ── report ──────────────────────────────────────────────────────────────────
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct HeroRow {
     pub id: String,
     pub hero: String,
@@ -77,16 +142,44 @@ pub struct HeroRow {
     pub by: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl HeroRow {
+    fn from_json(v: &J) -> HeroRow {
+        HeroRow {
+            // i18n-ignore
+            id: j_str(v, "id"),
+            // i18n-ignore
+            hero: j_str(v, "hero"),
+            // i18n-ignore
+            picks: j_obj(v, "picks", Rate::from_json),
+            // i18n-ignore
+            record: j_obj(v, "record", Rate::from_json),
+            // i18n-ignore
+            by: j_str_vec(v, "by"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Count {
     pub id: String,
     pub key: String,
     pub count: Rate,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Count {
+    fn from_json(v: &J) -> Count {
+        Count {
+            // i18n-ignore
+            id: j_str(v, "id"),
+            // i18n-ignore
+            key: j_str(v, "key"),
+            // i18n-ignore
+            count: j_obj(v, "count", Rate::from_json),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct AvgStats {
     pub kills: f64,
     pub deaths: f64,
@@ -97,8 +190,28 @@ pub struct AvgStats {
     pub time_dead_pct: f64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl AvgStats {
+    fn from_json(v: &J) -> AvgStats {
+        AvgStats {
+            // i18n-ignore
+            kills: j_f64(v, "kills"),
+            // i18n-ignore
+            deaths: j_f64(v, "deaths"),
+            // i18n-ignore
+            assists: j_f64(v, "assists"),
+            // i18n-ignore
+            kill_participation_pct: j_f64(v, "kill_participation_pct"),
+            // i18n-ignore
+            hero_damage_pm: j_f64(v, "hero_damage_pm"),
+            // i18n-ignore
+            healing_pm: j_f64(v, "healing_pm"),
+            // i18n-ignore
+            time_dead_pct: j_f64(v, "time_dead_pct"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlayerFacts {
     pub pid: String,
     pub toon: String,
@@ -110,8 +223,30 @@ pub struct PlayerFacts {
     pub stats: AvgStats,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl PlayerFacts {
+    fn from_json(v: &J) -> PlayerFacts {
+        PlayerFacts {
+            // i18n-ignore
+            pid: j_str(v, "pid"),
+            // i18n-ignore
+            toon: j_str(v, "toon"),
+            // i18n-ignore
+            name: j_str(v, "name"),
+            // i18n-ignore
+            core: j_bool(v, "core"),
+            // i18n-ignore
+            record: j_obj(v, "record", Rate::from_json),
+            // i18n-ignore
+            heroes: j_vec(v, "heroes", HeroRow::from_json),
+            // i18n-ignore
+            roles: j_vec(v, "roles", Count::from_json),
+            // i18n-ignore
+            stats: j_obj(v, "stats", AvgStats::from_json),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MapFacts {
     pub map: String,
     pub record: Rate,
@@ -121,8 +256,29 @@ pub struct MapFacts {
     pub bans_against: Vec<Count>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl MapFacts {
+    fn from_json(v: &J) -> MapFacts {
+        MapFacts {
+            // i18n-ignore
+            map: j_str(v, "map"),
+            // i18n-ignore
+            record: j_obj(v, "record", Rate::from_json),
+            wilson: v
+                // i18n-ignore
+                .get("wilson")
+                .and_then(J::as_array)
+                .and_then(|a| Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?])),
+            // i18n-ignore
+            picks: j_vec(v, "picks", HeroRow::from_json),
+            // i18n-ignore
+            bans: j_vec(v, "bans", Count::from_json),
+            // i18n-ignore
+            bans_against: j_vec(v, "bans_against", Count::from_json),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct DraftFacts {
     pub first_pick: Rate,
     pub bans_first: Vec<Count>,
@@ -134,8 +290,30 @@ pub struct DraftFacts {
     pub faced: Vec<HeroRow>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl DraftFacts {
+    fn from_json(v: &J) -> DraftFacts {
+        DraftFacts {
+            // i18n-ignore
+            first_pick: j_obj(v, "first_pick", Rate::from_json),
+            // i18n-ignore
+            bans_first: j_vec(v, "bans_first", Count::from_json),
+            // i18n-ignore
+            bans_mid: j_vec(v, "bans_mid", Count::from_json),
+            // i18n-ignore
+            bans_against: j_vec(v, "bans_against", Count::from_json),
+            // i18n-ignore
+            openers: j_vec(v, "openers", Count::from_json),
+            // i18n-ignore
+            opener_roles: j_vec(v, "opener_roles", Count::from_json),
+            // i18n-ignore
+            last_picks: j_vec(v, "last_picks", Count::from_json),
+            // i18n-ignore
+            faced: j_vec(v, "faced", HeroRow::from_json),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LevelDiff {
     pub id: String,
     pub minute: i64,
@@ -143,16 +321,42 @@ pub struct LevelDiff {
     pub n: i64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl LevelDiff {
+    fn from_json(v: &J) -> LevelDiff {
+        LevelDiff {
+            // i18n-ignore
+            id: j_str(v, "id"),
+            // i18n-ignore
+            minute: j_i64(v, "minute"),
+            // i18n-ignore
+            avg: j_f64(v, "avg"),
+            // i18n-ignore
+            n: j_i64(v, "n"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LengthBucket {
     pub id: String,
     pub label: String,
     pub record: Rate,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl LengthBucket {
+    fn from_json(v: &J) -> LengthBucket {
+        LengthBucket {
+            // i18n-ignore
+            id: j_str(v, "id"),
+            // i18n-ignore
+            label: j_str(v, "label"),
+            // i18n-ignore
+            record: j_obj(v, "record", Rate::from_json),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct FlowFacts {
     pub first_to_10: Rate,
     pub first_to_10_record: Rate,
@@ -166,15 +370,51 @@ pub struct FlowFacts {
     pub throws: Rate,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl FlowFacts {
+    fn from_json(v: &J) -> FlowFacts {
+        FlowFacts {
+            // i18n-ignore
+            first_to_10: j_obj(v, "first_to_10", Rate::from_json),
+            // i18n-ignore
+            first_to_10_record: j_obj(v, "first_to_10_record", Rate::from_json),
+            // i18n-ignore
+            first_fort: j_obj(v, "first_fort", Rate::from_json),
+            // i18n-ignore
+            first_fort_record: j_obj(v, "first_fort_record", Rate::from_json),
+            // i18n-ignore
+            first_objective: j_obj(v, "first_objective", Rate::from_json),
+            // i18n-ignore
+            first_objective_record: j_obj(v, "first_objective_record", Rate::from_json),
+            // i18n-ignore
+            level_diff: j_vec(v, "level_diff", LevelDiff::from_json),
+            // i18n-ignore
+            length: j_vec(v, "length", LengthBucket::from_json),
+            // i18n-ignore
+            comebacks: j_obj(v, "comebacks", Rate::from_json),
+            // i18n-ignore
+            throws: j_obj(v, "throws", Rate::from_json),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct GamePick {
     pub hero: String,
     pub player: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl GamePick {
+    fn from_json(v: &J) -> GamePick {
+        GamePick {
+            // i18n-ignore
+            hero: j_str(v, "hero"),
+            // i18n-ignore
+            player: j_str(v, "player"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct GameRow {
     pub gid: i64,
     pub date: Option<String>,
@@ -188,8 +428,34 @@ pub struct GameRow {
     pub bans_against: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl GameRow {
+    fn from_json(v: &J) -> GameRow {
+        GameRow {
+            // i18n-ignore
+            gid: j_i64(v, "gid"),
+            // i18n-ignore
+            date: j_opt_str(v, "date"),
+            // i18n-ignore
+            map: j_str(v, "map"),
+            // i18n-ignore
+            won: j_bool(v, "won"),
+            // i18n-ignore
+            length_s: j_f64(v, "length_s"),
+            // i18n-ignore
+            first_pick: j_opt_bool(v, "first_pick"),
+            // i18n-ignore
+            picks: j_vec(v, "picks", GamePick::from_json),
+            // i18n-ignore
+            opp_picks: j_vec(v, "opp_picks", GamePick::from_json),
+            // i18n-ignore
+            bans: j_str_vec(v, "bans"),
+            // i18n-ignore
+            bans_against: j_str_vec(v, "bans_against"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Overview {
     pub games: i64,
     pub record: Rate,
@@ -200,8 +466,32 @@ pub struct Overview {
     pub avg_length_s: f64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Overview {
+    fn from_json(v: &J) -> Overview {
+        Overview {
+            // i18n-ignore
+            games: j_i64(v, "games"),
+            // i18n-ignore
+            record: j_obj(v, "record", Rate::from_json),
+            // i18n-ignore
+            excluded: j_i64(v, "excluded"),
+            // i18n-ignore
+            first_date: j_opt_str(v, "first_date"),
+            // i18n-ignore
+            last_date: j_opt_str(v, "last_date"),
+            builds: v
+                // i18n-ignore
+                .get("builds")
+                .and_then(J::as_array)
+                .map(|arr| arr.iter().filter_map(J::as_i64).collect())
+                .unwrap_or_default(),
+            // i18n-ignore
+            avg_length_s: j_f64(v, "avg_length_s"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Facts {
     pub overview: Overview,
     pub players: Vec<PlayerFacts>,
@@ -211,21 +501,57 @@ pub struct Facts {
     pub games: Vec<GameRow>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Facts {
+    fn from_json(v: &J) -> Facts {
+        Facts {
+            // i18n-ignore
+            overview: j_obj(v, "overview", Overview::from_json),
+            // i18n-ignore
+            players: j_vec(v, "players", PlayerFacts::from_json),
+            // i18n-ignore
+            maps: j_vec(v, "maps", MapFacts::from_json),
+            // i18n-ignore
+            draft: j_obj(v, "draft", DraftFacts::from_json),
+            // i18n-ignore
+            flow: j_obj(v, "flow", FlowFacts::from_json),
+            // i18n-ignore
+            games: j_vec(v, "games", GameRow::from_json),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Candidate {
     pub toon: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Candidate {
+    fn from_json(v: &J) -> Candidate {
+        Candidate {
+            // i18n-ignore
+            toon: j_str(v, "toon"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Detection {
     pub candidates: Vec<Candidate>,
     pub ambiguous: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Detection {
+    fn from_json(v: &J) -> Detection {
+        Detection {
+            // i18n-ignore
+            candidates: j_vec(v, "candidates", Candidate::from_json),
+            // i18n-ignore
+            ambiguous: j_bool(v, "ambiguous"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     pub facts: Facts,
     pub detection: Detection,
@@ -233,9 +559,23 @@ pub struct Snapshot {
     pub roster_auto: bool,
 }
 
+impl Snapshot {
+    fn from_json(v: &J) -> Snapshot {
+        Snapshot {
+            // i18n-ignore
+            facts: j_obj(v, "facts", Facts::from_json),
+            // i18n-ignore
+            detection: j_obj(v, "detection", Detection::from_json),
+            // i18n-ignore
+            roster: j_str_vec(v, "roster"),
+            // i18n-ignore
+            roster_auto: j_bool(v, "roster_auto"),
+        }
+    }
+}
+
 /// A fact the server resolved for a claim.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Evidence {
     pub id: String,
     pub known: bool,
@@ -244,8 +584,24 @@ pub struct Evidence {
     pub low: Option<bool>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Evidence {
+    fn from_json(v: &J) -> Evidence {
+        Evidence {
+            // i18n-ignore
+            id: j_str(v, "id"),
+            // i18n-ignore
+            known: j_bool(v, "known"),
+            // i18n-ignore
+            label: j_opt_str(v, "label"),
+            // i18n-ignore
+            text: j_opt_str(v, "text"),
+            // i18n-ignore
+            low: j_opt_bool(v, "low"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct HeroCall {
     pub hero: String,
     pub phase: Option<String>,
@@ -255,8 +611,26 @@ pub struct HeroCall {
     pub unsupported: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl HeroCall {
+    fn from_json(v: &J) -> HeroCall {
+        HeroCall {
+            // i18n-ignore
+            hero: j_str(v, "hero"),
+            // i18n-ignore
+            phase: j_opt_str(v, "phase"),
+            // i18n-ignore
+            player: j_opt_str(v, "player"),
+            // i18n-ignore
+            why: j_str(v, "why"),
+            // i18n-ignore
+            evidence: j_vec(v, "evidence", Evidence::from_json),
+            // i18n-ignore
+            unsupported: j_bool(v, "unsupported"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MapCall {
     pub map: String,
     pub why: String,
@@ -264,16 +638,42 @@ pub struct MapCall {
     pub unsupported: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl MapCall {
+    fn from_json(v: &J) -> MapCall {
+        MapCall {
+            // i18n-ignore
+            map: j_str(v, "map"),
+            // i18n-ignore
+            why: j_str(v, "why"),
+            // i18n-ignore
+            evidence: j_vec(v, "evidence", Evidence::from_json),
+            // i18n-ignore
+            unsupported: j_bool(v, "unsupported"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Point {
     pub point: String,
     pub evidence: Vec<Evidence>,
     pub unsupported: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Point {
+    fn from_json(v: &J) -> Point {
+        Point {
+            // i18n-ignore
+            point: j_str(v, "point"),
+            // i18n-ignore
+            evidence: j_vec(v, "evidence", Evidence::from_json),
+            // i18n-ignore
+            unsupported: j_bool(v, "unsupported"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MapPlan {
     pub map: String,
     pub confidence: Option<String>,
@@ -286,23 +686,69 @@ pub struct MapPlan {
     pub unsupported: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl MapPlan {
+    fn from_json(v: &J) -> MapPlan {
+        MapPlan {
+            // i18n-ignore
+            map: j_str(v, "map"),
+            // i18n-ignore
+            confidence: j_opt_str(v, "confidence"),
+            // i18n-ignore
+            overview: j_str(v, "overview"),
+            // i18n-ignore
+            bans: j_vec(v, "bans", HeroCall::from_json),
+            // i18n-ignore
+            picks: j_vec(v, "picks", HeroCall::from_json),
+            // i18n-ignore
+            their_picks: j_vec(v, "their_picks", HeroCall::from_json),
+            // i18n-ignore
+            considerations: j_vec(v, "considerations", Point::from_json),
+            // i18n-ignore
+            evidence: j_vec(v, "evidence", Evidence::from_json),
+            // i18n-ignore
+            unsupported: j_bool(v, "unsupported"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MapChoice {
     pub pick: Vec<MapCall>,
     pub avoid: Vec<MapCall>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl MapChoice {
+    fn from_json(v: &J) -> MapChoice {
+        MapChoice {
+            // i18n-ignore
+            pick: j_vec(v, "pick", MapCall::from_json),
+            // i18n-ignore
+            avoid: j_vec(v, "avoid", MapCall::from_json),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct General {
     pub bans: Vec<HeroCall>,
     pub picks: Vec<HeroCall>,
     pub considerations: Vec<Point>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl General {
+    fn from_json(v: &J) -> General {
+        General {
+            // i18n-ignore
+            bans: j_vec(v, "bans", HeroCall::from_json),
+            // i18n-ignore
+            picks: j_vec(v, "picks", HeroCall::from_json),
+            // i18n-ignore
+            considerations: j_vec(v, "considerations", Point::from_json),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Analysis {
     pub summary: String,
     pub map_choice: MapChoice,
@@ -310,24 +756,68 @@ pub struct Analysis {
     pub general: General,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Analysis {
+    fn from_json(v: &J) -> Analysis {
+        Analysis {
+            // i18n-ignore
+            summary: j_str(v, "summary"),
+            // i18n-ignore
+            map_choice: j_obj(v, "map_choice", MapChoice::from_json),
+            // i18n-ignore
+            maps: j_vec(v, "maps", MapPlan::from_json),
+            // i18n-ignore
+            general: j_obj(v, "general", General::from_json),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tally {
     pub claims: i64,
     pub unsupported: i64,
     pub unknown_ids: i64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Tally {
+    fn from_json(v: &J) -> Tally {
+        Tally {
+            // i18n-ignore
+            claims: j_i64(v, "claims"),
+            // i18n-ignore
+            unsupported: j_i64(v, "unsupported"),
+            // i18n-ignore
+            unknown_ids: j_i64(v, "unknown_ids"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScoutTeamPlayer {
     pub toon: String,
     pub name: String,
     pub hero: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl ScoutTeamPlayer {
+    fn from_json(v: &J) -> ScoutTeamPlayer {
+        ScoutTeamPlayer {
+            // i18n-ignore
+            toon: j_str(v, "toon"),
+            // i18n-ignore
+            name: j_str(v, "name"),
+            // i18n-ignore
+            hero: j_str(v, "hero"),
+        }
+    }
+
+    fn list_from_json(v: &J) -> Vec<ScoutTeamPlayer> {
+        v.as_array()
+            .map(|arr| arr.iter().map(ScoutTeamPlayer::from_json).collect())
+            .unwrap_or_default()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScoutGame {
     pub gid: i64,
     pub played_at: Option<String>,
@@ -339,9 +829,42 @@ pub struct ScoutGame {
     pub teams: [Vec<ScoutTeamPlayer>; 2],
 }
 
+impl ScoutGame {
+    fn from_json(v: &J) -> ScoutGame {
+        // i18n-ignore
+        let teams = match v.get("teams").and_then(J::as_array) {
+            Some(arr) => [
+                arr.first()
+                    .map(ScoutTeamPlayer::list_from_json)
+                    .unwrap_or_default(),
+                arr.get(1)
+                    .map(ScoutTeamPlayer::list_from_json)
+                    .unwrap_or_default(),
+            ],
+            None => [Vec::new(), Vec::new()],
+        };
+        ScoutGame {
+            // i18n-ignore
+            gid: j_i64(v, "gid"),
+            // i18n-ignore
+            played_at: j_opt_str(v, "played_at"),
+            // i18n-ignore
+            map: j_opt_str(v, "map"),
+            // i18n-ignore
+            length_s: j_opt_f64(v, "length_s"),
+            // i18n-ignore
+            winner: j_opt_i64(v, "winner"),
+            // i18n-ignore
+            target_team: j_opt_i64(v, "target_team"),
+            // i18n-ignore
+            target_source: j_opt_str(v, "target_source"),
+            teams,
+        }
+    }
+}
+
 /// `GET /api/scouting/{id}`.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScoutingReport {
     pub id: i64,
     pub title: String,
@@ -358,6 +881,52 @@ pub struct ScoutingReport {
     pub updated_at: String,
     pub status: ReportStatus,
     pub games: Vec<ScoutGame>,
+}
+
+impl ScoutingReport {
+    #[must_use]
+    pub fn from_json(v: &J) -> ScoutingReport {
+        ScoutingReport {
+            // i18n-ignore
+            id: j_i64(v, "id"),
+            // i18n-ignore
+            title: j_str(v, "title"),
+            // i18n-ignore
+            target_name: j_opt_str(v, "target_name"),
+            // i18n-ignore
+            anchors: j_str_vec(v, "anchors"),
+            // i18n-ignore
+            facts_version: j_i64(v, "facts_version"),
+            // i18n-ignore
+            snapshot: j_opt_obj(v, "snapshot", Snapshot::from_json),
+            // i18n-ignore
+            analysis: j_opt_obj(v, "analysis", Analysis::from_json),
+            // i18n-ignore
+            analysis_facts_version: j_opt_i64(v, "analysis_facts_version"),
+            // i18n-ignore
+            analysis_model: j_opt_str(v, "analysis_model"),
+            // i18n-ignore
+            analysis_imported_at: j_opt_str(v, "analysis_imported_at"),
+            // i18n-ignore
+            analysis_tally: j_opt_obj(v, "analysis_tally", Tally::from_json),
+            // i18n-ignore
+            created_at: j_str(v, "created_at"),
+            // i18n-ignore
+            updated_at: j_str(v, "updated_at"),
+            // i18n-ignore
+            status: j_obj(v, "status", ReportStatus::from_json),
+            // i18n-ignore
+            games: j_vec(v, "games", ScoutGame::from_json),
+        }
+    }
+}
+
+#[cfg(test)]
+impl<'de> serde::Deserialize<'de> for ScoutingReport {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let v = J::deserialize(deserializer)?;
+        Ok(Self::from_json(&v))
+    }
 }
 
 /// `7/9 · 78%`; `—` without a sample.
@@ -622,12 +1191,40 @@ mod tests {
 
     #[test]
     fn list_items_decode_with_a_lowercase_status() {
-        let v: ScoutingListItem = serde_json::from_str(
+        let raw: J = serde_json::from_str(
             r#"{"id":3,"title":"W4","target_name":null,"created_at":"2026-11-02T10:00:00Z","games":2,"record":{"k":1,"n":2},"first_date":null,"last_date":null,"status":"stale"}"#,
         )
         .unwrap();
+        let v = ScoutingListItem::from_json(&raw);
         assert_eq!(v.status.label(), "plan outdated");
         assert_eq!(v.record, Some(Rate { k: 1, n: 2 }));
+
+        let rep = ScoutingReport::from_json(&serde_json::json!({
+            "id": 9,
+            "title": "Playoffs",
+            "status": "analyzed",
+            "snapshot": {
+                "facts": {
+                    "maps": [{ "map": "Braxis Holdout", "wilson": [0.4, 0.9] }]
+                },
+                "roster": ["t1"],
+                "roster_auto": true
+            },
+            "games": [{
+                "gid": 1,
+                "teams": [
+                    [{ "toon": "a", "name": "A", "hero": "Valla" }],
+                    [{ "toon": "b", "name": "B", "hero": "Diablo" }]
+                ]
+            }]
+        }));
+        assert_eq!(rep.status, ReportStatus::Analyzed);
+        assert_eq!(
+            rep.snapshot.as_ref().unwrap().facts.maps[0].wilson,
+            Some([0.4, 0.9])
+        );
+        assert_eq!(rep.games[0].teams[0][0].hero, "Valla");
+        assert_eq!(rep.games[0].teams[1][0].hero, "Diablo");
     }
 
     #[test]

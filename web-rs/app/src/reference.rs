@@ -87,7 +87,10 @@ pub fn provide_reference(standalone: Standalone) {
             )
             .await
             {
-                if let Ok(next) = serde_json::from_str::<ReferenceStatus>(&text) {
+                if let Some(next) = serde_json::from_str::<serde_json::Value>(&text)
+                    .ok()
+                    .and_then(|v| ReferenceStatus::from_json(&v))
+                {
                     sync.status.try_set(Some(next));
                 }
             }
@@ -110,7 +113,10 @@ fn poll_reference(standalone: Standalone, sync: ReferenceSync) {
         return;
     };
     spawn_local(async move {
-        if let Ok(next) = net::fetch_reference_status().await {
+        if let Ok(next) = net::get_json_or_not_found::<serde_json::Value>(REFERENCE_PATH)
+            .await
+            .map(|opt| opt.and_then(|v| ReferenceStatus::from_json(&v)))
+        {
             if sync.requests.try_update(|r| r.accept_poll(request)) == Some(true) {
                 let unsupported = next.is_none();
                 if sync.status.try_with_untracked(|old| *old != next) == Some(true) {
@@ -149,13 +155,18 @@ pub fn ReferenceControls() -> impl IntoView {
                 None => ("POST", "/api/standalone/reference/refresh", None),
             };
             let outcome = match net::write(method, path, body, Some("")).await {
-                Ok((200, text)) if enable.is_some() => match serde_json::from_str(&text) {
-                    Ok(next) => {
-                        sync.status.set(Some(next));
-                        None
+                Ok((200, text)) if enable.is_some() => {
+                    match serde_json::from_str::<serde_json::Value>(&text)
+                        .ok()
+                        .and_then(|v| ReferenceStatus::from_json(&v))
+                    {
+                        Some(next) => {
+                            sync.status.set(Some(next));
+                            None
+                        }
+                        None => Some(Err(i18n::t("reference.invalid_status"))),
                     }
-                    Err(_) => Some(Err(i18n::t("reference.invalid_status"))),
-                },
+                }
                 Ok((202, _)) if enable.is_none() => Some(Ok(i18n::t("reference.check_queued"))),
                 Ok((409, _)) if enable.is_none() => {
                     Some(Err(i18n::t("error.reference_sync_disabled")))

@@ -133,7 +133,10 @@ pub async fn ingest(
     {
         let courant = s.lobby.read().await;
         if decider(courant.as_ref(), &state) == Decision::Unchanged {
-            return (StatusCode::OK, Json(json!({ "status": "unchanged" })));
+            return (
+                StatusCode::OK,
+                Json(json!({ "status": "unchanged", "session": state.content_hash })),
+            );
         }
     }
 
@@ -144,12 +147,16 @@ pub async fn ingest(
     )
     .await;
     let joueurs = state.players.len();
+    let session = state.content_hash.clone();
     {
         let mut guard = s.lobby.write().await;
         // Re-check under write lock so concurrent duplicate ingests cannot overwrite a newer
         // lobby, linked `match_id`, or manual hero pick.
         if decider(guard.as_ref(), &state) == Decision::Unchanged {
-            return (StatusCode::OK, Json(json!({ "status": "unchanged" })));
+            return (
+                StatusCode::OK,
+                Json(json!({ "status": "unchanged", "session": session })),
+            );
         }
         if let Err(e) = store::save(&s.db, &state).await {
             tracing::error!("lobby save: {e}");
@@ -160,7 +167,7 @@ pub async fn ingest(
 
     (
         StatusCode::ACCEPTED,
-        Json(json!({ "status": "ok", "players": joueurs })),
+        Json(json!({ "status": "ok", "players": joueurs, "session": session })),
     )
 }
 
@@ -169,11 +176,7 @@ pub async fn get(State(s): State<AppState>) -> axum::response::Response {
     use axum::response::IntoResponse;
     match s.lobby.read().await.as_ref() {
         None => StatusCode::NO_CONTENT.into_response(),
-        Some(st) => (
-            StatusCode::OK,
-            Json(serde_json::to_value(st).unwrap_or(J::Null)),
-        )
-            .into_response(),
+        Some(st) => (StatusCode::OK, Json(crate::lobby::enrich::lobby_view(st))).into_response(),
     }
 }
 
@@ -247,6 +250,9 @@ pub async fn scout(
     axum::extract::Query(q): axum::extract::Query<ScoutQuery>,
 ) -> (StatusCode, Json<J>) {
     let query = q.q.as_deref().unwrap_or("");
+    if query.contains('\0') || query.chars().count() > 128 {
+        return (StatusCode::OK, Json(json!({ "players": [] })));
+    }
     let hits = match crate::players::search::search(&s.db, query, 6).await {
         Ok(hits) => hits,
         Err(e) => {
@@ -288,6 +294,16 @@ pub async fn hero_build(
     State(s): State<AppState>,
     axum::extract::Path(hero): axum::extract::Path<String>,
 ) -> (StatusCode, Json<J>) {
+    if hero.contains('\0') {
+        return (
+            StatusCode::OK,
+            Json(json!({
+                "default": null,
+                "alternates": [],
+                "history_build": null,
+            })),
+        );
+    }
     let owner_toons = crate::standalone::operator_toons(&s).await;
     let payload = crate::lobby::enrich::hero_builds(&s.db, &hero, &owner_toons)
         .await
@@ -347,7 +363,7 @@ where
     if let Err(e) = store::save(&s.db, st).await {
         tracing::error!("lobby save: {e}");
     }
-    let out = serde_json::to_value(&*st).unwrap_or(J::Null);
+    let out = crate::lobby::enrich::lobby_view(st);
     drop(guard);
     let _ = s.events.send(json!({ "type": "lobby.updated" }));
     (StatusCode::OK, Json(out))
@@ -368,6 +384,7 @@ mod tests {
             team_manual: false,
             toon_handle: None,
             history: None,
+            party_id: None,
         }
     }
 
@@ -557,5 +574,47 @@ mod tests {
         appliquer_teams(&mut joueurs, &teams);
         assert_eq!(joueurs[0].team, None);
         assert!(!joueurs[0].team_manual);
+    }
+
+    #[test]
+    fn lobby_view_computes_party_badges_across_whole_lobby() {
+        let mut st = lobby_avec(&["a#1", "b#2", "solo#3", "lone#4", "c#5", "d#6", "e#7"]);
+        let pid_a = 111_i64;
+        let pid_b = 222_i64;
+        let pid_lone = 333_i64;
+        for (i, (team, pid)) in [
+            (0, Some(pid_a)),
+            (1, Some(pid_a)), // manually swapped to team 1: still part of duo A
+            (0, None),
+            (0, Some(pid_lone)), // count == 1 → solo / null
+            (1, Some(pid_b)),
+            (1, Some(pid_b)),
+            (1, Some(pid_b)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            st.players[i].team = Some(team);
+            st.players[i].party_id = pid;
+        }
+
+        let v = crate::lobby::enrich::lobby_view(&st);
+        let players = v["players"].as_array().unwrap();
+        let badges: Vec<(serde_json::Value, serde_json::Value)> = players
+            .iter()
+            .map(|p| (p["party_size"].clone(), p["party_group"].clone()))
+            .collect();
+        assert_eq!(
+            badges,
+            vec![
+                (json!(2), json!("A")),
+                (json!(2), json!("A")),
+                (J::Null, J::Null),
+                (J::Null, J::Null),
+                (json!(3), json!("B")),
+                (json!(3), json!("B")),
+                (json!(3), json!("B")),
+            ]
+        );
     }
 }

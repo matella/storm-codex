@@ -2,7 +2,6 @@
 //! pages (`components/ds/index.tsx`).
 
 use leptos::{prelude::*, task::spawn_local};
-use serde::de::DeserializeOwned;
 use storm_web_core::{
     aggregates::{AggFilter, MODES},
     herodetail::DimTalent,
@@ -17,9 +16,7 @@ use storm_web_core::{
 pub fn provide_dim() {
     let dim = RwSignal::new(Dim::default());
     provide_context(dim);
-    let data = fetch_reference::<std::collections::HashMap<String, DimHero>>(|| {
-        dim_url("/api/dim/heroes")
-    });
+    let data = fetch_reference_json(|| dim_url("/api/dim/heroes"), DimHero::map_from_json);
     Effect::new(move |_| {
         if let Some(Ok(m)) = data.get() {
             dim.set(Dim::new(m));
@@ -35,8 +32,7 @@ pub fn use_dim() -> RwSignal<Dim> {
 pub fn provide_maps() {
     let maps = RwSignal::new(MapLabels::default());
     provide_context(maps);
-    let data =
-        fetch_reference::<std::collections::HashMap<String, DimMap>>(|| dim_url("/api/dim/maps"));
+    let data = fetch_reference_json(|| dim_url("/api/dim/maps"), DimMap::map_from_json);
     Effect::new(move |_| {
         if let Some(Ok(m)) = data.get() {
             maps.set(MapLabels::new(m));
@@ -53,32 +49,33 @@ pub fn use_maps() -> RwSignal<MapLabels> {
 struct Talents {
     map: RwSignal<std::collections::HashMap<String, DimTalent>>,
     started: RwSignal<bool>,
+    fetched_rev: RwSignal<Option<u64>>,
 }
 
 pub fn provide_talents() {
     let t = Talents {
         map: RwSignal::new(Default::default()),
         started: RwSignal::new(false),
+        fetched_rev: RwSignal::new(None),
     };
     provide_context(t);
     let refresh = crate::reference::use_reference().refresh;
-    let data = LocalResource::new(move || {
-        let started = t.started.get();
-        if started {
-            refresh.track();
-        }
-        async move {
-            if started {
-                net::get_json(&dim_url("/api/dim/talents")).await.ok()
-            } else {
-                None
-            }
-        }
-    });
     Effect::new(move |_| {
-        if let Some(Some(m)) = data.get() {
-            t.map.set(m);
+        if !t.started.get() {
+            return;
         }
+        let rev = refresh.get();
+        if t.fetched_rev.get_untracked() == Some(rev) {
+            return;
+        }
+        t.fetched_rev.set(Some(rev));
+        spawn_local(async move {
+            if let Ok(v) = net::get_value(&dim_url("/api/dim/talents")).await {
+                if t.fetched_rev.try_get_untracked() == Some(Some(rev)) {
+                    let _ = t.map.try_set(DimTalent::map_from_json(&v));
+                }
+            }
+        });
     });
 }
 
@@ -89,6 +86,35 @@ pub fn use_talents() -> RwSignal<std::collections::HashMap<String, DimTalent>> {
         t.started.set(true);
     }
     t.map
+}
+
+/// Focuses `target` when `/` is pressed outside editable controls (ignoring Ctrl/Meta/Alt).
+pub fn use_slash_focus(target: NodeRef<leptos::html::Input>) {
+    let handle = window_event_listener(leptos::ev::keydown, move |ev: web_sys::KeyboardEvent| {
+        if ev.key() != "/" || ev.ctrl_key() || ev.meta_key() || ev.alt_key() {
+            return;
+        }
+        if let Some(active) = document().active_element() {
+            let tag = active.tag_name();
+            // i18n-ignore
+            if tag.eq_ignore_ascii_case("INPUT")
+                // i18n-ignore
+                || tag.eq_ignore_ascii_case("TEXTAREA")
+                // i18n-ignore
+                || tag.eq_ignore_ascii_case("SELECT")
+                // i18n-ignore
+                || active.get_attribute("contenteditable").is_some_and(|v| v != "false")
+            {
+                return;
+            }
+        }
+        if let Some(el) = target.get_untracked() {
+            ev.prevent_default();
+            let _ = el.focus();
+            el.select();
+        }
+    });
+    on_cleanup(move || handle.remove());
 }
 
 /// Runs `f` every `ms` milliseconds until the calling component is disposed (`setInterval` with its cleanup).
@@ -118,6 +144,8 @@ struct Operator {
     manual: RwSignal<Vec<String>>,
     folders: RwSignal<Vec<storm_web_core::standalone::FolderIdentity>>,
     toons: Memo<Vec<String>>,
+    /// Bumped when `manual` or `toons` changes *after* initial hydration so mount does not re-fetch stats 3×.
+    stats_rev: RwSignal<u32>,
     poll_epoch: RwSignal<u32>,
     mutating: RwSignal<bool>,
 }
@@ -133,18 +161,72 @@ pub fn provide_operator(standalone: crate::standalone::Standalone, bus: crate::l
             toons
         })
     });
+    let stats_rev = RwSignal::new(0u32);
     let poll_epoch = RwSignal::new(0u32);
     let mutating = RwSignal::new(false);
     provide_context(Operator {
         manual,
         folders,
         toons,
+        stats_rev,
         poll_epoch,
         mutating,
     });
+    // Track initial hydration so the server-provided baseline values do not trigger duplicate mount fetches.
+    let manual_seeded = StoredValue::new_local(false);
+    let boot_manual_pending = StoredValue::new_local(None::<Vec<String>>);
+    Effect::new(move |prev: Option<Vec<String>>| {
+        let cur = manual.get();
+        if prev.is_some() {
+            let is_boot = boot_manual_pending
+                .try_update_value(|p| {
+                    if p.as_ref() == Some(&cur) {
+                        *p = None;
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(false);
+            if !is_boot {
+                manual_seeded.set_value(true);
+                let _ = stats_rev.try_update(|n| *n = n.wrapping_add(1));
+            }
+        }
+        cur
+    });
+    let toons_seeded = StoredValue::new_local(false);
+    let boot_toons_pending = StoredValue::new_local(None::<Vec<String>>);
+    Effect::new(move |prev: Option<Vec<String>>| {
+        let cur = toons.get();
+        if prev.is_some() {
+            let is_boot = boot_toons_pending
+                .try_update_value(|p| {
+                    if p.as_ref() == Some(&cur) {
+                        *p = None;
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(false);
+            if !is_boot {
+                toons_seeded.set_value(true);
+                let _ = stats_rev.try_update(|n| *n = n.wrapping_add(1));
+            }
+        }
+        cur
+    });
     spawn_local(async move {
-        if let Ok(s) = net::fetch_settings().await {
-            manual.set(s.operator_names);
+        if let Ok(v) = net::get_value("/api/settings").await {
+            let next = storm_web_core::session::Settings::from_json(&v).operator_names;
+            if manual_seeded.try_get_value() == Some(false) {
+                let _ = manual_seeded.try_set_value(true);
+                if manual.try_with_untracked(|cur| *cur != next) == Some(true) {
+                    let _ = boot_manual_pending.try_set_value(Some(next.clone()));
+                    let _ = manual.try_set(next);
+                }
+            }
         }
     });
     let present = Memo::new(move |_| standalone.status.with(Option::is_some));
@@ -155,9 +237,16 @@ pub fn provide_operator(standalone: crate::standalone::Standalone, bus: crate::l
     });
     let pending = RwSignal::new(false);
     let rerun = RwSignal::new(false);
-    let refresh = move || {
+    let last_identity_ms = StoredValue::new(0u64);
+    let refresh_inner = move |respect_interval: bool| {
         if !present.get_untracked() || mutating.get_untracked() {
             return;
+        }
+        if respect_interval {
+            let last = last_identity_ms.try_get_value().unwrap_or(0);
+            if last > 0 && net::now_ms().saturating_sub(last) < 2_500 {
+                return;
+            }
         }
         if pending.get_untracked() {
             rerun.set(true);
@@ -173,17 +262,29 @@ pub fn provide_operator(standalone: crate::standalone::Standalone, bus: crate::l
                     break;
                 }
                 let epoch = poll_epoch.get_untracked();
-                if let Ok(next) = net::get_json::<Vec<storm_web_core::standalone::FolderIdentity>>(
-                    "/api/standalone/identity",
-                )
-                .await
+                if let Ok(next) = net::get_value("/api/standalone/identity")
+                    .await
+                    .map(|v| storm_web_core::standalone::FolderIdentity::list_from_json(&v))
                 {
+                    let _ = last_identity_ms.try_set_value(net::now_ms());
                     // Discard any poll that started before a confirm/remove mutation began.
                     if !mutating.try_get_untracked().unwrap_or(false)
                         && poll_epoch.try_get_untracked() == Some(epoch)
                         && folders.with_untracked(|current| *current != next)
                     {
+                        if toons_seeded.try_get_value() == Some(false) {
+                            let _ = toons_seeded.try_set_value(true);
+                            let mut next_toons: Vec<_> =
+                                next.iter().filter_map(|f| f.toon.clone()).collect();
+                            next_toons.sort_unstable();
+                            next_toons.dedup();
+                            if toons.try_with_untracked(|cur| *cur != next_toons) == Some(true) {
+                                let _ = boot_toons_pending.try_set_value(Some(next_toons));
+                            }
+                        }
                         let _ = folders.try_set(next);
+                    } else if toons_seeded.try_get_value() == Some(false) {
+                        let _ = toons_seeded.try_set_value(true);
                     }
                 }
                 if rerun.try_get_untracked() == Some(true) {
@@ -195,13 +296,15 @@ pub fn provide_operator(standalone: crate::standalone::Standalone, bus: crate::l
             let _ = pending.try_set(false);
         });
     };
+    let refresh = move || refresh_inner(false);
+    let interval_refresh = move || refresh_inner(true);
     Effect::new(move |_| {
         present.track();
         folders_list.track();
         bus.matches.track();
         refresh();
     });
-    use_interval(3_000, refresh);
+    use_interval(3_000, interval_refresh);
 }
 
 pub fn use_operator() -> RwSignal<Vec<String>> {
@@ -344,11 +447,9 @@ pub fn FolderIdentities() -> impl IntoView {
                         }
                     }
                     // Refresh from the server so dropped-folder confirmed entries disappear cleanly on Remove.
-                    if let Ok(next) =
-                        net::get_json::<Vec<storm_web_core::standalone::FolderIdentity>>(
-                            "/api/standalone/identity",
-                        )
+                    if let Ok(next) = net::get_json::<serde_json::Value>("/api/standalone/identity")
                         .await
+                        .map(|v| storm_web_core::standalone::FolderIdentity::list_from_json(&v))
                     {
                         let _ = folders.try_set(next);
                     }
@@ -530,11 +631,13 @@ pub fn Portrait(
     let loading = if eager { "eager" } else { "lazy" };
     // i18n-ignore
     let fetchpriority = if eager { "high" } else { "auto" };
+    // i18n-ignore
+    let decoding = "async";
     view! {
         <span class=format!("ds-pt ds-pt-{}{}{class}", tone.class(), if class.is_empty() { "" } else { " " }) style=style title=move || label.get()>
             {move || match icon() {
                 Some(src) if !broken.with(|b| b.as_ref() == Some(&src)) => view! {
-                    <img src=src.clone() alt=move || if captioned { String::new() } else { label.get() } loading=loading fetchpriority=fetchpriority on:error=move |_| broken.set(Some(src.clone())) />
+                    <img src=src.clone() alt=move || if captioned { String::new() } else { label.get() } loading=loading decoding=decoding fetchpriority=fetchpriority on:error=move |_| broken.set(Some(src.clone())) />
                 }.into_any(),
                 _ => view! { <span class="ds-ini">{move || initials(&label.get())}</span> }.into_any(),
             }}
@@ -568,10 +671,12 @@ pub fn Avatar(hero: Option<String>, #[prop(default = 24)] size: u32) -> impl Int
             .map(|h| dim.with(|d| d.label(h)))
             .unwrap_or_default()
     });
+    // i18n-ignore
+    let decoding = "async";
     view! {
         {move || match icon() {
             Some(src) if !broken.with(|b| b.as_ref() == Some(&src)) => view! {
-                <img src=src.clone() alt=move || label.get() title=move || label.get() loading="lazy" on:error=move |_| broken.set(Some(src.clone()))
+                <img src=src.clone() alt=move || label.get() title=move || label.get() loading="lazy" decoding=decoding on:error=move |_| broken.set(Some(src.clone()))
                     style=move || format!("width: {size}px; height: {size}px; border-radius: 50%; object-fit: cover; border: {}; background: #181a22; flex-shrink: 0", border.get()) />
             }.into_any(),
             _ => view! {
@@ -629,36 +734,213 @@ pub fn AtlasNav() -> impl IntoView {
     }
 }
 
-/// `GET url`, read again whenever a signal read by `url` changes (the page's filter, a live-bus counter): what a
-/// `useQuery` with a key does in React. `None` while loading.
-pub fn fetch<T: DeserializeOwned + 'static>(
-    url: impl Fn() -> String + 'static,
-) -> LocalResource<Result<T, String>> {
+pub type AnyJson = std::rc::Rc<dyn std::any::Any>;
+
+/// Future type shared by all type-erased JSON resources so `LocalResource::new` monomorphizes once.
+pub type AnyJsonFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<AnyJson, String>>>>;
+
+/// Marker stored inside [`AnyJson`] when a conditional fetch is currently idle/skipped.
+struct Skipped;
+
+/// Sentinel value indicating a conditional [`JsonResource`] fetch was skipped.
+pub fn skipped_json() -> AnyJson {
+    std::rc::Rc::new(Skipped)
+}
+
+/// Type-erased JSON fetch resource backed by a single `LocalResource` monomorphization.
+pub struct JsonResource<T> {
+    raw: LocalResource<Result<AnyJson, String>>,
+    _marker: std::marker::PhantomData<fn() -> T>,
+}
+
+impl<T> Clone for JsonResource<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for JsonResource<T> {}
+
+impl<T: 'static> JsonResource<T> {
+    pub fn get(&self) -> Option<Result<T, String>>
+    where
+        T: Clone,
+    {
+        self.raw.with(|opt| match opt.as_ref()? {
+            Ok(v) => v.downcast_ref::<T>().cloned().map(Ok),
+            Err(e) => Some(Err(e.clone())),
+        })
+    }
+
+    pub fn is_ok(&self) -> Option<bool> {
+        self.raw.with(|opt| match opt.as_ref()? {
+            Ok(v) if v.is::<Skipped>() => None,
+            Ok(_) => Some(true),
+            Err(_) => Some(false),
+        })
+    }
+
+    pub fn refetch(&self) {
+        self.raw.refetch();
+    }
+}
+
+fn fetch_boxed(url: Box<dyn Fn() -> String>) -> LocalResource<Result<serde_json::Value, String>> {
     LocalResource::new(move || {
         let u = url();
-        async move { net::get_json::<T>(&u).await }
+        async move { net::get_value(&u).await }
     })
 }
 
-/// Re-read an active view after a standalone activation without remounting the page: reference dimensions, and
-/// reads whose hero attribution a reference activation can repair in place (match detail, 2D replay, aggregates).
-/// Keyed on `ReferenceSync::refresh`, so the first status poll does not read the page a second time.
-pub fn fetch_reference<T: DeserializeOwned + 'static>(
-    url: impl Fn() -> String + 'static,
-) -> LocalResource<Result<T, String>> {
+fn fetch_any(load: Box<dyn Fn() -> AnyJsonFuture>) -> LocalResource<Result<AnyJson, String>> {
+    LocalResource::new(load)
+}
+
+fn fetch_json_boxed(
+    url: Box<dyn Fn() -> String>,
+    parse: std::rc::Rc<dyn Fn(&serde_json::Value) -> AnyJson>,
+) -> LocalResource<Result<AnyJson, String>> {
+    fetch_any(Box::new(move || {
+        let u = url();
+        let parse = std::rc::Rc::clone(&parse);
+        Box::pin(async move { net::get_value(&u).await.map(|v| parse(&v)) })
+    }))
+}
+
+fn wrap_json_resource<T: 'static>(
+    url: Box<dyn Fn() -> String>,
+    parse: fn(&serde_json::Value) -> T,
+) -> JsonResource<T> {
+    let raw = fetch_json_boxed(
+        url,
+        std::rc::Rc::new(move |v| std::rc::Rc::new(parse(v)) as AnyJson),
+    );
+    JsonResource {
+        raw,
+        _marker: std::marker::PhantomData,
+    }
+}
+
+fn wrap_opt_json_resource<T: 'static>(
+    url: Box<dyn Fn() -> Option<String>>,
+    parse: fn(&serde_json::Value) -> T,
+) -> JsonResource<T> {
+    let raw = fetch_any(Box::new(move || {
+        let u = url();
+        Box::pin(async move {
+            match u {
+                Some(u) => net::get_value(&u)
+                    .await
+                    .map(|v| std::rc::Rc::new(parse(&v)) as AnyJson),
+                None => Ok(skipped_json()),
+            }
+        })
+    }));
+    JsonResource {
+        raw,
+        _marker: std::marker::PhantomData,
+    }
+}
+
+/// Conditional JSON fetch: returns `None` from [`JsonResource::get`] while `url()` yields `None`.
+pub fn fetch_opt_json<T: 'static>(
+    url: impl Fn() -> Option<String> + 'static,
+    parse: fn(&serde_json::Value) -> T,
+) -> JsonResource<T> {
+    wrap_opt_json_resource(Box::new(url), parse)
+}
+
+/// Conditional [`fetch_reference_json`]: tracks reference refreshes only while `url()` is `Some`.
+pub fn fetch_opt_reference_json<T: 'static>(
+    url: impl Fn() -> Option<String> + 'static,
+    parse: fn(&serde_json::Value) -> T,
+) -> JsonResource<T> {
     let refresh = crate::reference::use_reference().refresh;
-    fetch(move || {
+    let url: Box<dyn Fn() -> Option<String>> = Box::new(url);
+    wrap_opt_json_resource(
+        Box::new(move || {
+            let target = url();
+            if target.is_some() {
+                refresh.track();
+            }
+            target
+        }),
+        parse,
+    )
+}
+
+/// Custom async loader sharing the single [`JsonResource`] `LocalResource` monomorphization.
+pub fn fetch_erased_json<T: 'static>(
+    load: impl Fn() -> AnyJsonFuture + 'static,
+) -> JsonResource<T> {
+    JsonResource {
+        raw: fetch_any(Box::new(load)),
+        _marker: std::marker::PhantomData,
+    }
+}
+
+fn reference_boxed(url: Box<dyn Fn() -> String>) -> Box<dyn Fn() -> String> {
+    let refresh = crate::reference::use_reference().refresh;
+    Box::new(move || {
         refresh.track();
         url()
     })
 }
 
+fn operator_stats_boxed(url: Box<dyn Fn() -> String>) -> Box<dyn Fn() -> String> {
+    let op = expect_context::<Operator>();
+    let matches = expect_context::<crate::layout::LiveBus>().matches;
+    let refresh = crate::reference::use_reference().refresh;
+    Box::new(move || {
+        refresh.track();
+        matches.track();
+        op.stats_rev.track();
+        url()
+    })
+}
+
+/// `GET url`, read again whenever a signal read by `url` changes (the page's filter, a live-bus counter): what a
+/// `useQuery` with a key does in React. `None` while loading.
+pub fn fetch(
+    url: impl Fn() -> String + 'static,
+) -> LocalResource<Result<serde_json::Value, String>> {
+    fetch_boxed(Box::new(url))
+}
+
+/// Like [`fetch`], decoding through `serde_json::Value` + a `from_json` reader to avoid per-type `Deserialize` codegen.
+pub fn fetch_json<T: 'static>(
+    url: impl Fn() -> String + 'static,
+    parse: fn(&serde_json::Value) -> T,
+) -> JsonResource<T> {
+    wrap_json_resource(Box::new(url), parse)
+}
+
+/// Re-read an active view after a standalone activation without remounting the page: reference dimensions, and
+/// reads whose hero attribution a reference activation can repair in place (match detail, 2D replay, aggregates).
+/// Keyed on `ReferenceSync::refresh`, so the first status poll does not read the page a second time.
+pub fn fetch_reference(
+    url: impl Fn() -> String + 'static,
+) -> LocalResource<Result<serde_json::Value, String>> {
+    fetch_boxed(reference_boxed(Box::new(url)))
+}
+
+/// Like [`fetch_reference`], decoding through `serde_json::Value` + a `from_json` reader.
+pub fn fetch_reference_json<T: 'static>(
+    url: impl Fn() -> String + 'static,
+    parse: fn(&serde_json::Value) -> T,
+) -> JsonResource<T> {
+    wrap_json_resource(reference_boxed(Box::new(url)), parse)
+}
+
 /// Statistics read from the current replay corpus and operator settings, not just from a filter URL.
 /// Reference activation can repair hero attribution in place, so they also follow the reference revision.
-pub fn fetch_operator_stats<T: DeserializeOwned + 'static>(
+/// Decodes through `serde_json::Value` + a `from_json` reader to avoid per-type `Deserialize` codegen.
+pub fn fetch_operator_stats_json<T: 'static>(
     url: impl Fn() -> String + 'static,
-) -> LocalResource<Result<T, String>> {
-    fetch(operator_stats_url(url))
+    parse: fn(&serde_json::Value) -> T,
+) -> JsonResource<T> {
+    wrap_json_resource(operator_stats_boxed(Box::new(url)), parse)
 }
 
 /// Track the revisions that invalidate operator statistics, including for custom reads.
@@ -671,8 +953,7 @@ pub(crate) fn operator_stats_url(
     move || {
         refresh.track();
         matches.track();
-        op.manual.track();
-        op.toons.track();
+        op.stats_rev.track();
         url()
     }
 }
@@ -686,14 +967,16 @@ pub fn archive_generation(url: impl Fn() -> String + Send + Sync + 'static) -> M
     Memo::new(move |previous: Option<&(u64, String)>| {
         refresh.track();
         matches.track();
-        op.manual.track();
-        op.toons.track();
+        op.stats_rev.track();
         (previous.map_or(1, |(n, _)| n + 1), url())
     })
 }
 
 /// Style that gives a tile the in-game minimap of a map (`mapArt`).
 pub fn map_art(map: &str) -> String {
+    if !storm_web_core::aggregates::has_map_art(map) {
+        return String::new();
+    }
     format!(
         "--img: url('{}')",
         storm_web_core::aggregates::minimap_image(map)

@@ -3,32 +3,65 @@
 //! of `Replay2D.tsx`.
 
 use crate::i18n::{t, t_args};
-use serde::{Deserialize, Serialize};
+use crate::json::{j_f64, j_i64, j_opt_f64, j_opt_i64, j_opt_str, j_str, j_vec};
+use serde::Serialize;
+use serde_json::Value as J;
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sample {
     pub t: f64,
     pub x: f64,
     pub y: f64,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Sample {
+    fn from_json(v: &J) -> Sample {
+        Sample {
+            // i18n-ignore
+            t: j_f64(v, "t"),
+            // i18n-ignore
+            x: j_f64(v, "x"),
+            // i18n-ignore
+            y: j_f64(v, "y"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Interval {
     pub from: f64,
     pub to: f64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Interval {
+    fn from_json(v: &J) -> Interval {
+        Interval {
+            // i18n-ignore
+            from: j_f64(v, "from"),
+            // i18n-ignore
+            to: j_f64(v, "to"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TalentPick {
     pub t: f64,
     pub tier: i64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+impl TalentPick {
+    fn from_json(v: &J) -> TalentPick {
+        TalentPick {
+            // i18n-ignore
+            t: j_f64(v, "t"),
+            // i18n-ignore
+            tier: j_i64(v, "tier"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct HeroTrack {
     pub player_id: i64,
     pub samples: Vec<Sample>,
@@ -37,8 +70,28 @@ pub struct HeroTrack {
     pub talents: Vec<TalentPick>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+impl HeroTrack {
+    fn from_json(v: &J) -> HeroTrack {
+        HeroTrack {
+            // i18n-ignore
+            player_id: j_i64(v, "playerId"),
+            // i18n-ignore
+            samples: j_vec(v, "samples", Sample::from_json),
+            // i18n-ignore
+            life: j_vec(v, "life", Interval::from_json),
+            casts: v
+                // i18n-ignore
+                .get("casts")
+                .and_then(J::as_array)
+                .map(|arr| arr.iter().filter_map(J::as_f64).collect())
+                .unwrap_or_default(),
+            // i18n-ignore
+            talents: j_vec(v, "talents", TalentPick::from_json),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlayerMeta {
     pub player_id: i64,
     pub name: Option<String>,
@@ -46,16 +99,42 @@ pub struct PlayerMeta {
     pub team: Option<i64>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+impl PlayerMeta {
+    fn from_json(v: &J) -> PlayerMeta {
+        PlayerMeta {
+            // i18n-ignore
+            player_id: j_i64(v, "playerId"),
+            // i18n-ignore
+            name: j_opt_str(v, "name"),
+            // i18n-ignore
+            hero: j_opt_str(v, "hero"),
+            // i18n-ignore
+            team: j_opt_i64(v, "team"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Death {
     pub t: f64,
     pub x: f64,
     pub y: f64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+impl Death {
+    fn from_json(v: &J) -> Death {
+        Death {
+            // i18n-ignore
+            t: j_f64(v, "t"),
+            // i18n-ignore
+            x: j_f64(v, "x"),
+            // i18n-ignore
+            y: j_f64(v, "y"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Structure {
     pub team: i64,
     pub kind: String,
@@ -64,8 +143,24 @@ pub struct Structure {
     pub destroyed_at: Option<f64>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+impl Structure {
+    fn from_json(v: &J) -> Structure {
+        Structure {
+            // i18n-ignore
+            team: j_i64(v, "team"),
+            // i18n-ignore
+            kind: j_str(v, "kind"),
+            // i18n-ignore
+            x: j_f64(v, "x"),
+            // i18n-ignore
+            y: j_f64(v, "y"),
+            // i18n-ignore
+            destroyed_at: j_opt_f64(v, "destroyedAt"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct FeedEvent {
     pub t: f64,
     pub kind: String,
@@ -75,16 +170,46 @@ pub struct FeedEvent {
     pub structure_kind: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl FeedEvent {
+    fn from_json(v: &J) -> FeedEvent {
+        FeedEvent {
+            // i18n-ignore
+            t: j_f64(v, "t"),
+            // i18n-ignore
+            kind: j_str(v, "kind"),
+            // i18n-ignore
+            team: j_opt_i64(v, "team"),
+            // i18n-ignore
+            victim_player_id: j_opt_i64(v, "victimPlayerId"),
+            // i18n-ignore
+            killer_player_id: j_opt_i64(v, "killerPlayerId"),
+            // i18n-ignore
+            structure_kind: j_opt_str(v, "structureKind"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LevelTick {
     pub t: f64,
     pub team: i64,
     pub level: i64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl LevelTick {
+    fn from_json(v: &J) -> LevelTick {
+        LevelTick {
+            // i18n-ignore
+            t: j_f64(v, "t"),
+            // i18n-ignore
+            team: j_i64(v, "team"),
+            // i18n-ignore
+            level: j_i64(v, "level"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Objective {
     pub t: f64,
     pub kind: String,
@@ -92,8 +217,22 @@ pub struct Objective {
     pub value: Option<f64>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Objective {
+    fn from_json(v: &J) -> Objective {
+        Objective {
+            // i18n-ignore
+            t: j_f64(v, "t"),
+            // i18n-ignore
+            kind: j_str(v, "kind"),
+            // i18n-ignore
+            team: j_opt_i64(v, "team"),
+            // i18n-ignore
+            value: j_opt_f64(v, "value"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MinionSample {
     pub t: f64,
     pub x: f64,
@@ -101,15 +240,39 @@ pub struct MinionSample {
     pub team: i64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+impl MinionSample {
+    fn from_json(v: &J) -> MinionSample {
+        MinionSample {
+            // i18n-ignore
+            t: j_f64(v, "t"),
+            // i18n-ignore
+            x: j_f64(v, "x"),
+            // i18n-ignore
+            y: j_f64(v, "y"),
+            // i18n-ignore
+            team: j_i64(v, "team"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Meta {
     pub map_name: String,
     pub duration_sec: f64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+impl Meta {
+    fn from_json(v: &J) -> Meta {
+        Meta {
+            // i18n-ignore
+            map_name: j_str(v, "mapName"),
+            // i18n-ignore
+            duration_sec: j_f64(v, "durationSec"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Replay2D {
     pub meta: Meta,
     pub players: Vec<PlayerMeta>,
@@ -123,13 +286,71 @@ pub struct Replay2D {
     pub minions: Vec<MinionSample>,
 }
 
+impl Replay2D {
+    #[must_use]
+    pub fn from_json(v: &J) -> Replay2D {
+        Replay2D {
+            meta: v
+                // i18n-ignore
+                .get("meta")
+                .map(Meta::from_json)
+                .unwrap_or_default(),
+            // i18n-ignore
+            players: j_vec(v, "players", PlayerMeta::from_json),
+            // i18n-ignore
+            heroes: j_vec(v, "heroes", HeroTrack::from_json),
+            // i18n-ignore
+            deaths: j_vec(v, "deaths", Death::from_json),
+            // i18n-ignore
+            structures: j_vec(v, "structures", Structure::from_json),
+            // i18n-ignore
+            events: j_vec(v, "events", FeedEvent::from_json),
+            // i18n-ignore
+            levels: j_vec(v, "levels", LevelTick::from_json),
+            // i18n-ignore
+            objectives: j_vec(v, "objectives", Objective::from_json),
+            warnings: v
+                // i18n-ignore
+                .get("warnings")
+                .and_then(J::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(J::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            // i18n-ignore
+            minions: j_vec(v, "minions", MinionSample::from_json),
+        }
+    }
+}
+
 /// Calibration of a minimap: image position (fractions) of the two cores, and a vertical stretch around the centre.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Anchor {
     pub blue: [f64; 2],
     pub red: [f64; 2],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vscale: Option<f64>,
+}
+
+impl Anchor {
+    #[must_use]
+    pub fn from_json(v: &J) -> Option<Anchor> {
+        let pair = |key: &str| -> Option<[f64; 2]> {
+            let a = v.get(key)?.as_array()?;
+            Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?])
+        };
+        Some(Anchor {
+            // i18n-ignore
+            blue: pair("blue")?,
+            // i18n-ignore
+            red: pair("red")?,
+            // i18n-ignore
+            vscale: j_opt_f64(v, "vscale"),
+        })
+    }
 }
 
 /// Defaults baked in for the maps of the game; operator calibrations saved in the settings override them.
@@ -732,5 +953,41 @@ mod tests {
         assert!(matches!(rows[0], FeedRow::Event(_)));
         assert_eq!(highlight_idx(&rows, 12.0), Some(2));
         assert_eq!(highlight_idx(&rows, 1.0), None);
+    }
+
+    #[test]
+    fn parses_replay2d_and_anchor_from_json() {
+        let model = Replay2D::from_json(&serde_json::json!({
+            "meta": { "mapName": "Cursed Hollow", "durationSec": 900.5 },
+            "players": [{ "playerId": 1, "name": "Mat", "hero": "Valla", "team": 0 }],
+            "heroes": [{
+                "playerId": 1,
+                "samples": [{ "t": 1.0, "x": 0.2, "y": 0.3 }],
+                "life": [{ "from": 0.0, "to": 900.5 }],
+                "casts": [12.5],
+                "talents": [{ "t": 5.0, "tier": 1 }]
+            }],
+            "structures": [{ "team": 0, "kind": "Fort", "x": 0.1, "y": 0.2, "destroyedAt": 420.0 }],
+            "events": [{ "t": 50.0, "kind": "takedown", "killerPlayerId": 1, "victimPlayerId": 6 }]
+        }));
+        assert_eq!(model.meta.map_name, "Cursed Hollow");
+        assert_eq!(model.heroes[0].player_id, 1);
+        assert_eq!(model.structures[0].destroyed_at, Some(420.0));
+        assert_eq!(model.events[0].killer_player_id, Some(1));
+
+        let anchor = Anchor::from_json(&serde_json::json!({
+            "blue": [0.1, 0.5],
+            "red": [0.9, 0.4],
+            "vscale": 1.1
+        }));
+        assert_eq!(
+            anchor,
+            Some(Anchor {
+                blue: [0.1, 0.5],
+                red: [0.9, 0.4],
+                vscale: Some(1.1)
+            })
+        );
+        assert_eq!(Anchor::from_json(&serde_json::json!({})), None);
     }
 }

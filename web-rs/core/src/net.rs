@@ -9,7 +9,6 @@ use gloo_net::{
     websocket::{futures::WebSocket, Message},
 };
 use gloo_timers::{callback::Interval, future::TimeoutFuture};
-use serde::Deserialize;
 
 pub async fn fetch_cast() -> Result<CastSeries, String> {
     let r = Request::get("/api/cast")
@@ -20,7 +19,30 @@ pub async fn fetch_cast() -> Result<CastSeries, String> {
         // i18n-ignore
         return Err(format!("HTTP {}", r.status()));
     }
-    r.json::<CastSeries>().await.map_err(|e| e.to_string())
+    r.json::<serde_json::Value>()
+        .await
+        .map(|v| CastSeries::from_json(&v))
+        .map_err(|e| e.to_string())
+}
+
+/// `GET path` decoded as raw `serde_json::Value` (shared across all bundles so typed decoders stay out of WASM).
+pub async fn get_value(path: &str) -> Result<serde_json::Value, String> {
+    get_json(path).await
+}
+
+/// `GET path` decoded as `serde_json::Value`, with `X-Total-Count`.
+pub async fn get_value_counted(path: &str) -> Result<(serde_json::Value, Option<u64>), String> {
+    get_json_counted(path).await
+}
+
+/// `GET path` decoded as `serde_json::Value` where `204 No Content` means `None`.
+pub async fn get_value_opt(path: &str) -> Result<Option<serde_json::Value>, String> {
+    get_json_opt(path).await
+}
+
+/// `GET path` decoded as `serde_json::Value` where `404 Not Found` means `None`.
+pub async fn get_value_or_not_found(path: &str) -> Result<Option<serde_json::Value>, String> {
+    get_json_or_not_found(path).await
 }
 
 /// `GET path` decoded as JSON; the error text is shown to the user (`path -> status`, like `get()` in api.ts).
@@ -114,16 +136,18 @@ pub async fn send_json<B: serde::Serialize, T: serde::de::DeserializeOwned>(
         .map_err(|e| e.to_string())?;
     if !r.ok() {
         let status = r.status();
-        #[derive(Deserialize)]
-        struct E {
-            error: String,
-        }
         return Err(r
-            .json::<E>()
+            .json::<serde_json::Value>()
             .await
-            .map(|e| e.error)
+            .ok()
+            .and_then(|v| {
+                // i18n-ignore
+                v.get("error")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+            })
             // i18n-ignore
-            .unwrap_or_else(|_| format!("http_{status}")));
+            .unwrap_or_else(|| format!("http_{status}")));
     }
     r.json::<T>().await.map_err(|e| e.to_string())
 }
@@ -214,13 +238,10 @@ pub fn set_document_lang(bcp47: &str) {
 }
 
 /// An event of the `/ws` channel with the few fields the toasts show (`map` of a parsed match, `name` of a patch).
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default)]
 pub struct LiveEvent {
-    #[serde(rename = "type", default)]
     pub kind: String,
-    #[serde(default)]
     pub map: Option<String>,
-    #[serde(default)]
     pub name: Option<String>,
 }
 
@@ -289,7 +310,21 @@ async fn follow_live(on: impl Fn(&LiveEvent), mut notify_open: bool) {
                 while let Some(m) = ws.next().await {
                     match m {
                         Ok(Message::Text(t)) => {
-                            if let Ok(e) = serde_json::from_str::<LiveEvent>(&t) {
+                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) {
+                                let str_field = |k: &str| {
+                                    v.get(k)
+                                        .and_then(serde_json::Value::as_str)
+                                        .map(str::to_owned)
+                                };
+                                // i18n-ignore
+                                let e = LiveEvent {
+                                    // i18n-ignore
+                                    kind: str_field("type").unwrap_or_default(),
+                                    // i18n-ignore
+                                    map: str_field("map"),
+                                    // i18n-ignore
+                                    name: str_field("name"),
+                                };
                                 on(&e);
                             }
                         }
@@ -312,12 +347,16 @@ async fn follow_live(on: impl Fn(&LiveEvent), mut notify_open: bool) {
 }
 
 pub async fn fetch_draft() -> Result<crate::model::DraftState, String> {
-    get_json("/api/draft").await
+    get_value("/api/draft")
+        .await
+        .map(|v| crate::model::DraftState::from_json(&v))
 }
 
 /// Recent heroes of the linked players (`None` query = nobody linked, nothing to fetch).
 pub async fn fetch_lineup(query: &str) -> Result<crate::model::CastLineup, String> {
-    get_json(&format!("/api/cast/lineup?{query}")).await
+    get_value(&format!("/api/cast/lineup?{query}"))
+        .await
+        .map(|v| crate::model::CastLineup::from_json(&v))
 }
 
 pub fn pathname() -> String {
@@ -354,11 +393,15 @@ fn day_of(d: &js_sys::Date) -> String {
 
 /// `GET /api/matches?limit=n`, most recent first.
 pub async fn fetch_matches(limit: u32) -> Result<Vec<crate::session::MatchSummary>, String> {
-    get_json(&format!("/api/matches?limit={limit}")).await
+    get_value(&format!("/api/matches?limit={limit}"))
+        .await
+        .map(|v| crate::session::MatchSummary::list_from_json(&v))
 }
 
 pub async fn fetch_settings() -> Result<crate::session::Settings, String> {
-    get_json("/api/settings").await
+    get_value("/api/settings")
+        .await
+        .map(|v| crate::session::Settings::from_json(&v))
 }
 
 /// `fmtDay` of the queue panel: a `YYYY-MM-DD` key as `Mon 09 Nov` (as in en-GB).

@@ -4,22 +4,32 @@
 use crate::loading::{LoadingBlock, Shape};
 use leptos::prelude::*;
 use storm_web_core::{
-    aggregates::{bar_class, has_map_art, map_pct, map_rate, tone, AggFilter, MapStat},
-    i18n, net,
+    aggregates::{
+        bar_class, has_map_art, map_pct, map_rate, minimap_image, tone, AggFilter, MapStat,
+    },
+    castctl::CAST_MAPS,
+    i18n,
+    maps::{death_cluster_radius, deaths_query, heatmap_map_options, MapDeaths},
+    matchdetail::{fmt_clock, project_death_point},
+    net,
     route::uri_component,
     session::fmt_dur,
 };
 
-use crate::ui::{fetch_operator_stats, map_art, use_maps, AggFilterBar, Link, SecHead};
+use crate::ui::{
+    fetch_operator_stats_json, map_art, operator_stats_url, pill_class, use_dim, use_maps,
+    AggFilterBar, Link, SecHead,
+};
 
 /// How often getting there first won the game (spec `docs/specs/2026-11-17-local-insights-design.md`, F2).
 #[component]
 fn EarlyLeadsBlock(filter: RwSignal<AggFilter>) -> impl IntoView {
     use storm_web_core::insights::{pct, EarlyLeads};
     let map_labels = use_maps();
-    let data = fetch_operator_stats::<EarlyLeads>(move || {
-        format!("/api/maps/early-leads?{}", net::agg_params(&filter.get()))
-    });
+    let data = fetch_operator_stats_json(
+        move || format!("/api/maps/early-leads?{}", net::agg_params(&filter.get())),
+        EarlyLeads::from_json,
+    );
     move || {
         let d = match data.get()? {
             Ok(d) => d,
@@ -81,11 +91,207 @@ fn EarlyLeadsBlock(filter: RwSignal<AggFilter>) -> impl IntoView {
 }
 
 #[component]
+fn DeathHeatmapBlock(
+    filter: RwSignal<AggFilter>,
+    played_maps: Memo<Option<Vec<String>>>,
+    n: u32,
+) -> impl IntoView {
+    let dim = use_dim();
+    let map_labels = use_maps();
+    let selected_map = RwSignal::new(String::new());
+    let hero = RwSignal::new(String::new());
+    let mine = RwSignal::new(false);
+
+    let map_options = Memo::new(move |_| match played_maps.get() {
+        None => Vec::new(),
+        Some(pm) => heatmap_map_options(&pm, &CAST_MAPS),
+    });
+    let active_map = Memo::new(move |_| {
+        let cur = selected_map.get();
+        if !cur.is_empty() {
+            return Some(cur);
+        }
+        played_maps.get()?;
+        map_options.with(|opts| {
+            Some(
+                opts.iter()
+                    .find(|m| has_map_art(m))
+                    .or_else(|| opts.first())
+                    .cloned()
+                    .unwrap_or_else(|| CAST_MAPS[4].to_string()),
+            )
+        })
+    });
+    let hero_options = Memo::new(move |_| {
+        dim.with(|d| {
+            let mut opts: Vec<(String, String)> = d
+                .names()
+                .into_iter()
+                .map(|k| {
+                    let lbl = d.label(&k);
+                    (k, lbl)
+                })
+                .collect();
+            opts.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+            opts
+        })
+    });
+
+    // Wait until /api/maps resolves before fetching deaths so initial mount fires strictly 1 request.
+    let deaths_url = operator_stats_url(move || {
+        let Some(m) = active_map.get() else {
+            return String::new();
+        };
+        let agg = net::agg_params(&filter.get());
+        let qs = deaths_query(&agg, &hero.get(), mine.get());
+        format!("/api/maps/{}/deaths?{qs}", uri_component(&m))
+    });
+    let deaths = crate::ui::fetch_opt_json(
+        move || {
+            let u = deaths_url();
+            (!u.is_empty()).then_some(u)
+        },
+        MapDeaths::from_json,
+    );
+
+    view! {
+        <section class="ds-sec" id="sec-map-deaths">
+            <SecHead num=n title=i18n::t("maps.deaths_title") />
+            <div class="ds-panel">
+                <div class="ds-filterbar" style="margin-bottom: 12px">
+                    <select class="ds-input" aria-label=i18n::t("maps.deaths_map_aria")
+                        prop:value=move || active_map.get().unwrap_or_default()
+                        on:change=move |e| selected_map.set(event_target_value(&e))>
+                        {move || map_options.get().into_iter().map(|m| {
+                            let lbl = map_labels.with(|ml| ml.label(&m));
+                            let (val, sel) = (m.clone(), m);
+                            view! { <option value=val selected=move || active_map.get().as_deref() == Some(sel.as_str())>{lbl}</option> }
+                        }).collect_view()}
+                    </select>
+                    <select class="ds-input" aria-label=i18n::t("maps.deaths_hero_aria")
+                        prop:value=move || hero.get()
+                        on:change=move |e| hero.set(event_target_value(&e))>
+                        <option value="">{i18n::t("maps.deaths_hero_all")}</option>
+                        {move || hero_options.get().into_iter().map(|(k, lbl)| {
+                            view! { <option value=k>{lbl}</option> }
+                        }).collect_view()}
+                    </select>
+                    <button type="button" class=move || pill_class(mine.get())
+                        aria-pressed=move || mine.get().to_string()
+                        on:click=move |_| mine.update(|v| *v = !*v)>
+                        {i18n::t("maps.deaths_mine")}
+                    </button>
+                </div>
+                {move || match deaths.get() {
+                    None => view! { <LoadingBlock label=i18n::t("common.loading") shape=Shape::Cards /> }.into_any(),
+                    Some(Err(e)) => view! { <div class="ds-empty">{i18n::t_args("maps.deaths_error", &[("error", &e)])}</div> }.into_any(),
+                    Some(Ok(d)) if d.points.is_empty() => view! { <div class="ds-empty">{i18n::t("maps.deaths_empty")}</div> }.into_any(),
+                    Some(Ok(d)) => {
+                        let m_name = active_map.get().unwrap_or_default();
+                        let art = has_map_art(&m_name);
+                        let bg = minimap_image(&m_name);
+                        let blue_n: u64 = d
+                            .points
+                            .iter()
+                            .filter(|p| p.team == 0)
+                            .map(|p| u64::from(p.weight.unwrap_or(1)))
+                            .sum();
+                        let blue_n = blue_n.to_string();
+                        let red_n: u64 = d
+                            .points
+                            .iter()
+                            .filter(|p| p.team == 1)
+                            .map(|p| u64::from(p.weight.unwrap_or(1)))
+                            .sum();
+                        let red_n = red_n.to_string();
+                        let total_s = d.total_deaths.to_string();
+                        let matches_s = d.matches.to_string();
+                        let shown_s = d.points.len().to_string();
+                        let sub = if d.total_deaths > d.points.len() as i64 {
+                            i18n::t_args(
+                                "maps.deaths_sub_capped",
+                                &[
+                                    ("deaths", total_s.as_str()),
+                                    ("matches", matches_s.as_str()),
+                                    ("shown", shown_s.as_str()),
+                                ],
+                            )
+                        } else {
+                            i18n::t_args(
+                                "maps.deaths_sub",
+                                &[("deaths", total_s.as_str()), ("matches", matches_s.as_str())],
+                            )
+                        };
+                        let circles = d
+                            .points
+                            .iter()
+                            .map(|p| {
+                                let (px, py) =
+                                    project_death_point(p.x, p.y, &d.bounds, &m_name, None);
+                                let h_lbl = dim.with(|dm| dm.label(&p.hero));
+                                let time_s = fmt_clock(p.time_s);
+                                let tip = match p.weight {
+                                    Some(w) if w > 1 => {
+                                        let count_s = w.to_string();
+                                        i18n::t_args(
+                                            "maps.deaths_cluster_title",
+                                            &[
+                                                ("hero", h_lbl.as_str()),
+                                                ("count", count_s.as_str()),
+                                                ("time", time_s.as_str()),
+                                            ],
+                                        )
+                                    }
+                                    _ => format!("{h_lbl} · {time_s}"),
+                                };
+                                let r = format!("{:.2}", death_cluster_radius(p.weight));
+                                // i18n-ignore
+                                let fill = if p.team == 0 { "var(--tm-blue)" } else { "var(--tm-red)" };
+                                view! {
+                                    <circle cx=format!("{:.2}", px * 100.0) cy=format!("{:.2}", py * 100.0)
+                                        r=r fill=fill fill-opacity="0.58">
+                                        <title>{tip}</title>
+                                    </circle>
+                                }
+                            })
+                            .collect_view();
+                        view! {
+                            <div class="ds-heatmap-legend">
+                                <span class="muted">{sub}</span>
+                                <span class="ds-us">{i18n::t_args("maps.deaths_team_count", &[("side", &i18n::t("match.chat_side_blue_lower")), ("count", blue_n.as_str())])}</span>
+                                <span class="ds-them">{i18n::t_args("maps.deaths_team_count", &[("side", &i18n::t("match.chat_side_red_lower")), ("count", red_n.as_str())])}</span>
+                            </div>
+                            <div class="ds-heatmap-wrap">
+                                <svg class="ds-heatmap-svg" viewBox="0 0 100 100" role="img"
+                                    aria-label=i18n::t("maps.deaths_aria")>
+                                    {art.then(|| view! {
+                                        <image href=bg x="0" y="0" width="100" height="100" preserveAspectRatio="xMidYMid slice"></image>
+                                        <rect x="0" y="0" width="100" height="100" fill="rgba(10,12,20,0.40)"></rect>
+                                    })}
+                                    {circles}
+                                </svg>
+                            </div>
+                        }.into_any()
+                    }
+                }}
+            </div>
+        </section>
+    }
+}
+
+#[component]
 pub fn Maps() -> impl IntoView {
     let map_labels = use_maps();
     let filter = RwSignal::new(AggFilter::default());
-    let data = fetch_operator_stats::<Vec<MapStat>>(move || {
-        format!("/api/maps?{}", net::agg_params(&filter.get()))
+    let data = fetch_operator_stats_json(
+        move || format!("/api/maps?{}", net::agg_params(&filter.get())),
+        MapStat::list_from_json,
+    );
+    let played_maps = Memo::new(move |_| {
+        data.get().map(|res| {
+            res.map(|list| list.into_iter().map(|m| m.map).collect::<Vec<_>>())
+                .unwrap_or_default()
+        })
     });
     view! {
         <div class="ds-page">
@@ -150,6 +356,7 @@ pub fn Maps() -> impl IntoView {
                 }}
             </section>
             <EarlyLeadsBlock filter=filter />
+            <DeathHeatmapBlock filter=filter played_maps=played_maps n=2 />
         </div>
     }
 }

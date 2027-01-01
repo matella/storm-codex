@@ -45,12 +45,19 @@ fn hero_units() -> &'static HashMap<String, String> {
     T.get_or_init(|| serde_json::from_str(include_str!("hero_units.json")).unwrap_or_default())
 }
 
+/// Exact lookup of a hero unit id (`HeroKaelthas` → `Some("Kael'thas")`) in the verified
+/// `hero_units.json` table (91/91 bijection with `storm-stats/data/attr.json`).
+/// Returns `None` when the unit id is absent — never invents unverified mappings.
+#[must_use]
+pub fn lookup_hero_unit(unit: &str) -> Option<&'static str> {
+    hero_units().get(unit).map(String::as_str)
+}
+
 /// Canonical name of a hero unit; failing that, the unit name without `Hero` (never empty).
 #[must_use]
 pub fn hero_name(unit: &str) -> String {
-    hero_units()
-        .get(unit)
-        .cloned()
+    lookup_hero_unit(unit)
+        .map(str::to_owned)
         .unwrap_or_else(|| unit.strip_prefix("Hero").unwrap_or(unit).to_owned())
 }
 

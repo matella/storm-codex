@@ -3,7 +3,7 @@
 
 use crate::i18n::{t_key, Key};
 
-pub const APP_VERSION: &str = "2026.12.31";
+pub const APP_VERSION: &str = "2027.01.01";
 
 pub struct Entry {
     pub version: &'static str,
@@ -11,7 +11,16 @@ pub struct Entry {
     pub items: &'static [Key],
 }
 
-pub const CHANGELOG: [Entry; 3] = [
+pub const CHANGELOG: [Entry; 4] = [
+    Entry {
+        version: "2027.01.01",
+        title: t_key("whatsnew.2027_01_01.title"),
+        items: &[
+            t_key("whatsnew.2027_01_01.item_1"),
+            t_key("whatsnew.2027_01_01.item_2"),
+            t_key("whatsnew.2027_01_01.item_3"),
+        ],
+    },
     Entry {
         version: "2026.12.31",
         title: t_key("whatsnew.2026_12_31.title"),
@@ -60,11 +69,12 @@ mod tests {
 
     #[test]
     fn only_newer_entries_are_shown_unless_forced() {
-        assert_eq!(entries_since("", false).len(), 3);
-        assert_eq!(entries_since("2026.06.16", false).len(), 2);
-        assert_eq!(entries_since("2026.09.26", false).len(), 1);
+        assert_eq!(entries_since("", false).len(), 4);
+        assert_eq!(entries_since("2026.06.16", false).len(), 3);
+        assert_eq!(entries_since("2026.09.26", false).len(), 2);
+        assert_eq!(entries_since("2026.12.31", false).len(), 1);
         assert!(entries_since(APP_VERSION, false).is_empty());
-        assert_eq!(entries_since(APP_VERSION, true).len(), 3);
+        assert_eq!(entries_since(APP_VERSION, true).len(), 4);
     }
 
     #[test]

@@ -48,13 +48,13 @@ pub(crate) fn opponent_name(rows: &[MatchSummary], toon: &str) -> String {
 /// requests: the body is not used for the count, only for `opponent_name` on the first one).
 pub(crate) async fn record_against(toon: &str) -> Option<(Vec<MatchSummary>, u32, u32)> {
     let against = uri_component(toon);
-    let (rows, total) = net::get_json_counted::<Vec<MatchSummary>>(&format!(
-        "/api/matches?against={against}&limit=1"
-    ))
-    .await
-    .ok()?;
+    let (rows_v, total) =
+        net::get_value_counted(&format!("/api/matches?against={against}&limit=1"))
+            .await
+            .ok()?;
+    let rows = MatchSummary::list_from_json(&rows_v);
     let games = total.unwrap_or(0) as u32;
-    let (_, win_total) = net::get_json_counted::<Vec<MatchSummary>>(&format!(
+    let (_, win_total) = net::get_value_counted(&format!(
         "/api/matches?against={against}&result=win&limit=1"
     ))
     .await
@@ -83,13 +83,14 @@ fn watch_lobby() -> ReadSignal<Vec<Grudge>> {
         let my_gen = generation.get_untracked().wrapping_add(1);
         generation.set(my_gen);
         spawn_local(async move {
-            let Ok(Some(lobby)) = net::get_json_opt::<Lobby>("/api/lobby").await else {
+            let Ok(Some(lobby_v)) = net::get_value_opt("/api/lobby").await else {
                 if generation.get_untracked() == my_gen {
                     grudges.set(Vec::new());
                     checked.set(String::new());
                 }
                 return;
             };
+            let lobby = Lobby::from_json(&lobby_v);
             if generation.get_untracked() != my_gen {
                 return;
             }

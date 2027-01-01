@@ -179,12 +179,16 @@ impl Perspective<'_> {
         }
     }
 
-    fn matches(&self, p: &PlayerRow) -> bool {
-        let name = || p.name.as_deref().map(str::to_lowercase);
+    fn matches(&self, corpus: &Corpus, p: &PlayerRow) -> bool {
+        let toon = corpus.toon_str(p);
+        let name = || corpus.name(p).map(str::to_lowercase);
         match self.account {
-            None => self.toons.contains(&p.toon) || name().is_some_and(|n| self.ops.contains(&n)),
+            None => {
+                self.toons.iter().any(|t| t == toon)
+                    || name().is_some_and(|n| self.ops.contains(&n))
+            }
             Some(a) => match a.strip_prefix("toon:") {
-                Some(t) => p.toon == t && self.toons.contains(&p.toon),
+                Some(t) => toon == t && self.toons.iter().any(|x| x == toon),
                 None => name().as_deref() == Some(a.to_lowercase().as_str()),
             },
         }
@@ -192,13 +196,16 @@ impl Perspective<'_> {
 
     /// The operator's row of `g`, chosen like `/api/matches`: a verified toon first, then by team and row id
     /// (the corpus keeps rows in that order).
-    pub fn row<'g>(&self, g: &'g Game) -> Option<&'g PlayerRow> {
-        let mut rows = g.players.iter().filter(|p| self.matches(p));
+    pub fn row<'g>(&self, corpus: &Corpus, g: &'g Game) -> Option<&'g PlayerRow> {
+        let mut rows = g.players.iter().filter(|p| self.matches(corpus, p));
         let first = rows.next()?;
-        if self.toons.contains(&first.toon) {
+        if self.toons.iter().any(|t| t == corpus.toon_str(first)) {
             return Some(first);
         }
-        Some(rows.find(|p| self.toons.contains(&p.toon)).unwrap_or(first))
+        Some(
+            rows.find(|p| self.toons.iter().any(|t| t == corpus.toon_str(p)))
+                .unwrap_or(first),
+        )
     }
 }
 
@@ -209,8 +216,8 @@ pub fn my_games(corpus: &Corpus, who: &Perspective) -> Vec<MyGame> {
         .values()
         .filter_map(|g| {
             let played_at = g.played_at?;
-            let p = who.row(g)?;
-            let s = |i: usize| p.stats[i];
+            let p = who.row(corpus, g)?;
+            let s = |i: usize| p.stat(i);
             // assists as the pages show them (takedowns − kills), the stored count otherwise
             let assists = match (s(1), s(0)) {
                 (Some(t), Some(k)) => Some((t - k).max(0.0)),
@@ -219,9 +226,9 @@ pub fn my_games(corpus: &Corpus, who: &Perspective) -> Vec<MyGame> {
             Some(MyGame {
                 id: g.id,
                 played_at,
-                map: g.map.clone(),
+                map: corpus.map(g).map(str::to_string),
                 mode: g.mode,
-                hero: p.hero.clone(),
+                hero: corpus.hero(p).map(str::to_string),
                 win: p.win,
                 length: g.length,
                 award: corpus.award(p).map(str::to_string),
@@ -625,16 +632,18 @@ mod tests {
     #[test]
     fn games_without_date_are_ignored() {
         let mut c = Corpus::default();
-        let row = |name: &str| PlayerRow {
-            toon: format!("t-{name}"),
-            name: Some(name.into()),
-            hero: Some("Valla".into()),
+        let make_row = |c: &mut Corpus, name: &str| PlayerRow {
+            toon: c.intern(&format!("t-{name}")),
+            name: Some(c.intern_name(name)),
+            hero: c.intern_hero("Valla"),
+            award: None,
             team: Some(0),
             win: true,
-            stats: [Some(1.0); super::super::cache::N_STATS],
-            award: None,
+            stats: [1.0; super::super::cache::N_STATS],
         };
         for (id, date) in [(1, Some(at(0))), (2, None)] {
+            let players =
+                vec![make_row(&mut c, "Other"), make_row(&mut c, "Me")].into_boxed_slice();
             c.games.insert(
                 id,
                 std::sync::Arc::new(Game {
@@ -648,7 +657,7 @@ mod tests {
                     leads: Default::default(),
                     deaths: Box::new([]),
                     level_adv: Box::new([]),
-                    players: vec![row("Other"), row("Me")],
+                    players,
                 }),
             );
         }
@@ -669,15 +678,21 @@ mod tests {
     fn perspective_prefers_verified_toons_and_checks_accounts() {
         let ops = vec!["manual".to_string()];
         let toons = vec!["t-v".to_string()];
-        let row = |toon: &str, name: &str| PlayerRow {
-            toon: toon.into(),
-            name: Some(name.into()),
+        let mut c = Corpus::default();
+        let make_row = |c: &mut Corpus, toon: &str, name: &str| PlayerRow {
+            toon: c.intern(toon),
+            name: Some(c.intern_name(name)),
             hero: None,
+            award: None,
             team: Some(0),
             win: false,
-            stats: [None; super::super::cache::N_STATS],
-            award: None,
+            stats: [f32::NAN; super::super::cache::N_STATS],
         };
+        let players = vec![
+            make_row(&mut c, "t-m", "Manual"),
+            make_row(&mut c, "t-v", "Old"),
+        ]
+        .into_boxed_slice();
         let game = Game {
             id: 1,
             parser_version: 1,
@@ -689,17 +704,23 @@ mod tests {
             leads: Default::default(),
             deaths: Box::new([]),
             level_adv: Box::new([]),
-            players: vec![row("t-m", "Manual"), row("t-v", "Old")],
+            players,
         };
         let who = |account| Perspective {
             ops: &ops,
             toons: &toons,
             account,
         };
-        assert_eq!(who(None).row(&game).unwrap().toon, "t-v");
-        assert_eq!(who(Some("MANUAL")).row(&game).unwrap().toon, "t-m");
-        assert_eq!(who(Some("toon:t-v")).row(&game).unwrap().toon, "t-v");
-        assert!(who(Some("toon:t-m")).row(&game).is_none());
+        assert_eq!(c.toon_str(who(None).row(&c, &game).unwrap()), "t-v");
+        assert_eq!(
+            c.toon_str(who(Some("MANUAL")).row(&c, &game).unwrap()),
+            "t-m"
+        );
+        assert_eq!(
+            c.toon_str(who(Some("toon:t-v")).row(&c, &game).unwrap()),
+            "t-v"
+        );
+        assert!(who(Some("toon:t-m")).row(&c, &game).is_none());
         assert!(who(Some("manual")).known() && who(Some("toon:t-v")).known());
         assert!(!who(Some("nobody")).known() && !who(Some("toon:t-m")).known());
         assert!(who(None).known());

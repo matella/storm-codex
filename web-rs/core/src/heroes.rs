@@ -15,6 +15,36 @@ pub struct DimHero {
     pub display_name: Option<String>,
 }
 
+impl DimHero {
+    #[must_use]
+    pub fn map_from_json(v: &serde_json::Value) -> std::collections::HashMap<String, DimHero> {
+        let mut out = std::collections::HashMap::new();
+        if let Some(obj) = v.as_object() {
+            for (k, val) in obj {
+                let s = |key: &str| {
+                    val.get(key)
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned)
+                };
+                out.insert(
+                    k.clone(),
+                    DimHero {
+                        // i18n-ignore
+                        icon: s("icon"),
+                        // i18n-ignore
+                        universe: s("universe"),
+                        // i18n-ignore
+                        role: s("role"),
+                        // i18n-ignore
+                        display_name: s("displayName"),
+                    },
+                );
+            }
+        }
+        out
+    }
+}
+
 /// Tolerant join key between parser hero names and reference names (`Li-Ming` / `LiMing`, `The Lost Vikings`
 /// / `LostVikings`): accents folded, alphanumerics only, lower case, leading "the" dropped. Accent folding
 /// is a small Latin-1 table.

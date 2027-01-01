@@ -2038,6 +2038,7 @@ async fn companion_map_heroes_scout_and_history_build_endpoints() {
                 team_manual: false,
                 toon_handle: None,
                 history: None,
+                party_id: None,
             },
             crate::lobby::LobbyPlayerState {
                 name: "FoeScout".into(),
@@ -2047,6 +2048,7 @@ async fn companion_map_heroes_scout_and_history_build_endpoints() {
                 team_manual: false,
                 toon_handle: None,
                 history: None,
+                party_id: None,
             },
         ],
         map: Some("Cursed Hollow".into()),
@@ -2070,6 +2072,1074 @@ async fn companion_map_heroes_scout_and_history_build_endpoints() {
         "Valla"
     );
     assert_eq!(lobby.build.as_ref().unwrap()["history_build"]["games"], 1);
+
+    // 6. GET /api/matches/{id} exposes linked valid ranked_results and null otherwise.
+    let (code, m1_no_rank) = send(
+        &router,
+        Request::get(format!("/api/matches/{m1}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(m1_no_rank["rank"].is_null(), "{m1_no_rank}");
+
+    let session_hex = "a".repeat(64);
+    sqlx::query(
+        "INSERT INTO ranked_results (session_id, status, rank_name, total_points, promotion_required, points_delta, match_id, match_fingerprint)
+         VALUES ($1, 'valide', 'Diamond 3', 650, 350, 200, $2, 'fp-cmp-1')",
+    )
+    .bind(&session_hex)
+    .bind(m1)
+    .execute(&db)
+    .await
+    .unwrap();
+    let (code, m1_ranked) = send(
+        &router,
+        Request::get(format!("/api/matches/{m1}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(m1_ranked["rank"]["rank_name"], "Diamond 3");
+    assert_eq!(m1_ranked["rank"]["total_points"], 650);
+    assert_eq!(m1_ranked["rank"]["points_delta"], 200);
+
+    // Also resolves by match_fingerprint when match_id is null (e.g. after reprocess).
+    let session_fp = "b".repeat(64);
+    sqlx::query(
+        "INSERT INTO ranked_results (session_id, status, rank_name, total_points, points_delta, match_id, match_fingerprint)
+         VALUES ($1, 'valide', 'Platinum 1', 120, -195, NULL, 'fp-cmp-2')",
+    )
+    .bind(&session_fp)
+    .execute(&db)
+    .await
+    .unwrap();
+    let (code, m2_ranked) = send(
+        &router,
+        Request::get(format!("/api/matches/{m2}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(m2_ranked["rank"]["rank_name"], "Platinum 1");
+    assert_eq!(m2_ranked["rank"]["points_delta"], -195);
+
+    crate::refdata::tests::drop_db(db, &db_name).await;
+}
+
+/// End-to-end Postgres integration test exercising all 9 new analytics endpoints plus the enriched
+/// `GET /api/synergies` and `GET /api/matches/{id}` responses.
+#[tokio::test]
+async fn analytics_endpoints_cover_talents_matchups_deep_deaths_draft_rank_and_party() {
+    let Some((db, db_name)) = crate::refdata::tests::isolated_db().await else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = test_config(tmp.path());
+    let state = crate::test_app_state(cfg, db.clone());
+    let router = app(&state);
+
+    sqlx::query(
+        "INSERT INTO app_settings (key, value) VALUES ('operator_names', '[\"MeHero\"]'::jsonb)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // Seed dim_heroes (roles for 5-role composition signatures and player deep role breakdown).
+    for (id, name, role) in [
+        ("Valla", "Valla", "Ranged Assassin"),
+        ("Jaina", "Jaina", "Ranged Assassin"),
+        ("Johanna", "Johanna", "Tank"),
+        ("Rehgar", "Rehgar", "Healer"),
+        ("Blaze", "Blaze", "Bruiser"),
+        ("Muradin", "Muradin", "Tank"),
+        ("Brightwing", "Brightwing", "Healer"),
+        ("Falstad", "Falstad", "Ranged Assassin"),
+        ("Leoric", "Leoric", "Bruiser"),
+        ("Genji", "Genji", "Ranged Assassin"),
+    ] {
+        sqlx::query(
+            "INSERT INTO dim_heroes (id, locale, name, role) VALUES ($1, 'enus', $2, $3)
+             ON CONFLICT (id, locale) DO UPDATE SET role = EXCLUDED.role",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(role)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+
+    // Seed dim_talents for Valla.
+    for (tier, name, tree_id, icon) in [
+        (1, "Creed of the Hunter", "VallaCreed", "valla_creed.png"),
+        (1, "Hot Pursuit", "VallaHotPursuit", "valla_hot.png"),
+        (4, "Puncturing Arrow", "VallaPuncturing", "valla_q.png"),
+        (10, "Strafe", "VallaStrafe", "valla_strafe.png"),
+    ] {
+        sqlx::query(
+            "INSERT INTO dim_talents (locale, hero_id, tier, name, tree_id, data)
+             VALUES ('enus', 'Valla', $1, $2, $3, jsonb_build_object('icon', $4))
+             ON CONFLICT (locale, hero_id, tier, name) DO UPDATE SET tree_id = EXCLUDED.tree_id",
+        )
+        .bind(tier)
+        .bind(name)
+        .bind(tree_id)
+        .bind(icon)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+
+    let draft_match_data = |first: i32, ban_code: &str, xp_m0: f64| {
+        serde_json::json!({
+            "length": 1200.0,
+            "bans": {
+                "0": [{"hero": ban_code, "order": 1, "absolute": 1}],
+                "1": [{"hero": "Malf", "order": 1, "absolute": 1}]
+            },
+            "picks": {
+                "first": first,
+                "0": ["Valla", "Johanna", "Rehgar", "Blaze", "Jaina"],
+                "1": ["Muradin", "Brightwing", "Falstad", "Leoric", "Genji"]
+            },
+            "XPBreakdown": [
+                {
+                    "time": 1200.0,
+                    "team": 0,
+                    "breakdown": {
+                        "MinionXP": xp_m0,
+                        "CreepXP": 3000.0,
+                        "StructureXP": 5000.0,
+                        "HeroXP": 12000.0,
+                        "TrickleXP": 24000.0
+                    }
+                },
+                {
+                    "time": 1200.0,
+                    "team": 1,
+                    "breakdown": {
+                        "MinionXP": 25000.0,
+                        "CreepXP": 2000.0,
+                        "StructureXP": 2000.0,
+                        "HeroXP": 8000.0,
+                        "TrickleXP": 24000.0
+                    }
+                }
+            ]
+        })
+    };
+
+    // Seed 3 full 5v5 Storm League matches (m1, m2 won by team 0; m3 lost by team 0).
+    let mut match_ids = Vec::new();
+    for (idx, (fp, map, played_at, winner, first, ban_code, xp0, valla_t1, party_sz)) in [
+        (
+            "fp-an-1",
+            "Sky Temple",
+            "2026-12-01T18:00:00Z",
+            0,
+            0,
+            "Diab",
+            32000.0,
+            "VallaCreed",
+            2i16,
+        ),
+        (
+            "fp-an-2",
+            "Sky Temple",
+            "2026-12-02T18:00:00Z",
+            0,
+            1,
+            "Diab",
+            31000.0,
+            "VallaCreed",
+            2i16,
+        ),
+        (
+            "fp-an-3",
+            "Cursed Hollow",
+            "2026-12-03T18:00:00Z",
+            1,
+            0,
+            "Diab",
+            24000.0,
+            "VallaHotPursuit",
+            1i16,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mid: i64 = sqlx::query_scalar(
+            "INSERT INTO matches (fingerprint, map, mode, length, winner, played_at, parser_version, data)
+             VALUES ($1, $2, 50091, 1200.0, $3, $4::timestamptz, 6, $5) RETURNING id",
+        )
+        .bind(fp)
+        .bind(map)
+        .bind(winner)
+        .bind(played_at)
+        .bind(draft_match_data(first, ban_code, xp0))
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        match_ids.push(mid);
+
+        let team0_win = winner == 0;
+        let team0 = [
+            ("1-Hero-1-1", "MeHero", "Valla", Some(party_sz)),
+            ("1-Hero-1-2", "AllyTank", "Johanna", Some(party_sz)),
+            ("1-Hero-1-3", "AllyHeal", "Rehgar", Some(1)),
+            ("1-Hero-1-4", "AllyBrs", "Blaze", Some(1)),
+            ("1-Hero-1-5", "AllyMage", "Jaina", Some(1)),
+        ];
+        let team1 = [
+            ("1-Hero-1-6", "FoeTank", "Muradin", Some(2)),
+            ("1-Hero-1-7", "FoeHeal", "Brightwing", Some(2)),
+            ("1-Hero-1-8", "FoeCarry", "Falstad", Some(1)),
+            ("1-Hero-1-9", "FoeBrs", "Leoric", Some(1)),
+            ("1-Hero-1-10", "FoeAssn", "Genji", Some(1)),
+        ];
+        for (team, roster) in [(0, team0), (1, team1)] {
+            let win = (team == 0) == team0_win;
+            for (toon, name, hero, psz) in roster {
+                let is_me = toon == "1-Hero-1-1";
+                let talents = if is_me {
+                    serde_json::json!({
+                        "Tier1Choice": valla_t1,
+                        "Tier2Choice": "VallaPuncturing",
+                        "Tier4Choice": "VallaStrafe"
+                    })
+                } else {
+                    serde_json::json!({})
+                };
+                let awards_vec: Vec<&str> = if is_me && team0_win {
+                    vec![
+                        "EndOfMatchAwardMVPBoolean",
+                        "EndOfMatchAwardMostHeroDamageDoneBoolean",
+                    ]
+                } else {
+                    vec![]
+                };
+                let first_award: Option<&str> = awards_vec.first().copied();
+                let awards_col: Option<&[&str]> = (!awards_vec.is_empty()).then_some(&awards_vec);
+                let awards = serde_json::json!(awards_vec);
+                let assists_val: f64 = if is_me { 10.0 } else { 6.0 };
+                let siege_val: f64 = if is_me { 60000.0 } else { 35000.0 };
+                let dmg_taken_val: f64 = if hero == "Johanna" || hero == "Muradin" {
+                    70000.0
+                } else {
+                    20000.0
+                };
+                let deaths_arr = if is_me {
+                    serde_json::json!([
+                        {"x": 409600.0 + (idx as f64 * 40960.0), "y": 204800.0, "time": 320.5}
+                    ])
+                } else {
+                    serde_json::json!([
+                        {"x": 614400.0, "y": 307200.0, "time": 510.0}
+                    ])
+                };
+                let pdata = serde_json::json!({
+                    "hero": hero,
+                    "name": name,
+                    "team": team,
+                    "win": win,
+                    "length": 1200.0,
+                    "talents": talents,
+                    "deaths": deaths_arr,
+                    "globes": { "count": if is_me { 22 } else { 10 } },
+                    "gameStats": {
+                        "SoloKill": if is_me { 8 } else { 3 },
+                        "Assists": if is_me { 10 } else { 6 },
+                        "Takedowns": if is_me { 18 } else { 9 },
+                        "Deaths": if is_me { 1 } else { 4 },
+                        "HeroDamage": if is_me { 85000 } else { 40000 },
+                        "SiegeDamage": if is_me { 60000 } else { 35000 },
+                        "Healing": if hero == "Rehgar" || hero == "Brightwing" { 75000 } else { 0 },
+                        "DamageTaken": if hero == "Johanna" || hero == "Muradin" { 70000 } else { 20000 },
+                        "ExperienceContribution": if is_me { 16000 } else { 11000 },
+                        "TimeSpentDead": if is_me { 60.0 } else { 150.0 },
+                        "awards": awards
+                    }
+                });
+                sqlx::query(
+                    "INSERT INTO match_players
+                        (match_id, toon_handle, name, hero, team, win, kills, takedowns, deaths,
+                         hero_damage, healing, experience, apm, party_size,
+                         assists, siege_damage, damage_taken, first_award, awards, data)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)",
+                )
+                .bind(mid)
+                .bind(toon)
+                .bind(name)
+                .bind(hero)
+                .bind(team)
+                .bind(win)
+                .bind(if is_me { 8 } else { 3 })
+                .bind(if is_me { 18 } else { 9 })
+                .bind(if is_me { 1 } else { 4 })
+                .bind(if is_me { 85000i64 } else { 40000i64 })
+                .bind(if hero == "Rehgar" || hero == "Brightwing" {
+                    75000i64
+                } else {
+                    0i64
+                })
+                .bind(if is_me { 16000i64 } else { 11000i64 })
+                .bind(if is_me { 145.0f64 } else { 95.0f64 })
+                .bind(psz)
+                .bind(assists_val)
+                .bind(siege_val)
+                .bind(dmg_taken_val)
+                .bind(first_award)
+                .bind(awards_col)
+                .bind(&pdata)
+                .execute(&db)
+                .await
+                .unwrap();
+            }
+        }
+    }
+
+    // Seed rank readings: 2 valide (one by match_id, one by match_fingerprint) + 1 indisponible.
+    sqlx::query(
+        "INSERT INTO ranked_results
+            (session_id, status, rank_name, total_points, promotion_required, points_delta, reason, match_id, match_fingerprint, read_at)
+         VALUES
+            ($1, 'valide', 'Diamond 2', 400, 600, 200, NULL, $4, 'fp-an-1', '2026-12-01T18:25:00Z'),
+            ($2, 'valide', 'Diamond 2', 600, 400, 200, NULL, NULL, 'fp-an-2', '2026-12-02T18:25:00Z'),
+            ($3, 'indisponible', NULL, NULL, NULL, NULL, 'ocr unavailable', NULL, NULL, '2026-12-03T18:25:00Z')",
+    )
+    .bind("1".repeat(64))
+    .bind("2".repeat(64))
+    .bind("3".repeat(64))
+    .bind(match_ids[0])
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // 1. GET /api/hero/Valla/talents (unfiltered + conditional t1=VallaCreed)
+    let (code, ht) = send(
+        &router,
+        Request::get("/api/hero/Valla/talents")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{ht}");
+    assert_eq!(ht["hero"], "Valla");
+    assert_eq!(ht["games"], 3);
+    assert_eq!(ht["wins"], 2);
+    assert_eq!(ht["tiers"][0]["tier"], 1);
+    assert_eq!(ht["tiers"][0]["talents"][0]["tree_id"], "VallaCreed");
+    assert_eq!(ht["tiers"][0]["talents"][0]["name"], "Creed of the Hunter");
+    assert_eq!(ht["tiers"][0]["talents"][0]["icon"], "valla_creed.png");
+
+    let (code, ht_cond) = send(
+        &router,
+        Request::get("/api/hero/Valla/talents?t1=VallaCreed")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{ht_cond}");
+    assert_eq!(ht_cond["games"], 2);
+    assert_eq!(ht_cond["wins"], 2);
+    assert_eq!(ht_cond["selected"]["t1"], "VallaCreed");
+
+    // 2. GET /api/players/{toon}/talents
+    let (code, pt) = send(
+        &router,
+        Request::get("/api/players/1-Hero-1-1/talents?hero=Valla")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{pt}");
+    assert_eq!(pt["toon"], "1-Hero-1-1");
+    assert_eq!(pt["games"], 3);
+
+    // 3. GET /api/hero/Valla/matchups
+    let (code, hm) = send(
+        &router,
+        Request::get("/api/hero/Valla/matchups")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{hm}");
+    assert_eq!(hm["games"], 3);
+    assert_eq!(hm["wins"], 2);
+    assert!(!hm["strong_against"].as_array().unwrap().is_empty());
+    assert!(!hm["best_with"].as_array().unwrap().is_empty());
+    assert_eq!(hm["all_enemies"].as_array().unwrap().len(), 5);
+    assert_eq!(hm["all_allies"].as_array().unwrap().len(), 4);
+
+    // 4. GET /api/compositions
+    let (code, comps) = send(
+        &router,
+        Request::get("/api/compositions")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{comps}");
+    let comp_arr = comps["compositions"].as_array().unwrap();
+    assert_eq!(comp_arr.len(), 1, "{comps}");
+    assert_eq!(comp_arr[0]["games"], 6);
+    assert_eq!(comp_arr[0]["wins"], 3);
+    assert_eq!(
+        comp_arr[0]["roles"],
+        serde_json::json!([
+            "Bruiser",
+            "Healer",
+            "Ranged Assassin",
+            "Ranged Assassin",
+            "Tank"
+        ])
+    );
+
+    // 5. GET /api/synergies (enriched with ally_heroes and foes)
+    let (code, syn) = send(
+        &router,
+        Request::get("/api/synergies").body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{syn}");
+    assert!(!syn["teammates"].as_array().unwrap().is_empty());
+    assert!(!syn["enemies"].as_array().unwrap().is_empty());
+    assert_eq!(syn["ally_heroes"].as_array().unwrap().len(), 4);
+    assert_eq!(syn["foes"].as_array().unwrap().len(), 5);
+    assert_eq!(syn["foes"][0]["games"], 3);
+    assert!(syn["foes"][0]["top_hero"].as_str().is_some());
+
+    // 6. GET /api/players/{toon}/deep
+    let (code, deep) = send(
+        &router,
+        Request::get("/api/players/1-Hero-1-1/deep")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{deep}");
+    assert_eq!(deep["summary"]["games"], 3);
+    assert_eq!(deep["summary"]["wins"], 2);
+    assert_eq!(deep["summary"]["mvp_count"], 2);
+    assert_eq!(deep["summary"]["avg_siege_dmg"], 60000);
+    assert_eq!(deep["roles"][0]["role"], "Ranged Assassin");
+    assert_eq!(deep["maps"].as_array().unwrap().len(), 2);
+    assert_eq!(deep["friends"].as_array().unwrap().len(), 4);
+    assert_eq!(deep["foes"].as_array().unwrap().len(), 5);
+    assert!(!deep["awards"].as_array().unwrap().is_empty());
+    assert_eq!(deep["party_sizes"].as_array().unwrap().len(), 2);
+    assert_eq!(deep["heroes"][0]["hero"], "Valla");
+
+    // 7. GET /api/maps/Sky%20Temple/deaths
+    let (code, deaths) = send(
+        &router,
+        Request::get("/api/maps/Sky%20Temple/deaths?hero=Valla")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{deaths}");
+    assert_eq!(deaths["map"], "Sky Temple");
+    assert_eq!(deaths["matches"], 2);
+    assert_eq!(deaths["total_deaths"], 2);
+    assert_eq!(deaths["points"].as_array().unwrap().len(), 2);
+    assert_eq!(deaths["bounds"]["min_x"], 100.0);
+    assert_eq!(deaths["bounds"]["max_x"], 110.0);
+
+    // 8. GET /api/draft-meta
+    let (code, dm) = send(
+        &router,
+        Request::get("/api/draft-meta").body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{dm}");
+    assert_eq!(dm["total_draft_games"], 3);
+    let diablo = dm["heroes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["hero"] == "Diablo")
+        .unwrap();
+    assert_eq!(diablo["bans"], 3);
+    assert_eq!(diablo["ban_rate"], 100.0);
+
+    // 9. GET /api/rank/history
+    let (code, rh) = send(
+        &router,
+        Request::get("/api/rank/history")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{rh}");
+    let entries = rh["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2, "{rh}");
+    assert_eq!(entries[0]["match_id"], match_ids[0]);
+    assert_eq!(entries[0]["hero"], "Valla");
+    assert_eq!(entries[0]["win"], true);
+    assert_eq!(entries[1]["match_id"], match_ids[1]);
+    assert_eq!(entries[1]["map"], "Sky Temple");
+
+    // 10. GET /api/party-stats
+    let (code, ps) = send(
+        &router,
+        Request::get("/api/party-stats?mine=true")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{ps}");
+    let ps_arr = ps["party_sizes"].as_array().unwrap();
+    assert_eq!(ps_arr.len(), 2, "{ps}");
+    assert_eq!(ps_arr[0]["party_size"], 1);
+    assert_eq!(ps_arr[0]["games"], 1);
+    assert_eq!(ps_arr[0]["wins"], 0);
+    assert_eq!(ps_arr[1]["party_size"], 2);
+    assert_eq!(ps_arr[1]["games"], 2);
+    assert_eq!(ps_arr[1]["wins"], 2);
+    assert_eq!(ps_arr[1]["win_rate"], 100.0);
+
+    // 11. GET /api/matches/{id} (enriched with xp_breakdown, vitals, party_sizes, performance_scores)
+    let (code, md) = send(
+        &router,
+        Request::get(format!("/api/matches/{}", match_ids[0]))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{md}");
+    assert_eq!(md["id"], match_ids[0]);
+    assert_eq!(md["perspective_toon"], "1-Hero-1-1");
+    assert_eq!(md["rank"]["rank_name"], "Diamond 2");
+    assert_eq!(md["xp_breakdown"]["team0"]["minion"], 32000.0);
+    assert_eq!(md["xp_breakdown"]["team0"]["total"], 76000.0);
+    assert_eq!(md["vitals"]["1-Hero-1-1"]["time_spent_dead"], 60.0);
+    assert_eq!(md["vitals"]["1-Hero-1-1"]["dead_pct"], 5.0);
+    assert_eq!(md["vitals"]["1-Hero-1-1"]["regen_globes"], 22);
+    assert_eq!(md["party_sizes"]["1-Hero-1-1"], 2);
+    let my_score = md["performance_scores"]["1-Hero-1-1"].as_u64().unwrap();
+    let foe_score = md["performance_scores"]["1-Hero-1-10"].as_u64().unwrap();
+    assert!(
+        my_score > foe_score && my_score <= 100,
+        "my={my_score} foe={foe_score}"
+    );
+
+    crate::refdata::tests::drop_db(db, &db_name).await;
+}
+
+#[tokio::test]
+async fn hero_detail_returns_avg_damage_healing_xp_and_null_when_empty() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(mut state) = crate::api_tests::test_state(None).await else {
+        return;
+    };
+    let (db, db_name) = crate::refdata::tests::isolated_db().await.unwrap();
+    state.db = db.clone();
+    let mut cfg = (*state.cfg).clone();
+    cfg.standalone = true;
+    cfg.archive_dir = tmp.path().join("archive");
+    std::fs::create_dir_all(&cfg.archive_dir).unwrap();
+    state.cfg = Arc::new(cfg);
+    state.standalone = Some(Arc::new(StandaloneState::new(&state.cfg).without_upkeep()));
+    let router = app(&state);
+
+    // 0 games → all additive averages must be null.
+    let (code, empty) = send(
+        &router,
+        Request::get("/api/hero/NonExistent")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{empty}");
+    assert_eq!(empty["games"], 0);
+    assert_eq!(empty["wins"], 0);
+    for key in [
+        "avg_kills",
+        "avg_deaths",
+        "avg_takedowns",
+        "avg_hero_dmg",
+        "avg_siege_dmg",
+        "avg_healing",
+        "avg_xp",
+    ] {
+        assert_eq!(empty[key], serde_json::Value::Null, "{key}: {empty}");
+    }
+
+    // Two matches for Valla with known hero_damage, SiegeDamage, healing, experience.
+    for (idx, (hero_dmg, siege_dmg, healing, xp, win)) in [
+        (80_000_i64, 50_000_i64, 0_i64, 12_000_i64, true),
+        (100_000_i64, 70_000_i64, 1_000_i64, 16_000_i64, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mid: i64 = sqlx::query_scalar(
+            "INSERT INTO matches (fingerprint, parser_version, map, mode, length, winner, data)
+             VALUES ($1, 6, 'Cursed Hollow', 5, 1200.0, 0, '{}'::jsonb)
+             RETURNING id",
+        )
+        .bind(format!("fp-hero-avg-{idx}"))
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO match_players
+                (match_id, toon_handle, name, hero, team, win, kills, deaths, takedowns,
+                 hero_damage, siege_damage, healing, experience, data)
+             VALUES ($1, '1-Hero-1-1', 'Alice', 'Valla', 0, $2, 4, 2, 10, $3, $4, $5, $6, $7)",
+        )
+        .bind(mid)
+        .bind(win)
+        .bind(hero_dmg)
+        .bind(siege_dmg as f64)
+        .bind(healing)
+        .bind(xp)
+        .bind(serde_json::json!({ "gameStats": { "SiegeDamage": siege_dmg } }))
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+
+    // One match for Muradin with NULL typed columns and non-numeric SiegeDamage → null safety.
+    let mid_null: i64 = sqlx::query_scalar(
+        "INSERT INTO matches (fingerprint, parser_version, map, mode, length, winner, data)
+         VALUES ('fp-hero-avg-null', 6, 'Cursed Hollow', 5, 1200.0, 0, '{}'::jsonb)
+         RETURNING id",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO match_players
+            (match_id, toon_handle, name, hero, team, win, kills, deaths, takedowns,
+             hero_damage, healing, experience, data)
+         VALUES ($1, '1-Hero-1-2', 'Bob', 'Muradin', 0, true, 1, 1, 5, NULL, NULL, NULL, $2)",
+    )
+    .bind(mid_null)
+    .bind(serde_json::json!({ "gameStats": { "SiegeDamage": "bad" } }))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let (code, valla) = send(
+        &router,
+        Request::get("/api/hero/Valla").body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{valla}");
+    assert_eq!(valla["hero"], "Valla");
+    assert_eq!(valla["games"], 2);
+    assert_eq!(valla["wins"], 1);
+    assert_eq!(valla["avg_kills"], 4.0);
+    assert_eq!(valla["avg_deaths"], 2.0);
+    assert_eq!(valla["avg_takedowns"], 10.0);
+    assert_eq!(valla["avg_hero_dmg"], 90_000);
+    assert_eq!(valla["avg_siege_dmg"], 60_000);
+    assert_eq!(valla["avg_healing"], 500);
+    assert_eq!(valla["avg_xp"], 14_000);
+    assert_eq!(valla["by_map"][0]["map"], "Cursed Hollow");
+    assert_eq!(valla["builds"], serde_json::json!([]));
+
+    let (code, muradin) = send(
+        &router,
+        Request::get("/api/hero/Muradin")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{muradin}");
+    assert_eq!(muradin["games"], 1);
+    for key in ["avg_hero_dmg", "avg_siege_dmg", "avg_healing", "avg_xp"] {
+        assert_eq!(muradin[key], serde_json::Value::Null, "{key}: {muradin}");
+    }
+
+    crate::refdata::tests::drop_db(db, &db_name).await;
+}
+
+#[tokio::test]
+async fn lobby_ingest_and_get_expose_party_badges_from_real_battlelobby() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some(mut state) = crate::api_tests::test_state(None).await else {
+        return;
+    };
+    let (db, db_name) = crate::refdata::tests::isolated_db().await.unwrap();
+    state.db = db.clone();
+    let mut cfg = (*state.cfg).clone();
+    cfg.standalone = true;
+    cfg.archive_dir = tmp.path().join("archive");
+    std::fs::create_dir_all(&cfg.archive_dir).unwrap();
+    state.cfg = Arc::new(cfg);
+    state.standalone = Some(Arc::new(StandaloneState::new(&state.cfg).without_upkeep()));
+    let router = app(&state);
+
+    let token = "lobby-party-test-token";
+    let token_hash = crate::upload::sha256_hex(token.as_bytes());
+    sqlx::query("INSERT INTO upload_tokens (name, token_hash) VALUES ('test-lobby', $1)")
+        .bind(&token_hash)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../storm-replay/tests/data/2026-06-09 20.35.02 Industrial District.StormReplay");
+    let replay = storm_replay::Replay::open(fixture).expect("open fixture replay");
+    let blob = replay.battlelobby_raw().expect("battlelobby stream");
+
+    let (code, ingested) = send(
+        &router,
+        Request::post("/api/lobby")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::from(blob))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::ACCEPTED, "{ingested}");
+    assert_eq!(ingested["players"], 10);
+
+    let (code, lobby) = send(
+        &router,
+        Request::get("/api/lobby").body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{lobby}");
+    let expected = serde_json::json!([
+        ("Maitolasi#2570", 0, 2, "A"),
+        ("Teravor#2168", 0, 2, "A"),
+        (
+            "XyJluGaNkA#21301",
+            0,
+            serde_json::Value::Null,
+            serde_json::Value::Null
+        ),
+        (
+            "LOOKHERELOOK#2314",
+            0,
+            serde_json::Value::Null,
+            serde_json::Value::Null
+        ),
+        (
+            "Galore#21720",
+            0,
+            serde_json::Value::Null,
+            serde_json::Value::Null
+        ),
+        (
+            "Ezanor#2787",
+            1,
+            serde_json::Value::Null,
+            serde_json::Value::Null
+        ),
+        ("ЛовкийЭльф#215346", 1, 4, "B"),
+        ("Argas#2231", 1, 4, "B"),
+        ("Harkness2#2803", 1, 4, "B"),
+        ("matella#21409", 1, 4, "B"),
+    ]);
+    let actual: Vec<serde_json::Value> = lobby["players"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| serde_json::json!([p["battletag"], p["team"], p["party_size"], p["party_group"],]))
+        .collect();
+    assert_eq!(serde_json::Value::Array(actual), expected);
+
+    // Manual team swap preserves whole-lobby party badges.
+    let (code, swapped) = send(
+        &router,
+        Request::post("/api/lobby/teams")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                serde_json::json!({ "teams": { "Teravor#2168": 1 } }).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{swapped}");
+    let teravor = swapped["players"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["battletag"] == "Teravor#2168")
+        .unwrap();
+    assert_eq!(teravor["team"], 1);
+    assert_eq!(teravor["team_manual"], true);
+    assert_eq!(teravor["party_size"], 2);
+    assert_eq!(teravor["party_group"], "A");
+
+    // Persistence round-trip through `lobby_live` retains `party_id` and recomputes badges.
+    let reloaded = crate::lobby::store::load(&db)
+        .await
+        .expect("reload lobby_live");
+    let reloaded_view = crate::lobby::enrich::lobby_view(&reloaded);
+    assert_eq!(
+        reloaded_view["players"][0]["party_size"],
+        serde_json::json!(2)
+    );
+    assert_eq!(
+        reloaded_view["players"][0]["party_group"],
+        serde_json::json!("A")
+    );
+    assert_eq!(
+        reloaded_view["players"][6]["party_size"],
+        serde_json::json!(4)
+    );
+    assert_eq!(
+        reloaded_view["players"][6]["party_group"],
+        serde_json::json!("B")
+    );
+
+    crate::refdata::tests::drop_db(db, &db_name).await;
+}
+
+#[tokio::test]
+async fn migration_0029_backfills_typed_stats_columns_and_matches_projection() {
+    let Some((db, db_name)) = crate::refdata::tests::isolated_db().await else {
+        return;
+    };
+
+    // Seed pre-0029 synthetic rows with NULL typed columns and valid/malformed JSONB payloads.
+    let mid: i64 = sqlx::query_scalar(
+        "INSERT INTO matches (fingerprint, parser_version, map, mode, length, winner, data)
+         VALUES ('fp-m0029-synth', 6, 'Sky Temple', 50091, 1200.0, 0, '{}'::jsonb)
+         RETURNING id",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    // Row 1: full valid stats + fractional cc_time + multiple awards.
+    sqlx::query(
+        "INSERT INTO match_players (match_id, toon_handle, name, hero, team, win, data)
+         VALUES ($1, '1-Hero-1-full', 'Full', 'Johanna', 0, true, $2)",
+    )
+    .bind(mid)
+    .bind(serde_json::json!({
+        "gameStats": {
+            "Assists": 14,
+            "SiegeDamage": 45678,
+            "SelfHealing": 12345,
+            "DamageTaken": 98765,
+            "MercCampCaptures": 3,
+            "TimeCCdEnemyHeroes": 42.75,
+            "ProtectionGivenToAllies": 5432,
+            "awards": [
+                "EndOfMatchAwardMVPBoolean",
+                "EndOfMatchAwardMostDamageTakenBoolean"
+            ]
+        }
+    }))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // Row 2: malformed non-numeric values + mixed awards array containing a non-string entry.
+    sqlx::query(
+        "INSERT INTO match_players (match_id, toon_handle, name, hero, team, win, data)
+         VALUES ($1, '1-Hero-1-bad', 'Bad', 'Valla', 1, false, $2)",
+    )
+    .bind(mid)
+    .bind(serde_json::json!({
+        "gameStats": {
+            "Assists": "oops",
+            "SiegeDamage": "bad",
+            "SelfHealing": null,
+            "DamageTaken": true,
+            "MercCampCaptures": {},
+            "TimeCCdEnemyHeroes": [],
+            "ProtectionGivenToAllies": "nan",
+            "awards": [null, "EndOfMatchAwardMostKillsBoolean"]
+        }
+    }))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // Row 3: empty awards + missing gameStats.
+    sqlx::query(
+        "INSERT INTO match_players (match_id, toon_handle, name, hero, team, win, data)
+         VALUES ($1, '1-Hero-1-empty', 'Empty', 'Muradin', 1, false, '{}'::jsonb)",
+    )
+    .bind(mid)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // Row 4: non-object data JSONB (`null`).
+    sqlx::query(
+        "INSERT INTO match_players (match_id, toon_handle, name, hero, team, win, data)
+         VALUES ($1, '1-Hero-1-null', 'Null', 'Jaina', 1, false, 'null'::jsonb)",
+    )
+    .bind(mid)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // Run migration 0029 twice to prove both backfill correctness and idempotency.
+    let migration_sql = include_str!("../../migrations/0029_match_players_stats_columns.sql");
+    sqlx::raw_sql(migration_sql).execute(&db).await.unwrap();
+    sqlx::raw_sql(migration_sql).execute(&db).await.unwrap();
+
+    #[allow(clippy::type_complexity)]
+    type StatRow = (
+        String,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        Option<String>,
+        Option<Vec<String>>,
+    );
+
+    let rows: Vec<StatRow> = sqlx::query_as(
+        "SELECT toon_handle, assists, siege_damage, self_healing, damage_taken,
+                merc_captures, cc_time, protection_given, first_award, awards
+         FROM match_players
+         WHERE match_id = $1
+         ORDER BY toon_handle",
+    )
+    .bind(mid)
+    .fetch_all(&db)
+    .await
+    .unwrap();
+
+    assert_eq!(rows.len(), 4);
+    let by_toon: std::collections::HashMap<_, _> =
+        rows.into_iter().map(|r| (r.0.clone(), r)).collect();
+
+    let full = &by_toon["1-Hero-1-full"];
+    assert_eq!(full.1, Some(14.0));
+    assert_eq!(full.2, Some(45678.0));
+    assert_eq!(full.3, Some(12345.0));
+    assert_eq!(full.4, Some(98765.0));
+    assert_eq!(full.5, Some(3.0));
+    assert_eq!(full.6, Some(42.75));
+    assert_eq!(full.7, Some(5432.0));
+    assert_eq!(full.8.as_deref(), Some("EndOfMatchAwardMVPBoolean"));
+    assert_eq!(
+        full.9.as_deref(),
+        Some(
+            &[
+                "EndOfMatchAwardMVPBoolean".to_string(),
+                "EndOfMatchAwardMostDamageTakenBoolean".to_string(),
+            ][..]
+        )
+    );
+
+    let bad = &by_toon["1-Hero-1-bad"];
+    assert_eq!(
+        (bad.1, bad.2, bad.3, bad.4, bad.5, bad.6, bad.7),
+        (None, None, None, None, None, None, None)
+    );
+    assert_eq!(bad.8, None);
+    assert_eq!(
+        bad.9.as_deref(),
+        Some(&["EndOfMatchAwardMostKillsBoolean".to_string()][..])
+    );
+
+    for key in ["1-Hero-1-empty", "1-Hero-1-null"] {
+        let r = &by_toon[key];
+        assert_eq!(
+            (r.1, r.2, r.3, r.4, r.5, r.6, r.7, &r.8, &r.9),
+            (None, None, None, None, None, None, None, &None, &None),
+            "{key}"
+        );
+    }
+
+    // Zero-drift parity between `project::project_match` and `data->'gameStats'` on a real replay.
+    let replay = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../storm-replay/tests/data/2026-06-09 20.35.02 Industrial District.StormReplay");
+    let out = storm_stats::process_replay(&replay, "x");
+    let fp = crate::upload::game_fingerprint(&out).unwrap();
+    let proj_mid = crate::project::project_match(&db, &fp, crate::PARSER_VERSION, &out)
+        .await
+        .unwrap();
+
+    #[allow(clippy::type_complexity)]
+    type ParityRow = (
+        String,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        Option<String>,
+        Option<Vec<String>>,
+        serde_json::Value,
+    );
+    let proj_rows: Vec<ParityRow> = sqlx::query_as(
+        "SELECT toon_handle, assists, siege_damage, self_healing, damage_taken,
+                merc_captures, cc_time, protection_given, first_award, awards, data
+         FROM match_players
+         WHERE match_id = $1",
+    )
+    .bind(proj_mid)
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(proj_rows.len(), 10);
+    for (toon, assists, siege, self_heal, taken, camps, cc, prot, first_aw, aw, data) in proj_rows {
+        let gs = &data["gameStats"];
+        let num = |k: &str| gs.get(k).and_then(|v| v.as_f64()).filter(|v| v.is_finite());
+        assert_eq!(assists, num("Assists"), "{toon} assists");
+        assert_eq!(siege, num("SiegeDamage"), "{toon} siege_damage");
+        assert_eq!(self_heal, num("SelfHealing"), "{toon} self_healing");
+        assert_eq!(taken, num("DamageTaken"), "{toon} damage_taken");
+        assert_eq!(camps, num("MercCampCaptures"), "{toon} merc_captures");
+        assert_eq!(cc, num("TimeCCdEnemyHeroes"), "{toon} cc_time");
+        assert_eq!(
+            prot,
+            num("ProtectionGivenToAllies"),
+            "{toon} protection_given"
+        );
+        let expected_awards: Vec<String> = gs
+            .get("awards")
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(
+            first_aw,
+            expected_awards.first().cloned(),
+            "{toon} first_award"
+        );
+        assert_eq!(
+            aw,
+            (!expected_awards.is_empty()).then_some(expected_awards),
+            "{toon} awards"
+        );
+    }
+
+    // Verify `insights::cache::load` reads typed columns matching the JSONB source.
+    let corpus = crate::insights::cache::corpus(&db).await.unwrap();
+    let g = &corpus.games[&mid];
+    let full_p = g
+        .players
+        .iter()
+        .find(|p| corpus.toon_str(p) == "1-Hero-1-full")
+        .unwrap();
+    assert_eq!(full_p.stat(2), Some(14.0));
+    assert_eq!(full_p.stat(5), Some(45678.0));
+    assert_eq!(full_p.stat(7), Some(12345.0));
+    assert_eq!(full_p.stat(8), Some(98765.0));
+    assert_eq!(full_p.stat(10), Some(3.0));
+    assert_eq!(full_p.stat(11), Some(42.75));
+    assert_eq!(corpus.award(full_p), Some("EndOfMatchAwardMVPBoolean"));
 
     crate::refdata::tests::drop_db(db, &db_name).await;
 }

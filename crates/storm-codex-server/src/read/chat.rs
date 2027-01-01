@@ -70,72 +70,90 @@ pub async fn search(
     }
     let limit = f.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let offset = f.offset.unwrap_or(0).max(0);
+    let cache_key = serde_json::json!([
+        "chat",
+        &q,
+        f.player.as_deref(),
+        f.mode,
+        f.from.as_deref(),
+        f.to.as_deref(),
+        limit,
+        offset,
+    ])
+    .to_string();
 
-    // One statement gives the count and the page the same snapshot. `hit` is materialised so the
-    // scan runs once and feeds both the count and the page. The search reads `text_fold`, the
-    // stored fold of migration 0025: folding `text` per row instead measured 14x slower.
-    let mut qb = QueryBuilder::<Postgres>::new(
-        "WITH hit AS MATERIALIZED (
-           SELECT mm.match_id, mm.seq, mm.toon_handle, mm.team, mm.recipient, mm.loop, mm.time_s,
-                  mm.text, m.played_at, m.map, m.mode
-           FROM match_messages mm JOIN matches m ON m.id = mm.match_id
-           WHERE strpos(mm.text_fold, chat_fold(",
-    );
-    qb.push_bind(q).push(")) > 0");
-    if let Some(p) = f.player {
-        qb.push(" AND mm.toon_handle = ").push_bind(p);
-    }
-    if let Some(mode) = f.mode {
-        qb.push(" AND m.mode = ").push_bind(mode);
-    }
-    if let Some(from) = f.from {
-        qb.push(" AND m.played_at >= ")
-            .push_bind(from)
-            .push("::timestamptz");
-    }
-    if let Some(to) = f.to {
-        qb.push(" AND m.played_at < ")
-            .push_bind(to)
-            .push("::timestamptz");
-    }
-    qb.push(
-        "), page AS (
-           SELECT * FROM hit
-           ORDER BY played_at DESC NULLS LAST, match_id DESC, seq LIMIT ",
-    )
-    .push_bind(limit)
-    .push(" OFFSET ")
-    .push_bind(offset)
-    .push(
-        ")
-         SELECT (SELECT count(*) FROM hit),
-                COALESCE(json_agg(r ORDER BY r.played_at DESC NULLS LAST, r.match_id DESC, r.seq),
-                         '[]')::text
-         FROM (
-           SELECT h.match_id, h.seq, h.loop, h.time_s, h.team, h.recipient, h.text,
-                  h.played_at, h.map, h.mode,
-                  h.toon_handle AS toon, mp.name,
-                  prev.line AS prev, nxt.line AS next
-           FROM page h
-           LEFT JOIN match_players mp
-             ON mp.match_id = h.match_id AND mp.toon_handle = h.toon_handle
-           LEFT JOIN LATERAL (
-             SELECT json_build_object('toon', p.toon_handle, 'time_s', p.time_s, 'text', p.text)
-                    AS line
-             FROM match_messages p
-             WHERE p.match_id = h.match_id AND p.seq < h.seq
-             ORDER BY p.seq DESC LIMIT 1) prev ON true
-           LEFT JOIN LATERAL (
-             SELECT json_build_object('toon', n.toon_handle, 'time_s', n.time_s, 'text', n.text)
-                    AS line
-             FROM match_messages n
-             WHERE n.match_id = h.match_id AND n.seq > h.seq
-             ORDER BY n.seq LIMIT 1) nxt ON true
-         ) r",
-    );
-    // The database already serialized the JSON; relay it without rebuilding a serde_json::Value.
-    let (total, body): (i64, String) =
-        qb.build_query_as().fetch_one(&s.db).await.map_err(db_err)?;
+    let (total, body) = crate::analytics::cached_raw_response(&s, cache_key, || async {
+        // One statement gives the count and the page the same snapshot. `hit` is materialised with
+        // only the narrow key/sort columns so large result sets stay compact; wide message/match/player
+        // columns and neighbor lookups run only for the paginated rows. The search reads `text_fold`,
+        // the stored fold of migration 0025: folding `text` per row instead measured 14x slower.
+        let mut qb = QueryBuilder::<Postgres>::new(
+            "WITH hit AS MATERIALIZED (
+               SELECT mm.match_id, mm.seq, m.played_at
+               FROM match_messages mm JOIN matches m ON m.id = mm.match_id
+               WHERE strpos(mm.text_fold, chat_fold(",
+        );
+        qb.push_bind(q).push(")) > 0");
+        if let Some(p) = f.player {
+            qb.push(" AND mm.toon_handle = ").push_bind(p);
+        }
+        if let Some(mode) = f.mode {
+            qb.push(" AND m.mode = ").push_bind(mode);
+        }
+        if let Some(from) = f.from {
+            qb.push(" AND m.played_at >= ")
+                .push_bind(from)
+                .push("::timestamptz");
+        }
+        if let Some(to) = f.to {
+            qb.push(" AND m.played_at < ")
+                .push_bind(to)
+                .push("::timestamptz");
+        }
+        qb.push(
+            "), page AS (
+               SELECT match_id, seq, played_at FROM hit
+               ORDER BY played_at DESC NULLS LAST, match_id DESC, seq LIMIT ",
+        )
+        .push_bind(limit)
+        .push(" OFFSET ")
+        .push_bind(offset)
+        .push(
+            ")
+             SELECT (SELECT count(*) FROM hit),
+                    COALESCE(json_agg(r ORDER BY r.played_at DESC NULLS LAST, r.match_id DESC, r.seq),
+                             '[]')::text
+             FROM (
+               SELECT h.match_id, h.seq, mm.loop, mm.time_s, mm.team, mm.recipient, mm.text,
+                      h.played_at, m.map, m.mode,
+                      mm.toon_handle AS toon, mp.name,
+                      prev.line AS prev, nxt.line AS next
+               FROM page h
+               JOIN match_messages mm ON mm.match_id = h.match_id AND mm.seq = h.seq
+               JOIN matches m ON m.id = h.match_id
+               LEFT JOIN match_players mp
+                 ON mp.match_id = h.match_id AND mp.toon_handle = mm.toon_handle
+               LEFT JOIN LATERAL (
+                 SELECT json_build_object('toon', p.toon_handle, 'time_s', p.time_s, 'text', p.text)
+                        AS line
+                 FROM match_messages p
+                 WHERE p.match_id = h.match_id AND p.seq < h.seq
+                 ORDER BY p.seq DESC LIMIT 1) prev ON true
+               LEFT JOIN LATERAL (
+                 SELECT json_build_object('toon', n.toon_handle, 'time_s', n.time_s, 'text', n.text)
+                        AS line
+                 FROM match_messages n
+                 WHERE n.match_id = h.match_id AND n.seq > h.seq
+                 ORDER BY n.seq LIMIT 1) nxt ON true
+             ) r",
+        );
+        // The database already serialized the JSON; relay it without rebuilding a serde_json::Value.
+        qb.build_query_as()
+            .fetch_one(&s.db)
+            .await
+            .map_err(db_err)
+    })
+    .await?;
     Ok((
         [
             (TOTAL_COUNT, total.to_string()),

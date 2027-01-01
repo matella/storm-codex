@@ -481,7 +481,7 @@ fn queue_panel(q: QueueData) -> impl IntoView {
                 <Avatar hero=Some(h.clone()) size=24.0 />
                 <span style="flex:1">{move || dim.with(|x| x.label(&hero_key))}</span>
                 <span class="mono" style="color:#cfd3e0">
-                    <span style="color:var(--win)">{*w}</span>"-"<span style="color:var(--loss)">{*l}</span>
+                    <span style="color:var(--win)">{*w}</span>"–"<span style="color:var(--loss)">{*l}</span>
                 </span>
             </div>
         }
@@ -547,7 +547,7 @@ fn queue_panel(q: QueueData) -> impl IntoView {
 fn Frame(label: String) -> impl IntoView {
     view! {
         <div style="position:relative;border:1.5px dashed var(--hairline-strong);border-radius:12px;min-height:0">
-            <span class="kick" style="position:absolute;top:10px;left:14px;font-size:11px;opacity:.55">{label}</span>
+            <span class="kick" style="position:absolute;top:10px;left:14px;font-size:11px">{label}</span>
         </div>
     }
 }

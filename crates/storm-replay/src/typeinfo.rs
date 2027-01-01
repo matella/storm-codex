@@ -31,6 +31,8 @@ impl Hasher for I64Hasher {
 
 pub type FastI64Map<V> = HashMap<i64, V, BuildHasherDefault<I64Hasher>>;
 
+pub const STRUCT_TAG_LUT_LEN: usize = 64;
+
 #[derive(Debug)]
 pub enum TypeInfo {
     Int {
@@ -62,9 +64,16 @@ pub enum TypeInfo {
         lo: i64,
         bits: u32,
         fields: FastI64Map<(Arc<str>, usize)>,
+        /// Dense O(1) typeid lookup for contiguous non-negative tags `0..len` (bitpacked skip).
+        fast_typeids: Box<[usize]>,
     },
     Struct {
         fields: Vec<(Arc<str>, usize, i64)>,
+        /// Dense O(1) lookup for non-negative tags `< STRUCT_TAG_LUT_LEN` (index into `fields`,
+        /// or `u16::MAX` when absent). Only populated when `fields.len() < u16::MAX as usize`.
+        tag_lut: Box<[u16; STRUCT_TAG_LUT_LEN]>,
+        /// Exact total bit width when every field is fixed-size (bitpacked O(1) skip).
+        fixed_bits: Option<u64>,
     },
 }
 
@@ -168,7 +177,28 @@ pub fn parse_typeinfos(json: &serde_json::Value) -> Result<Vec<TypeInfo>> {
                         ),
                     );
                 }
-                TypeInfo::Choice { lo, bits, fields }
+                let mut fast_typeids = Vec::new();
+                if lo == 0 && fields.len() <= 32 {
+                    let mut dense = true;
+                    fast_typeids.reserve(fields.len());
+                    for k in 0..fields.len() as i64 {
+                        if let Some(&(_, tid)) = fields.get(&k) {
+                            fast_typeids.push(tid);
+                        } else {
+                            dense = false;
+                            break;
+                        }
+                    }
+                    if !dense {
+                        fast_typeids.clear();
+                    }
+                }
+                TypeInfo::Choice {
+                    lo,
+                    bits,
+                    fields,
+                    fast_typeids: fast_typeids.into_boxed_slice(),
+                }
             }
             "_struct" => {
                 let list = args
@@ -194,11 +224,79 @@ pub fn parse_typeinfos(json: &serde_json::Value) -> Result<Vec<TypeInfo>> {
                             .ok_or_else(|| err(format!("struct {i}: tag")))?,
                     ));
                 }
-                TypeInfo::Struct { fields }
+                let mut tag_lut = Box::new([u16::MAX; STRUCT_TAG_LUT_LEN]);
+                if fields.len() < u16::MAX as usize {
+                    for (idx, (_, _, tag)) in fields.iter().enumerate() {
+                        if *tag >= 0 && (*tag as usize) < STRUCT_TAG_LUT_LEN {
+                            let slot = &mut tag_lut[*tag as usize];
+                            if *slot == u16::MAX {
+                                *slot = idx as u16;
+                            }
+                        }
+                    }
+                }
+                TypeInfo::Struct {
+                    fields,
+                    tag_lut,
+                    fixed_bits: None,
+                }
             }
             other => return Err(err(format!("typeinfo {i}: unknown method {other}"))),
         };
         out.push(ti);
     }
+    compute_fixed_bits(&mut out);
     Ok(out)
+}
+
+/// Exact bit width of a `TypeInfo` in the bitpacked decoder when size is independent of
+/// runtime values (no blobs, arrays, bitarrays, optionals, or variable-width choices).
+fn fixed_bits_for(typeinfos: &[TypeInfo], typeid: usize, depth: u32) -> Option<u64> {
+    if depth > 32 {
+        return None;
+    }
+    match typeinfos.get(typeid)? {
+        TypeInfo::Int { bits, .. } => Some(u64::from(*bits)),
+        TypeInfo::Bool => Some(1),
+        TypeInfo::Fourcc | TypeInfo::Real32 => Some(32),
+        TypeInfo::Real64 => Some(64),
+        TypeInfo::Null => Some(0),
+        TypeInfo::Blob { .. }
+        | TypeInfo::Array { .. }
+        | TypeInfo::BitArray { .. }
+        | TypeInfo::Optional { .. } => None,
+        TypeInfo::Choice { bits, fields, .. } => {
+            let mut iter = fields.values();
+            let (_, first_tid) = iter.next()?;
+            let arm_bits = fixed_bits_for(typeinfos, *first_tid, depth + 1)?;
+            for (_, tid) in iter {
+                if fixed_bits_for(typeinfos, *tid, depth + 1)? != arm_bits {
+                    return None;
+                }
+            }
+            u64::from(*bits).checked_add(arm_bits)
+        }
+        TypeInfo::Struct { fields, .. } => {
+            let mut sum = 0u64;
+            for (_, ftid, _) in fields {
+                sum = sum.checked_add(fixed_bits_for(typeinfos, *ftid, depth + 1)?)?;
+            }
+            Some(sum)
+        }
+    }
+}
+
+fn compute_fixed_bits(typeinfos: &mut [TypeInfo]) {
+    let widths: Vec<Option<u64>> = (0..typeinfos.len())
+        .map(|i| {
+            matches!(typeinfos[i], TypeInfo::Struct { .. })
+                .then(|| fixed_bits_for(typeinfos, i, 0))
+                .flatten()
+        })
+        .collect();
+    for (ti, fb) in typeinfos.iter_mut().zip(widths) {
+        if let TypeInfo::Struct { fixed_bits, .. } = ti {
+            *fixed_bits = fb;
+        }
+    }
 }

@@ -48,7 +48,8 @@ fn watch_records() -> ReadSignal<Option<(String, f64)>> {
         let my_check = check_gen.get_untracked().wrapping_add(1);
         check_gen.set(my_check);
         spawn_local(async move {
-            if let Ok(r) = net::get_json::<Records>("/api/records?mine=true&limit=1").await {
+            if let Ok(v) = net::get_value("/api/records?mine=true&limit=1").await {
+                let r = Records::from_json(&v);
                 if check_gen.get_untracked() != my_check {
                     return;
                 }

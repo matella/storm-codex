@@ -263,11 +263,46 @@ fn init_start_stop_roundtrip() {
         psql(&bin, &pg, APP_DATABASE, "SHOW listen_addresses"),
         "127.0.0.1"
     );
+    for (setting, expected) in [
+        ("jit", "off"),
+        ("shared_buffers", "32MB"),
+        ("work_mem", "4MB"),
+        ("maintenance_work_mem", "32MB"),
+        ("max_connections", "25"),
+        ("max_parallel_workers", "2"),
+        ("max_parallel_workers_per_gather", "1"),
+        ("synchronous_commit", "on"),
+        ("fsync", "on"),
+    ] {
+        assert_eq!(
+            psql(&bin, &pg, APP_DATABASE, &format!("SHOW {setting}")),
+            expected,
+            "fresh cluster {setting}"
+        );
+    }
     drop(running);
     assert!(
         !data.pg().join("postmaster.pid").exists(),
         "stop removes postmaster.pid"
     );
+
+    // Restart existing cluster and verify DESKTOP_PG_OPTIONS still apply.
+    pg.start().expect("restart");
+    let running = Running(&pg);
+    for (setting, expected) in [
+        ("jit", "off"),
+        ("shared_buffers", "32MB"),
+        ("max_connections", "25"),
+        ("synchronous_commit", "on"),
+    ] {
+        assert_eq!(
+            psql(&bin, &pg, APP_DATABASE, &format!("SHOW {setting}")),
+            expected,
+            "restarted cluster {setting}"
+        );
+    }
+    drop(running);
+    assert!(!data.pg().join("postmaster.pid").exists());
 }
 
 /// The installed app got its resource folder as `\\?\C:\…`: `initdb` started by that path failed

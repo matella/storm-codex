@@ -1,3 +1,4 @@
 [build]
 dist = "../dist/overlay"
 public_url = "/v2/overlay/"
+minify = "on_release"

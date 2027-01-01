@@ -1,28 +1,121 @@
 //! Game events: XP, player deaths, camps, level-ups, units, positions, talents.
 
 use super::*;
+use std::collections::HashSet;
+
+/// Integer-keyed side-indexes for `UnitBorn` / `UnitRevived` / `UnitPositions` / `UnitDied`,
+/// eliminating per-minion string allocations and O(players + mercs) scans while preserving
+/// 100% identical JS semantics (including the `startsWith` prefix quirk in `UnitPositions`).
+pub(super) struct UnitIndex {
+    pub(super) cores: HashSet<(i64, i64)>,
+    cores_fallback: HashSet<String>,
+    mercs: HashSet<(i64, i64)>,
+    mercs_fallback: HashSet<String>,
+    structures: HashSet<(i64, i64)>,
+    structures_fallback: HashSet<String>,
+    heroes: HashMap<(i64, i64), Vec<String>>,
+    heroes_fallback: HashMap<String, Vec<String>>,
+    hero_uids_by_digit: [Vec<(String, String)>; 11],
+    living_merc_uids_by_digit: [Vec<String>; 11],
+}
+
+impl UnitIndex {
+    pub(super) fn new() -> Self {
+        Self {
+            cores: HashSet::new(),
+            cores_fallback: HashSet::new(),
+            mercs: HashSet::new(),
+            mercs_fallback: HashSet::new(),
+            structures: HashSet::new(),
+            structures_fallback: HashSet::new(),
+            heroes: HashMap::new(),
+            heroes_fallback: HashMap::new(),
+            hero_uids_by_digit: std::array::from_fn(|_| Vec::new()),
+            living_merc_uids_by_digit: std::array::from_fn(|_| Vec::new()),
+        }
+    }
+
+    #[inline]
+    fn tag_pair(event: &SV) -> Option<(i64, i64)> {
+        let idx = vget_field(event, "m_unitTagIndex").and_then(SV::as_int)?;
+        let rtag = vget_field(event, "m_unitTagRecycle").and_then(SV::as_int)?;
+        Some((idx, rtag))
+    }
+
+    pub(super) fn insert_core(&mut self, event: &SV) {
+        if let Some(pair) = Self::tag_pair(event) {
+            self.cores.insert(pair);
+        } else {
+            self.cores_fallback.insert(unit_uid(event));
+        }
+    }
+
+    fn insert_merc(&mut self, event: &SV, uid: String) {
+        if let Some(pair) = Self::tag_pair(event) {
+            self.mercs.insert(pair);
+        } else {
+            self.mercs_fallback.insert(uid.clone());
+        }
+        let b = leading_digit_bucket(&uid);
+        let bucket = &mut self.living_merc_uids_by_digit[b];
+        if !bucket.iter().any(|u| u == &uid) {
+            bucket.push(uid);
+        }
+    }
+
+    fn remove_living_merc(&mut self, uid: &str) {
+        let b = leading_digit_bucket(uid);
+        if let Some(pos) = self.living_merc_uids_by_digit[b]
+            .iter()
+            .position(|u| u == uid)
+        {
+            self.living_merc_uids_by_digit[b].swap_remove(pos);
+        }
+    }
+
+    fn insert_structure(&mut self, event: &SV, uid: &str) {
+        if let Some(pair) = Self::tag_pair(event) {
+            self.structures.insert(pair);
+        } else {
+            self.structures_fallback.insert(uid.to_owned());
+        }
+    }
+
+    fn insert_hero(&mut self, event: &SV, uid: String, handle: String) {
+        let handles = if let Some(pair) = Self::tag_pair(event) {
+            self.heroes.entry(pair).or_default()
+        } else {
+            self.heroes_fallback.entry(uid.clone()).or_default()
+        };
+        if !handles.iter().any(|h| h == &handle) {
+            handles.push(handle.clone());
+            let b = leading_digit_bucket(&uid);
+            self.hero_uids_by_digit[b].push((uid, handle));
+        }
+    }
+}
 
 /// `event.m_unitTagIndex + '-' + event.m_unitTagRecycle` (JS concatenation).
-pub(super) fn unit_uid(event: &J) -> String {
+pub(super) fn unit_uid(event: &SV) -> String {
     format!(
         "{}-{}",
-        js_prop(get(event, &["m_unitTagIndex"])),
-        js_prop(get(event, &["m_unitTagRecycle"]))
+        vprop(vget_field(event, "m_unitTagIndex")),
+        vprop(vget_field(event, "m_unitTagRecycle"))
     )
 }
 
 /// `xpb.breakdown`: m_fixedData → `{ m_key: m_value/4096 }` (parser.js:850-853, 874-877).
-pub(super) fn xp_fixed_breakdown(event: &J) -> R<Map<String, J>> {
+pub(super) fn xp_fixed_breakdown(event: &SV) -> R<Map<String, J>> {
     let mut breakdown = Map::new();
     // `for..in` over undefined: zero iterations, no exception
-    if let Some(fd) = get(event, &["m_fixedData"]).and_then(J::as_array) {
+    if let Some(fd) = vget_field(event, "m_fixedData").and_then(SV::as_array) {
         for item in fd {
-            if !item.is_object() {
+            if !matches!(item, SV::Struct(_)) {
                 return Err(Abort::Throw("xp: m_fixedData non-objet".into()));
             }
             breakdown.insert(
-                js_prop(get(item, &["m_key"])),
-                jnum(js_number(get(item, &["m_value"])) / 4096.0),
+                vprop(vget_field(item, "m_key")),
+                jnum(vnum(vget_field(item, "m_value")) / 4096.0),
             );
         }
     }
@@ -31,32 +124,27 @@ pub(super) fn xp_fixed_breakdown(event: &J) -> R<Map<String, J>> {
 
 /// PeriodicXPBreakdown (parser.js:831-855) → match.XPBreakdown.
 pub(super) fn process_periodic_xp(
-    event: &J,
+    event: &SV,
     match_: &mut Map<String, J>,
     loop_game_start: f64,
     possible_minion_xp: &[f64; 2],
 ) -> R<()> {
-    let gameloop = js_number(get(event, &["_gameloop"]));
+    let gameloop_sv = vget_field(event, "_gameloop");
+    let gameloop = vnum(gameloop_sv);
     let mut xpb = Map::new();
-    xpb.insert(
-        "loop".into(),
-        get(event, &["_gameloop"]).cloned().unwrap_or(J::Null),
-    );
+    xpb.insert("loop".into(), vjval_opt(gameloop_sv));
     xpb.insert(
         "time".into(),
         jnum(loops_to_seconds(gameloop - loop_game_start)),
     );
-    let d0 = get(event, &["m_intData", "0"])
+    let d0 = vget(event, &["m_intData", "0"])
         .ok_or_else(|| Abort::Throw("xp: m_intData[0] absent".into()))?;
     // « team is 1-indexed in this event? »
-    let team = js_number(get(d0, &["m_value"])) - 1.0;
+    let team = vnum(vget_field(d0, "m_value")) - 1.0;
     xpb.insert("team".into(), jnum(team));
-    let d1 = get(event, &["m_intData", "1"])
+    let d1 = vget(event, &["m_intData", "1"])
         .ok_or_else(|| Abort::Throw("xp: m_intData[1] absent".into()))?;
-    xpb.insert(
-        "teamLevel".into(),
-        get(d1, &["m_value"]).cloned().unwrap_or(J::Null),
-    );
+    xpb.insert("teamLevel".into(), vjval_opt(vget_field(d1, "m_value")));
     xpb.insert("breakdown".into(), J::Object(xp_fixed_breakdown(event)?));
     xpb.insert(
         "theoreticalMinionXP".into(),
@@ -77,26 +165,24 @@ pub(super) fn process_periodic_xp(
 /// EndOfGameXPBreakdown (parser.js:856-883): caches the last breakdown of each team,
 /// pushed into match.XPBreakdown after the loop (parser.js:2128-2129).
 pub(super) fn process_eog_xp(
-    event: &J,
+    event: &SV,
     players: &Map<String, J>,
     player_id_map: &Map<String, J>,
     loop_game_start: f64,
     possible_minion_xp: &[f64; 2],
     team_xp_end: &mut [Option<J>; 2],
 ) -> R<()> {
-    let gameloop = js_number(get(event, &["_gameloop"]));
+    let gameloop_sv = vget_field(event, "_gameloop");
+    let gameloop = vnum(gameloop_sv);
     let mut xpb = Map::new();
-    xpb.insert(
-        "loop".into(),
-        get(event, &["_gameloop"]).cloned().unwrap_or(J::Null),
-    );
+    xpb.insert("loop".into(), vjval_opt(gameloop_sv));
     xpb.insert(
         "time".into(),
         jnum(loops_to_seconds(gameloop - loop_game_start)),
     );
-    let d0 = get(event, &["m_intData", "0"])
+    let d0 = vget(event, &["m_intData", "0"])
         .ok_or_else(|| Abort::Throw("xp: m_intData[0] absent".into()))?;
-    let key = js_prop(get(d0, &["m_value"]));
+    let key = vprop(vget_field(d0, "m_value"));
     let handle = player_id_map
         .get(&key)
         .and_then(J::as_str)
@@ -127,47 +213,39 @@ pub(super) fn process_eog_xp(
 /// victim's deaths and each killer's takedowns (clones here — later correlated via `takedown_refs`
 /// so `victim.killedBy` matches across all three arrays).
 pub(super) fn process_player_death(
-    event: &J,
+    event: &SV,
     match_: &mut Map<String, J>,
     players: &mut Map<String, J>,
     player_id_map: &Map<String, J>,
     loop_game_start: f64,
     takedown_refs: &mut Vec<TakedownRef>,
 ) -> R<()> {
-    let gameloop = js_number(get(event, &["_gameloop"]));
+    let gameloop_sv = vget_field(event, "_gameloop");
+    let gameloop = vnum(gameloop_sv);
     let mut td = Map::new();
-    td.insert(
-        "loop".into(),
-        get(event, &["_gameloop"]).cloned().unwrap_or(J::Null),
-    );
+    td.insert("loop".into(), vjval_opt(gameloop_sv));
     td.insert(
         "time".into(),
         jnum(loops_to_seconds(gameloop - loop_game_start)),
     );
-    let fd0 = get(event, &["m_fixedData", "0"])
+    let fd0 = vget(event, &["m_fixedData", "0"])
         .ok_or_else(|| Abort::Throw("death: m_fixedData[0] absent".into()))?;
-    td.insert(
-        "x".into(),
-        get(fd0, &["m_value"]).cloned().unwrap_or(J::Null),
-    );
-    let fd1 = get(event, &["m_fixedData", "1"])
+    td.insert("x".into(), vjval_opt(vget_field(fd0, "m_value")));
+    let fd1 = vget(event, &["m_fixedData", "1"])
         .ok_or_else(|| Abort::Throw("death: m_fixedData[1] absent".into()))?;
-    td.insert(
-        "y".into(),
-        get(fd1, &["m_value"]).cloned().unwrap_or(J::Null),
-    );
+    td.insert("y".into(), vjval_opt(vget_field(fd1, "m_value")));
 
     let mut victim: Option<String> = None;
     let mut victim_doc: Option<J> = None;
     let mut td_killers: Vec<J> = Vec::new();
     let mut killer_handles: Vec<Option<String>> = Vec::new();
-    let int_data = get(event, &["m_intData"])
-        .and_then(J::as_array)
+    let int_data = vget_field(event, "m_intData")
+        .and_then(SV::as_array)
         .ok_or_else(|| Abort::Throw("death: m_intData absent".into()))?;
     for entry in int_data {
-        let key = get_str(entry, &["m_key"]);
-        if key == Some("PlayerID") {
-            let pid = js_prop(get(entry, &["m_value"]));
+        let key = vget_str_cow(entry, &["m_key"]);
+        if key.as_deref() == Some("PlayerID") {
+            let pid = vprop(vget_field(entry, "m_value"));
             let handle = player_id_map
                 .get(&pid)
                 .and_then(J::as_str)
@@ -189,8 +267,8 @@ pub(super) fn process_player_death(
                 "hero": hero,
             }));
             victim = handle;
-        } else if key == Some("KillingPlayer") {
-            let pid = js_prop(get(entry, &["m_value"]));
+        } else if key.as_deref() == Some("KillingPlayer") {
+            let pid = vprop(vget_field(entry, "m_value"));
             let handle = player_id_map
                 .get(&pid)
                 .and_then(J::as_str)
@@ -272,24 +350,22 @@ pub(super) fn process_player_death(
 
 /// CampCapture (parser.js:1127-1158) — mercs + branche Towers of Doom (boss → match.objective).
 pub(super) fn process_camp_capture(
-    event: &J,
+    event: &SV,
     match_: &mut Map<String, J>,
     loop_game_start: f64,
 ) -> R<()> {
-    let gameloop = js_number(get(event, &["_gameloop"]));
-    let gameloop_j = get(event, &["_gameloop"]).cloned().unwrap_or(J::Null);
-    let sd0 = get(event, &["m_stringData", "0"])
+    let gameloop_sv = vget_field(event, "_gameloop");
+    let gameloop = vnum(gameloop_sv);
+    let gameloop_j = vjval_opt(gameloop_sv);
+    let sd0 = vget(event, &["m_stringData", "0"])
         .ok_or_else(|| Abort::Throw("camp: m_stringData[0] absent".into()))?;
-    let fd0 = get(event, &["m_fixedData", "0"])
+    let fd0 = vget(event, &["m_fixedData", "0"])
         .ok_or_else(|| Abort::Throw("camp: m_fixedData[0] absent".into()))?;
-    let team = js_number(get(fd0, &["m_value"])) / 4096.0 - 1.0;
+    let team = vnum(vget_field(fd0, "m_value")) / 4096.0 - 1.0;
     let time = loops_to_seconds(gameloop - loop_game_start);
     let mut cap = Map::new();
     cap.insert("loop".into(), gameloop_j.clone());
-    cap.insert(
-        "type".into(),
-        get(sd0, &["m_value"]).cloned().unwrap_or(J::Null),
-    );
+    cap.insert("type".into(), vjval_opt(vget_field(sd0, "m_value")));
     cap.insert("team".into(), jnum(team));
     cap.insert("time".into(), jnum(time));
     match_
@@ -300,7 +376,9 @@ pub(super) fn process_camp_capture(
         .ok_or_else(|| Abort::Throw("mercs.captures absent".into()))?
         .push(J::Object(cap));
     // Towers of Doom: boss → match.objective (parser.js:1138-1151)
-    if is_map(match_, "TowersOfDoom") && get_str(sd0, &["m_value"]) == Some("Boss Camp") {
+    if is_map(match_, "TowersOfDoom")
+        && vget_str_cow(sd0, &["m_value"]).as_deref() == Some("Boss Camp")
+    {
         let slot = obj_slot_mut(match_, &js_num_str(team))?;
         slot_events_mut(slot)?.push(json!({
             "team": jnum(team), "loop": gameloop_j, "time": jnum(time),
@@ -314,18 +392,18 @@ pub(super) fn process_camp_capture(
 
 /// LevelUp (parser.js:1190-1200) → match.levelTimes[team][level].
 pub(super) fn process_level_up(
-    event: &J,
+    event: &SV,
     match_: &mut Map<String, J>,
     players: &Map<String, J>,
     player_id_map: &Map<String, J>,
     loop_game_start: f64,
 ) -> R<()> {
-    let d1 = get(event, &["m_intData", "1"])
+    let d1 = vget(event, &["m_intData", "1"])
         .ok_or_else(|| Abort::Throw("levelup: m_intData[1] absent".into()))?;
-    let level = get(d1, &["m_value"]).cloned().unwrap_or(J::Null);
-    let d0 = get(event, &["m_intData", "0"])
+    let level = vjval_opt(vget_field(d1, "m_value"));
+    let d0 = vget(event, &["m_intData", "0"])
         .ok_or_else(|| Abort::Throw("levelup: m_intData[0] absent".into()))?;
-    let key = js_prop(get(d0, &["m_value"]));
+    let key = vprop(vget_field(d0, "m_value"));
     let handle = player_id_map
         .get(&key)
         .and_then(J::as_str)
@@ -334,9 +412,10 @@ pub(super) fn process_level_up(
         .get(handle)
         .ok_or_else(|| Abort::Throw(format!("levelup: unknown player {handle}")))?;
     let team = get(player, &["team"]).cloned().unwrap_or(J::Null);
-    let gameloop = js_number(get(event, &["_gameloop"]));
+    let gameloop_sv = vget_field(event, "_gameloop");
+    let gameloop = vnum(gameloop_sv);
     let lobj = json!({
-        "loop": get(event, &["_gameloop"]).cloned().unwrap_or(J::Null),
+        "loop": vjval_opt(gameloop_sv),
         "level": level,
         "team": team,
         "time": jnum(loops_to_seconds(gameloop - loop_game_start)),
@@ -354,20 +433,24 @@ pub(super) fn process_level_up(
 
 /// UnitBorn (parser.js:1239-1540): theoretical minion XP, objective units per map,
 /// mercs, structures, hero units.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn process_unit_born(
-    event: &J,
+    event: &SV,
     match_: &mut Map<String, J>,
     players: &mut Map<String, J>,
     player_id_map: &Map<String, J>,
     loop_game_start: f64,
     possible_minion_xp: &mut [f64; 2],
     st: &mut ObjState,
+    unit_index: &mut UnitIndex,
 ) -> R<()> {
     let rt = replay_types();
-    let unit_type = get_str(event, &["m_unitTypeName"]);
+    let unit_type_cow = vget_str_cow(event, &["m_unitTypeName"]);
+    let unit_type = unit_type_cow.as_deref();
     let in_group =
         |g: &str| unit_type.is_some_and(|t| rt[g].as_object().is_some_and(|o| o.contains_key(t)));
-    let gameloop = js_number(get(event, &["_gameloop"]));
+    let gameloop_sv = vget_field(event, "_gameloop");
+    let gameloop = vnum(gameloop_sv);
     if in_group("MinionXP") {
         // parser.js:1245-1261 — theoretical XP per elapsed minute (capped at 30)
         let t = unit_type.unwrap_or_default();
@@ -383,8 +466,15 @@ pub(super) fn process_unit_born(
         }
         .ok_or_else(|| Abort::Throw(format!("minion XP table missing for {t}")))?;
         // out-of-bounds/negative/NaN index → undefined → NaN accumulation, as in JS
-        let xp = get(table, &[js_num_str(mins).as_str()]).map_or(f64::NAN, |v| js_number(Some(v)));
-        let upkeep = get(event, &["m_upkeepPlayerId"]).and_then(J::as_i64);
+        let xp = if mins.is_finite() && mins >= 0.0 {
+            table
+                .as_array()
+                .and_then(|a| a.get(mins as usize))
+                .map_or(f64::NAN, |v| js_number(Some(v)))
+        } else {
+            get(table, &[js_num_str(mins).as_str()]).map_or(f64::NAN, |v| js_number(Some(v)))
+        };
+        let upkeep = vget_field(event, "m_upkeepPlayerId").and_then(SV::as_int);
         if upkeep == Some(11) {
             possible_minion_xp[0] += xp;
         } else if upkeep == Some(12) {
@@ -396,63 +486,59 @@ pub(super) fn process_unit_born(
     } else if in_group("MercUnitType") {
         // parser.js:1476-1500
         let mut unit = Map::new();
-        unit.insert(
-            "loop".into(),
-            get(event, &["_gameloop"]).cloned().unwrap_or(J::Null),
-        );
+        unit.insert("loop".into(), vjval_opt(gameloop_sv));
         unit.insert(
             "team".into(),
-            jnum(js_number(get(event, &["m_controlPlayerId"])) - 11.0),
+            jnum(vnum(vget_field(event, "m_controlPlayerId")) - 11.0),
         );
         unit.insert(
             "type".into(),
-            get(event, &["m_unitTypeName"]).cloned().unwrap_or(J::Null),
+            vjval_opt(vget_field(event, "m_unitTypeName")),
         );
         unit.insert(
             "locations".into(),
             json!([{
-                "x": get(event, &["m_x"]).cloned().unwrap_or(J::Null),
-                "y": get(event, &["m_y"]).cloned().unwrap_or(J::Null),
+                "x": vjval_opt(vget_field(event, "m_x")),
+                "y": vjval_opt(vget_field(event, "m_y")),
             }]),
         );
         unit.insert(
             "time".into(),
             jnum(loops_to_seconds(gameloop - loop_game_start)),
         );
+        let uid = unit_uid(event);
+        unit_index.insert_merc(event, uid.clone());
         match_
             .get_mut("mercs")
             .and_then(J::as_object_mut)
             .and_then(|m| m.get_mut("units"))
             .and_then(J::as_object_mut)
             .ok_or_else(|| Abort::Throw("mercs.units absent".into()))?
-            .insert(unit_uid(event), J::Object(unit));
+            .insert(uid, J::Object(unit));
     } else if in_group("StructureStrings") {
         // parser.js:1501-1512
         let t = unit_type.unwrap_or_default();
         let mut s = Map::new();
         s.insert("type".into(), J::from(t));
         s.insert("name".into(), rt["StructureStrings"][t].clone());
-        s.insert(
-            "tag".into(),
-            get(event, &["m_unitTagIndex"]).cloned().unwrap_or(J::Null),
-        );
+        s.insert("tag".into(), vjval_opt(vget_field(event, "m_unitTagIndex")));
         s.insert(
             "rtag".into(),
-            get(event, &["m_unitTagRecycle"])
-                .cloned()
-                .unwrap_or(J::Null),
+            vjval_opt(vget_field(event, "m_unitTagRecycle")),
         );
-        s.insert("x".into(), get(event, &["m_x"]).cloned().unwrap_or(J::Null));
-        s.insert("y".into(), get(event, &["m_y"]).cloned().unwrap_or(J::Null));
+        s.insert("x".into(), vjval_opt(vget_field(event, "m_x")));
+        s.insert("y".into(), vjval_opt(vget_field(event, "m_y")));
         s.insert(
             "team".into(),
-            jnum(js_number(get(event, &["m_controlPlayerId"])) - 11.0),
+            jnum(vnum(vget_field(event, "m_controlPlayerId")) - 11.0),
         );
+        let uid = unit_uid(event);
+        unit_index.insert_structure(event, &uid);
         match_
             .get_mut("structures")
             .and_then(J::as_object_mut)
             .ok_or_else(|| Abort::Throw("structures absent".into()))?
-            .insert(unit_uid(event), J::Object(s));
+            .insert(uid, J::Object(s));
     } else if unit_type
         .ok_or_else(|| Abort::Throw("UnitBorn without m_unitTypeName".into()))?
         .starts_with("Hero")
@@ -460,24 +546,26 @@ pub(super) fn process_unit_born(
         // parser.js:1513-1539 — "see: lost vikings", the TLV controller is not a unit
         let t = unit_type.unwrap_or_default();
         if t != "HeroLostVikingsController" {
-            let key = js_prop(get(event, &["m_controlPlayerId"]));
+            let key = vprop(vget_field(event, "m_controlPlayerId"));
             if let Some(handle) = player_id_map.get(&key).and_then(J::as_str) {
                 let born = loops_to_seconds(gameloop - loop_game_start);
                 let life = json!({
                     "born": jnum(born),
                     "locations": [{
-                        "x": get(event, &["m_x"]).cloned().unwrap_or(J::Null),
-                        "y": get(event, &["m_y"]).cloned().unwrap_or(J::Null),
+                        "x": vjval_opt(vget_field(event, "m_x")),
+                        "y": vjval_opt(vget_field(event, "m_y")),
                         "time": jnum(born),
                     }],
                 });
+                let uid = unit_uid(event);
+                unit_index.insert_hero(event, uid.clone(), handle.to_owned());
                 players
                     .get_mut(handle)
                     .and_then(J::as_object_mut)
                     .and_then(|p| p.get_mut("units"))
                     .and_then(J::as_object_mut)
                     .ok_or_else(|| Abort::Throw(format!("born: unknown player {handle}")))?
-                    .insert(unit_uid(event), json!({"lives": [life], "name": t}));
+                    .insert(uid, json!({"lives": [life], "name": t}));
             }
         }
     }
@@ -486,14 +574,31 @@ pub(super) fn process_unit_born(
 
 /// UnitRevived (parser.js:1541-1559): new life for the matching hero unit.
 pub(super) fn process_unit_revived(
-    event: &J,
+    event: &SV,
     players: &mut Map<String, J>,
-    player_handles: &[String],
+    unit_index: &UnitIndex,
     loop_game_start: f64,
 ) -> R<()> {
+    let handles = if let Some(pair) = UnitIndex::tag_pair(event) {
+        let Some(h) = unit_index.heroes.get(&pair) else {
+            return Ok(());
+        };
+        h
+    } else if !unit_index.heroes_fallback.is_empty() {
+        let uid = unit_uid(event);
+        let Some(h) = unit_index.heroes_fallback.get(&uid) else {
+            return Ok(());
+        };
+        h
+    } else {
+        return Ok(());
+    };
     let uid = unit_uid(event);
-    let born = loops_to_seconds(js_number(get(event, &["_gameloop"])) - loop_game_start);
-    for handle in player_handles {
+    let born = loops_to_seconds(vnum(vget_field(event, "_gameloop")) - loop_game_start);
+    let x = vjval_opt(vget_field(event, "m_x"));
+    let y = vjval_opt(vget_field(event, "m_y"));
+    let born_j = jnum(born);
+    for handle in handles {
         let units = players
             .get_mut(handle)
             .and_then(J::as_object_mut)
@@ -507,11 +612,11 @@ pub(super) fn process_unit_revived(
             .and_then(J::as_array_mut)
         {
             lives.push(json!({
-                "born": jnum(born),
+                "born": born_j.clone(),
                 "locations": [{
-                    "x": get(event, &["m_x"]).cloned().unwrap_or(J::Null),
-                    "y": get(event, &["m_y"]).cloned().unwrap_or(J::Null),
-                    "time": jnum(born),
+                    "x": x.clone(),
+                    "y": y.clone(),
+                    "time": born_j.clone(),
                 }],
             }));
         }
@@ -521,36 +626,41 @@ pub(super) fn process_unit_revived(
 
 /// UnitPositions (parser.js:1560-1595): trace of the heroes (current life) and of the living mercs.
 pub(super) fn process_unit_positions(
-    event: &J,
+    event: &SV,
     match_: &mut Map<String, J>,
     players: &mut Map<String, J>,
-    player_handles: &[String],
+    unit_index: &UnitIndex,
     loop_game_start: f64,
 ) -> R<()> {
-    let items = get(event, &["m_items"])
-        .and_then(J::as_array)
+    let items = vget_field(event, "m_items")
+        .and_then(SV::as_array)
         .ok_or_else(|| Abort::Throw("positions: m_items absent".into()))?;
-    let mut unit_index = js_number(get(event, &["m_firstUnitIndex"]));
+    let mut unit_idx = vnum(vget_field(event, "m_firstUnitIndex"));
     let time = jnum(loops_to_seconds(
-        js_number(get(event, &["_gameloop"])) - loop_game_start,
+        vnum(vget_field(event, "_gameloop")) - loop_game_start,
     ));
+    let mut prefix_buf = [0u8; 32];
     let mut i = 0usize;
     while i < items.len() {
-        unit_index += js_number(items.get(i));
-        let x = items.get(i + 1).cloned().unwrap_or(J::Null);
-        let y = items.get(i + 2).cloned().unwrap_or(J::Null);
+        unit_idx += vnum(items.get(i));
         // BUG parser.js:1573/1588 reproduced: startsWith(index) — "12" also matches "120-0"
-        let prefix = js_num_str(unit_index);
-        for handle in player_handles {
-            let units = players
-                .get_mut(handle)
-                .and_then(J::as_object_mut)
-                .and_then(|p| p.get_mut("units"))
-                .and_then(J::as_object_mut)
-                .ok_or_else(|| Abort::Throw(format!("positions: unknown player {handle}")))?;
-            for (uid, unit) in units.iter_mut() {
-                if uid.starts_with(&prefix) {
-                    unit.as_object_mut()
+        let prefix = js_num_to_buf(unit_idx, &mut prefix_buf);
+        let bucket = leading_digit_bucket(prefix);
+        let hero_bucket = &unit_index.hero_uids_by_digit[bucket];
+        let merc_bucket = &unit_index.living_merc_uids_by_digit[bucket];
+        if !hero_bucket.is_empty() || !merc_bucket.is_empty() {
+            let x = items.get(i + 1);
+            let y = items.get(i + 2);
+            for (uid, handle) in hero_bucket {
+                if uid.starts_with(prefix) {
+                    players
+                        .get_mut(handle)
+                        .and_then(J::as_object_mut)
+                        .and_then(|p| p.get_mut("units"))
+                        .and_then(J::as_object_mut)
+                        .ok_or_else(|| Abort::Throw(format!("positions: unknown player {handle}")))?
+                        .get_mut(uid)
+                        .and_then(J::as_object_mut)
                         .and_then(|u| u.get_mut("lives"))
                         .and_then(J::as_array_mut)
                         .and_then(|l| l.last_mut())
@@ -558,27 +668,33 @@ pub(super) fn process_unit_positions(
                         .and_then(|l| l.get_mut("locations"))
                         .and_then(J::as_array_mut)
                         .ok_or_else(|| Abort::Throw("positions: vie courante absente".into()))?
-                        .push(json!({"x": x.clone(), "y": y.clone(), "time": time.clone()}));
+                        .push(json!({"x": vjval_opt(x), "y": vjval_opt(y), "time": time.clone()}));
                 }
             }
-        }
-        // mercs: matching index AND living unit (falsy duration → not dead yet)
-        let mercs = match_
-            .get_mut("mercs")
-            .and_then(J::as_object_mut)
-            .and_then(|m| m.get_mut("units"))
-            .and_then(J::as_object_mut)
-            .ok_or_else(|| Abort::Throw("mercs.units absent".into()))?;
-        for (uid, unit) in mercs.iter_mut() {
-            if uid.starts_with(&prefix) {
-                let unit = unit
-                    .as_object_mut()
-                    .ok_or_else(|| Abort::Throw("positions: merc non-objet".into()))?;
-                if !js_truthy(unit.get("duration")) {
-                    unit.get_mut("locations")
-                        .and_then(J::as_array_mut)
-                        .ok_or_else(|| Abort::Throw("positions: locations absent".into()))?
-                        .push(json!({"x": x.clone(), "y": y.clone()}));
+            // mercs: matching index AND living unit (removed from index when duration is JS-truthy)
+            if merc_bucket.iter().any(|uid| uid.starts_with(prefix)) {
+                let mercs = match_
+                    .get_mut("mercs")
+                    .and_then(J::as_object_mut)
+                    .and_then(|m| m.get_mut("units"))
+                    .and_then(J::as_object_mut)
+                    .ok_or_else(|| Abort::Throw("mercs.units absent".into()))?;
+                for uid in merc_bucket {
+                    if uid.starts_with(prefix) {
+                        if let Some(unit) = mercs.get_mut(uid) {
+                            let unit = unit
+                                .as_object_mut()
+                                .ok_or_else(|| Abort::Throw("positions: merc non-objet".into()))?;
+                            if !js_truthy(unit.get("duration")) {
+                                unit.get_mut("locations")
+                                    .and_then(J::as_array_mut)
+                                    .ok_or_else(|| {
+                                        Abort::Throw("positions: locations absent".into())
+                                    })?
+                                    .push(json!({"x": vjval_opt(x), "y": vjval_opt(y)}));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -591,18 +707,38 @@ pub(super) fn process_unit_positions(
 /// hero lives; the per-map branches (golems, terrors, dragon…) follow in
 /// `obj_unit_died`, called right after by the main loop.
 pub(super) fn process_unit_died(
-    event: &J,
+    event: &SV,
     match_: &mut Map<String, J>,
     players: &mut Map<String, J>,
-    player_handles: &[String],
-    cores: &HashSet<String>,
+    unit_index: &mut UnitIndex,
     loop_game_start: f64,
 ) -> R<()> {
+    let (is_core, is_merc, is_structure, is_hero) = if let Some(pair) = UnitIndex::tag_pair(event) {
+        (
+            unit_index.cores.contains(&pair),
+            unit_index.mercs.contains(&pair),
+            unit_index.structures.contains(&pair),
+            unit_index.heroes.contains_key(&pair),
+        )
+    } else {
+        let uid = unit_uid(event);
+        (
+            unit_index.cores_fallback.contains(&uid),
+            unit_index.mercs_fallback.contains(&uid),
+            unit_index.structures_fallback.contains(&uid),
+            unit_index.heroes_fallback.contains_key(&uid),
+        )
+    };
+    // 99% of dead units are lane minions — zero-allocation fast exit.
+    if !is_core && !is_merc && !is_structure && !is_hero {
+        return Ok(());
+    }
     let uid = unit_uid(event);
-    let gameloop_j = get(event, &["_gameloop"]).cloned().unwrap_or(J::Null);
-    let gameloop = js_number(get(event, &["_gameloop"]));
+    let gameloop_sv = vget_field(event, "_gameloop");
+    let gameloop_j = vjval_opt(gameloop_sv);
+    let gameloop = vnum(gameloop_sv);
     // core death → match.loopLength + match.length reassigned (parser.js:1602-1606)
-    if cores.contains(&uid) {
+    if is_core {
         match_.insert("loopLength".into(), gameloop_j.clone());
         match_.insert(
             "length".into(),
@@ -610,72 +746,86 @@ pub(super) fn process_unit_died(
         );
     }
     // mercs (parser.js:1608-1619)
-    let mercs = match_
-        .get_mut("mercs")
-        .and_then(J::as_object_mut)
-        .and_then(|m| m.get_mut("units"))
-        .and_then(J::as_object_mut)
-        .ok_or_else(|| Abort::Throw("mercs.units absent".into()))?;
-    if let Some(unit) = mercs.get_mut(&uid).and_then(J::as_object_mut) {
-        let duration = loops_to_seconds(gameloop - js_number(unit.get("loop")));
-        unit.insert("duration".into(), jnum(duration));
-        unit.get_mut("locations")
-            .and_then(J::as_array_mut)
-            .ok_or_else(|| Abort::Throw("died: locations absent".into()))?
-            .push(json!({
-                "x": get(event, &["m_x"]).cloned().unwrap_or(J::Null),
-                "y": get(event, &["m_y"]).cloned().unwrap_or(J::Null),
-            }));
-    }
-    // structures (parser.js:1621-1635)
-    if let Some(s) = match_
-        .get_mut("structures")
-        .and_then(J::as_object_mut)
-        .and_then(|o| o.get_mut(&uid))
-        .and_then(J::as_object_mut)
-    {
-        s.insert("destroyedLoop".into(), gameloop_j.clone());
-        s.insert(
-            "destroyed".into(),
-            jnum(loops_to_seconds(gameloop - loop_game_start)),
-        );
-    }
-    // hero units (parser.js:1637-1660)
-    let died = loops_to_seconds(gameloop - loop_game_start);
-    for handle in player_handles {
-        let units = players
-            .get_mut(handle)
+    if is_merc {
+        let mercs = match_
+            .get_mut("mercs")
             .and_then(J::as_object_mut)
-            .and_then(|p| p.get_mut("units"))
+            .and_then(|m| m.get_mut("units"))
             .and_then(J::as_object_mut)
-            .ok_or_else(|| Abort::Throw(format!("died: unknown player {handle}")))?;
-        if units.contains_key(&uid) {
-            let last = units
-                .get_mut(&uid)
-                .and_then(J::as_object_mut)
-                .and_then(|u| u.get_mut("lives"))
-                .and_then(J::as_array_mut)
-                .and_then(|l| l.last_mut())
-                .and_then(J::as_object_mut)
-                .ok_or_else(|| Abort::Throw("died: vie courante absente".into()))?;
-            let born = js_number(last.get("born"));
-            last.insert("died".into(), jnum(died));
-            last.insert("duration".into(), jnum(died - born));
-            last.insert(
-                "killerPlayerId".into(),
-                get(event, &["m_killerPlayerId"])
-                    .cloned()
-                    .unwrap_or(J::Null),
-            );
-            last.insert("killerLoop".into(), gameloop_j.clone());
-            last.get_mut("locations")
+            .ok_or_else(|| Abort::Throw("mercs.units absent".into()))?;
+        if let Some(unit) = mercs.get_mut(&uid).and_then(J::as_object_mut) {
+            let duration = loops_to_seconds(gameloop - js_number(unit.get("loop")));
+            let duration_j = jnum(duration);
+            if js_truthy(Some(&duration_j)) {
+                unit_index.remove_living_merc(&uid);
+            }
+            unit.insert("duration".into(), duration_j);
+            unit.get_mut("locations")
                 .and_then(J::as_array_mut)
                 .ok_or_else(|| Abort::Throw("died: locations absent".into()))?
                 .push(json!({
-                    "x": get(event, &["m_x"]).cloned().unwrap_or(J::Null),
-                    "y": get(event, &["m_y"]).cloned().unwrap_or(J::Null),
-                    "time": jnum(died),
+                    "x": vjval_opt(vget_field(event, "m_x")),
+                    "y": vjval_opt(vget_field(event, "m_y")),
                 }));
+        }
+    }
+    // structures (parser.js:1621-1635)
+    if is_structure {
+        if let Some(s) = match_
+            .get_mut("structures")
+            .and_then(J::as_object_mut)
+            .and_then(|o| o.get_mut(&uid))
+            .and_then(J::as_object_mut)
+        {
+            s.insert("destroyedLoop".into(), gameloop_j.clone());
+            s.insert(
+                "destroyed".into(),
+                jnum(loops_to_seconds(gameloop - loop_game_start)),
+            );
+        }
+    }
+    // hero units (parser.js:1637-1660)
+    if is_hero {
+        let handles = if let Some(pair) = UnitIndex::tag_pair(event) {
+            unit_index.heroes.get(&pair)
+        } else {
+            unit_index.heroes_fallback.get(&uid)
+        };
+        if let Some(handles) = handles {
+            let died = loops_to_seconds(gameloop - loop_game_start);
+            for handle in handles {
+                let units = players
+                    .get_mut(handle)
+                    .and_then(J::as_object_mut)
+                    .and_then(|p| p.get_mut("units"))
+                    .and_then(J::as_object_mut)
+                    .ok_or_else(|| Abort::Throw(format!("died: unknown player {handle}")))?;
+                if let Some(last) = units
+                    .get_mut(&uid)
+                    .and_then(J::as_object_mut)
+                    .and_then(|u| u.get_mut("lives"))
+                    .and_then(J::as_array_mut)
+                    .and_then(|l| l.last_mut())
+                    .and_then(J::as_object_mut)
+                {
+                    let born = js_number(last.get("born"));
+                    last.insert("died".into(), jnum(died));
+                    last.insert("duration".into(), jnum(died - born));
+                    last.insert(
+                        "killerPlayerId".into(),
+                        vjval_opt(vget_field(event, "m_killerPlayerId")),
+                    );
+                    last.insert("killerLoop".into(), gameloop_j.clone());
+                    last.get_mut("locations")
+                        .and_then(J::as_array_mut)
+                        .ok_or_else(|| Abort::Throw("died: locations absent".into()))?
+                        .push(json!({
+                            "x": vjval_opt(vget_field(event, "m_x")),
+                            "y": vjval_opt(vget_field(event, "m_y")),
+                            "time": jnum(died),
+                        }));
+                }
+            }
         }
     }
     Ok(())
@@ -683,31 +833,29 @@ pub(super) fn process_unit_died(
 
 /// EndOfGameTalentChoices (parser.js:801-830): win, internalHeroName, Tier* talents.
 pub(super) fn process_talent_choices(
-    event: &J,
+    event: &SV,
     players: &mut Map<String, J>,
     player_id_map: &Map<String, J>,
 ) -> R<()> {
     // event.m_intData[0].m_value: missing → JS exception somewhere before the write
-    let key = js_prop(get(event, &["m_intData", "0", "m_value"]));
+    let key = vprop(vget(event, &["m_intData", "0", "m_value"]));
     let handle = player_id_map
         .get(&key)
         .and_then(J::as_str)
-        .ok_or_else(|| Abort::Throw(format!("talents: tracker id {key} not mapped")))?
-        .to_owned();
-    let sd = get(event, &["m_stringData"])
-        .and_then(J::as_array)
-        .ok_or_else(|| Abort::Throw("talents: m_stringData absent".into()))?
-        .clone();
+        .ok_or_else(|| Abort::Throw(format!("talents: tracker id {key} not mapped")))?;
+    let sd = vget_field(event, "m_stringData")
+        .and_then(SV::as_array)
+        .ok_or_else(|| Abort::Throw("talents: m_stringData absent".into()))?;
     let sd1 = sd
         .get(1)
         .ok_or_else(|| Abort::Throw("talents: m_stringData[1] absent".into()))?;
-    let win = get_str(sd1, &["m_value"]) == Some("Win");
+    let win = vget_str_cow(sd1, &["m_value"]).as_deref() == Some("Win");
     let sd0 = sd
         .first()
         .ok_or_else(|| Abort::Throw("talents: m_stringData[0] absent".into()))?;
-    let internal = get(sd0, &["m_value"]).cloned();
+    let internal = vget_field(sd0, "m_value").map(jval);
     let pdoc = players
-        .get_mut(&handle)
+        .get_mut(handle)
         .and_then(J::as_object_mut)
         .ok_or_else(|| Abort::Throw(format!("talents: unknown player {handle}")))?;
     pdoc.insert("win".into(), J::from(win));
@@ -718,14 +866,14 @@ pub(super) fn process_talent_choices(
         .get_mut("talents")
         .and_then(J::as_object_mut)
         .ok_or_else(|| Abort::Throw("talents: objet absent".into()))?;
-    for item in &sd {
+    for item in sd {
         // m_key missing → undefined.startsWith throws
-        let k = get_str(item, &["m_key"])
+        let k = vget_str_cow(item, &["m_key"])
             .ok_or_else(|| Abort::Throw("talents: m_key absent".into()))?;
         if k.starts_with("Tier") {
             // legacyTalentKeys=false (default): key without spaces
-            if let Some(v) = get(item, &["m_value"]) {
-                talents.insert(js_strip_ws(k), v.clone());
+            if let Some(v) = vget_field(item, "m_value") {
+                talents.insert(js_strip_ws(&k), jval(v));
             }
         }
     }
