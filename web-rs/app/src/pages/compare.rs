@@ -253,7 +253,7 @@ fn HeroCompareView(
                 (h.hero, lbl)
             })
             .collect();
-        opts.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+        opts.sort_by_key(|a| a.1.to_lowercase());
         opts
     };
     view! {

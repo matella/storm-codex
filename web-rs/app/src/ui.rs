@@ -144,6 +144,8 @@ struct Operator {
     manual: RwSignal<Vec<String>>,
     folders: RwSignal<Vec<storm_web_core::standalone::FolderIdentity>>,
     toons: Memo<Vec<String>>,
+    /// Saved `minimap_anchors` from the boot `/api/settings` fetch (`None` until loaded).
+    minimap_anchors: RwSignal<Option<serde_json::Map<String, serde_json::Value>>>,
     /// Bumped when `manual` or `toons` changes *after* initial hydration so mount does not re-fetch stats 3×.
     stats_rev: RwSignal<u32>,
     poll_epoch: RwSignal<u32>,
@@ -161,6 +163,7 @@ pub fn provide_operator(standalone: crate::standalone::Standalone, bus: crate::l
             toons
         })
     });
+    let minimap_anchors = RwSignal::new(None::<serde_json::Map<String, serde_json::Value>>);
     let stats_rev = RwSignal::new(0u32);
     let poll_epoch = RwSignal::new(0u32);
     let mutating = RwSignal::new(false);
@@ -168,6 +171,7 @@ pub fn provide_operator(standalone: crate::standalone::Standalone, bus: crate::l
         manual,
         folders,
         toons,
+        minimap_anchors,
         stats_rev,
         poll_epoch,
         mutating,
@@ -219,6 +223,13 @@ pub fn provide_operator(standalone: crate::standalone::Standalone, bus: crate::l
     });
     spawn_local(async move {
         if let Ok(v) = net::get_value("/api/settings").await {
+            let anchors = v
+                // i18n-ignore
+                .get("minimap_anchors")
+                .and_then(serde_json::Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let _ = minimap_anchors.try_set(Some(anchors));
             let next = storm_web_core::session::Settings::from_json(&v).operator_names;
             if manual_seeded.try_get_value() == Some(false) {
                 let _ = manual_seeded.try_set_value(true);
@@ -309,6 +320,10 @@ pub fn provide_operator(standalone: crate::standalone::Standalone, bus: crate::l
 
 pub fn use_operator() -> RwSignal<Vec<String>> {
     expect_context::<Operator>().manual
+}
+
+pub fn use_minimap_anchors() -> RwSignal<Option<serde_json::Map<String, serde_json::Value>>> {
+    expect_context::<Operator>().minimap_anchors
 }
 
 pub fn use_owner_toons() -> Memo<Vec<String>> {

@@ -32,9 +32,9 @@ use crate::{
     matchui::{AwardTag, ModeTag},
     pages::match_insights::{MatchInsightsSections, Who},
     ui::{
-        fetch_reference, fetch_reference_json, map_art, pill_class as pill, portrait_src, use_dim,
-        use_maps, use_operator, use_owner_toons, use_talents, JsonResource, Link, Portrait,
-        SecHead, Tone,
+        fetch_opt_reference_json, fetch_reference, fetch_reference_json, map_art,
+        pill_class as pill, portrait_src, use_dim, use_maps, use_operator, use_owner_toons,
+        use_talents, JsonResource, Link, Portrait, SecHead, Tone,
     },
 };
 
@@ -1180,6 +1180,17 @@ pub fn MatchDetail() -> impl IntoView {
             uri_component(&params.read().get("id").unwrap_or_default())
         )
     });
+    let base_insights_url = Memo::new(move |_| {
+        // i18n-ignore
+        let raw_id = params.read().get("id").unwrap_or_default();
+        (!raw_id.is_empty()).then(|| format!("/api/matches/{}/insights", uri_component(&raw_id)))
+    });
+    let base_insights =
+        fetch_opt_reference_json(move || base_insights_url.get(), MatchInsights::from_json);
+    let resources = MatchResources {
+        data,
+        insights: base_insights,
+    };
     move || {
         match data.get() {
         None => view! { <div class="ds-page"><LoadingBlock label=i18n::t("loading.match") shape=Shape::Replay /></div> }.into_any(),
@@ -1235,13 +1246,19 @@ pub fn MatchDetail() -> impl IntoView {
                 vitals: Arc::new(vitals),
                 xp_breakdown,
             });
-            header_and_tabs(ctx, adv, replay, clock, talents, attrs).into_any()
+            header_and_tabs(ctx, adv, replay, clock, talents, attrs, resources).into_any()
         }
         Some(_) => view! {
             <div class="ds-page"><div class="ds-empty" style="margin-top: 24px">{i18n::t("match.not_found")}<Link to=super::matches::archive_return_path()>{i18n::t("archive.return")}</Link></div></div>
         }.into_any(),
     }
     }
+}
+
+#[derive(Clone, Copy)]
+struct MatchResources {
+    data: LocalResource<Result<Value, String>>,
+    insights: JsonResource<MatchInsights>,
 }
 
 fn header_and_tabs(
@@ -1251,6 +1268,7 @@ fn header_and_tabs(
     clock: crate::replay::ReplayClock,
     talents: RwSignal<HashMap<String, DimTalent>>,
     attrs: JsonResource<HashMap<String, String>>,
+    resources: MatchResources,
 ) -> impl IntoView {
     let map_labels = use_maps();
     let m = &ctx.m;
@@ -1386,9 +1404,9 @@ fn header_and_tabs(
             </div>
 
             {move || if replay.get() {
-                view! { <div style="margin-top: 16px"><crate::replay::Replay2D id=ctx.id.to_string() clock=clock /></div> }.into_any()
+                view! { <div style="margin-top: 16px"><crate::replay::Replay2D id=ctx.id.to_string() clock=clock match_data=resources.data insights=resources.insights /></div> }.into_any()
             } else {
-                score_tab(tab_ctx.clone(), adv, talents, attrs, goto).into_any()
+                score_tab(tab_ctx.clone(), adv, talents, attrs, resources.insights, goto).into_any()
             }}
         </div>
     }
@@ -1400,6 +1418,7 @@ fn score_tab(
     adv: RwSignal<bool>,
     talents: RwSignal<HashMap<String, DimTalent>>,
     attrs: JsonResource<HashMap<String, String>>,
+    base_insights: JsonResource<MatchInsights>,
     on_seek: Callback<f64>,
 ) -> impl IntoView {
     let dim = use_dim();
@@ -1770,7 +1789,7 @@ fn score_tab(
         {level}
         {xp}
         {deaths_panel}
-        <MatchInsightsSections id=ctx.id my_team=ctx.my_team who=who first=insights_n />
+        <MatchInsightsSections id=ctx.id my_team=ctx.my_team who=who first=insights_n base_insights=base_insights />
         {timeline_n.map(|n| view! { <MatchTimeline m=mm.clone() players=by_toon.clone() n=n /> })}
         <ChatLog m=mm.clone() players=by_toon n=chat_n filter=chat_filter header=chat_header on_seek=on_seek />
         {bm_n.map(|n| view! { <BmTable players=players m=mm n=n /> })}

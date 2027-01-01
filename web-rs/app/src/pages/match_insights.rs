@@ -15,7 +15,7 @@ use storm_web_core::{
     route::query_value,
 };
 
-use crate::ui::{fetch_reference_json, Portrait, SecHead};
+use crate::ui::{fetch_opt_reference_json, JsonResource, Portrait, SecHead};
 
 /// A player of the match, as the sections need it.
 #[derive(Clone)]
@@ -50,6 +50,7 @@ pub fn MatchInsightsSections(
     my_team: Option<i64>,
     who: HashMap<String, Who>,
     first: u32,
+    #[prop(optional)] base_insights: Option<JsonResource<MatchInsights>>,
 ) -> impl IntoView {
     let loc = use_location();
     let nav = StoredValue::new_local(use_navigate());
@@ -77,13 +78,22 @@ pub fn MatchInsightsSections(
             )
         });
     };
-    let data = fetch_reference_json(
+    let windowed = fetch_opt_reference_json(
         move || match (from.get(), to.get()) {
-            (Some(a), Some(b)) => format!("/api/matches/{id}/insights?from={a}&to={b}"),
-            _ => format!("/api/matches/{id}/insights"),
+            (Some(a), Some(b)) => Some(format!("/api/matches/{id}/insights?from={a}&to={b}")),
+            _ => None,
         },
         MatchInsights::from_json,
     );
+    let base = base_insights.unwrap_or_else(|| {
+        fetch_opt_reference_json(
+            move || match (from.get(), to.get()) {
+                (Some(_), Some(_)) => None,
+                _ => Some(format!("/api/matches/{id}/insights")),
+            },
+            MatchInsights::from_json,
+        )
+    });
     let a_txt = RwSignal::new(String::new());
     let b_txt = RwSignal::new(String::new());
     let clock_err = RwSignal::new(false);
@@ -97,6 +107,10 @@ pub fn MatchInsightsSections(
     let order: [u8; 2] = if my_team == Some(1) { [1, 0] } else { [0, 1] };
 
     move || {
+        let data = match (from.get(), to.get()) {
+            (Some(_), Some(_)) => windowed,
+            _ => base,
+        };
         let d = match data.get() {
             None => return view! { <section class="ds-sec"><LoadingBlock label=i18n::t("loading.fights") shape=Shape::Chart /></section> }.into_any(),
             Some(Err(e)) => return view! {

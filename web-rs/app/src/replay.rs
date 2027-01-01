@@ -38,7 +38,8 @@ use storm_web_core::{
 use crate::{
     clip,
     ui::{
-        fetch, fetch_reference, fetch_reference_json, portrait_src, use_dim, use_talents, Avatar,
+        fetch_reference, fetch_reference_json, portrait_src, use_dim, use_minimap_anchors,
+        use_talents, Avatar, JsonResource,
     },
 };
 
@@ -749,16 +750,25 @@ pub(crate) struct ReplayClock {
 }
 
 #[component]
-pub(crate) fn Replay2D(#[prop(into)] id: String, clock: ReplayClock) -> impl IntoView {
+pub(crate) fn Replay2D(
+    #[prop(into)] id: String,
+    clock: ReplayClock,
+    #[prop(optional)] match_data: Option<MatchRes>,
+    #[prop(optional)] insights: Option<JsonResource<MatchInsights>>,
+) -> impl IntoView {
     let model = {
         let url = format!("/api/matches/{id}/replay2d");
         fetch_reference_json(move || url.clone(), Model::from_json)
     };
-    let match_data = {
+    let match_data = match_data.unwrap_or_else(|| {
         let url = format!("/api/matches/{id}");
         fetch_reference(move || url.clone())
-    };
-    let settings = fetch(|| "/api/settings".to_string());
+    });
+    let insights = insights.unwrap_or_else(|| {
+        let url = format!("/api/matches/{id}/insights");
+        fetch_reference_json(move || url.clone(), MatchInsights::from_json)
+    });
+    let minimap_anchors = use_minimap_anchors();
     let talents = use_talents();
     let dim = use_dim();
 
@@ -767,20 +777,22 @@ pub(crate) fn Replay2D(#[prop(into)] id: String, clock: ReplayClock) -> impl Int
         None => view! { <crate::loading::LoadingBlock label=i18n::t("loading.replay") shape=crate::loading::Shape::Replay /> }.into_any(),
         Some(Err(_)) => view! { <div class="empty">{i18n::t("replay.unavailable")}</div> }.into_any(),
         Some(Ok(data)) => {
-            view! { <Viewer id=id.clone() data=Arc::new(data) match_data=match_data settings=settings talents=talents dim=dim clock=clock /> }.into_any()
+            view! { <Viewer id=id.clone() data=Arc::new(data) match_data=match_data insights=insights minimap_anchors=minimap_anchors talents=talents dim=dim clock=clock /> }.into_any()
         }
     }
     }
 }
 
 type MatchRes = LocalResource<Result<Value, String>>;
+type AnchorsMap = serde_json::Map<String, Value>;
 
 #[component]
 fn Viewer(
     id: String,
     data: Arc<Model>,
     match_data: MatchRes,
-    settings: MatchRes,
+    insights: JsonResource<MatchInsights>,
+    minimap_anchors: RwSignal<Option<AnchorsMap>>,
     talents: RwSignal<HashMap<String, storm_web_core::herodetail::DimTalent>>,
     dim: RwSignal<storm_web_core::heroes::Dim>,
     clock: ReplayClock,
@@ -789,15 +801,13 @@ fn Viewer(
     let map = data.meta.map_name.clone();
     let slug = map_slug(&map);
 
-    // saved calibrations (settings) override the baked defaults
+    // saved calibrations (from boot settings) override the baked defaults
     let saved_anchor = {
         let slug = slug.clone();
         Memo::new(move |_| -> Option<Anchor> {
-            settings.with(|res| {
-                res.as_ref()
-                    .and_then(|r| r.as_ref().ok())
-                    // i18n-ignore
-                    .and_then(|s| s.get("minimap_anchors").and_then(|a| a.get(&slug)))
+            minimap_anchors.with(|opt| {
+                opt.as_ref()
+                    .and_then(|a| a.get(&slug))
                     .and_then(Anchor::from_json)
             })
         })
@@ -898,16 +908,10 @@ fn Viewer(
             let Some(edit) = edit_anchors.get_untracked() else {
                 return;
             };
-            let Some(Ok(current_settings)) = settings.get_untracked() else {
+            let Some(mut all) = minimap_anchors.get_untracked() else {
                 cal_saved.set(i18n::t("replay.cal_save_failed"));
                 return;
             };
-            let mut all: serde_json::Map<String, Value> = current_settings
-                // i18n-ignore
-                .get("minimap_anchors")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
             let mut anchor = serde_json::Map::new();
             // i18n-ignore
             anchor.insert("blue".into(), serde_json::json!(edit.blue));
@@ -918,13 +922,13 @@ fn Viewer(
                 anchor.insert("vscale".into(), serde_json::json!(vs));
             }
             all.insert(slug.clone(), Value::Object(anchor));
-            let body = Value::Object(all).to_string();
+            let body = Value::Object(all.clone()).to_string();
             cal_saving.set(true);
             spawn_local(async move {
                 // i18n-ignore
                 match net::write("PUT", "/api/admin/minimap-anchors", Some(body), None).await {
                     Ok((s, _)) if (200..300).contains(&s) => {
-                        settings.refetch();
+                        let _ = minimap_anchors.try_set(Some(all));
                         let _ = calibrating.try_set(false);
                         let _ = dragging.try_set(None);
                         let _ = cal_saved.try_set(i18n::t("replay.cal_saved"));
@@ -1091,11 +1095,6 @@ fn Viewer(
         }
     }
 
-    let match_id = id.clone();
-    let insights = fetch_reference_json(
-        move || format!("/api/matches/{match_id}/insights"),
-        MatchInsights::from_json,
-    );
     let review_data = data.clone();
     let stops = Memo::new(move |_| {
         let insights = insights.get().and_then(Result::ok);
@@ -1533,7 +1532,7 @@ fn Viewer(
                                     <span class="mono">{move || format!("{:.2}", edit_anchors.get().and_then(|a| a.vscale).unwrap_or(1.0))}</span>
                                 </label>
                                 <button type="button" class="pill on" aria-label=i18n::t("replay.cal_save_aria")
-                                    disabled=move || cal_saving.get() || !matches!(settings.get(), Some(Ok(_)))
+                                    disabled=move || cal_saving.get() || minimap_anchors.with(Option::is_none)
                                     on:click=save>{i18n::t("common.save")}</button>
                                 <button type="button" class="pill" aria-label=i18n::t("replay.cal_cancel_aria") on:click=move |_| { calibrating.set(false); dragging.set(None); }>{i18n::t("replay.cancel")}</button>
                             }.into_any()

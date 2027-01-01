@@ -2,6 +2,8 @@
 //! match-list hooks. Port of `OverlayFrame.tsx`, `Avatar.tsx` and the `useDimHeroes` / `useSettings` /
 //! `useLiveUpdates` plumbing of the session sources.
 
+use std::{cell::Cell, rc::Rc};
+
 use leptos::{prelude::*, task::spawn_local};
 use storm_web_core::{
     heroes::{Dim, DimHero},
@@ -46,16 +48,34 @@ pub fn operator_names() -> RwSignal<Vec<String>> {
     names
 }
 
-/// Jarvis butler brief toggle (`app_settings.brief_voice`, read once), `On` (the default) until
-/// loaded so the brief renders immediately rather than waiting a round trip.
-pub fn brief_voice() -> RwSignal<storm_web_core::session::BriefVoice> {
+/// Subscribe to live events while skipping the initial connection's `"open"` event so callers
+/// that perform an initial fetch on mount do not immediately refetch a second time. Reconnects
+/// still emit `"open"` and trigger recovery.
+fn on_reconnect_or_event(on: impl Fn(&str) + Clone + 'static) {
+    let saw_open = Rc::new(Cell::new(false));
+    net::start_live_events(move |ev| {
+        // i18n-ignore
+        if ev == "open" && !saw_open.replace(true) {
+            return;
+        }
+        on(ev);
+    });
+}
+
+/// Operator names and Jarvis brief toggle loaded from a single `GET /api/settings` request.
+pub fn operator_settings() -> (
+    RwSignal<Vec<String>>,
+    RwSignal<storm_web_core::session::BriefVoice>,
+) {
+    let names = RwSignal::new(Vec::<String>::new());
     let voice = RwSignal::new(storm_web_core::session::BriefVoice::default());
     spawn_local(async move {
         if let Ok(s) = net::fetch_settings().await {
+            names.set(s.operator_names);
             voice.set(s.brief_voice);
         }
     });
-    voice
+    (names, voice)
 }
 
 /// The `limit` most recent matches, re-read after every `match.parsed` event. A failed read keeps the last list.
@@ -69,7 +89,7 @@ pub fn recent_matches(limit: u32) -> RwSignal<Vec<MatchSummary>> {
         })
     };
     fetch();
-    net::start_live_events(move |ev| {
+    on_reconnect_or_event(move |ev| {
         // i18n-ignore
         if matches!(ev, "match.parsed" | "open" | "poll") {
             fetch()
@@ -102,7 +122,7 @@ pub fn latest_review(automatic: bool) -> RwSignal<Option<storm_web_core::review:
         })
     };
     fetch();
-    net::start_live_events(move |ev| {
+    on_reconnect_or_event(move |ev| {
         // i18n-ignore
         if matches!(ev, "match.parsed" | "poll" | "open") {
             fetch()

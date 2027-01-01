@@ -3,7 +3,8 @@
 //! `storm_web_core::session` (tested natively).
 
 use crate::frame::{
-    brief_voice, operator_names, provide_dim, provide_maps, recent_matches, Avatar, OverlayFrame,
+    operator_names, operator_settings, provide_dim, provide_maps, recent_matches, Avatar,
+    OverlayFrame,
 };
 use leptos::prelude::*;
 use storm_web_core::{
@@ -290,8 +291,9 @@ struct QueueData {
 fn standalone_queue() -> impl IntoView {
     provide_dim();
     provide_maps();
-    let names = operator_names().read_only();
-    let voice = brief_voice().read_only();
+    let (names, voice) = operator_settings();
+    let names = names.read_only();
+    let voice = voice.read_only();
     let matches = recent_matches(200).read_only();
     queue_content(names, matches, voice)
 }

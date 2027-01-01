@@ -131,9 +131,11 @@ Waves 2–5E optimized replay decoding/stats/2D viewing, Postgres schema & cover
 - **Not run / Blocked**:
   - `cargo audit`: **not run** (`cargo-audit` not installed locally).
   - `tools/parity-harness`: **blocked** on Windows (`heroprotocol-rs@3.0.10` is Linux-x64 only / `EBADPLATFORM`).
-- **Minor non-blocking polish spotted by `#183`**:
-  - Clicking the Replay 2D tab in `app` mounts `Replay2D` (`web-rs/app/src/replay.rs`), triggering 1 extra fetch each for `/api/matches/1`, `/api/matches/1/insights`, and `/api/settings`.
-  - OBS `/ticker` and `/queue` fetched `/api/matches?limit=200` (and `/api/settings` on `/queue`) twice on mount.
+- **Post-Release CI & Duplicate-Fetch Cleanup (`#189`, `#192`)**:
+  - Updated `zbus` and `zbus_macros` `5.19.2 → 5.19.3` in `desktop/Cargo.lock` (resolving `RUSTSEC-2026-0752`; `desktop` `fmt`/`clippy --locked`/`86/86` unit tests passed).
+  - Fixed 3 Rust 1.101 `clippy::unnecessary_sort_by` lints in `web-rs/app/src/pages/{compare,heroes,maps}.rs` (`sort_by_key`).
+  - Eliminated OBS `/ticker` & `/queue` double mount fetches (`web-rs/sources/src/{frame,sessions}.rs`: `on_reconnect_or_event` skips initial `"open"` after mount; `operator_settings()` merges `operator_names` + `brief_voice` into 1 `GET /api/settings`) — live Chrome verified `1` `/api/matches?limit=200` and `1` `/api/settings` on both routes.
+  - Eliminated Replay 2D tab re-fetches (`web-rs/app/src/{ui,replay}.rs`, `pages/{match_detail,match_insights}.rs`: lifted `base_insights`, reused `match_data` + `use_minimap_anchors()`) — live Chrome verified `0` extra `/api/matches/1`, `/api/matches/1/insights`, or `/api/settings` requests when switching to the Replay 2D tab.
 
 ## 2-Hour Improvement Marathon & 500-Match `--release` A/B Benchmark (2027-01-01)
 
