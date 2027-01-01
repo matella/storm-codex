@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#08090e">
+  <meta name="referrer" content="no-referrer">
+  <title>{{TITLE}}</title>
+  <meta name="description" content="{{DESCRIPTION}}">
+  <link rel="canonical" href="{{CANONICAL_URL}}">
+  <meta property="og:type" content="{{OG_TYPE}}">
+  <meta property="og:site_name" content="Storm Codex">
+  <meta property="og:title" content="{{TITLE}}">
+  <meta property="og:description" content="{{DESCRIPTION}}">
+  <meta property="og:url" content="{{CANONICAL_URL}}">
+  <meta property="og:image" content="{{OG_IMAGE_URL}}">
+  <meta property="og:image:width" content="{{OG_IMAGE_WIDTH}}">
+  <meta property="og:image:height" content="{{OG_IMAGE_HEIGHT}}">
+  <meta property="og:image:alt" content="{{OG_IMAGE_ALT}}">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{TITLE}}">
+  <meta name="twitter:description" content="{{DESCRIPTION}}">
+  <meta name="twitter:image" content="{{OG_IMAGE_URL}}">
+  <meta name="twitter:image:alt" content="{{OG_IMAGE_ALT}}">
+{{JSON_LD}}
+  <link rel="icon" type="image/png" href="{{ASSET_PREFIX}}icon.png">
+  <link rel="stylesheet" href="{{ASSET_PREFIX}}style.css">
+</head>
+<body>
+  <header class="site-top">
+    <a class="site-brand" href="{{ASSET_PREFIX}}"><img src="{{ASSET_PREFIX}}icon.png" width="30" height="30" alt="">Storm Codex</a>
+    <nav aria-label="Guides">
+      <a href="{{ASSET_PREFIX}}">Download</a>
+      <a href="{{ASSET_PREFIX}}replay-analyzer/">Replay Analyzer</a>
+      <a href="{{ASSET_PREFIX}}obs-overlays/">OBS Overlays</a>
+      <a href="{{ASSET_PREFIX}}self-hosting/" aria-current="page">Self-Hosting</a>
+      <a href="{{REPO_URL}}">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="{{ASSET_PREFIX}}">Storm Codex</a></li>
+        <li aria-current="page">Self-Hosting Guide</li>
+      </ol>
+    </nav>
+
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="kicker">Docker Compose · Linux &amp; Low-RAM VPS</p>
+        <h1>Self-Hosting Storm Codex &amp; Low-RAM VPS Guide</h1>
+        <p class="lead">Run your own Heroes of the Storm replay server on Linux, a home mini-PC, or a 1–2 GB RAM VPS using the prebuilt GHCR Docker image, tuned PostgreSQL 17 settings, HTTPS via Caddy or Cloudflare Tunnel, and crawler-blocking privacy headers.</p>
+        <div class="cta cta-buttons">
+          <a class="download" href="#quick-start">Quick start command</a>
+          <a class="download secondary" href="{{REPO_URL}}#readme">View on GitHub</a>
+        </div>
+        <p class="meta">Prebuilt image: <code>ghcr.io/matella/storm-codex:latest</code> · Health endpoint: <code>/api/health</code></p>
+      </div>
+      <figure class="hero-art">
+        <img src="{{ASSET_PREFIX}}replay-preview/start.jpg" width="640" height="443" alt="Storm Codex Heroes of the Storm replay viewer overview on Hanamura Temple" fetchpriority="high">
+        <figcaption>Connect from any browser on Windows, macOS, Linux, or mobile</figcaption>
+      </figure>
+    </section>
+
+    <section class="guide-section" id="quick-start" aria-labelledby="qs-title">
+      <div class="section-head">
+        <h2 id="qs-title">Quick start on a 1–2 GB RAM (“potato”) VPS</h2>
+        <p class="section-lead">Never compile Rust on a small VPS. Layer <code>docker-compose.low-ram.yml</code> over <code>docker-compose.yml</code> to pull the prebuilt image from GHCR and apply memory-safe PostgreSQL 17 and server defaults.</p>
+      </div>
+      <pre class="code-block"><code>git clone {{REPO_URL}}.git
+cd storm-codex
+cp .env.example .env   # set POSTGRES_PASSWORD and ADMIN_TOKEN
+docker compose -f docker-compose.yml -f docker-compose.low-ram.yml up -d</code></pre>
+      <p class="note-line">Verify startup with <code>curl http://127.0.0.1:8088/api/health</code>. All replay archives and Postgres data persist in Docker volumes (<code>storm-codex-data</code> and <code>storm-codex-pgdata</code>).</p>
+    </section>
+
+    <section class="capabilities" id="requirements" aria-labelledby="req-title">
+      <div class="section-head">
+        <h2 id="req-title">What <code>docker-compose.low-ram.yml</code> tunes for you</h2>
+        <p class="section-lead">The Rust server itself is tiny — idle memory is ~11 MiB with lazy insights loading. Most RAM goes to PostgreSQL 17 and Linux/Docker overhead.</p>
+      </div>
+      <div class="table-wrap">
+        <table class="spec-table">
+          <thead>
+            <tr>
+              <th scope="col">Profile</th>
+              <th scope="col">RAM / Disk</th>
+              <th scope="col">Key Settings</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Low-RAM VPS</strong><br><code>docker-compose.low-ram.yml</code></td>
+              <td>1–2 GB RAM<br>20–40 GB SSD</td>
+              <td>Prebuilt GHCR image · <code>postgres: 384m</code> limit (<code>shared_buffers=64MB</code>, <code>work_mem=4MB</code>, <code>jit=off</code>, <code>synchronous_commit=on</code>) · <code>server: 256m</code> limit · <code>RAW_CACHE_MAX_BYTES=512 MiB</code> · <code>DB_MAX_CONNECTIONS=6</code> · <code>PARSE_CONCURRENCY=1</code> · <code>INSIGHTS_LAZY=1</code></td>
+            </tr>
+            <tr>
+              <td><strong>Personal / Group VPS</strong><br><code>docker-compose.yml</code></td>
+              <td>4 GB RAM<br>40+ GB SSD</td>
+              <td>Comfortable room for thousands of replays (~0.5–1.5 MB each), default 5 GB raw 2D replay cache, and concurrent browser/OBS sessions.</td>
+            </tr>
+            <tr>
+              <td><strong>Home PC / Mini-PC</strong><br>Local Docker + Tunnel</td>
+              <td>Existing hardware<br>$0/mo VPS cost</td>
+              <td>Run the Compose stack at home and expose it safely with Cloudflare Tunnel — no open router ports or static IP required.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="guide-section" id="security" aria-labelledby="sec-title">
+      <h2 id="sec-title">Secure remote access with <code>ADMIN_TOKEN</code></h2>
+      <ul class="detail-list">
+        <li><strong>Always set <code>ADMIN_TOKEN</code> for remote servers:</strong> an empty <code>ADMIN_TOKEN</code> runs Storm Codex in open admin mode intended strictly for local trusted networks. Generate a long random secret in your host <code>.env</code> file (never commit <code>.env</code>).</li>
+        <li><strong>Keep PostgreSQL private:</strong> never expose port <code>5432</code> to the public internet. Storm Codex communicates with PostgreSQL over the private Compose network.</li>
+        <li><strong>Bind to localhost behind a proxy:</strong> when putting Caddy or Cloudflare Tunnel in front of the app, bind port <code>127.0.0.1:8088:8088</code> (or firewall port <code>8088</code>) so visitors must pass through HTTPS.</li>
+      </ul>
+    </section>
+
+    <section class="guide-section" id="https" aria-labelledby="https-title">
+      <div class="section-head">
+        <h2 id="https-title">HTTPS &amp; private server indexing control (<code>X-Robots-Tag: noindex</code>)</h2>
+        <p class="section-lead">Because a self-hosted Storm Codex instance holds personal match histories, replays, and chat logs, block search engine crawlers at your reverse proxy or edge layer. The public static site handles search discovery instead.</p>
+      </div>
+      <div class="cap-grid">
+        <article class="cap-card">
+          <h3>Option 1: Caddy (automatic HTTPS)</h3>
+          <p>Terminates TLS automatically with Let’s Encrypt and adds <code>X-Robots-Tag: noindex, nofollow</code> to every response:</p>
+          <pre class="code-block"><code>codex.example.com {
+    header X-Robots-Tag "noindex, nofollow"
+    reverse_proxy 127.0.0.1:8088
+}</code></pre>
+        </article>
+        <article class="cap-card">
+          <h3>Option 2: Cloudflare Tunnel</h3>
+          <p>Run <code>cloudflared</code> pointing at <code>http://127.0.0.1:8088</code> for zero open inbound ports. Optionally put Cloudflare Zero Trust Access in front of your hostname, and add a Response Header Transform Rule setting:</p>
+          <pre class="code-block"><code>X-Robots-Tag: noindex, nofollow</code></pre>
+        </article>
+      </div>
+      <p class="note-line">You can also serve a <code>robots.txt</code> rule with <code>User-agent: *</code> and <code>Disallow: /</code> for your private host, while keeping your public marketing/download site indexable.</p>
+    </section>
+
+    <section class="guide-section" id="upgrades" aria-labelledby="up-title">
+      <h2 id="up-title">Upgrades, rollbacks &amp; backups</h2>
+      <ul class="detail-list">
+        <li><strong>Easy upgrades:</strong> pull the latest prebuilt image and restart with <code>docker compose -f docker-compose.yml -f docker-compose.low-ram.yml up -d</code>, then verify <code>/api/health</code>.</li>
+        <li><strong>Instant rollback:</strong> CI tags every image with <code>sha-&lt;commit&gt;</code> on GHCR, so you can pin a previous release if needed.</li>
+        <li><strong>Back up PostgreSQL:</strong> raw replays live in <code>/data/archive</code>, but custom OBS layouts, scouting reports, teams, and tokens live in PostgreSQL. Include database dumps in your regular backups.</li>
+      </ul>
+    </section>
+
+    <section class="guide-section" id="next-steps" aria-labelledby="next-title">
+      <h2 id="next-title">Keep exploring Storm Codex</h2>
+      <div class="related-grid">
+        <a class="related-card" href="{{ASSET_PREFIX}}replay-analyzer/">
+          <h3>Replay Analyzer &amp; 2D Viewer</h3>
+          <p>Explore the native Rust parser, talent builder, death heatmaps, party stacks, rank chart, and WebM clips.</p>
+        </a>
+        <a class="related-card" href="{{ASSET_PREFIX}}obs-overlays/">
+          <h3>OBS Overlays &amp; Cast Control Room</h3>
+          <p>Add <code>/queue</code>, <code>/ticker</code>, <code>/recap</code>, <code>/goal</code>, <code>/nemesis</code>, and live draft overlays to OBS Studio.</p>
+        </a>
+        <a class="related-card" href="{{ASSET_PREFIX}}">
+          <h3>Download Desktop App</h3>
+          <p>Prefer zero server setup? Install Storm Codex locally on Windows (x64) or macOS (Universal).</p>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p><a href="{{ASSET_PREFIX}}">Home</a> · <a href="{{ASSET_PREFIX}}replay-analyzer/">Replay Analyzer</a> · <a href="{{ASSET_PREFIX}}obs-overlays/">OBS Overlays</a> · <a href="{{ASSET_PREFIX}}self-hosting/">Self-Hosting Guide</a> · <a href="{{RELEASES_URL}}">All releases</a> · <a href="{{REPO_URL}}">Source code</a> · <a href="{{SUPPORT_URL}}" target="_blank" rel="noreferrer">Buy Me a Coffee</a> · MIT license</p>
+    <p class="fine">Heroes of the Storm is a trademark of Blizzard Entertainment, Inc. This project is not affiliated with Blizzard.</p>
+  </footer>
+</body>
+</html>

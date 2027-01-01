@@ -25,19 +25,25 @@ import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Sequence
+from xml.sax.saxutils import escape as xml_escape
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE_DIR = ROOT / "site"
 I18N_DIR = SITE_DIR / "i18n"
 ICON = ROOT / "desktop" / "icons" / "128x128.png"
-BATTLEGROUND = ROOT / "assets" / "minimaps" / "dragon-shire.jpg"
+BATTLEGROUND = SITE_DIR / "battleground.jpg"
 VERSION_PART = r"(?:0|[1-9][0-9]*)"
 TAG_RE = re.compile(rf"desktop-v({VERSION_PART}\.{VERSION_PART}\.{VERSION_PART})")
 PLACEHOLDER_RE = re.compile(r"\{\{[A-Z0-9_]+\}\}")
 API_TIMEOUT_S = 30
 SUPPORT_URL = "https://buymeacoffee.com/matella"
+DEFAULT_BASE_URL = "https://matella.github.io/storm-codex/"
+OG_IMAGE_PATH = "replay-preview/fight.jpg"
+OG_IMAGE_WIDTH = 640
+OG_IMAGE_HEIGHT = 443
 
 # Mirrors web-rs/i18n/manifest.json in order. English is served at root (/);
 # the other 11 locales are pre-rendered under /<locale>/.
@@ -54,6 +60,69 @@ LOCALES: tuple[tuple[str, str], ...] = (
     ("ko", "한국어"),
     ("zh-Hans", "简体中文"),
     ("zh-Hant", "繁體中文"),
+)
+
+OG_LOCALES: dict[str, str] = {
+    "en": "en_US",
+    "fr": "fr_FR",
+    "de": "de_DE",
+    "es": "es_ES",
+    "es-MX": "es_MX",
+    "it": "it_IT",
+    "pl": "pl_PL",
+    "pt-BR": "pt_BR",
+    "ru": "ru_RU",
+    "ko": "ko_KR",
+    "zh-Hans": "zh_CN",
+    "zh-Hant": "zh_TW",
+}
+
+SUBPAGES: tuple[dict[str, str], ...] = (
+    {
+        "slug": "replay-analyzer",
+        "template": "pages/replay-analyzer.html",
+        "title": "HotS Replay Analyzer & 2D Viewer — Storm Codex",
+        "description": (
+            "Analyze Heroes of the Storm .StormReplay files locally with a native Rust parser, "
+            "interactive 2D replay viewer, per-tier talent builder, hero matchups, death heatmaps, "
+            "party stack tracking, Storm League rank chart, and WebM clip export."
+        ),
+        "crumb": "Replay Analyzer",
+        "og_type": "website",
+        "kind": "SoftwareApplication",
+        "og_image": "replay-preview/fight.jpg",
+        "og_alt": "Replay 2D showing both teams clashing on Hanamura Temple",
+    },
+    {
+        "slug": "obs-overlays",
+        "template": "pages/obs-overlays.html",
+        "title": "HotS OBS Overlays & Cast Control Room — Storm Codex",
+        "description": (
+            "Add built-in Heroes of the Storm OBS Studio browser sources including /queue, /ticker, "
+            "/recap, /goal, /nemesis, a visual /overlay-builder, /cast control room, and /companion "
+            "pre-game party stacks."
+        ),
+        "crumb": "OBS Overlays",
+        "og_type": "website",
+        "kind": "SoftwareApplication",
+        "og_image": "replay-preview/takedown.jpg",
+        "og_alt": "Replay 2D on Hanamura Temple showing live takedown tracking for Heroes of the Storm",
+    },
+    {
+        "slug": "self-hosting",
+        "template": "pages/self-hosting.html",
+        "title": "Self-Hosting Storm Codex & Low-RAM VPS Guide",
+        "description": (
+            "Self-host Storm Codex on Linux or a 1–2 GB RAM VPS using Docker Compose, prebuilt GHCR "
+            "images, ADMIN_TOKEN auth, Caddy or Cloudflare Tunnel HTTPS, and X-Robots-Tag noindex "
+            "privacy headers."
+        ),
+        "crumb": "Self-Hosting Guide",
+        "og_type": "article",
+        "kind": "TechArticle",
+        "og_image": "replay-preview/start.jpg",
+        "og_alt": "Storm Codex Heroes of the Storm replay viewer overview on Hanamura Temple",
+    },
 )
 
 
@@ -306,16 +375,303 @@ def _fmt_strong(template: str, **strong_values: str) -> str:
     )
 
 
-def _render_hreflang(repo: str) -> str:
+def _default_base_url(repo: str) -> str:
     owner, _, name = repo.partition("/")
-    base = f"https://{owner.lower()}.github.io/{name}/"
+    if not owner or not name:
+        return DEFAULT_BASE_URL
+    return f"https://{owner.lower()}.github.io/{name}/"
+
+
+def normalize_base_url(base_url: str) -> str:
+    cleaned = base_url.strip()
+    if not cleaned or not cleaned.startswith(("https://", "http://")):
+        raise BuildError(f"base URL must start with https:// or http:// (got {base_url!r})")
+    if any(ch in cleaned for ch in ("\r", "\n", " ", "\t")):
+        raise BuildError(f"base URL contains whitespace (got {base_url!r})")
+    return cleaned if cleaned.endswith("/") else cleaned + "/"
+
+
+def _locale_url(base_url: str, locale: str) -> str:
+    return base_url if locale == "en" else f"{base_url}{locale}/"
+
+
+def _render_hreflang(base_url: str) -> str:
     esc = html.escape
     lines = []
     for code, _ in LOCALES:
-        href = base if code == "en" else f"{base}{code}/"
+        href = _locale_url(base_url, code)
         lines.append(f'  <link rel="alternate" hreflang="{esc(code)}" href="{esc(href)}">')
-    lines.append(f'  <link rel="alternate" hreflang="x-default" href="{esc(base)}">')
+    lines.append(f'  <link rel="alternate" hreflang="x-default" href="{esc(base_url)}">')
     return "\n".join(lines)
+
+
+def _render_og_locale_alternates(active: str) -> str:
+    esc = html.escape
+    lines = []
+    for code, _ in LOCALES:
+        if code == active:
+            continue
+        lines.append(f'  <meta property="og:locale:alternate" content="{esc(OG_LOCALES[code])}">')
+    return "\n".join(lines)
+
+
+def _json_ld_script(payload: dict) -> str:
+    encoded = (
+        json.dumps(payload, ensure_ascii=False)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
+    return f'  <script type="application/ld+json">{encoded}</script>'
+
+
+def _render_json_ld(
+    repo_url: str,
+    releases_url: str,
+    canonical_url: str,
+    og_image_url: str,
+    stable: Stable | None,
+    locale: str,
+    catalog: dict[str, str],
+) -> str:
+    app_data: dict = {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Storm Codex",
+        "applicationCategory": "GameApplication",
+        "applicationSubCategory": "UtilitiesApplication",
+        "operatingSystem": "Windows, macOS",
+        "url": canonical_url,
+        "description": catalog["description"],
+        "inLanguage": locale,
+        "image": og_image_url,
+        "isAccessibleForFree": True,
+        "license": "https://opensource.org/licenses/MIT",
+        "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "USD",
+        },
+        "publisher": {
+            "@type": "Organization",
+            "name": "Storm Codex",
+            "url": repo_url,
+        },
+        "sameAs": [repo_url],
+    }
+    if stable is not None:
+        notes = stable.notes_url if stable.notes_url.startswith("https://github.com/") else releases_url
+        app_data["softwareVersion"] = stable.version
+        app_data["datePublished"] = stable.published
+        app_data["downloadUrl"] = stable.url
+        app_data["releaseNotes"] = notes
+    else:
+        app_data["downloadUrl"] = releases_url
+
+    faq_entities = [
+        {
+            "@type": "Question",
+            "name": catalog[f"faq_{idx}_q"],
+            "acceptedAnswer": {
+                "@type": "Answer",
+                "text": catalog[f"faq_{idx}_a"],
+            },
+        }
+        for idx in range(1, 6)
+    ]
+    faq_data = {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "inLanguage": locale,
+        "mainEntity": faq_entities,
+    }
+    return "\n".join((_json_ld_script(app_data), _json_ld_script(faq_data)))
+
+
+def _render_subpage_json_ld(
+    spec: dict[str, str],
+    repo_url: str,
+    releases_url: str,
+    base_url: str,
+    canonical_url: str,
+    og_image_url: str,
+    stable: Stable | None,
+    lastmod: str,
+) -> str:
+    breadcrumb = {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Storm Codex",
+                "item": base_url,
+            },
+            {
+                "@type": "ListItem",
+                "position": 2,
+                "name": spec["crumb"],
+                "item": canonical_url,
+            },
+        ],
+    }
+    if spec["kind"] == "TechArticle":
+        primary: dict = {
+            "@context": "https://schema.org",
+            "@type": "TechArticle",
+            "headline": spec["title"],
+            "description": spec["description"],
+            "url": canonical_url,
+            "image": og_image_url,
+            "dateModified": lastmod,
+            "inLanguage": "en",
+            "author": {
+                "@type": "Organization",
+                "name": "Storm Codex",
+                "url": repo_url,
+            },
+            "publisher": {
+                "@type": "Organization",
+                "name": "Storm Codex",
+                "url": repo_url,
+            },
+            "mainEntityOfPage": canonical_url,
+        }
+    else:
+        primary = {
+            "@context": "https://schema.org",
+            "@type": "SoftwareApplication",
+            "name": "Storm Codex",
+            "applicationCategory": "GameApplication",
+            "applicationSubCategory": "UtilitiesApplication",
+            "operatingSystem": "Windows, macOS",
+            "url": canonical_url,
+            "description": spec["description"],
+            "inLanguage": "en",
+            "image": og_image_url,
+            "isAccessibleForFree": True,
+            "license": "https://opensource.org/licenses/MIT",
+            "offers": {
+                "@type": "Offer",
+                "price": "0",
+                "priceCurrency": "USD",
+            },
+            "publisher": {
+                "@type": "Organization",
+                "name": "Storm Codex",
+                "url": repo_url,
+            },
+            "sameAs": [repo_url],
+        }
+        if stable is not None:
+            notes = stable.notes_url if stable.notes_url.startswith("https://github.com/") else releases_url
+            primary["softwareVersion"] = stable.version
+            primary["datePublished"] = stable.published
+            primary["downloadUrl"] = stable.url
+            primary["releaseNotes"] = notes
+        else:
+            primary["downloadUrl"] = releases_url
+    return "\n".join((_json_ld_script(breadcrumb), _json_ld_script(primary)))
+
+
+def render_subpage(
+    template: str,
+    spec: dict[str, str],
+    repo: str,
+    stable: Stable | None,
+    base_url: str,
+    lastmod: str,
+) -> str:
+    esc = html.escape
+    normalized_base = normalize_base_url(base_url)
+    canonical_url = f"{normalized_base}{spec['slug']}/"
+    og_image_url = f"{normalized_base}{spec['og_image']}"
+    repo_url = f"https://github.com/{repo}"
+    releases_url = f"{repo_url}/releases"
+    version_suffix = f" (v{stable.version})" if stable is not None else ""
+    replacements = {
+        "{{TITLE}}": esc(spec["title"]),
+        "{{DESCRIPTION}}": esc(spec["description"]),
+        "{{CANONICAL_URL}}": esc(canonical_url),
+        "{{OG_TYPE}}": esc(spec["og_type"]),
+        "{{OG_IMAGE_URL}}": esc(og_image_url),
+        "{{OG_IMAGE_WIDTH}}": str(OG_IMAGE_WIDTH),
+        "{{OG_IMAGE_HEIGHT}}": str(OG_IMAGE_HEIGHT),
+        "{{OG_IMAGE_ALT}}": esc(spec["og_alt"]),
+        "{{JSON_LD}}": _render_subpage_json_ld(
+            spec,
+            repo_url,
+            releases_url,
+            normalized_base,
+            canonical_url,
+            og_image_url,
+            stable,
+            lastmod,
+        ),
+        "{{ASSET_PREFIX}}": "../",
+        "{{VERSION_SUFFIX}}": esc(version_suffix),
+        "{{REPO_URL}}": esc(repo_url),
+        "{{RELEASES_URL}}": esc(releases_url),
+        "{{SUPPORT_URL}}": esc(SUPPORT_URL),
+    }
+    out = template
+    for key, val in replacements.items():
+        out = out.replace(key, val)
+    leftover = PLACEHOLDER_RE.findall(out)
+    if leftover:
+        raise BuildError(f"unreplaced template placeholders for {spec['slug']}: {sorted(set(leftover))}")
+    return out
+
+
+def render_robots(base_url: str) -> str:
+    normalized = normalize_base_url(base_url)
+    return f"User-agent: *\nAllow: /\n\nSitemap: {normalized}sitemap.xml\n"
+
+
+def render_sitemap(
+    base_url: str,
+    lastmod: str,
+    extra_paths: Sequence[str] = (),
+) -> str:
+    normalized = normalize_base_url(base_url)
+    esc = lambda value: xml_escape(value, {'"': "&quot;"})
+    alt_links = [
+        f'    <xhtml:link rel="alternate" hreflang="{esc(code)}" href="{esc(_locale_url(normalized, code))}"/>'
+        for code, _ in LOCALES
+    ]
+    alt_links.append(f'    <xhtml:link rel="alternate" hreflang="x-default" href="{esc(normalized)}"/>')
+
+    url_blocks: list[str] = []
+    for code, _ in LOCALES:
+        loc = _locale_url(normalized, code)
+        block_lines = [
+            "  <url>",
+            f"    <loc>{esc(loc)}</loc>",
+            f"    <lastmod>{esc(lastmod)}</lastmod>",
+            *alt_links,
+            "  </url>",
+        ]
+        url_blocks.append("\n".join(block_lines))
+
+    for rel_path in extra_paths:
+        clean_path = rel_path.lstrip("/")
+        loc = f"{normalized}{clean_path}"
+        block_lines = [
+            "  <url>",
+            f"    <loc>{esc(loc)}</loc>",
+            f"    <lastmod>{esc(lastmod)}</lastmod>",
+            "  </url>",
+        ]
+        url_blocks.append("\n".join(block_lines))
+
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n'
+        '        xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
+        + "\n".join(url_blocks)
+        + "\n</urlset>\n"
+    )
 
 
 def _render_lang_switcher(active: str, asset_prefix: str, label: str) -> str:
@@ -343,10 +699,14 @@ def render(
     stable: Stable | None,
     locale: str = "en",
     catalog: dict[str, str] | None = None,
+    base_url: str | None = None,
 ) -> str:
     esc = html.escape
     if catalog is None:
         catalog = load_catalogs()[locale]
+    normalized_base = normalize_base_url(base_url if base_url is not None else _default_base_url(repo))
+    canonical_url = _locale_url(normalized_base, locale)
+    og_image_url = f"{normalized_base}{OG_IMAGE_PATH}"
     repo_url = f"https://github.com/{repo}"
     releases_url = f"{repo_url}/releases"
     asset_prefix = "" if locale == "en" else "../"
@@ -437,7 +797,22 @@ def render(
         "{{ROOT_ATTR}}": root_attr,
         "{{TITLE}}": esc(catalog["title"]),
         "{{DESCRIPTION}}": esc(catalog["description"]),
-        "{{HREFLANG_LINKS}}": _render_hreflang(repo),
+        "{{CANONICAL_URL}}": esc(canonical_url),
+        "{{OG_IMAGE_URL}}": esc(og_image_url),
+        "{{OG_IMAGE_WIDTH}}": str(OG_IMAGE_WIDTH),
+        "{{OG_IMAGE_HEIGHT}}": str(OG_IMAGE_HEIGHT),
+        "{{OG_LOCALE}}": esc(OG_LOCALES[locale]),
+        "{{OG_LOCALE_ALTERNATES}}": _render_og_locale_alternates(locale),
+        "{{HREFLANG_LINKS}}": _render_hreflang(normalized_base),
+        "{{JSON_LD}}": _render_json_ld(
+            repo_url,
+            releases_url,
+            canonical_url,
+            og_image_url,
+            stable,
+            locale,
+            catalog,
+        ),
         "{{ASSET_PREFIX}}": esc(asset_prefix),
         "{{HOME_HREF}}": "./",
         "{{NAV_LABEL}}": esc(catalog["nav_label"]),
@@ -452,6 +827,11 @@ def render(
         "{{DOWNLOAD}}": block,
         "{{INSTALL_REQUIREMENTS}}": install_req,
         "{{LINK_SAMPLE}}": esc(catalog["link_sample"]),
+        "{{LINK_CAPABILITIES}}": esc(catalog["link_capabilities"]),
+        "{{LINK_FAQ}}": esc(catalog["link_faq"]),
+        "{{LINK_REPLAY_ANALYZER}}": esc(catalog["link_replay_analyzer"]),
+        "{{LINK_OBS_OVERLAYS}}": esc(catalog["link_obs_overlays"]),
+        "{{LINK_SELF_HOSTING}}": esc(catalog["link_self_hosting"]),
         "{{LINK_OTHER_PLATFORMS}}": esc(catalog["link_other_platforms"]),
         "{{HERO_ART_ALT}}": esc(catalog["hero_art_alt"]),
         "{{HERO_ART_CAPTION}}": esc(catalog["hero_art_caption"]),
@@ -474,6 +854,27 @@ def render(
         "{{SAMPLE_M2_CAPTION}}": esc(catalog["sample_m2_caption"]),
         "{{SAMPLE_M3_ALT}}": esc(catalog["sample_m3_alt"]),
         "{{SAMPLE_M3_CAPTION}}": esc(catalog["sample_m3_caption"]),
+        "{{CAP_TITLE}}": esc(catalog["cap_title"]),
+        "{{CAP_LEAD}}": esc(catalog["cap_lead"]),
+        "{{CAP_ANALYZER_TITLE}}": esc(catalog["cap_analyzer_title"]),
+        "{{CAP_ANALYZER_BODY}}": esc(catalog["cap_analyzer_body"]),
+        "{{CAP_REPLAY2D_TITLE}}": esc(catalog["cap_replay2d_title"]),
+        "{{CAP_REPLAY2D_BODY}}": esc(catalog["cap_replay2d_body"]),
+        "{{CAP_OBS_TITLE}}": esc(catalog["cap_obs_title"]),
+        "{{CAP_OBS_BODY}}": esc(catalog["cap_obs_body"]),
+        "{{CAP_COMPANION_TITLE}}": esc(catalog["cap_companion_title"]),
+        "{{CAP_COMPANION_BODY}}": esc(catalog["cap_companion_body"]),
+        "{{FAQ_TITLE}}": esc(catalog["faq_title"]),
+        "{{FAQ_1_Q}}": esc(catalog["faq_1_q"]),
+        "{{FAQ_1_A}}": esc(catalog["faq_1_a"]),
+        "{{FAQ_2_Q}}": esc(catalog["faq_2_q"]),
+        "{{FAQ_2_A}}": esc(catalog["faq_2_a"]),
+        "{{FAQ_3_Q}}": esc(catalog["faq_3_q"]),
+        "{{FAQ_3_A}}": esc(catalog["faq_3_a"]),
+        "{{FAQ_4_Q}}": esc(catalog["faq_4_q"]),
+        "{{FAQ_4_A}}": esc(catalog["faq_4_a"]),
+        "{{FAQ_5_Q}}": esc(catalog["faq_5_q"]),
+        "{{FAQ_5_A}}": esc(catalog["faq_5_a"]),
         "{{SELFHOST_TITLE}}": esc(catalog["selfhost_title"]),
         "{{SELFHOST_BODY}}": esc(catalog["selfhost_body"]),
         "{{SELFHOST_LINK}}": esc(catalog["selfhost_link"]),
@@ -496,26 +897,65 @@ def render(
     return out
 
 
-def build(repo: str, out: Path, release: dict | None, manifest: dict | None = None) -> str:
+def build(
+    repo: str,
+    out: Path,
+    release: dict | None,
+    manifest: dict | None = None,
+    base_url: str | None = None,
+    build_date: str | None = None,
+) -> str:
     stable, reason = select_stable(release)
+    normalized_base = normalize_base_url(base_url if base_url is not None else _default_base_url(repo))
+    lastmod = stable.published if stable is not None else (
+        build_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    )
     template = (SITE_DIR / "index.html").read_text(encoding="utf-8")
     if "{{DOWNLOAD}}" not in template:
         raise BuildError("site/index.html has no {{DOWNLOAD}} placeholder")
     catalogs = load_catalogs()
     out.mkdir(parents=True, exist_ok=True)
     for code, _ in LOCALES:
-        rendered = render(template, repo, stable, locale=code, catalog=catalogs[code])
+        rendered = render(
+            template,
+            repo,
+            stable,
+            locale=code,
+            catalog=catalogs[code],
+            base_url=normalized_base,
+        )
         if code == "en":
             (out / "index.html").write_text(rendered, encoding="utf-8")
         else:
             locale_dir = out / code
             locale_dir.mkdir(parents=True, exist_ok=True)
             (locale_dir / "index.html").write_text(rendered, encoding="utf-8")
+    for spec in SUBPAGES:
+        sub_template_path = SITE_DIR / spec["template"]
+        if not sub_template_path.is_file():
+            raise BuildError(f"missing site sub-page template {spec['template']}")
+        sub_rendered = render_subpage(
+            sub_template_path.read_text(encoding="utf-8"),
+            spec,
+            repo,
+            stable,
+            normalized_base,
+            lastmod,
+        )
+        sub_dir = out / spec["slug"]
+        sub_dir.mkdir(parents=True, exist_ok=True)
+        (sub_dir / "index.html").write_text(sub_rendered, encoding="utf-8")
     shutil.copyfile(SITE_DIR / "style.css", out / "style.css")
     shutil.copyfile(SITE_DIR / "platform.js", out / "platform.js")
     shutil.copyfile(ICON, out / "icon.png")
     shutil.copyfile(BATTLEGROUND, out / "battleground.jpg")
     shutil.copytree(SITE_DIR / "replay-preview", out / "replay-preview", dirs_exist_ok=True)
+    subpage_paths = tuple(f"{spec['slug']}/" for spec in SUBPAGES)
+    (out / "robots.txt").write_text(render_robots(normalized_base), encoding="utf-8")
+    (out / "sitemap.xml").write_text(
+        render_sitemap(normalized_base, lastmod, extra_paths=subpage_paths),
+        encoding="utf-8",
+    )
     feed = out / "desktop" / "latest.json"
     if manifest is not None:
         feed.parent.mkdir(exist_ok=True)
@@ -535,11 +975,17 @@ def main(argv: list[str]) -> int:
     p.add_argument("--repo", required=True)
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--release-json", type=Path, help="render from a saved API response (testing)")
+    p.add_argument(
+        "--base-url",
+        default=DEFAULT_BASE_URL,
+        help=f"canonical public site base URL (default: {DEFAULT_BASE_URL})",
+    )
     a = p.parse_args(argv)
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", a.repo):
         print(f"invalid --repo {a.repo!r}", file=sys.stderr)
         return 2
     try:
+        normalized_base = normalize_base_url(a.base_url)
         manifest = None
         if a.release_json:
             text = a.release_json.read_text(encoding="utf-8").strip()
@@ -551,7 +997,7 @@ def main(argv: list[str]) -> int:
                 if stable is None:
                     raise BuildError(f"latest desktop release is incomplete: {reason}")
                 manifest = fetch_manifest(a.repo, release, stable)
-        print(build(a.repo, a.out, release, manifest))
+        print(build(a.repo, a.out, release, manifest, base_url=normalized_base))
     except BuildError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

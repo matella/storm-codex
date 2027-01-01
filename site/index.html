@@ -8,7 +8,25 @@
   <meta name="referrer" content="no-referrer">
   <title>{{TITLE}}</title>
   <meta name="description" content="{{DESCRIPTION}}">
+  <link rel="canonical" href="{{CANONICAL_URL}}">
 {{HREFLANG_LINKS}}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Storm Codex">
+  <meta property="og:title" content="{{TITLE}}">
+  <meta property="og:description" content="{{DESCRIPTION}}">
+  <meta property="og:url" content="{{CANONICAL_URL}}">
+  <meta property="og:image" content="{{OG_IMAGE_URL}}">
+  <meta property="og:image:width" content="{{OG_IMAGE_WIDTH}}">
+  <meta property="og:image:height" content="{{OG_IMAGE_HEIGHT}}">
+  <meta property="og:image:alt" content="{{HERO_ART_ALT}}">
+  <meta property="og:locale" content="{{OG_LOCALE}}">
+{{OG_LOCALE_ALTERNATES}}
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{TITLE}}">
+  <meta name="twitter:description" content="{{DESCRIPTION}}">
+  <meta name="twitter:image" content="{{OG_IMAGE_URL}}">
+  <meta name="twitter:image:alt" content="{{HERO_ART_ALT}}">
+{{JSON_LD}}
   <link rel="icon" type="image/png" href="{{ASSET_PREFIX}}icon.png">
   <script src="{{ASSET_PREFIX}}platform.js"></script>
   <link rel="stylesheet" href="{{ASSET_PREFIX}}style.css">
@@ -26,7 +44,7 @@
         <p class="lead">{{HERO_LEAD}}</p>
         <div class="cta{{CTA_DUAL_CLASS}}">{{DOWNLOAD}}</div>
         {{INSTALL_REQUIREMENTS}}
-        <p class="platform-links"><a href="#replay-preview">{{LINK_SAMPLE}}</a> · <a href="#other-platforms">{{LINK_OTHER_PLATFORMS}}</a></p>
+        <p class="platform-links"><a href="#replay-preview">{{LINK_SAMPLE}}</a> · <a href="#capabilities">{{LINK_CAPABILITIES}}</a> · <a href="#faq">{{LINK_FAQ}}</a> · <a href="#other-platforms">{{LINK_OTHER_PLATFORMS}}</a></p>
       </div>
       <figure class="hero-art">
         <img src="{{ASSET_PREFIX}}replay-preview/fight.jpg" width="640" height="443" alt="{{HERO_ART_ALT}}" fetchpriority="high">
@@ -64,30 +82,85 @@
         <label for="sample-fight">{{SAMPLE_M3_LABEL}}</label>
         <div class="sample-frames">
           <figure class="sample-start">
-            <img src="{{ASSET_PREFIX}}replay-preview/start.jpg" width="640" height="443" loading="lazy" alt="{{SAMPLE_M1_ALT}}">
+            <img src="{{ASSET_PREFIX}}replay-preview/start.jpg" width="640" height="443" loading="lazy" decoding="async" alt="{{SAMPLE_M1_ALT}}">
             <figcaption>{{SAMPLE_M1_CAPTION}}</figcaption>
           </figure>
           <figure class="sample-takedown">
-            <img src="{{ASSET_PREFIX}}replay-preview/takedown.jpg" width="640" height="443" loading="lazy" alt="{{SAMPLE_M2_ALT}}">
+            <img src="{{ASSET_PREFIX}}replay-preview/takedown.jpg" width="640" height="443" loading="lazy" decoding="async" alt="{{SAMPLE_M2_ALT}}">
             <figcaption>{{SAMPLE_M2_CAPTION}}</figcaption>
           </figure>
           <figure class="sample-fight">
-            <img src="{{ASSET_PREFIX}}replay-preview/fight.jpg" width="640" height="443" loading="lazy" alt="{{SAMPLE_M3_ALT}}">
+            <img src="{{ASSET_PREFIX}}replay-preview/fight.jpg" width="640" height="443" loading="lazy" decoding="async" alt="{{SAMPLE_M3_ALT}}">
             <figcaption>{{SAMPLE_M3_CAPTION}}</figcaption>
           </figure>
         </div>
       </fieldset>
     </section>
 
+    <section class="capabilities" id="capabilities" aria-labelledby="capabilities-title">
+      <div class="section-head">
+        <h2 id="capabilities-title">{{CAP_TITLE}}</h2>
+        <p class="section-lead">{{CAP_LEAD}}</p>
+      </div>
+      <div class="cap-grid">
+        <article class="cap-card" id="replay-analyzer">
+          <h3>{{CAP_ANALYZER_TITLE}}</h3>
+          <p>{{CAP_ANALYZER_BODY}}</p>
+          <p class="cap-card-link"><a class="cap-link" href="{{ASSET_PREFIX}}replay-analyzer/" hreflang="en">{{LINK_REPLAY_ANALYZER}} →</a></p>
+        </article>
+        <article class="cap-card" id="replay-2d">
+          <h3>{{CAP_REPLAY2D_TITLE}}</h3>
+          <p>{{CAP_REPLAY2D_BODY}}</p>
+          <p class="cap-card-link"><a class="cap-link" href="{{ASSET_PREFIX}}replay-analyzer/#replay-2d-viewer" hreflang="en">{{LINK_REPLAY_ANALYZER}} →</a></p>
+        </article>
+        <article class="cap-card" id="obs-overlays">
+          <h3>{{CAP_OBS_TITLE}}</h3>
+          <p>{{CAP_OBS_BODY}}</p>
+          <p class="cap-card-link"><a class="cap-link" href="{{ASSET_PREFIX}}obs-overlays/" hreflang="en">{{LINK_OBS_OVERLAYS}} →</a></p>
+        </article>
+        <article class="cap-card" id="live-companion">
+          <h3>{{CAP_COMPANION_TITLE}}</h3>
+          <p>{{CAP_COMPANION_BODY}}</p>
+          <p class="cap-card-link"><a class="cap-link" href="{{ASSET_PREFIX}}obs-overlays/#companion" hreflang="en">{{LINK_OBS_OVERLAYS}} →</a></p>
+        </article>
+      </div>
+    </section>
+
+    <section class="faq" id="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">{{FAQ_TITLE}}</h2>
+      <div class="faq-list">
+        <details class="faq-item">
+          <summary><h3>{{FAQ_1_Q}}</h3></summary>
+          <p>{{FAQ_1_A}}</p>
+        </details>
+        <details class="faq-item">
+          <summary><h3>{{FAQ_2_Q}}</h3></summary>
+          <p>{{FAQ_2_A}}</p>
+        </details>
+        <details class="faq-item">
+          <summary><h3>{{FAQ_3_Q}}</h3></summary>
+          <p>{{FAQ_3_A}}</p>
+        </details>
+        <details class="faq-item">
+          <summary><h3>{{FAQ_4_Q}}</h3></summary>
+          <p>{{FAQ_4_A}}</p>
+        </details>
+        <details class="faq-item">
+          <summary><h3>{{FAQ_5_Q}}</h3></summary>
+          <p>{{FAQ_5_A}}</p>
+        </details>
+      </div>
+    </section>
+
     <section class="self-host" id="other-platforms">
       <h2>{{SELFHOST_TITLE}}</h2>
       <p>{{SELFHOST_BODY}}</p>
-      <a href="{{REPO_URL}}#readme">{{SELFHOST_LINK}}</a>
+      <p class="self-host-links"><a href="{{ASSET_PREFIX}}self-hosting/" hreflang="en">{{SELFHOST_LINK}}</a> · <a href="{{REPO_URL}}#readme">GitHub README</a></p>
     </section>
   </main>
 
   <footer>
-    <p><a href="{{RELEASES_URL}}">{{FOOTER_RELEASES}}</a> · <a href="{{REPO_URL}}">{{FOOTER_SOURCE}}</a> · <a href="{{SUPPORT_URL}}" target="_blank" rel="noreferrer">{{FOOTER_SUPPORT}}</a> · {{FOOTER_LICENSE}}</p>
+    <p><a href="{{ASSET_PREFIX}}replay-analyzer/" hreflang="en">{{LINK_REPLAY_ANALYZER}}</a> · <a href="{{ASSET_PREFIX}}obs-overlays/" hreflang="en">{{LINK_OBS_OVERLAYS}}</a> · <a href="{{ASSET_PREFIX}}self-hosting/" hreflang="en">{{LINK_SELF_HOSTING}}</a> · <a href="{{RELEASES_URL}}">{{FOOTER_RELEASES}}</a> · <a href="{{REPO_URL}}">{{FOOTER_SOURCE}}</a> · <a href="{{SUPPORT_URL}}" target="_blank" rel="noreferrer">{{FOOTER_SUPPORT}}</a> · {{FOOTER_LICENSE}}</p>
     <p class="fine">{{FOOTER_TRADEMARK}}</p>
   </footer>
 </body>

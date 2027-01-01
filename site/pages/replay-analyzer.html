@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#08090e">
+  <meta name="referrer" content="no-referrer">
+  <title>{{TITLE}}</title>
+  <meta name="description" content="{{DESCRIPTION}}">
+  <link rel="canonical" href="{{CANONICAL_URL}}">
+  <meta property="og:type" content="{{OG_TYPE}}">
+  <meta property="og:site_name" content="Storm Codex">
+  <meta property="og:title" content="{{TITLE}}">
+  <meta property="og:description" content="{{DESCRIPTION}}">
+  <meta property="og:url" content="{{CANONICAL_URL}}">
+  <meta property="og:image" content="{{OG_IMAGE_URL}}">
+  <meta property="og:image:width" content="{{OG_IMAGE_WIDTH}}">
+  <meta property="og:image:height" content="{{OG_IMAGE_HEIGHT}}">
+  <meta property="og:image:alt" content="{{OG_IMAGE_ALT}}">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{TITLE}}">
+  <meta name="twitter:description" content="{{DESCRIPTION}}">
+  <meta name="twitter:image" content="{{OG_IMAGE_URL}}">
+  <meta name="twitter:image:alt" content="{{OG_IMAGE_ALT}}">
+{{JSON_LD}}
+  <link rel="icon" type="image/png" href="{{ASSET_PREFIX}}icon.png">
+  <link rel="stylesheet" href="{{ASSET_PREFIX}}style.css">
+</head>
+<body>
+  <header class="site-top">
+    <a class="site-brand" href="{{ASSET_PREFIX}}"><img src="{{ASSET_PREFIX}}icon.png" width="30" height="30" alt="">Storm Codex</a>
+    <nav aria-label="Guides">
+      <a href="{{ASSET_PREFIX}}">Download</a>
+      <a href="{{ASSET_PREFIX}}replay-analyzer/" aria-current="page">Replay Analyzer</a>
+      <a href="{{ASSET_PREFIX}}obs-overlays/">OBS Overlays</a>
+      <a href="{{ASSET_PREFIX}}self-hosting/">Self-Hosting</a>
+      <a href="{{REPO_URL}}">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="{{ASSET_PREFIX}}">Storm Codex</a></li>
+        <li aria-current="page">Replay Analyzer</li>
+      </ol>
+    </nav>
+
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="kicker">Local-First Heroes of the Storm Analytics</p>
+        <h1>HotS Replay Analyzer &amp; 2D Viewer</h1>
+        <p class="lead">Decode your <code>.StormReplay</code> files locally with a native Rust parser — complete with an interactive 2D replay viewer, per-tier talent builder, hero matchups, death heatmaps, party stack tracking, Storm League rank chart, and WebM clip exports.</p>
+        <div class="cta cta-buttons">
+          <a class="download" href="{{ASSET_PREFIX}}">Download Storm Codex</a>
+          <a class="download secondary" href="{{RELEASES_URL}}">Releases{{VERSION_SUFFIX}}</a>
+        </div>
+        <p class="meta">Free &amp; MIT-licensed · Windows (x64) &amp; macOS (Universal) · Zero account or cloud upload required</p>
+      </div>
+      <figure class="hero-art">
+        <img src="{{ASSET_PREFIX}}replay-preview/fight.jpg" width="640" height="443" alt="Replay 2D showing both teams clashing on Hanamura Temple" fetchpriority="high">
+        <figcaption>Hanamura Temple · 2D replay team fight detection</figcaption>
+      </figure>
+    </section>
+
+    <section class="features" aria-label="Core replay analyzer highlights">
+      <div>
+        <h2>100% local privacy</h2>
+        <p>Your replays and stats live in a bundled local PostgreSQL database on your computer. No third-party cloud uploads, no mandatory account, and full ownership of your match archive.</p>
+      </div>
+      <div>
+        <h2>Native Rust replay parser</h2>
+        <p>Built from Blizzard’s <code>heroprotocol</code> format and inspired by Stats of the Storm. Storm Codex automatically watches your replay folder and imports every completed match.</p>
+      </div>
+      <div>
+        <h2>Built for improvement</h2>
+        <p>Review exact team fights, track ranked progression, compare builds across patches, and share clean match summaries without exposing BattleTags or chat logs.</p>
+      </div>
+    </section>
+
+    <section class="guide-section" id="replay-2d-viewer" aria-labelledby="viewer-title">
+      <div class="section-head">
+        <h2 id="viewer-title">Interactive 2D Replay Viewer &amp; WebM Clips</h2>
+        <p class="section-lead">Scrub through any Heroes of the Storm match from the opening gates to the core fall — directly on an accurate battleground minimap with no game client launch required.</p>
+      </div>
+      <div class="preview-strip">
+        <figure>
+          <img src="{{ASSET_PREFIX}}replay-preview/start.jpg" width="640" height="443" loading="lazy" decoding="async" alt="Replay 2D on Hanamura Temple as both teams fan out from base into lanes">
+          <figcaption>0:05 · Opening lane splits and early map control</figcaption>
+        </figure>
+        <figure>
+          <img src="{{ASSET_PREFIX}}replay-preview/takedown.jpg" width="640" height="443" loading="lazy" decoding="async" alt="Replay 2D on Hanamura Temple showing an early takedown in the bottom lane">
+          <figcaption>1:24 · Takedown markers with exact map timestamps</figcaption>
+        </figure>
+        <figure>
+          <img src="{{ASSET_PREFIX}}replay-preview/fight.jpg" width="640" height="443" loading="lazy" decoding="async" alt="Replay 2D on Hanamura Temple during a mid-game fight with fallen structures and active abilities">
+          <figcaption>9:00 · Detected team fights, structure status, and talent picks</figcaption>
+        </figure>
+      </div>
+      <ul class="detail-list">
+        <li><strong>Live 10×7 talent strip:</strong> follow every player’s talent picks as they unlock in real time, with recent-pick badges on hero portraits.</li>
+        <li><strong>Objectives, camps &amp; structures:</strong> see mercenary captures, fallen forts/keeps, and automatically detected team fights along the scrubber timeline.</li>
+        <li><strong>Local WebM clip export:</strong> record any moment from the 2D viewer directly to a <code>.webm</code> file in your browser — handy for coaching reviews, Discord posts, and VOD timestamps.</li>
+      </ul>
+    </section>
+
+    <section class="capabilities" id="analytics-features" aria-labelledby="analytics-title">
+      <div class="section-head">
+        <h2 id="analytics-title">Stats, talent builds, and match diagnostics</h2>
+        <p class="section-lead">Move beyond raw end-of-game screens with tools built for solo queue climbers, 5-stack regulars, and amateur league captains.</p>
+      </div>
+      <div class="cap-grid">
+        <article class="cap-card" id="talent-builder">
+          <h3>Per-tier talent builder</h3>
+          <p>Filter any hero page across all 7 talent tiers to inspect pick rates, win rates, winning builds, and patch-specific shifts before locking your next game.</p>
+        </article>
+        <article class="cap-card" id="hero-matchups">
+          <h3>Hero matchups &amp; synergies</h3>
+          <p>Check head-to-head lane and match counters, duo synergies, map-specific hero pools, and draft meta summaries grounded in your imported replays.</p>
+        </article>
+        <article class="cap-card" id="death-heatmaps">
+          <h3>Death heatmaps</h3>
+          <p>Visualize where deaths cluster on each battleground so you can catch risky rotations, overextensions, and repeated objective positioning mistakes.</p>
+        </article>
+        <article class="cap-card" id="party-stacks">
+          <h3>Party stack tracking</h3>
+          <p>Detect grouped stacks directly inside match scoreboards and compare how your games play out against solo players, duos, trios, and 5-stacks.</p>
+        </article>
+        <article class="cap-card" id="rank-chart">
+          <h3>Storm League rank chart</h3>
+          <p>Follow your ranked climb over time with linked post-game rank badges, signed point deltas (<code>+N</code> / <code>-N</code>), and session win-loss trends.</p>
+        </article>
+        <article class="cap-card" id="match-cards">
+          <h3>Shareable cards &amp; scouting</h3>
+          <p>Save clean 1200×675 PNG match cards with player names hidden by default, or compile opponent scouting reports you can export as offline HTML.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="guide-section" id="next-steps" aria-labelledby="next-title">
+      <h2 id="next-title">Keep exploring Storm Codex</h2>
+      <div class="related-grid">
+        <a class="related-card" href="{{ASSET_PREFIX}}obs-overlays/">
+          <h3>OBS Overlays &amp; Cast Control Room</h3>
+          <p>Display live session stats, draft overlays, custom widget compositions, and pre-game party stacks in OBS Studio.</p>
+        </a>
+        <a class="related-card" href="{{ASSET_PREFIX}}self-hosting/">
+          <h3>Self-Hosting &amp; Low-RAM VPS Guide</h3>
+          <p>Run Storm Codex on Linux or a 1–2 GB RAM VPS using Docker Compose and the prebuilt GHCR image.</p>
+        </a>
+        <a class="related-card" href="{{ASSET_PREFIX}}">
+          <h3>Download Desktop App</h3>
+          <p>Install Storm Codex on Windows (x64) or macOS (Universal) and import your first replays in minutes.</p>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p><a href="{{ASSET_PREFIX}}">Home</a> · <a href="{{ASSET_PREFIX}}replay-analyzer/">Replay Analyzer</a> · <a href="{{ASSET_PREFIX}}obs-overlays/">OBS Overlays</a> · <a href="{{ASSET_PREFIX}}self-hosting/">Self-Hosting Guide</a> · <a href="{{RELEASES_URL}}">All releases</a> · <a href="{{REPO_URL}}">Source code</a> · <a href="{{SUPPORT_URL}}" target="_blank" rel="noreferrer">Buy Me a Coffee</a> · MIT license</p>
+    <p class="fine">Heroes of the Storm is a trademark of Blizzard Entertainment, Inc. This project is not affiliated with Blizzard.</p>
+  </footer>
+</body>
+</html>

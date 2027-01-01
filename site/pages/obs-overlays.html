@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#08090e">
+  <meta name="referrer" content="no-referrer">
+  <title>{{TITLE}}</title>
+  <meta name="description" content="{{DESCRIPTION}}">
+  <link rel="canonical" href="{{CANONICAL_URL}}">
+  <meta property="og:type" content="{{OG_TYPE}}">
+  <meta property="og:site_name" content="Storm Codex">
+  <meta property="og:title" content="{{TITLE}}">
+  <meta property="og:description" content="{{DESCRIPTION}}">
+  <meta property="og:url" content="{{CANONICAL_URL}}">
+  <meta property="og:image" content="{{OG_IMAGE_URL}}">
+  <meta property="og:image:width" content="{{OG_IMAGE_WIDTH}}">
+  <meta property="og:image:height" content="{{OG_IMAGE_HEIGHT}}">
+  <meta property="og:image:alt" content="{{OG_IMAGE_ALT}}">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{TITLE}}">
+  <meta name="twitter:description" content="{{DESCRIPTION}}">
+  <meta name="twitter:image" content="{{OG_IMAGE_URL}}">
+  <meta name="twitter:image:alt" content="{{OG_IMAGE_ALT}}">
+{{JSON_LD}}
+  <link rel="icon" type="image/png" href="{{ASSET_PREFIX}}icon.png">
+  <link rel="stylesheet" href="{{ASSET_PREFIX}}style.css">
+</head>
+<body>
+  <header class="site-top">
+    <a class="site-brand" href="{{ASSET_PREFIX}}"><img src="{{ASSET_PREFIX}}icon.png" width="30" height="30" alt="">Storm Codex</a>
+    <nav aria-label="Guides">
+      <a href="{{ASSET_PREFIX}}">Download</a>
+      <a href="{{ASSET_PREFIX}}replay-analyzer/">Replay Analyzer</a>
+      <a href="{{ASSET_PREFIX}}obs-overlays/" aria-current="page">OBS Overlays</a>
+      <a href="{{ASSET_PREFIX}}self-hosting/">Self-Hosting</a>
+      <a href="{{REPO_URL}}">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="{{ASSET_PREFIX}}">Storm Codex</a></li>
+        <li aria-current="page">OBS Overlays</li>
+      </ol>
+    </nav>
+
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="kicker">Local Browser Sources · Zero Cloud Dependencies</p>
+        <h1>HotS OBS Overlays &amp; Cast Control Room</h1>
+        <p class="lead">Turn Storm Codex into a live broadcast toolkit for Heroes of the Storm. Add lightweight OBS Studio browser sources for session stats, compose custom scenes in <code>/overlay-builder</code>, run tournament drafts from <code>/cast</code>, and inspect pre-game party stacks in <code>/companion</code>.</p>
+        <div class="cta cta-buttons">
+          <a class="download" href="{{ASSET_PREFIX}}">Download Storm Codex</a>
+          <a class="download secondary" href="{{RELEASES_URL}}">Releases{{VERSION_SUFFIX}}</a>
+        </div>
+        <p class="meta">Lightweight WebAssembly widget bundles · Transparent backgrounds · Real-time WebSocket updates</p>
+      </div>
+      <figure class="hero-art">
+        <img src="{{ASSET_PREFIX}}replay-preview/takedown.jpg" width="640" height="443" alt="Replay 2D on Hanamura Temple showing live takedown tracking for Heroes of the Storm" fetchpriority="high">
+        <figcaption>Live match data flows directly from your local archive to OBS Studio</figcaption>
+      </figure>
+    </section>
+
+    <section class="guide-section" id="stream-widgets" aria-labelledby="widgets-title">
+      <div class="section-head">
+        <h2 id="widgets-title">Built-in HotS stream widgets for OBS Studio</h2>
+        <p class="section-lead">Every overlay is served directly from your local Storm Codex instance (or self-hosted server) in a compact browser-source bundle — no third-party login, bots, or cloud accounts.</p>
+      </div>
+      <div class="cap-grid">
+        <article class="cap-card">
+          <h3><code>/queue</code> — Session Queue</h3>
+          <p>Live win-loss record and game-by-game queue tracker for your current play session, updating automatically as replays finish importing.</p>
+        </article>
+        <article class="cap-card">
+          <h3><code>/ticker</code> — Match Ticker</h3>
+          <p>Compact horizontal strip scrolling through recent Heroes of the Storm results, maps, and heroes along the top or bottom edge of your scene.</p>
+        </article>
+        <article class="cap-card">
+          <h3><code>/recap</code> — Session Recap</h3>
+          <p>End-of-stream summary card showcasing your session outcome, games played, and standout heroes for your “Just Chatting” or outro scene.</p>
+        </article>
+        <article class="cap-card">
+          <h3><code>/goal</code> — Goal Bar</h3>
+          <p>Track a live win, games-played, or ranked climb milestone right on stream, driven directly from your imported match history.</p>
+        </article>
+        <article class="cap-card">
+          <h3><code>/nemesis</code> — Nemesis Tracker</h3>
+          <p>Highlight your most frequent rival or toughest opponent matchup with live head-to-head stats updated automatically after each match.</p>
+        </article>
+        <article class="cap-card">
+          <h3><code>/widget</code> — Compact Score Widget</h3>
+          <p>Minimal score badge scoped to your player name (<code>/widget?me=&lt;name&gt;</code>) for clean gameplay layouts with minimal screen footprint.</p>
+        </article>
+      </div>
+      <p class="note-line">Additional built-in streamer sources include <code>/stream-pool</code>, <code>/patch-banner</code>, and <code>/record-flash</code> for hero pools, patch highlights, and personal-record callouts.</p>
+    </section>
+
+    <section class="capabilities" id="overlay-builder" aria-labelledby="builder-title">
+      <div class="section-head">
+        <h2 id="builder-title">Custom scenes, tournament casting, and live companion</h2>
+        <p class="section-lead">Go beyond single widgets with integrated production tools for streamers, community leagues, and stacked Storm League sessions.</p>
+      </div>
+      <div class="cap-grid">
+        <article class="cap-card" id="builder-card">
+          <h3><code>/overlay-builder</code> — Visual Layout Editor</h3>
+          <p>Arrange, resize, and layer Storm Codex widgets on a canvas editor to build custom transparent OBS Browser Source compositions saved directly in your database.</p>
+        </article>
+        <article class="cap-card" id="cast">
+          <h3><code>/cast</code> — Cast Control Room</h3>
+          <p>Run amateur tournaments, Heroes Lounge matches, and NGS series from a live producer desk. Manage series state, inspect replays, and drive <code>/cast/overlay</code> and <code>/draft/overlay</code> in real time.</p>
+        </article>
+        <article class="cap-card" id="companion">
+          <h3><code>/companion</code> — Pre-Game Party Stacks</h3>
+          <p>Inspect your active lobby roster before the gates open — spot ally and enemy party stacks, check hero comfort context, and transition seamlessly into the live game view.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="guide-section" id="obs-setup" aria-labelledby="setup-title">
+      <h2 id="setup-title">Add an overlay to OBS Studio in 3 steps</h2>
+      <ol class="step-list">
+        <li><strong>Start Storm Codex</strong> on your streaming PC (desktop app) or connect to your self-hosted Docker server.</li>
+        <li><strong>Add a Browser Source</strong> in OBS Studio and paste the local URL for the widget you want, such as <code>http://127.0.0.1:8088/queue</code> or <code>http://127.0.0.1:8088/ticker</code>.</li>
+        <li><strong>Keep playing normally:</strong> Storm Codex watches your replay folder and pushes updates over WebSocket — no manual scoreboard editing between games.</li>
+      </ol>
+      <p class="note-line">Streaming with a dual-PC setup or sharing cast overlays with co-casters? Use the <a href="{{ASSET_PREFIX}}self-hosting/">Self-Hosting &amp; Low-RAM VPS Guide</a> to expose your server safely over HTTPS.</p>
+    </section>
+
+    <section class="guide-section" id="next-steps" aria-labelledby="next-title">
+      <h2 id="next-title">Keep exploring Storm Codex</h2>
+      <div class="related-grid">
+        <a class="related-card" href="{{ASSET_PREFIX}}replay-analyzer/">
+          <h3>Replay Analyzer &amp; 2D Viewer</h3>
+          <p>Dive into talent builds, hero matchups, death heatmaps, Storm League rank tracking, and WebM clip exports.</p>
+        </a>
+        <a class="related-card" href="{{ASSET_PREFIX}}self-hosting/">
+          <h3>Self-Hosting &amp; Low-RAM VPS Guide</h3>
+          <p>Deploy Storm Codex with Docker Compose, prebuilt GHCR images, and HTTPS via Caddy or Cloudflare Tunnel.</p>
+        </a>
+        <a class="related-card" href="{{ASSET_PREFIX}}">
+          <h3>Download Desktop App</h3>
+          <p>Get the latest free Windows (x64) and macOS (Universal) desktop installers directly from GitHub Releases.</p>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p><a href="{{ASSET_PREFIX}}">Home</a> · <a href="{{ASSET_PREFIX}}replay-analyzer/">Replay Analyzer</a> · <a href="{{ASSET_PREFIX}}obs-overlays/">OBS Overlays</a> · <a href="{{ASSET_PREFIX}}self-hosting/">Self-Hosting Guide</a> · <a href="{{RELEASES_URL}}">All releases</a> · <a href="{{REPO_URL}}">Source code</a> · <a href="{{SUPPORT_URL}}" target="_blank" rel="noreferrer">Buy Me a Coffee</a> · MIT license</p>
+    <p class="fine">Heroes of the Storm is a trademark of Blizzard Entertainment, Inc. This project is not affiliated with Blizzard.</p>
+  </footer>
+</body>
+</html>

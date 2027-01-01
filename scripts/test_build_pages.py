@@ -1,13 +1,17 @@
 """Tests for scripts/build-pages.py. Run: python3 -m unittest discover -s scripts -p 'test_build_pages.py'"""
 
 import base64
+import contextlib
 import importlib.util
 import io
 import json
+import re
+import struct
 import sys
 import tempfile
 import unittest
 import urllib.error
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from email.message import Message
 from unittest import mock
@@ -90,8 +94,19 @@ class BuildPagesTest(unittest.TestCase):
         self.assertIn('data-root="1"', page)
         self.assertNotIn("{{", page)
         expected_files = sorted(
-            [".nojekyll", "battleground.jpg", "icon.png", "index.html", "platform.js", "replay-preview", "style.css"]
+            [
+                ".nojekyll",
+                "battleground.jpg",
+                "icon.png",
+                "index.html",
+                "platform.js",
+                "replay-preview",
+                "robots.txt",
+                "sitemap.xml",
+                "style.css",
+            ]
             + [code for code, _ in bp.LOCALES if code != "en"]
+            + [spec["slug"] for spec in bp.SUBPAGES]
         )
         self.assertEqual(files, expected_files)
         self.assertEqual(len(locale_pages), 11)
@@ -264,6 +279,355 @@ class BuildPagesTest(unittest.TestCase):
             with self.subTest(str(err)), mock.patch.object(bp.urllib.request, "urlopen", side_effect=err):
                 with self.assertRaises(bp.BuildError):
                     bp.fetch_latest(REPO, None)
+
+
+class SiteSeoTest(unittest.TestCase):
+    JSON_LD_RE = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.DOTALL)
+
+    @staticmethod
+    def _extract_json_ld(html_doc: str) -> list[dict]:
+        blocks = SiteSeoTest.JSON_LD_RE.findall(html_doc)
+        return [json.loads(block) for block in blocks]
+
+    def test_robots_and_sitemap_valid_for_all_locales(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            bp.build(REPO, out, release(with_macos=True))
+            robots = (out / "robots.txt").read_text(encoding="utf-8")
+            sitemap_xml = (out / "sitemap.xml").read_text(encoding="utf-8")
+
+        self.assertIn("User-agent: *", robots)
+        self.assertIn("Allow: /", robots)
+        self.assertIn("Sitemap: https://matella.github.io/storm-codex/sitemap.xml", robots)
+
+        root = ET.fromstring(sitemap_xml)
+        ns = {
+            "sm": "http://www.sitemaps.org/schemas/sitemap/0.9",
+            "xhtml": "http://www.w3.org/1999/xhtml",
+        }
+        urls = root.findall("sm:url", ns)
+        self.assertEqual(len(urls), len(bp.LOCALES) + len(bp.SUBPAGES))
+
+        locale_locs = {
+            "https://matella.github.io/storm-codex/" if code == "en"
+            else f"https://matella.github.io/storm-codex/{code}/"
+            for code, _ in bp.LOCALES
+        }
+        subpage_locs = {
+            f"https://matella.github.io/storm-codex/{spec['slug']}/"
+            for spec in bp.SUBPAGES
+        }
+        found_locs = set()
+        expected_hreflangs = {code for code, _ in bp.LOCALES} | {"x-default"}
+        for url_el in urls:
+            loc = url_el.findtext("sm:loc", namespaces=ns)
+            lastmod = url_el.findtext("sm:lastmod", namespaces=ns)
+            found_locs.add(loc)
+            self.assertEqual(lastmod, "2026-11-20")
+            links = url_el.findall("xhtml:link", ns)
+            if loc in locale_locs:
+                self.assertEqual({link.attrib["hreflang"] for link in links}, expected_hreflangs)
+            else:
+                self.assertEqual(links, [])
+        self.assertEqual(found_locs, locale_locs | subpage_locs)
+
+    def test_sitemap_uses_build_date_without_release_and_supports_subpages(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            bp.build(REPO, out, None, build_date="2027-02-03")
+            sitemap_xml = (out / "sitemap.xml").read_text(encoding="utf-8")
+
+        root = ET.fromstring(sitemap_xml)
+        ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+        lastmods = {el.text for el in root.findall("sm:url/sm:lastmod", ns)}
+        self.assertEqual(lastmods, {"2027-02-03"})
+
+        with_subpage = bp.render_sitemap(bp.DEFAULT_BASE_URL, "2027-02-03", extra_paths=("guide/",))
+        sub_root = ET.fromstring(with_subpage)
+        locs = [el.text for el in sub_root.findall("sm:url/sm:loc", ns)]
+        self.assertIn("https://matella.github.io/storm-codex/guide/", locs)
+
+    def test_canonical_opengraph_twitter_and_json_ld_across_all_locales(self):
+        catalogs = bp.load_catalogs()
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            bp.build(REPO, out, release(with_macos=True))
+            pages = {
+                code: (out / ("index.html" if code == "en" else f"{code}/index.html")).read_text(encoding="utf-8")
+                for code, _ in bp.LOCALES
+            }
+            self.assertTrue((out / bp.OG_IMAGE_PATH).is_file())
+
+        expected_image = f"{bp.DEFAULT_BASE_URL}{bp.OG_IMAGE_PATH}"
+        for code, html_doc in pages.items():
+            with self.subTest(locale=code):
+                expected_url = bp.DEFAULT_BASE_URL if code == "en" else f"{bp.DEFAULT_BASE_URL}{code}/"
+                self.assertIn(f'<link rel="canonical" href="{expected_url}">', html_doc)
+                self.assertIn('<meta property="og:type" content="website">', html_doc)
+                self.assertIn(f'<meta property="og:url" content="{expected_url}">', html_doc)
+                self.assertIn(f'<meta property="og:image" content="{expected_image}">', html_doc)
+                self.assertIn(f'<meta property="og:image:width" content="{bp.OG_IMAGE_WIDTH}">', html_doc)
+                self.assertIn(f'<meta property="og:image:height" content="{bp.OG_IMAGE_HEIGHT}">', html_doc)
+                self.assertIn(f'<meta property="og:locale" content="{bp.OG_LOCALES[code]}">', html_doc)
+                self.assertIn('<meta name="twitter:card" content="summary_large_image">', html_doc)
+                self.assertIn(f'<meta name="twitter:image" content="{expected_image}">', html_doc)
+                for anchor in ('id="capabilities"', 'id="replay-analyzer"', 'id="replay-2d"',
+                               'id="obs-overlays"', 'id="live-companion"', 'id="faq"'):
+                    self.assertIn(anchor, html_doc)
+
+                ld_blocks = self._extract_json_ld(html_doc)
+                self.assertEqual(len(ld_blocks), 2)
+                app_ld = next(obj for obj in ld_blocks if obj.get("@type") == "SoftwareApplication")
+                faq_ld = next(obj for obj in ld_blocks if obj.get("@type") == "FAQPage")
+
+                self.assertEqual(app_ld["@context"], "https://schema.org")
+                self.assertEqual(app_ld["name"], "Storm Codex")
+                self.assertEqual(app_ld["applicationCategory"], "GameApplication")
+                self.assertEqual(app_ld["operatingSystem"], "Windows, macOS")
+                self.assertEqual(app_ld["softwareVersion"], "0.1.2")
+                self.assertEqual(app_ld["datePublished"], "2026-11-20")
+                self.assertEqual(app_ld["downloadUrl"], URL)
+                self.assertEqual(app_ld["url"], expected_url)
+                self.assertEqual(app_ld["image"], expected_image)
+                self.assertEqual(app_ld["description"], catalogs[code]["description"])
+                self.assertEqual(app_ld["offers"]["price"], "0")
+
+                self.assertEqual(faq_ld["@context"], "https://schema.org")
+                self.assertEqual(faq_ld["inLanguage"], code)
+                self.assertEqual(len(faq_ld["mainEntity"]), 5)
+                self.assertEqual(faq_ld["mainEntity"][0]["name"], catalogs[code]["faq_1_q"])
+                self.assertEqual(faq_ld["mainEntity"][0]["acceptedAnswer"]["text"], catalogs[code]["faq_1_a"])
+
+    def test_json_ld_without_release_falls_back_to_releases_url(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            bp.build(REPO, out, None)
+            html_doc = (out / "index.html").read_text(encoding="utf-8")
+        ld_blocks = self._extract_json_ld(html_doc)
+        app_ld = next(obj for obj in ld_blocks if obj.get("@type") == "SoftwareApplication")
+        self.assertNotIn("softwareVersion", app_ld)
+        self.assertEqual(app_ld["downloadUrl"], f"https://github.com/{REPO}/releases")
+
+    def test_json_ld_escapes_script_closing_sequences(self):
+        catalog = dict(bp.load_catalogs()["en"])
+        catalog["description"] = 'Safe </script><script>alert(1)</script> & test'
+        rendered = bp.render("{{JSON_LD}}", REPO, None, locale="en", catalog=catalog)
+        self.assertNotIn("</script><script>", rendered)
+        self.assertIn("\\u003c/script\\u003e", rendered)
+        ld_blocks = self._extract_json_ld(rendered)
+        app_ld = next(obj for obj in ld_blocks if obj.get("@type") == "SoftwareApplication")
+        self.assertEqual(app_ld["description"], catalog["description"])
+
+    def test_cli_base_url_flag_default_and_custom_override(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            rel_file = tmp / "release.json"
+            rel_file.write_text(json.dumps(release()), encoding="utf-8")
+
+            out_default = tmp / "out-default"
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = bp.main(["--repo", REPO, "--out", str(out_default), "--release-json", str(rel_file)])
+            self.assertEqual(rc, 0)
+            self.assertIn(
+                '<link rel="canonical" href="https://matella.github.io/storm-codex/">',
+                (out_default / "index.html").read_text(encoding="utf-8"),
+            )
+
+            out_custom = tmp / "out-custom"
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = bp.main([
+                    "--repo", REPO,
+                    "--out", str(out_custom),
+                    "--release-json", str(rel_file),
+                    "--base-url", "https://stormcodex.example",
+                ])
+            self.assertEqual(rc, 0)
+            custom_html = (out_custom / "index.html").read_text(encoding="utf-8")
+            custom_fr = (out_custom / "fr" / "index.html").read_text(encoding="utf-8")
+            custom_robots = (out_custom / "robots.txt").read_text(encoding="utf-8")
+            custom_sitemap = (out_custom / "sitemap.xml").read_text(encoding="utf-8")
+
+            self.assertIn('<link rel="canonical" href="https://stormcodex.example/">', custom_html)
+            self.assertIn('<meta property="og:image" content="https://stormcodex.example/replay-preview/fight.jpg">', custom_html)
+            self.assertIn('<link rel="canonical" href="https://stormcodex.example/fr/">', custom_fr)
+            self.assertIn("Sitemap: https://stormcodex.example/sitemap.xml", custom_robots)
+            self.assertIn("<loc>https://stormcodex.example/fr/</loc>", custom_sitemap)
+
+            out_bad = tmp / "out-bad"
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                rc_bad = bp.main([
+                    "--repo", REPO,
+                    "--out", str(out_bad),
+                    "--release-json", str(rel_file),
+                    "--base-url", "ftp://invalid.example/",
+                ])
+            self.assertEqual(rc_bad, 1)
+            self.assertIn("base URL must start with", stderr.getvalue())
+
+    def test_og_image_matches_actual_jpeg_dimensions(self):
+        img_bytes = (bp.SITE_DIR / bp.OG_IMAGE_PATH).read_bytes()
+        i = 2
+        width = height = None
+        while i < len(img_bytes):
+            marker = img_bytes[i + 1]
+            length = struct.unpack(">H", img_bytes[i + 2 : i + 4])[0]
+            if marker in (0xC0, 0xC1, 0xC2):
+                height, width = struct.unpack(">HH", img_bytes[i + 5 : i + 9])
+                break
+            i += 2 + length
+        self.assertEqual((width, height), (bp.OG_IMAGE_WIDTH, bp.OG_IMAGE_HEIGHT))
+
+    def test_platform_js_has_no_auto_redirect_for_crawlers(self):
+        js = (bp.SITE_DIR / "platform.js").read_text(encoding="utf-8")
+        for forbidden in ("location.replace", "location.assign", "location.href", "window.location"):
+            self.assertNotIn(forbidden, js)
+        self.assertIn("data-lang-pick", js)
+        self.assertIn("lang-banner", js)
+        self.assertIn("doc.dataset.os", js)
+
+    def test_all_12_locale_catalogs_complete_and_distinct(self):
+        catalogs = bp.load_catalogs()
+        self.assertEqual(set(catalogs), {code for code, _ in bp.LOCALES})
+        self.assertEqual(set(bp.OG_LOCALES), {code for code, _ in bp.LOCALES})
+        en_keys = set(catalogs["en"])
+        required_new_keys = {
+            "link_capabilities", "link_faq",
+            "link_replay_analyzer", "link_obs_overlays", "link_self_hosting",
+            "cap_title", "cap_lead",
+            "cap_analyzer_title", "cap_analyzer_body",
+            "cap_replay2d_title", "cap_replay2d_body",
+            "cap_obs_title", "cap_obs_body",
+            "cap_companion_title", "cap_companion_body",
+            "faq_title",
+            "faq_1_q", "faq_1_a",
+            "faq_2_q", "faq_2_a",
+            "faq_3_q", "faq_3_a",
+            "faq_4_q", "faq_4_a",
+            "faq_5_q", "faq_5_a",
+        }
+        self.assertTrue(required_new_keys.issubset(en_keys))
+        for code, cat in catalogs.items():
+            with self.subTest(locale=code):
+                self.assertEqual(set(cat), en_keys)
+                if code != "en":
+                    self.assertNotEqual(cat["cap_title"], catalogs["en"]["cap_title"])
+                    self.assertNotEqual(cat["faq_title"], catalogs["en"]["faq_title"])
+                    self.assertNotEqual(cat["link_self_hosting"], catalogs["en"]["link_self_hosting"])
+
+    def test_seo_subpages_metadata_content_and_json_ld(self):
+        expected_content = {
+            "replay-analyzer": (
+                "talent builder",
+                "hero matchups",
+                "Death heatmaps",
+                "Party stack tracking",
+                "Storm League rank chart",
+                "WebM",
+            ),
+            "obs-overlays": (
+                "/queue",
+                "/ticker",
+                "/recap",
+                "/goal",
+                "/nemesis",
+                "/overlay-builder",
+                "/cast",
+                "/companion",
+            ),
+            "self-hosting": (
+                "docker compose -f docker-compose.yml -f docker-compose.low-ram.yml up -d",
+                "ghcr.io/matella/storm-codex:latest",
+                "ADMIN_TOKEN",
+                "Caddy",
+                "Cloudflare Tunnel",
+                "X-Robots-Tag",
+                "noindex",
+            ),
+        }
+        custom_base = "https://stormcodex.example/"
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            bp.build(REPO, out, release(with_macos=True), base_url=custom_base)
+            sitemap_xml = (out / "sitemap.xml").read_text(encoding="utf-8")
+            for spec in bp.SUBPAGES:
+                slug = spec["slug"]
+                with self.subTest(slug=slug):
+                    page_path = out / slug / "index.html"
+                    self.assertTrue(page_path.is_file())
+                    doc = page_path.read_text(encoding="utf-8")
+                    canonical = f"{custom_base}{slug}/"
+                    og_image = f"{custom_base}{spec['og_image']}"
+
+                    self.assertIn('<html lang="en">', doc)
+                    self.assertNotIn("{{", doc)
+                    self.assertNotIn('data-root="1"', doc)
+                    for forbidden in ("location.replace", "location.assign", "location.href", "window.location", "<script src="):
+                        self.assertNotIn(forbidden, doc)
+                    self.assertIn("Content-Security-Policy", doc)
+                    self.assertIn(f'<link rel="canonical" href="{canonical}">', doc)
+                    self.assertIn(f'<meta property="og:url" content="{canonical}">', doc)
+                    self.assertIn(f'<meta property="og:image" content="{og_image}">', doc)
+                    self.assertIn('<meta property="og:image:width" content="640">', doc)
+                    self.assertIn('<meta property="og:image:height" content="443">', doc)
+                    self.assertIn('<meta name="twitter:card" content="summary_large_image">', doc)
+                    self.assertIn(f'<meta name="twitter:image" content="{og_image}">', doc)
+                    self.assertIn(f"<loc>{canonical}</loc>", sitemap_xml)
+
+                    ld_blocks = self._extract_json_ld(doc)
+                    self.assertEqual(len(ld_blocks), 2)
+                    bc = next(obj for obj in ld_blocks if obj.get("@type") == "BreadcrumbList")
+                    self.assertEqual(bc["@context"], "https://schema.org")
+                    self.assertEqual(len(bc["itemListElement"]), 2)
+                    self.assertEqual(bc["itemListElement"][0]["item"], custom_base)
+                    self.assertEqual(bc["itemListElement"][1]["item"], canonical)
+                    self.assertEqual(bc["itemListElement"][1]["name"], spec["crumb"])
+
+                    primary = next(obj for obj in ld_blocks if obj.get("@type") == spec["kind"])
+                    self.assertEqual(primary["@context"], "https://schema.org")
+                    if spec["kind"] == "SoftwareApplication":
+                        self.assertEqual(primary["softwareVersion"], "0.1.2")
+                        self.assertEqual(primary["downloadUrl"], URL)
+                    else:
+                        self.assertEqual(primary["dateModified"], "2026-11-20")
+
+                    for phrase in expected_content[slug]:
+                        self.assertIn(phrase, doc)
+
+    def test_no_broken_relative_links_or_assets_across_all_pages(self):
+        attr_re = re.compile(r'\b(?:href|src)="([^"]+)"')
+        id_re = re.compile(r'\bid="([^"]+)"')
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            bp.build(REPO, out, release(with_macos=True))
+            html_files = [out / "index.html"]
+            html_files.extend(out / code / "index.html" for code, _ in bp.LOCALES if code != "en")
+            html_files.extend(out / spec["slug"] / "index.html" for spec in bp.SUBPAGES)
+
+            page_ids: dict[Path, set[str]] = {}
+            for path in html_files:
+                page_ids[path.resolve()] = set(id_re.findall(path.read_text(encoding="utf-8")))
+
+            for path in html_files:
+                doc = path.read_text(encoding="utf-8")
+                with self.subTest(page=str(path.relative_to(out))):
+                    if path.name == "index.html" and path.parent.name not in {s["slug"] for s in bp.SUBPAGES}:
+                        prefix = "" if path.parent == out else "../"
+                        for spec in bp.SUBPAGES:
+                            self.assertIn(f'href="{prefix}{spec["slug"]}/"', doc)
+                    for target in attr_re.findall(doc):
+                        if target.startswith(("https://", "http://", "mailto:", "data:")):
+                            continue
+                        rel, _, frag = target.partition("#")
+                        if not rel:
+                            self.assertIn(frag, page_ids[path.resolve()], f"missing #{frag} in {path}")
+                            continue
+                        resolved = (path.parent / rel).resolve()
+                        if resolved.is_dir():
+                            resolved = resolved / "index.html"
+                        self.assertTrue(resolved.exists(), f"broken local link {target!r} from {path.relative_to(out)}")
+                        if frag:
+                            self.assertIn(frag, page_ids[resolved], f"missing #{frag} in {resolved.relative_to(out)}")
 
 
 if __name__ == "__main__":
