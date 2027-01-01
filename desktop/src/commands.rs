@@ -55,6 +55,48 @@ pub fn set_autostart_now(app: &AppHandle, enabled: bool) -> Result<(), String> {
 }
 /// Argument the autostart entry launches the app with: start in the tray, no window.
 pub const MINIMIZED_ARG: &str = "--minimized";
+/// One-shot marker written right before an in-app update launches the installer so the
+/// restarted process opens visibly (and maximized if it was maximized) even when the
+/// updater forwards `--minimized` from an earlier autostart session.
+pub const OPEN_AFTER_UPDATE_MARKER: &str = "open-after-update";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReopenAfterUpdate {
+    Normal,
+    Maximized,
+}
+
+/// Records that the next launch after an update should open visibly (restoring maximized
+/// state when `maximized` is true). Best-effort: never blocks an update.
+pub fn write_open_after_update(data_root: &std::path::Path, maximized: bool) {
+    let path = data_root.join(OPEN_AFTER_UPDATE_MARKER);
+    let _ = std::fs::create_dir_all(data_root);
+    let contents: &[u8] = if maximized { b"maximized" } else { b"normal" };
+    let _ = std::fs::write(path, contents);
+}
+
+/// Removes [`OPEN_AFTER_UPDATE_MARKER`] if present (ignores missing file).
+pub fn clear_open_after_update(data_root: &std::path::Path) {
+    let path = data_root.join(OPEN_AFTER_UPDATE_MARKER);
+    let _ = std::fs::remove_file(path);
+}
+
+/// Consumes [`OPEN_AFTER_UPDATE_MARKER`] (strictly one-shot so subsequent login autostarts
+/// still start minimized in the tray).
+pub fn take_open_after_update(data_root: &std::path::Path) -> Option<ReopenAfterUpdate> {
+    let path = data_root.join(OPEN_AFTER_UPDATE_MARKER);
+    let content = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    match content.trim() {
+        "maximized" => Some(ReopenAfterUpdate::Maximized),
+        _ => Some(ReopenAfterUpdate::Normal),
+    }
+}
+
+/// Overrides `--minimized` once when restarting right after an in-app update.
+pub fn effective_starts_minimized(minimized_arg: bool, reopen: Option<ReopenAfterUpdate>) -> bool {
+    minimized_arg && reopen.is_none()
+}
 
 /// True when the command line (program name first) asks for a tray-only start.
 pub fn starts_minimized<I, S>(args: I) -> bool
@@ -157,9 +199,18 @@ pub fn run_install(app: &AppHandle) -> Result<(), String> {
     let Some(updater) = shell.updater.get() else {
         return Err("updates are not available in this build".into());
     };
+    let was_maximized = app
+        .get_webview_window(crate::MAIN)
+        .and_then(|w| w.is_maximized().ok())
+        .unwrap_or(false);
+    let data_dir = crate::data_root(app).ok();
     let outcome = updater.install(|| {
         shell.log("installing the update: stopping the stack");
-        crate::stop_stack_checked(&shell, "update", StopBudget::Full)
+        crate::stop_stack_checked(&shell, "update", StopBudget::Full)?;
+        if let Some(dir) = data_dir.as_deref() {
+            write_open_after_update(dir, was_maximized);
+        }
+        Ok(())
     });
     match &outcome {
         InstallOutcome::Refused(r) => Err(r.to_string()),
@@ -174,6 +225,11 @@ pub fn run_install(app: &AppHandle) -> Result<(), String> {
             app.restart();
         }
         InstallOutcome::StopFailed(e) | InstallOutcome::Failed(e) => {
+            if matches!(&outcome, InstallOutcome::Failed(_)) {
+                if let Some(dir) = data_dir.as_deref() {
+                    clear_open_after_update(dir);
+                }
+            }
             let message = if matches!(&outcome, InstallOutcome::StopFailed(_)) {
                 format!(
                     "The update was not started because Storm Codex could not confirm that its \
@@ -475,6 +531,50 @@ mod tests {
             "--minimized=1",
             "-minimized"
         ]));
+    }
+
+    #[test]
+    fn open_after_update_marker_is_one_shot_and_preserves_maximized_state() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dir = tmp.path();
+        assert_eq!(take_open_after_update(dir), None);
+
+        write_open_after_update(dir, true);
+        assert_eq!(
+            take_open_after_update(dir),
+            Some(ReopenAfterUpdate::Maximized)
+        );
+        assert_eq!(
+            take_open_after_update(dir),
+            None,
+            "marker must be consumed after one launch"
+        );
+
+        write_open_after_update(dir, false);
+        assert_eq!(take_open_after_update(dir), Some(ReopenAfterUpdate::Normal));
+        assert_eq!(take_open_after_update(dir), None);
+
+        write_open_after_update(dir, true);
+        clear_open_after_update(dir);
+        assert_eq!(take_open_after_update(dir), None);
+    }
+
+    #[test]
+    fn effective_starts_minimized_overrides_flag_after_update() {
+        assert!(effective_starts_minimized(true, None));
+        assert!(!effective_starts_minimized(false, None));
+        assert!(!effective_starts_minimized(
+            true,
+            Some(ReopenAfterUpdate::Normal)
+        ));
+        assert!(!effective_starts_minimized(
+            true,
+            Some(ReopenAfterUpdate::Maximized)
+        ));
+        assert!(!effective_starts_minimized(
+            false,
+            Some(ReopenAfterUpdate::Maximized)
+        ));
     }
 
     fn url(s: &str) -> Url {

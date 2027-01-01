@@ -34,7 +34,7 @@ use crate::lifecycle::{Lifecycle, StopOutcome};
 use crate::supervise::{Stack, StopBudget};
 use crate::updater::{CheckError, TauriSource, TickOutcome, UpdateStatus, Updater};
 
-const MAIN: &str = "main";
+pub(crate) const MAIN: &str = "main";
 const LOADING: &str = "loading";
 pub(crate) const TITLE: &str = "Storm Codex";
 
@@ -51,6 +51,8 @@ pub struct Shell {
     /// Whether the main window should open visible when startup finishes (used when `--minimized`
     /// skips creating the splash WebView2 window).
     show_on_ready: AtomicBool,
+    /// Restores maximized state once when reopening after an in-app update.
+    maximize_on_open: AtomicBool,
     /// Remembers a tray "Open Companion" click before the main window exists.
     open_companion_on_ready: AtomicBool,
     /// Guards against duplicate concurrent `MAIN` WebView2 creation.
@@ -71,6 +73,7 @@ impl Shell {
             updater: OnceLock::new(),
             port: OnceLock::new(),
             show_on_ready: AtomicBool::new(true),
+            maximize_on_open: AtomicBool::new(false),
             open_companion_on_ready: AtomicBool::new(false),
             opening_main: AtomicBool::new(false),
             open_item: OnceLock::new(),
@@ -174,7 +177,7 @@ fn main() {
     }
     let setup_shell = shell.clone();
     // A tray-only start (autostart entry): no window until the user opens one.
-    let minimized = commands::starts_minimized(std::env::args_os());
+    let minimized_arg = commands::starts_minimized(std::env::args_os());
     #[cfg(desktop)]
     {
         builder = builder.plugin(tauri_plugin_autostart::init(
@@ -208,10 +211,19 @@ fn main() {
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             install_macos_menu(app.handle())?;
-            let initial_locale = data_root(app.handle())
-                .ok()
-                .map(|dir| locale::read_saved_locale(&dir))
+            let data_dir = data_root(app.handle()).ok();
+            let initial_locale = data_dir
+                .as_deref()
+                .map(locale::read_saved_locale)
                 .unwrap_or("en");
+            let reopen = data_dir
+                .as_deref()
+                .and_then(commands::take_open_after_update);
+            let minimized = commands::effective_starts_minimized(minimized_arg, reopen);
+            setup_shell.maximize_on_open.store(
+                matches!(reopen, Some(commands::ReopenAfterUpdate::Maximized)),
+                Ordering::Release,
+            );
             setup_shell
                 .show_on_ready
                 .store(!minimized, Ordering::Release);
@@ -488,12 +500,14 @@ fn open_main_window_at(
     let url: tauri::Url = format!("http://127.0.0.1:{port}{effective_path}")
         .parse()
         .map_err(|e| format!("{e}"))?;
+    let maximized = visible && shell.maximize_on_open.swap(false, Ordering::AcqRel);
     let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(url))
         .title(TITLE)
         .inner_size(1280.0, 800.0)
         .min_inner_size(800.0, 560.0)
         .center()
         .visible(visible)
+        .maximized(maximized)
         .on_navigation({
             let shell = shell.clone();
             move |url| commands::guard_navigation(&shell, url, port)
@@ -555,6 +569,8 @@ fn open_main_window_at(
     if shell.open_companion_on_ready.swap(false, Ordering::AcqRel) {
         navigate_companion(shell, &window, port);
         focus_window(&window);
+    } else if visible {
+        let _ = window.set_focus();
     }
     Ok(())
 }

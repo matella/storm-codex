@@ -795,7 +795,12 @@ fresh migrated cluster → import.
   before `shell.port.set(port)` and still starting the updater loop. When the user clicks the tray
   icon or **Open Companion**, `ensure_main_window` claims a panic-safe `OpeningMainGuard` and spawns
   `open_main_window_at` off the tray `WM_COMMAND` callback thread (`open_companion_on_ready` ensures
-  rapid clicks during startup aren't lost).
+  rapid clicks during startup aren't lost). Because `tauri-plugin-updater` forwards the running
+  process's `--minimized` arg to NSIS (`/ARGS`) when restarting after an in-app update,
+  `commands::run_install` writes a one-shot `open-after-update` marker (`normal` or `maximized`)
+  into the data folder right after stopping the stack (cleared if install fails); the restarted
+  process consumes it to override `--minimized`, restore maximized state, and focus the window,
+  while later login autostarts still start in the tray.
 - **Health polling & cold-start latency (`desktop/src/supervise.rs`).** `HEALTH_CONNECT_TIMEOUT =
   100 ms` (read/write stays `5 s`, shutdown connect cap stays `1 s`) and `POLL_INTERVAL = 50 ms`
   (matching `storm-codex-supervisor`), avoiding Windows' multi-second TCP SYN backoff against an
