@@ -12,6 +12,7 @@ mod pages;
 mod patchui;
 mod reference;
 mod replay;
+mod replay_draw;
 mod safehtml;
 mod standalone;
 mod ui;

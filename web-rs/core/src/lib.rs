@@ -26,6 +26,7 @@ pub mod overlay_layout;
 pub mod patchnotes;
 pub mod players;
 pub mod replay2d;
+pub mod replay2d_ext;
 pub mod reportexport;
 pub mod review;
 pub mod route;

@@ -43,7 +43,7 @@ fn all_coords_normalized() {
 fn duration_and_meta_sane() {
     let m = model();
     assert!(m.meta.duration_sec > 60.0, "duration too short");
-    assert_eq!(m.meta.viewer_version, 7);
+    assert_eq!(m.meta.viewer_version, 8);
     assert!(m.meta.map_size[0] > 0.0 && m.meta.map_size[1] > 0.0);
 }
 
@@ -299,6 +299,8 @@ fn minions_bounded() {
         "too many minions: {}",
         m.minions.len()
     );
+    let mut has_merc = false;
+    let mut has_summon = false;
     for ms in &m.minions {
         assert!(
             (0.0..=1.0).contains(&ms.x) && (0.0..=1.0).contains(&ms.y),
@@ -310,7 +312,104 @@ fn minions_bounded() {
             "minion team outside {{0,1,-1}}: {}",
             ms.team
         );
+        assert!(
+            matches!(ms.kind.as_str(), "minion" | "boss" | "merc" | "summon"),
+            "unexpected minion kind: {}",
+            ms.kind
+        );
+        if ms.kind == "merc" {
+            has_merc = true;
+        }
+        if ms.kind == "summon" {
+            has_summon = true;
+            assert!(
+                matches!(ms.team, 0 | 1),
+                "summon team must inherit owner team: {:?}",
+                ms
+            );
+        }
     }
+    assert!(has_merc, "silver-city should include merc samples");
+    assert!(has_summon, "silver-city should include summon samples");
+}
+
+#[test]
+fn cast_targets_and_heroic_casts_valid() {
+    let m = model();
+    assert!(!m.cast_targets.is_empty(), "cast_targets empty");
+    assert!(
+        m.cast_targets.len() <= 4000,
+        "cast_targets exceeded cap: {}",
+        m.cast_targets.len()
+    );
+    assert!(m.cast_targets.windows(2).all(|w| w[0].t <= w[1].t));
+    for ct in &m.cast_targets {
+        assert!((0.0..=m.meta.duration_sec).contains(&ct.t));
+        assert!((1..=10).contains(&ct.player_id));
+        assert!((0.0..=1.0).contains(&ct.tx) && (0.0..=1.0).contains(&ct.ty));
+    }
+
+    assert!(!m.heroic_casts.is_empty(), "heroic_casts empty");
+    assert!(m.heroic_casts.windows(2).all(|w| w[0].t <= w[1].t));
+    let earliest_lvl10 = m
+        .levels
+        .iter()
+        .filter(|l| l.level == 10)
+        .map(|l| l.t)
+        .fold(f64::INFINITY, f64::min);
+    for hc in &m.heroic_casts {
+        assert!((0.0..=m.meta.duration_sec).contains(&hc.t));
+        assert!((1..=10).contains(&hc.player_id));
+        assert!(
+            hc.t >= earliest_lvl10 - 1.0,
+            "heroic cast before level 10: {hc:?} (earliest_lvl10={earliest_lvl10})"
+        );
+    }
+}
+
+#[test]
+fn pings_and_chat_valid() {
+    let m = model();
+    assert_eq!(m.pings.len(), 3, "silver-city has 3 in-game pings");
+    assert!(m.pings.windows(2).all(|w| w[0].t <= w[1].t));
+    for p in &m.pings {
+        assert!((0.0..=m.meta.duration_sec).contains(&p.t));
+        assert!((1..=10).contains(&p.player_id));
+        assert!(p.team <= 1);
+        assert!((0.0..=1.0).contains(&p.x) && (0.0..=1.0).contains(&p.y));
+        assert!(!p.kind.is_empty());
+    }
+
+    assert_eq!(m.chat.len(), 3, "silver-city has 3 in-game chat messages");
+    assert!(m.chat.windows(2).all(|w| w[0].t <= w[1].t));
+    for c in &m.chat {
+        assert!((0.0..=m.meta.duration_sec).contains(&c.t));
+        assert!((1..=10).contains(&c.player_id));
+        assert!(c.team <= 1);
+        assert!(!c.text.is_empty() && c.text.chars().count() <= 120);
+        assert_eq!(c.text, c.text.trim());
+    }
+}
+
+#[test]
+fn death_assists_valid() {
+    let m = model();
+    let mut with_assists = 0usize;
+    for d in &m.deaths {
+        if !d.assist_player_ids.is_empty() {
+            with_assists += 1;
+        }
+        assert!(d.assist_player_ids.windows(2).all(|w| w[0] < w[1]));
+        for &aid in &d.assist_player_ids {
+            assert!((1..=10).contains(&aid));
+            assert_ne!(aid, d.victim_player_id);
+            assert_ne!(Some(aid), d.killer_player_id);
+        }
+    }
+    assert!(
+        with_assists > 0,
+        "silver-city deaths should include correlated assists"
+    );
 }
 
 #[test]

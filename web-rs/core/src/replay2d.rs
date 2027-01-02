@@ -3,15 +3,30 @@
 //! of `Replay2D.tsx`.
 
 use crate::i18n::{t, t_args};
-use crate::json::{j_f64, j_i64, j_opt_f64, j_opt_i64, j_opt_str, j_str, j_vec};
+use crate::json::{j_bool, j_f64, j_i64, j_opt_f64, j_opt_i64, j_opt_str, j_str, j_u32, j_vec};
 use serde::Serialize;
 use serde_json::Value as J;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+pub use crate::replay2d_ext::*;
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Sample {
     pub t: f64,
     pub x: f64,
     pub y: f64,
+    /// `false` when the coordinate comes from a move-click / extrapolated point rather than an exact sample.
+    pub exact: bool,
+}
+
+impl Default for Sample {
+    fn default() -> Self {
+        Sample {
+            t: 0.0,
+            x: 0.0,
+            y: 0.0,
+            exact: true,
+        }
+    }
 }
 
 impl Sample {
@@ -23,6 +38,8 @@ impl Sample {
             x: j_f64(v, "x"),
             // i18n-ignore
             y: j_f64(v, "y"),
+            // i18n-ignore
+            exact: v.get("exact").and_then(J::as_bool).unwrap_or(true),
         }
     }
 }
@@ -119,6 +136,9 @@ pub struct Death {
     pub t: f64,
     pub x: f64,
     pub y: f64,
+    pub victim_player_id: Option<i64>,
+    pub killer_player_id: Option<i64>,
+    pub assist_player_ids: Vec<i64>,
 }
 
 impl Death {
@@ -130,6 +150,16 @@ impl Death {
             x: j_f64(v, "x"),
             // i18n-ignore
             y: j_f64(v, "y"),
+            // i18n-ignore
+            victim_player_id: j_opt_i64(v, "victimPlayerId"),
+            // i18n-ignore
+            killer_player_id: j_opt_i64(v, "killerPlayerId"),
+            assist_player_ids: v
+                // i18n-ignore
+                .get("assistPlayerIds")
+                .and_then(J::as_array)
+                .map(|arr| arr.iter().filter_map(J::as_i64).collect())
+                .unwrap_or_default(),
         }
     }
 }
@@ -232,16 +262,33 @@ impl Objective {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MinionSample {
     pub t: f64,
     pub x: f64,
     pub y: f64,
     pub team: i64,
+    /// `"minion"` (default when omitted), `"boss"`, `"merc"`, or `"summon"`.
+    pub kind: String,
+}
+
+impl Default for MinionSample {
+    fn default() -> Self {
+        MinionSample {
+            t: 0.0,
+            x: 0.0,
+            y: 0.0,
+            team: 0,
+            // i18n-ignore
+            kind: "minion".to_owned(),
+        }
+    }
 }
 
 impl MinionSample {
     fn from_json(v: &J) -> MinionSample {
+        // i18n-ignore
+        let raw_kind = j_str(v, "kind");
         MinionSample {
             // i18n-ignore
             t: j_f64(v, "t"),
@@ -251,6 +298,127 @@ impl MinionSample {
             y: j_f64(v, "y"),
             // i18n-ignore
             team: j_i64(v, "team"),
+            kind: if raw_kind.is_empty() {
+                // i18n-ignore
+                "minion".to_owned()
+            } else {
+                raw_kind
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CastTarget {
+    pub t: f64,
+    pub player_id: i64,
+    pub tx: f64,
+    pub ty: f64,
+    pub heroic: bool,
+}
+
+impl CastTarget {
+    fn from_json(v: &J) -> CastTarget {
+        CastTarget {
+            // i18n-ignore
+            t: j_f64(v, "t"),
+            // i18n-ignore
+            player_id: j_i64(v, "playerId"),
+            // i18n-ignore
+            tx: j_f64(v, "tx"),
+            // i18n-ignore
+            ty: j_f64(v, "ty"),
+            // i18n-ignore
+            heroic: j_bool(v, "heroic"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HeroicCast {
+    pub t: f64,
+    pub player_id: i64,
+}
+
+impl HeroicCast {
+    fn from_json(v: &J) -> HeroicCast {
+        HeroicCast {
+            // i18n-ignore
+            t: j_f64(v, "t"),
+            // i18n-ignore
+            player_id: j_i64(v, "playerId"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MapPing {
+    pub t: f64,
+    pub player_id: i64,
+    pub team: u8,
+    pub x: f64,
+    pub y: f64,
+    pub kind: String,
+}
+
+impl Default for MapPing {
+    fn default() -> Self {
+        MapPing {
+            t: 0.0,
+            player_id: 0,
+            team: 0,
+            x: 0.0,
+            y: 0.0,
+            // i18n-ignore
+            kind: "ping".to_owned(),
+        }
+    }
+}
+
+impl MapPing {
+    fn from_json(v: &J) -> MapPing {
+        // i18n-ignore
+        let raw_kind = j_str(v, "kind");
+        MapPing {
+            // i18n-ignore
+            t: j_f64(v, "t"),
+            // i18n-ignore
+            player_id: j_i64(v, "playerId"),
+            // i18n-ignore
+            team: j_u32(v, "team").min(u8::MAX as u32) as u8,
+            // i18n-ignore
+            x: j_f64(v, "x"),
+            // i18n-ignore
+            y: j_f64(v, "y"),
+            kind: if raw_kind.is_empty() {
+                // i18n-ignore
+                "ping".to_owned()
+            } else {
+                raw_kind
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChatBubble {
+    pub t: f64,
+    pub player_id: i64,
+    pub team: u8,
+    pub text: String,
+}
+
+impl ChatBubble {
+    fn from_json(v: &J) -> ChatBubble {
+        ChatBubble {
+            // i18n-ignore
+            t: j_f64(v, "t"),
+            // i18n-ignore
+            player_id: j_i64(v, "playerId"),
+            // i18n-ignore
+            team: j_u32(v, "team").min(u8::MAX as u32) as u8,
+            // i18n-ignore
+            text: j_str(v, "text"),
         }
     }
 }
@@ -258,14 +426,29 @@ impl MinionSample {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Meta {
     pub map_name: String,
+    pub map_size: Option<[f64; 2]>,
     pub duration_sec: f64,
 }
 
 impl Meta {
     fn from_json(v: &J) -> Meta {
+        let map_size = v
+            // i18n-ignore
+            .get("mapSize")
+            .and_then(J::as_array)
+            .and_then(|arr| {
+                let w = arr.first()?.as_f64()?;
+                let h = arr.get(1)?.as_f64()?;
+                if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 {
+                    Some([w, h])
+                } else {
+                    None
+                }
+            });
         Meta {
             // i18n-ignore
             map_name: j_str(v, "mapName"),
+            map_size,
             // i18n-ignore
             duration_sec: j_f64(v, "durationSec"),
         }
@@ -284,6 +467,10 @@ pub struct Replay2D {
     pub objectives: Vec<Objective>,
     pub warnings: Vec<String>,
     pub minions: Vec<MinionSample>,
+    pub cast_targets: Vec<CastTarget>,
+    pub heroic_casts: Vec<HeroicCast>,
+    pub pings: Vec<MapPing>,
+    pub chat: Vec<ChatBubble>,
 }
 
 impl Replay2D {
@@ -322,6 +509,14 @@ impl Replay2D {
                 .unwrap_or_default(),
             // i18n-ignore
             minions: j_vec(v, "minions", MinionSample::from_json),
+            // i18n-ignore
+            cast_targets: j_vec(v, "castTargets", CastTarget::from_json),
+            // i18n-ignore
+            heroic_casts: j_vec(v, "heroicCasts", HeroicCast::from_json),
+            // i18n-ignore
+            pings: j_vec(v, "pings", MapPing::from_json),
+            // i18n-ignore
+            chat: j_vec(v, "chat", ChatBubble::from_json),
         }
     }
 }
@@ -391,7 +586,7 @@ pub fn baked_anchor(slug: &str) -> Option<Anchor> {
     })
 }
 
-fn alive_at(life: &[Interval], t: f64) -> bool {
+pub(crate) fn alive_at(life: &[Interval], t: f64) -> bool {
     life.iter().any(|iv| t >= iv.from && t <= iv.to)
 }
 
@@ -756,16 +951,19 @@ mod tests {
                     t: 0.0,
                     x: 0.0,
                     y: 0.0,
+                    exact: true,
                 },
                 Sample {
                     t: 10.0,
                     x: 1.0,
                     y: 1.0,
+                    exact: true,
                 },
                 Sample {
                     t: 20.0,
                     x: 0.0,
                     y: 1.0,
+                    exact: true,
                 },
             ],
             life: vec![
@@ -989,5 +1187,81 @@ mod tests {
             })
         );
         assert_eq!(Anchor::from_json(&serde_json::json!({})), None);
+    }
+
+    #[test]
+    fn parses_v8_additive_fields_with_safe_v7_defaults() {
+        // v7 payload without additive fields keeps safe defaults.
+        let v7 = Replay2D::from_json(&serde_json::json!({
+            "meta": { "mapName": "Silver City", "durationSec": 600.0 },
+            "heroes": [{
+                "playerId": 1,
+                "samples": [{ "t": 1.0, "x": 0.2, "y": 0.3 }],
+                "life": [{ "from": 0.0, "to": 600.0 }]
+            }],
+            "deaths": [{ "t": 100.0, "x": 0.5, "y": 0.5 }],
+            "minions": [{ "t": 20.0, "x": 0.4, "y": 0.4, "team": 0 }]
+        }));
+        assert_eq!(v7.meta.map_size, None);
+        assert!(v7.heroes[0].samples[0].exact);
+        assert_eq!(v7.minions[0].kind, "minion");
+        assert_eq!(v7.deaths[0].victim_player_id, None);
+        assert_eq!(v7.deaths[0].killer_player_id, None);
+        assert!(v7.deaths[0].assist_player_ids.is_empty());
+        assert!(v7.cast_targets.is_empty());
+        assert!(v7.heroic_casts.is_empty());
+        assert!(v7.pings.is_empty());
+        assert!(v7.chat.is_empty());
+
+        // v8 payload parses every additive field.
+        let v8 = Replay2D::from_json(&serde_json::json!({
+            "meta": { "mapName": "Cursed Hollow", "mapSize": [248.0, 208.0], "durationSec": 900.0 },
+            "heroes": [{
+                "playerId": 2,
+                "samples": [
+                    { "t": 1.0, "x": 0.2, "y": 0.3, "exact": true },
+                    { "t": 1.5, "x": 0.25, "y": 0.35, "exact": false }
+                ],
+                "life": [{ "from": 0.0, "to": 900.0 }]
+            }],
+            "deaths": [{
+                "t": 200.0, "x": 0.5, "y": 0.5,
+                "victimPlayerId": 7,
+                "killerPlayerId": 2,
+                "assistPlayerIds": [1, 3, 4]
+            }],
+            "minions": [
+                { "t": 50.0, "x": 0.3, "y": 0.4, "team": 0, "kind": "boss" },
+                { "t": 51.0, "x": 0.3, "y": 0.4, "team": 1, "kind": "merc" },
+                { "t": 52.0, "x": 0.3, "y": 0.4, "team": 0, "kind": "summon" }
+            ],
+            "castTargets": [{ "t": 120.0, "playerId": 2, "tx": 0.6, "ty": 0.5, "heroic": true }],
+            "heroicCasts": [{ "t": 120.0, "playerId": 2, "abilLink": 999 }],
+            "pings": [{ "t": 115.0, "playerId": 1, "team": 0, "x": 0.5, "y": 0.5, "kind": "danger" }],
+            "chat": [{ "t": 116.0, "playerId": 1, "team": 0, "text": "care" }]
+        }));
+        assert_eq!(v8.meta.map_size, Some([248.0, 208.0]));
+        assert!(v8.heroes[0].samples[0].exact);
+        assert!(!v8.heroes[0].samples[1].exact);
+        assert_eq!(v8.deaths[0].victim_player_id, Some(7));
+        assert_eq!(v8.deaths[0].killer_player_id, Some(2));
+        assert_eq!(v8.deaths[0].assist_player_ids, vec![1, 3, 4]);
+        assert_eq!(v8.minions[0].kind, "boss");
+        assert_eq!(v8.minions[1].kind, "merc");
+        assert_eq!(v8.minions[2].kind, "summon");
+        assert_eq!(v8.cast_targets.len(), 1);
+        assert!(v8.cast_targets[0].heroic);
+        assert_eq!(v8.heroic_casts.len(), 1);
+        assert_eq!(v8.heroic_casts[0].player_id, 2);
+        assert_eq!(v8.pings.len(), 1);
+        assert_eq!(v8.pings[0].kind, "danger");
+        assert_eq!(v8.chat.len(), 1);
+        assert_eq!(v8.chat[0].text, "care");
+
+        // Invalid mapSize falls back to None.
+        let bad = Replay2D::from_json(&serde_json::json!({
+            "meta": { "mapName": "X", "mapSize": [0.0, -10.0], "durationSec": 100.0 }
+        }));
+        assert_eq!(bad.meta.map_size, None);
     }
 }

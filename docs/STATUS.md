@@ -1,5 +1,61 @@
 # STATUS — read first, update last
 
+## Replay 2D Pro Expansion (`VIEWER_VERSION = 8`, 2027-01-02)
+
+Expanded the 2D replay viewer end-to-end across telemetry extraction (`crates/storm-replay-viewer`), pure WASM/native engine (`web-rs/core`), crisp Canvas 2D renderer & broadcast UI (`web-rs/app`), and all 12 locale catalogs, with **zero DB migrations** and **zero changes to `Cargo.lock` files**.
+
+### What Shipped (`#197`, `#198`, `#202`)
+
+- **Backend telemetry (`crates/storm-replay-viewer/{src/model.rs,src/extract.rs,tests/extract.rs,tests/data/silver-city-aram.golden.json}`)**:
+  - Bumped `VIEWER_VERSION = 8` (cache filename automatically rotates to `{match_id}-replay2d-v8-split2.json`; `storm-codex-server/src/replay2d.rs` unchanged).
+  - Strictly additive `#[serde(default, skip_serializing_if = ...)]` fields (`camelCase`):
+    - `minions[].kind`: `"minion"` (omitted on wire when default/empty) | `"boss"` | `"merc"` | `"summon"`.
+    - `deaths[].assistPlayerIds`: sorted/deduped `1..=10` (excluding victim & killer), correlated within `±32` loops (`DEATH_CORRELATE_MAX_LOOPS = 32`); omitted when empty.
+    - `castTargets`: `{t, playerId, tx, ty, heroic}` normalized `[0, 1]`, deduped `0.3s` (`CAST_DEDUP_SEC = 0.3`), capped at `4000` (`MAX_CAST_TARGETS`), omitted when empty.
+    - `heroicCasts`: `{t, playerId, abilLink?}` (`abilLink` omitted when `None`; inferred post-Lv 10 `-1.0s`, `1..=12` casts, `>= 25.0s` min gap); omitted when empty.
+    - `pings`: `{t, playerId, team, x, y, kind: "ping"}` from `SPingMessage`, normalized `[0, 1]`, capped at `500` (`MAX_PINGS`), omitted when empty.
+    - `chat`: `{t, playerId, team, text}` from in-game `SChatMessage`, trimmed/non-empty, capped at `120` chars (`MAX_CHAT_CHARS`) and `500` messages (`MAX_CHAT`), omitted when empty.
+- **Core engine & i18n (`web-rs/core/src/{lib.rs,replay2d.rs,replay2d_ext.rs}`, all 12 `web-rs/i18n/*.json`)**:
+  - `storm_web_core::replay2d` re-exports `replay2d_ext`: `DEFAULT_MAP_SIZE = [220.0, 160.0]`, `Camera` (`1×–12×` zoom, clamp, pan, log-space ease, `screen_to_map`/`map_to_screen`), `FightWindow` / `detect_fights` / `director_target`, `effective_speed` (auto slow-mo), `hero_velocity` / `hero_trail` (life-clipped) / `move_clicks_near` / `respawn_remaining` / `team_levels_at` / `alive_counts_at` / `spacing_analysis` / `xp_timeline_points`, `WorldStroke` (`Pen`/`Arrow`/`Circle`), and `cast_targets_near`/`heroic_casts_near`/`pings_near`/`chat_near`/`tile_distance`/`tiles_to_norm_radius`.
+  - Added **54 new `replay.*` keys** across all 12 locales (**`2,105/2,105 = 100%`** across all 10 best-effort catalogs + `fr` + `en`).
+- **Renderer & Pro UI (`web-rs/app/src/{replay_draw.rs,replay.rs,main.rs}`, `web-rs/app/ds.css`)**:
+  - Crisp `1×–12×` rendering: 2-layer offscreen cache (`bg_layer` + `struct_layer`) at `zoom <= 1.01`, direct GPU-cropped sub-rect from native minimap `HtmlImageElement` + screen-space crisp vectors at `zoom > 1.01`.
+  - Broadcast HUD bar (top canvas, baked into WebM exports), interactive corner Minimap PiP (`zoom > 1.15`), Theater mode (`T`/`Esc`), Camera modes (`Free`/`Director`/`Follow`), `1×`/`2×`/`4×`/`8×`/`12×` presets, `44px` interactive Pro Timeline canvas, Fights Strip with 1-click `Export fight`, `A↔B` loop (`L`), speed (`0.25×`–`8×`) + Auto slow-mo, overlays (Trails `Off`/`5s`/`30s`, `8.5`-tile aggro Range rings, Spacing, half-res offscreen Fog-of-War, live Distance/Range Ruler, Map pings, Chat bubbles, Cast vectors), world-anchored Telestrator (`Pen`/`Arrow`/`Circle`, `Undo`/`Clear`), guarded keyboard shortcuts (`Space`, `←`/`→`/`,`/`.`, `R`, `T`, `Esc`, `L`, `+`/`-`, `1`/`2`/`4`/`8`), WebM export (`MediaRecorder`), and zero duplicate API fetches.
+- **Compressed WASM sizes** (top-level `web-rs/dist/`, precompress siblings excluded):
+  - `web-rs/dist/app`: **`1,339,026 B br`** (cap `1,350,000 B br`, margin `10,974 B`) — OK
+  - `web-rs/dist/overlay`: **`215,424 B gz`** (cap `300,000 B gz`, margin `84,576 B`) — OK
+  - `web-rs/dist/sources`: **`251,629 B gz`** (cap `300,000 B gz`, margin `48,371 B`) — OK
+- **Release status**: `desktop-v0.4.1` GitHub Actions run `53199876268` — **`success`** (`build-macos`, `build-web`, `build-windows`, `publish` all `success`).
+
+### Full Repo Verification Matrix (Wave 3)
+
+| Gate | Command / Scope | Status / Result |
+|---|---|---|
+| Root fmt | `cargo +1.99.1 fmt --all -- --check` | **passed** (exit `0`) |
+| Desktop fmt | `cargo +1.99.1 fmt --manifest-path desktop/Cargo.toml --all -- --check` | **passed** (exit `0`) |
+| Web fmt | `cargo +stable fmt --manifest-path web-rs/Cargo.toml --all -- --check` | **passed** (exit `0`) |
+| Root clippy | `cargo +1.99.1 clippy --locked --workspace --all-targets -- -D warnings` | **passed** (exit `0`) |
+| Desktop clippy | `cargo +1.99.1 clippy --locked --manifest-path desktop/Cargo.toml --all-targets -- -D warnings` | **passed** (exit `0`) |
+| Web clippy (native) | `cargo +stable clippy --locked --manifest-path web-rs/Cargo.toml --all-targets -- -D warnings` | **passed** (exit `0`) |
+| Web clippy (wasm32) | `cargo +stable clippy --locked --manifest-path web-rs/Cargo.toml --target wasm32-unknown-unknown --workspace -- -D warnings` | **passed** (exit `0`) |
+| Root tests (excl. server) | `cargo +1.99.1 test --locked --workspace --exclude storm-codex-server --quiet` | **passed** (`158` passed, `0` failed, `8` ignored; exit `0`) |
+| Desktop tests | `cargo +1.99.1 test --locked --manifest-path desktop/Cargo.toml --quiet -- --test-threads=1` | **passed** (`88` passed, `0` failed, `1` ignored; exit `0`) |
+| Web core tests | `cargo +stable test --locked --manifest-path web-rs/Cargo.toml -p storm-web-core --quiet` | **passed** (`334` unit + `3` integration passed, `0` failed; exit `0`) |
+| Server PG17 tests | `cargo +1.99.1 test --locked -p storm-codex-server --quiet -- --test-threads=1` (temp PG17 `-E UTF8 --locale=C`, `DEVNULL` stdio) | **passed** (`583` passed, `0` failed, `3` ignored, `102.69s`; `PG17_TMP_REMOVED=True`, exit `0`) |
+| Python unit tests | `python -m unittest discover -s scripts -p "test_*.py"` | **passed** (`124/124` OK, `7.993s`, exit `0`) |
+| Prose baseline | `python scripts/prose-baseline-check.py` | **passed** (unlisted `[]`, lost `[]`, exit `0`) |
+| Prose i18n lint | `python scripts/prose-scan.py --mode lint web-rs/core/src web-rs/app/src web-rs/overlay/src web-rs/sources/src --manifest web-rs/i18n/manifest.json --allowlist web-rs/i18n-allowlist.txt` | **passed** (`2105/2105 (100%)` across all 10 locales, `i18n lint: ok`, exit `0`) |
+| Precompress JS test | `node --test scripts/test-precompress-web.mjs` | **passed** (`1/1`, `228.88ms`, exit `0`) |
+| Bundle size budgets | Node `zlib` q11 br / lvl9 gz matching `scripts/check-web-rs-size.sh` (excluding `.br`/`.gz` sidecars) | **passed** (`app` `1,339,026 B br`, `overlay` `215,424 B gz`, `sources` `251,629 B gz`) |
+| Live Chrome E2E (`#206`) | Headless Chrome `1280×800`, Silver City ARAM + Dragon Shire | **passed** (`0` console/page/HTTP/network/WASM errors, `0` dup API calls, **`60.1 FPS`** at both `1×` [`16.63 ms` avg] and `8×`+overlays [`16.64 ms` avg]) |
+| `cargo audit` | RustSec advisory scan | **not run** (`cargo-audit` not installed locally) |
+| `tools/parity-harness` | Node reference harness | **blocked** on Windows (`heroprotocol-rs@3.0.10` is Linux-x64 only / `EBADPLATFORM`) |
+
+### Observer-Shifted Player-Slot Fix
+
+- **Fixed `storm-replay-viewer` player-slot mapping for custom games with observers** (`crates/storm-replay-viewer/src/{extract.rs,lib.rs}`): in replays with observer slots (such as `2026-05-03 19.39.21 Dragon Shire.StormReplay`), `details.players[*].working_set_slot_id` skips the observer slot while `SPlayerSetupEvent.m_slotId` stays a dense 0-based index into `details.players`. Switched `resolve_players` (shared by `build_and_toons` and `player_toons`) to use authoritative `SStatGameEvent` `"PlayerInit"` (`PlayerID`, `Team`, `ToonHandle`) as primary with `details.players[m_slotId]` (then `working_set_slot_id`) as fallback.
+- **Verified**: `storm-replay-viewer` (`10` unit + `16` integration/golden passed, `silver-city-aram.golden.json` unchanged), `storm-codex-server` `replay2d` (`9/9` passed), and live upload of `2026-05-03 19.39.21 Dragon Shire.StormReplay` (`10/10` players incl. `pid=5` Muradin / `pid=6` Mal'Ganis / `pid=10` Arthas, `deaths=51`, `missingPlayers=0`, `sameTeamKills=0`, `sameTeamAssists=0`).
+
 ## 3-Hour Deep Optimization Marathon & 2,000-Match Benchmark (2027-01-01)
 
 Waves 2–5E optimized replay decoding/stats/2D viewing, Postgres schema & covering indexes (migrations `0029`/`0030`), server batching & response caching, build-time WASM diet & precompression, frontend duplicate-fetch elimination & 2-layer offscreen Replay 2D canvas, and desktop cold-start supervision. Ground truth: `bench-3h-baseline.json` (`#120`) vs `bench-3h-final-v2.json` (`#163`, uncontended post-Wave-5E run, `2,000` matches / `20,000` `match_players` / `40,000` deaths / `10,000` chat messages [`1,589` `gg` hits] / `60` `ranked_results`).

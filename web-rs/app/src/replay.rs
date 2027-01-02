@@ -1,7 +1,6 @@
-//! "Replay 2D" tab of a match: loads the viewer model (positions normalised to [0, 1]) once, then scrubs entirely on the
-//! client (`sample_at(t)` is pure). Port of `web/src/components/Replay2D.tsx` and `TalentStrip2D.tsx`.
-//! `window.__cal(slug, [bx, by], [rx, ry])` (dev hook of the React viewer) sets the core anchors of a map and redraws,
-//! to calibrate by eye without a rebuild; the Calibrate map mode is the way to persist one.
+//! "Replay 2D" tab of a match: loads the viewer model once and scrubs/zooms entirely on the client.
+//! Canvas rendering lives in `replay_draw.rs`; pure geometry/director/telemetry lives in `storm_web_core::replay2d`.
+//! `window.__cal(slug, [bx, by], [rx, ry])` sets core anchors for live eye calibration.
 
 use std::{
     cell::{Cell, RefCell},
@@ -26,10 +25,10 @@ use storm_web_core::{
     insights::MatchInsights,
     net,
     replay2d::{
-        adjacent_review_stop, advance, baked_anchor, cast_flash, clip_frames, deaths_near,
-        feed_aria_label, feed_label, feed_rows, fmt_clock, highlight_idx, minions_near,
-        objective_aria_label, objective_label, review_stops, sample_at, solve_similarity, Anchor,
-        FeedRow, HeroTrack, PlayerMeta, Replay2D as Model,
+        adjacent_review_stop, advance, baked_anchor, clip_frames, effective_speed, feed_aria_label,
+        feed_label, feed_rows, fmt_clock, highlight_idx, objective_aria_label, objective_label,
+        review_stops, Anchor, Camera, FeedRow, HeroTrack, PlayerMeta, Replay2D as Model,
+        StrokeTool, WorldStroke, MAX_ZOOM, MIN_ZOOM,
     },
     route::app_href,
     session::map_slug,
@@ -37,6 +36,10 @@ use storm_web_core::{
 
 use crate::{
     clip,
+    replay_draw::{
+        draw_frame, draw_timeline, hit_test_hero, pip_hit_test, pip_rect, Bg, CamMode, DrawState,
+        DrawTool, FogMode, HeroStyle, Overlays, RenderCache, RulerLine,
+    },
     ui::{
         fetch_reference, fetch_reference_json, portrait_src, use_dim, use_minimap_anchors,
         use_talents, Avatar, JsonResource,
@@ -45,26 +48,21 @@ use crate::{
 
 const CANVAS_SIZE: f64 = 640.0;
 const CANVAS_DISPLAY_MAX: f64 = 560.0;
+const THEATER_CANVAS_MAX: f64 = 960.0;
 const MAX_DPR: f64 = 1.5;
-const HERO_R: f64 = 10.0;
-const SPEEDS: [f64; 5] = [0.5, 1.0, 2.0, 4.0, 8.0];
-/// A talent pick stays "recent" (badge on the portrait) this long after `t`.
-const TALENT_MARKER_WINDOW_SEC: f64 = 3.0;
+const SPEEDS: [f64; 6] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
+const ZOOM_PRESETS: [f64; 5] = [1.0, 2.0, 4.0, 8.0, 12.0];
+// i18n-ignore
+const DRAW_COLORS: [&str; 4] = ["#ffffff", "#f5c542", "#4dd0e1", "#e5484d"];
 const TIER_LEVELS: [i64; 7] = [1, 4, 7, 10, 13, 16, 20];
-
-/// Background of the viewer: the in-game minimap, else the painted art, drawn inside the canvas to share the transform.
-struct Bg {
-    img: web_sys::HtmlImageElement,
-    slug: String,
-    minimap: bool,
-}
+const TIMELINE_CSS_H: f64 = 44.0;
+const DRAG_CLICK_PX: f64 = 4.0;
 
 thread_local! {
     static ICONS: RefCell<HashMap<String, web_sys::HtmlImageElement>> = RefCell::default();
     static COLOR_CACHE: RefCell<HashMap<String, String>> = RefCell::default();
 }
 
-/// Ready portrait from the cache (returns `Some` only once decoded).
 fn cached_icon(url: &str) -> Option<web_sys::HtmlImageElement> {
     ICONS.with(|c| {
         c.borrow()
@@ -74,8 +72,6 @@ fn cached_icon(url: &str) -> Option<web_sys::HtmlImageElement> {
     })
 }
 
-/// Cached portraits (no `Image()` per scrub frame); `on_load` redraws when one arrives.
-/// Evicts failed loads so transient errors or reference updates can retry.
 fn load_icon(url: &str, on_load: impl Fn() + 'static) -> Option<web_sys::HtmlImageElement> {
     ICONS.with(|c| {
         if let Some(existing) = c.borrow().get(url).cloned() {
@@ -107,7 +103,6 @@ fn load_icon(url: &str, on_load: impl Fn() + 'static) -> Option<web_sys::HtmlIma
     })
 }
 
-/// A CSS `var(--x)` as a computed colour (the canvas does not understand custom properties); literal colours pass through.
 fn resolve_color(v: &str) -> String {
     // i18n-ignore
     let Some(name) = v.strip_prefix("var(").and_then(|r| r.strip_suffix(')')) else {
@@ -146,14 +141,13 @@ fn raf_loop(mut tick: impl FnMut(f64) -> bool + 'static) {
     let last = Rc::new(Cell::new(net::now_ms() as f64));
     *cb.borrow_mut() = Some(Closure::new(move || {
         let now = net::now_ms() as f64;
-        let dt = (now - last.get()) / 1000.0;
+        let dt = ((now - last.get()) / 1000.0).clamp(0.0, 0.25);
         last.set(now);
         if tick(dt) {
             if let Some(c) = cb2.borrow().as_ref() {
                 let _ = win2.request_animation_frame(c.as_ref().unchecked_ref());
             }
         } else {
-            // Break the self-referential Rc<RefCell<Option<Closure>>> cycle once stopped.
             *cb2.borrow_mut() = None;
         }
     }));
@@ -164,482 +158,65 @@ fn raf_loop(mut tick: impl FnMut(f64) -> bool + 'static) {
     drop(first);
 }
 
-fn cross(ctx: &web_sys::CanvasRenderingContext2d, cx: f64, cy: f64, s: f64) {
-    ctx.move_to(cx - s, cy - s);
-    ctx.line_to(cx + s, cy + s);
-    ctx.move_to(cx + s, cy - s);
-    ctx.line_to(cx - s, cy + s);
-}
-
-fn circle(ctx: &web_sys::CanvasRenderingContext2d, cx: f64, cy: f64, r: f64) {
-    ctx.begin_path();
-    let _ = ctx.arc(cx, cy, r, 0.0, std::f64::consts::TAU);
-}
-
-#[derive(PartialEq, Eq)]
-struct HeroStyle {
-    team: usize,
-    initials: Option<String>,
-    icon_url: Option<String>,
-    ring_color: String,
-}
-
-type AnchorKey = Option<([u64; 2], [u64; 2], Option<u64>)>;
-type BgKey = (String, bool, u32, u32, u32);
-type StructKey = (AnchorKey, u32, u32);
-
-fn anchor_key(a: Option<&Anchor>) -> AnchorKey {
-    a.map(|a| {
-        (
-            [a.blue[0].to_bits(), a.blue[1].to_bits()],
-            [a.red[0].to_bits(), a.red[1].to_bits()],
-            a.vscale.map(f64::to_bits),
-        )
-    })
-}
-
-struct CachedLayer {
-    canvas: web_sys::HtmlCanvasElement,
-    ctx: web_sys::CanvasRenderingContext2d,
-}
-
-impl CachedLayer {
-    fn new(bw: u32, bh: u32) -> Option<Self> {
-        let doc = web_sys::window()?.document()?;
-        let canvas: web_sys::HtmlCanvasElement = doc
-            .create_element("canvas") // i18n-ignore
-            .ok()?
-            .dyn_into()
-            .ok()?;
-        canvas.set_width(bw);
-        canvas.set_height(bh);
-        let ctx = canvas
-            // i18n-ignore
-            .get_context("2d")
-            .ok()
-            .flatten()
-            .and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok())?;
-        Some(Self { canvas, ctx })
-    }
-
-    fn ensure_size(&self, bw: u32, bh: u32) {
-        if self.canvas.width() != bw {
-            self.canvas.set_width(bw);
-        }
-        if self.canvas.height() != bh {
-            self.canvas.set_height(bh);
-        }
+fn calc_dims(aspect: f64, max_dim: f64) -> (u32, u32) {
+    let a = if aspect.is_finite() && aspect > 0.0 {
+        aspect
+    } else {
+        1.0
+    };
+    if a >= 1.0 {
+        (max_dim as u32, (max_dim / a).round().max(1.0) as u32)
+    } else {
+        ((max_dim * a).round().max(1.0) as u32, max_dim as u32)
     }
 }
 
-#[derive(Default)]
-struct RenderCache {
-    main_canvas: Option<web_sys::HtmlCanvasElement>,
-    main_ctx: Option<web_sys::CanvasRenderingContext2d>,
-    bg_layer: Option<CachedLayer>,
-    bg_key: Option<BgKey>,
-    struct_layer: Option<CachedLayer>,
-    struct_key: Option<StructKey>,
-    destroyed_mask: Vec<u64>,
-    scratch_mask: Vec<u64>,
-    proj_key: Option<(AnchorKey, u64, u64)>,
-    projection: Option<Projection>,
+fn event_is_editable(target: Option<web_sys::EventTarget>) -> bool {
+    let Some(el) = target.and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else {
+        return false;
+    };
+    let tag = el.tag_name();
+    // i18n-ignore
+    if matches!(tag.as_str(), "INPUT" | "TEXTAREA" | "SELECT") {
+        return true;
+    }
+    el.dyn_into::<web_sys::HtmlElement>()
+        .is_ok_and(|h| h.is_content_editable())
 }
 
-impl RenderCache {
-    fn main_context(
-        &mut self,
-        canvas: &web_sys::HtmlCanvasElement,
-    ) -> Option<web_sys::CanvasRenderingContext2d> {
-        let matches = self
-            .main_canvas
-            .as_ref()
-            .is_some_and(|prev| prev.is_same_node(Some(canvas)));
-        if !matches || self.main_ctx.is_none() {
-            let ctx = canvas
-                // i18n-ignore
-                .get_context("2d")
-                .ok()
-                .flatten()
-                .and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok())?;
-            self.main_canvas = Some(canvas.clone());
-            self.main_ctx = Some(ctx);
-        }
-        self.main_ctx.clone()
+fn pill_cls(on: bool) -> &'static str {
+    if on {
+        // i18n-ignore
+        "pill on"
+    } else {
+        // i18n-ignore
+        "pill"
     }
 }
 
-struct Scene<'a> {
-    data: &'a Model,
-    t: f64,
-    bg: Option<&'a Bg>,
-    bg_gen: u32,
-    anchor: Option<Anchor>,
-    show_minions: bool,
-    team_color: &'a [String; 2],
-    neutral_color: &'a str,
-    hero_styles: &'a [HeroStyle],
+fn stroke_tool_of(tool: DrawTool) -> Option<StrokeTool> {
+    match tool {
+        DrawTool::Pen => Some(StrokeTool::Pen),
+        DrawTool::Arrow => Some(StrokeTool::Arrow),
+        DrawTool::Circle => Some(StrokeTool::Circle),
+        DrawTool::Off | DrawTool::Ruler => None,
+    }
 }
 
 #[derive(Clone, Copy)]
-enum Projection {
-    Default {
-        w: f64,
-        h: f64,
+enum DragMode {
+    Pan {
+        last_nx: f64,
+        last_ny: f64,
+        start_x: f64,
+        start_y: f64,
+        moved: bool,
     },
-    Similarity {
-        a: f64,
-        b: f64,
-        c: f64,
-        d: f64,
-        e: f64,
-        f: f64,
-        vs: f64,
-        w: f64,
-        h: f64,
-    },
+    Pip,
+    Ruler,
+    Draw,
 }
 
-impl Projection {
-    #[inline]
-    fn map(self, gx: f64, gy: f64) -> (f64, f64) {
-        match self {
-            Self::Default { w, h } => (gx * w, (1.0 - gy) * h),
-            Self::Similarity {
-                a,
-                b,
-                c,
-                d,
-                e,
-                f,
-                vs,
-                w,
-                h,
-            } => {
-                let vy = 0.5 + vs * (1.0 - gy - 0.5);
-                ((a * gx + c * vy + e) * w, (b * gx + d * vy + f) * h)
-            }
-        }
-    }
-}
-
-fn compute_projection(
-    data: &Model,
-    bg: Option<&Bg>,
-    anchor: Option<&Anchor>,
-    w: f64,
-    h: f64,
-) -> Projection {
-    if bg.is_some() {
-        let core = |team| {
-            data.structures
-                .iter()
-                // i18n-ignore
-                .find(|st| st.kind == "core" && st.team == team)
-        };
-        if let (Some(cal), Some(blue), Some(red)) = (anchor, core(0), core(1)) {
-            // game (y up) → image (y down) BEFORE the similarity, then `vscale` stretches around the centre
-            let vs = cal.vscale.unwrap_or(1.0);
-            let vy = |gy: f64| 0.5 + vs * (1.0 - gy - 0.5);
-            let [a, b, c, d, e, f] = solve_similarity(
-                (blue.x, vy(blue.y)),
-                (red.x, vy(red.y)),
-                (cal.blue[0], cal.blue[1]),
-                (cal.red[0], cal.red[1]),
-            );
-            return Projection::Similarity {
-                a,
-                b,
-                c,
-                d,
-                e,
-                f,
-                vs,
-                w,
-                h,
-            };
-        }
-    }
-    Projection::Default { w, h }
-}
-
-fn draw(
-    ctx: &web_sys::CanvasRenderingContext2d,
-    cache: &mut RenderCache,
-    bw: u32,
-    bh: u32,
-    w: f64,
-    h: f64,
-    s: &Scene,
-) {
-    let bw_f = f64::from(bw);
-    let bh_f = f64::from(bh);
-    let sx = bw_f / w.max(1.0);
-    let sy = bh_f / h.max(1.0);
-    let t = s.t;
-    let ak = anchor_key(s.bg.and(s.anchor.as_ref()));
-
-    // Cache Projection game → canvas; invalidated only when (anchor, lw, lh) changes.
-    let pk = (ak, w.to_bits(), h.to_bits());
-    let projection = if cache.proj_key == Some(pk) {
-        if let Some(p) = cache.projection {
-            p
-        } else {
-            let p = compute_projection(s.data, s.bg, s.anchor.as_ref(), w, h);
-            cache.projection = Some(p);
-            p
-        }
-    } else {
-        let p = compute_projection(s.data, s.bg, s.anchor.as_ref(), w, h);
-        cache.proj_key = Some(pk);
-        cache.projection = Some(p);
-        p
-    };
-    let project = |gx: f64, gy: f64| projection.map(gx, gy);
-
-    // Clear main canvas at identity transform.
-    let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
-    ctx.clear_rect(0.0, 0.0, bw_f, bh_f);
-
-    // Layer 1: offscreen cached background + scrim (invalidated only on bg slug/minimap/gen/size).
-    if let Some(bg) = s.bg {
-        let bkey = (bg.slug.clone(), bg.minimap, s.bg_gen, bw, bh);
-        if cache.bg_key.as_ref() != Some(&bkey) || cache.bg_layer.is_none() {
-            if cache.bg_layer.is_none() {
-                cache.bg_layer = CachedLayer::new(bw, bh);
-            }
-            if let Some(layer) = cache.bg_layer.as_ref() {
-                layer.ensure_size(bw, bh);
-                let _ = layer.ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
-                layer.ctx.clear_rect(0.0, 0.0, bw_f, bh_f);
-                let _ = layer.ctx.draw_image_with_html_image_element_and_dw_and_dh(
-                    &bg.img, 0.0, 0.0, bw_f, bh_f,
-                );
-                // i18n-ignore
-                layer.ctx.set_fill_style_str("rgba(12,14,22,0.30)");
-                layer.ctx.fill_rect(0.0, 0.0, bw_f, bh_f);
-                cache.bg_key = Some(bkey);
-            }
-        }
-        if let Some(layer) = cache.bg_layer.as_ref() {
-            let _ = ctx.draw_image_with_html_canvas_element(&layer.canvas, 0.0, 0.0);
-        }
-    } else {
-        cache.bg_key = None;
-    }
-
-    // Minions and camps go below structures and heroes: discreet dots, ±5 s window, batched into 3 color paths.
-    let _ = ctx.set_transform(sx, 0.0, 0.0, sy, 0.0, 0.0);
-    if s.show_minions {
-        let r = 3.5;
-        let tau = std::f64::consts::TAU;
-        let mut pts: [Vec<(f64, f64)>; 3] = [Vec::new(), Vec::new(), Vec::new()];
-        for m in minions_near(&s.data.minions, t) {
-            let bucket = match m.team {
-                0 => 0,
-                1 => 1,
-                _ => 2,
-            };
-            pts[bucket].push(project(m.x, m.y));
-        }
-        let colors = [
-            s.team_color[0].as_str(),
-            s.team_color[1].as_str(),
-            s.neutral_color,
-        ];
-        ctx.set_global_alpha(0.55);
-        for (bucket, coords) in pts.iter().enumerate() {
-            if coords.is_empty() {
-                continue;
-            }
-            ctx.begin_path();
-            for &(cx, cy) in coords {
-                ctx.move_to(cx + r, cy);
-                let _ = ctx.arc(cx, cy, r, 0.0, tau);
-            }
-            ctx.set_fill_style_str(colors[bucket]);
-            ctx.fill();
-        }
-        ctx.set_global_alpha(1.0);
-    }
-
-    // Layer 2: offscreen cached structures (invalidated only on anchor, size, or destroyed bitmask).
-    cache.scratch_mask.clear();
-    cache
-        .scratch_mask
-        .resize(s.data.structures.len().div_ceil(64), 0);
-    for (i, st) in s.data.structures.iter().enumerate() {
-        // i18n-ignore
-        if st.kind == "other" {
-            continue;
-        }
-        if st.destroyed_at.is_some_and(|d| t >= d) {
-            cache.scratch_mask[i / 64] |= 1u64 << (i % 64);
-        }
-    }
-    let skey: StructKey = (ak, bw, bh);
-    let struct_dirty = cache.struct_layer.is_none()
-        || cache.struct_key != Some(skey)
-        || cache.destroyed_mask != cache.scratch_mask;
-    if struct_dirty {
-        if cache.struct_layer.is_none() {
-            cache.struct_layer = CachedLayer::new(bw, bh);
-        }
-        if let Some(layer) = cache.struct_layer.as_ref() {
-            layer.ensure_size(bw, bh);
-            let lctx = &layer.ctx;
-            let _ = lctx.set_transform(sx, 0.0, 0.0, sy, 0.0, 0.0);
-            lctx.clear_rect(0.0, 0.0, w, h);
-            for (i, st) in s.data.structures.iter().enumerate() {
-                // i18n-ignore
-                if st.kind == "other" {
-                    continue;
-                }
-                let (cx, cy) = project(st.x, st.y);
-                let destroyed = (cache.scratch_mask[i / 64] & (1u64 << (i % 64))) != 0;
-                // i18n-ignore
-                let size = if st.kind == "core" { 9.0 } else { 5.0 };
-                lctx.set_fill_style_str(if destroyed {
-                    // i18n-ignore
-                    "#5a5d6b"
-                } else {
-                    &s.team_color[usize::from(st.team == 1)]
-                });
-                lctx.fill_rect(cx - size / 2.0, cy - size / 2.0, size, size);
-                if destroyed {
-                    // i18n-ignore
-                    lctx.set_stroke_style_str("#e8eaf2");
-                    lctx.set_line_width(1.0);
-                    lctx.begin_path();
-                    cross(lctx, cx, cy, size / 2.0 + 1.0);
-                    lctx.stroke();
-                }
-            }
-            cache.struct_key = Some(skey);
-            cache.destroyed_mask.clear();
-            cache.destroyed_mask.extend_from_slice(&cache.scratch_mask);
-        }
-    }
-    if let Some(layer) = cache.struct_layer.as_ref() {
-        let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
-        let _ = ctx.draw_image_with_html_canvas_element(&layer.canvas, 0.0, 0.0);
-        let _ = ctx.set_transform(sx, 0.0, 0.0, sy, 0.0, 0.0);
-    }
-
-    for (idx, track) in s.data.heroes.iter().enumerate() {
-        let Some((px, py, alive)) = sample_at(track, t) else {
-            continue;
-        };
-        let style = &s.hero_styles[idx];
-        let team = style.team;
-        let (cx, cy) = project(px, py);
-        ctx.set_global_alpha(if alive { 1.0 } else { 0.4 });
-
-        // team ring (outside: the team identity stays visible even with a portrait)
-        circle(ctx, cx, cy, HERO_R + 3.0);
-        ctx.set_line_width(2.0);
-        ctx.set_stroke_style_str(&s.team_color[team]);
-        ctx.stroke();
-
-        // fill: portrait clipped to a circle when loaded, otherwise a team dot with initials
-        let mut drew = false;
-        if let Some(url) = style.icon_url.as_deref() {
-            if let Some(img) = cached_icon(url) {
-                ctx.save();
-                circle(ctx, cx, cy, HERO_R);
-                ctx.clip();
-                let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
-                    &img,
-                    cx - HERO_R,
-                    cy - HERO_R,
-                    HERO_R * 2.0,
-                    HERO_R * 2.0,
-                );
-                ctx.restore();
-                drew = true;
-            }
-        }
-        if !drew {
-            circle(ctx, cx, cy, HERO_R);
-            ctx.set_fill_style_str(&s.team_color[team]);
-            ctx.fill();
-            if let Some(ini) = style.initials.as_deref() {
-                // i18n-ignore
-                ctx.set_fill_style_str("#0b0c11");
-                // i18n-ignore
-                ctx.set_font("bold 8px sans-serif");
-                // i18n-ignore
-                ctx.set_text_align("center");
-                // i18n-ignore
-                ctx.set_text_baseline("middle");
-                let _ = ctx.fill_text(ini, cx, cy);
-            }
-        }
-
-        // hero universe ring (on top, like `<Avatar>`)
-        circle(ctx, cx, cy, HERO_R);
-        ctx.set_line_width(1.5);
-        ctx.set_stroke_style_str(&style.ring_color);
-        ctx.stroke();
-
-        // ability cast flash: a white ring that pulses and fades, about 0.6 s after each cast
-        let flash = cast_flash(&track.casts, t);
-        if flash > 0.0 {
-            circle(ctx, cx, cy, HERO_R + 5.0);
-            ctx.set_line_width(2.0);
-            // i18n-ignore
-            ctx.set_stroke_style_str(&format!("rgba(255, 255, 255, {flash})"));
-            ctx.stroke();
-        }
-        if !alive {
-            // i18n-ignore
-            ctx.set_stroke_style_str("#e8eaf2");
-            ctx.set_line_width(1.5);
-            ctx.begin_path();
-            cross(ctx, cx, cy, 5.0);
-            ctx.stroke();
-        }
-
-        // recent talent pick badge: only AFTER the pick (0 ≤ dt ≤ 3 s)
-        if track
-            .talents
-            .iter()
-            .any(|tp| (0.0..=TALENT_MARKER_WINDOW_SEC).contains(&(t - tp.t)))
-        {
-            let (bx, by) = (cx + HERO_R + 2.0, cy - HERO_R - 2.0);
-            circle(ctx, bx, by, 6.0);
-            // i18n-ignore
-            ctx.set_fill_style_str("#f5c542");
-            ctx.fill();
-            // i18n-ignore
-            ctx.set_stroke_style_str("#1a1500");
-            ctx.set_line_width(1.0);
-            ctx.stroke();
-            // i18n-ignore
-            ctx.set_fill_style_str("#1a1500");
-            // i18n-ignore
-            ctx.set_font("bold 8px sans-serif");
-            // i18n-ignore
-            ctx.set_text_align("center");
-            // i18n-ignore
-            ctx.set_text_baseline("middle");
-            let _ = ctx.fill_text("↑", bx, by + 0.5);
-        }
-    }
-    ctx.set_global_alpha(1.0);
-
-    for d in deaths_near(&s.data.deaths, t) {
-        let (cx, cy) = project(d.x, d.y);
-        ctx.set_stroke_style_str(&s.team_color[1]);
-        ctx.set_line_width(2.0);
-        ctx.begin_path();
-        cross(ctx, cx, cy, 6.0);
-        ctx.stroke();
-    }
-}
-
-/// Talent progression strip (10 hero rows × 7 tiers) under the scrubber. A cell is filled once the pick of its tier is at
-/// or before `t`. The talent name is best-effort (falls back to "Tier N").
 #[component]
 fn TalentStrip2D(
     data: Arc<Model>,
@@ -673,8 +250,8 @@ fn TalentStrip2D(
     };
     let team_level2 = team_level.clone();
     Some(view! {
-        <div style="margin-top: 10px">
-            <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px">
+        <div class="r2d-talent-wrap">
+            <div class="r2d-talent-hd">
                 <p class="cap" style="margin: 0">{i18n::t("replay.talents")}</p>
                 <span style="font-size: 11px">
                     <span class="tm-blue">{move || {
@@ -688,7 +265,7 @@ fn TalentStrip2D(
                     }}</span>
                 </span>
             </div>
-            <div style="display: grid; grid-template-columns: 110px repeat(7, 1fr); gap: 3px; font-size: 10px; align-items: center">
+            <div class="r2d-talent-grid">
                 {rows.into_iter().map(|(h, p)| {
                     let team = usize::from(p.as_ref().and_then(|p| p.team) == Some(1));
                     // i18n-ignore
@@ -700,9 +277,9 @@ fn TalentStrip2D(
                     let hero_key = hero.clone();
                     view! {
                         <div style="display: contents">
-                            <div style="display: flex; align-items: center; gap: 4px; overflow: hidden; min-width: 0">
+                            <div class="r2d-talent-hero">
                                 <Avatar hero=hero.clone() size=14 />
-                                <span class=team_class style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{move || hero_key.as_deref().map_or_else(|| "—".to_string(), |h| dim.with(|d| d.label(h)))}</span>
+                                <span class=team_class>{move || hero_key.as_deref().map_or_else(|| "—".to_string(), |h| dim.with(|d| d.label(h)))}</span>
                             </div>
                             {TIER_LEVELS.iter().enumerate().map(|(i, lvl)| {
                                 let tier = i as i64 + 1;
@@ -714,9 +291,7 @@ fn TalentStrip2D(
                                     if taken.get() {
                                         name2
                                             .as_ref()
-                                            .and_then(|n| {
-                                                talent_names.with(|map| map.get(&(n.clone(), tier)).cloned())
-                                            })
+                                            .and_then(|n| talent_names.with(|map| map.get(&(n.clone(), tier)).cloned()))
                                             .unwrap_or_else(|| i18n::t_args("match.tier_label", &[("tier", tier_s.as_str())]))
                                     } else {
                                         let lvl_s = lvl.to_string();
@@ -725,13 +300,13 @@ fn TalentStrip2D(
                                 };
                                 let label2 = label.clone();
                                 view! {
-                                    <div role="img" aria-label=move || {
+                                    <div role="img" class="r2d-talent-cell" aria-label=move || {
                                         let hero_txt = hero2.as_deref().map_or_else(|| i18n::t("replay.hero_fallback"), |h| dim.with(|d| d.label(h)));
                                         let tier_s = tier.to_string();
                                         let lbl = label();
                                         i18n::t_args("replay.talent_aria", &[("hero", hero_txt.as_str()), ("tier", tier_s.as_str()), ("label", lbl.as_str())])
                                     } title=label2
-                                        style=move || format!("height: 14px; border-radius: 3px; background: {}; opacity: {}", if taken.get() { team_var } else { "var(--hairline-strong)" }, if taken.get() { "1" } else { "0.35" })></div>
+                                        style=move || format!("background:{};opacity:{}", if taken.get() { team_var } else { "var(--hairline-strong)" }, if taken.get() { "1" } else { "0.35" })></div>
                                 }
                             }).collect_view()}
                         </div>
@@ -800,8 +375,10 @@ fn Viewer(
     let duration = data.meta.duration_sec;
     let map = data.meta.map_name.clone();
     let slug = map_slug(&map);
+    let fights = Arc::new(data.detect_fights());
+    let xp_pts = Arc::new(data.xp_timeline_points(96));
 
-    // saved calibrations (from boot settings) override the baked defaults
+    // Anchor calibration state
     let saved_anchor = {
         let slug = slug.clone();
         Memo::new(move |_| -> Option<Anchor> {
@@ -812,7 +389,6 @@ fn Viewer(
             })
         })
     };
-    // `window.__cal` override: (slug, anchors); below the saved calibration, above the baked defaults
     let live_cal = RwSignal::new(None::<(String, Anchor)>);
     {
         let hook = StoredValue::new_local(Closure::<dyn FnMut(String, JsValue, JsValue)>::new(
@@ -846,12 +422,213 @@ fn Viewer(
     }
     let calibrating = RwSignal::new(false);
     let edit_anchors = RwSignal::new(None::<Anchor>);
-    let dragging = RwSignal::new(None::<&'static str>);
+    let cal_dragging = RwSignal::new(None::<&'static str>);
     let cal_saved = RwSignal::new(String::new());
     let cal_saving = RwSignal::new(false);
     let cal_ref = NodeRef::<html::Div>::new();
     let revision = crate::reference::use_reference().revision;
 
+    // Pro camera, playback, overlays, telestrator & loop state
+    let t = clock.position;
+    let playing = RwSignal::new(false);
+    let speed = RwSignal::new(1.0_f64);
+    let camera = RwSignal::new(Camera::default());
+    let cam_mode = RwSignal::new(CamMode::Free);
+    let followed = RwSignal::new(None::<i64>);
+    let theater = RwSignal::new(false);
+    let overlays = RwSignal::new(Overlays::default());
+    let draw_tool = RwSignal::new(DrawTool::Off);
+    let draw_color = RwSignal::new(DRAW_COLORS[0]);
+    let ab_a = RwSignal::new(None::<f64>);
+    let ab_b = RwSignal::new(None::<f64>);
+    let ab_loop = RwSignal::new(false);
+    let clip_start = RwSignal::new(None::<f64>);
+    let clip_end = RwSignal::new(None::<f64>);
+    let recording = RwSignal::new(false);
+    let clip_err = RwSignal::new(None::<String>);
+    let redraw = RwSignal::new(0u32);
+
+    let canvas_ref = NodeRef::<html::Canvas>::new();
+    let tl_ref = NodeRef::<html::Canvas>::new();
+    let feed_ref = NodeRef::<html::Div>::new();
+
+    let strokes: StoredValue<Vec<WorldStroke>, LocalStorage> = StoredValue::new_local(Vec::new());
+    let active_stroke: StoredValue<Option<WorldStroke>, LocalStorage> =
+        StoredValue::new_local(None);
+    let ruler: StoredValue<Option<RulerLine>, LocalStorage> = StoredValue::new_local(None);
+    let drag_mode: StoredValue<Option<DragMode>, LocalStorage> = StoredValue::new_local(None);
+    let tl_scrubbing = Rc::new(Cell::new(false));
+    let render_cache = StoredValue::new_local(RenderCache::default());
+
+    let seek = clock.seek;
+    Effect::new(move |_| {
+        if let Some(at) = seek.get() {
+            playing.set(false);
+            t.set(at.clamp(0.0, duration.max(0.0)));
+            seek.set(None);
+        }
+    });
+
+    // Colors & player metadata
+    let team_color: [String; 2] = [
+        // i18n-ignore
+        resolve_color("var(--tm-blue)"),
+        // i18n-ignore
+        resolve_color("var(--tm-red)"),
+    ];
+    // i18n-ignore
+    let neutral_color = resolve_color("var(--muted-2)");
+    let players: Arc<HashMap<i64, PlayerMeta>> = Arc::new(
+        data.players
+            .iter()
+            .map(|p| (p.player_id, p.clone()))
+            .collect(),
+    );
+    let hero_styles = {
+        let (data, players) = (data.clone(), players.clone());
+        Memo::new(move |_| {
+            dim.track();
+            let rev = revision.get();
+            dim.with_untracked(|d| {
+                data.heroes
+                    .iter()
+                    .map(|track| {
+                        let meta = players.get(&track.player_id);
+                        let team = usize::from(meta.and_then(|m| m.team) == Some(1));
+                        let hero = meta.and_then(|m| m.hero.as_deref());
+                        HeroStyle {
+                            team,
+                            initials: hero.map(crate::ui::initials),
+                            icon_url: hero
+                                .and_then(|h| d.icon(h).map(|p| portrait_src(p, rev.as_deref()))),
+                            ring_color: resolve_color(d.ring_var(hero)),
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })
+        })
+    };
+
+    // Background image loading
+    let bg_aspect = RwSignal::new(1.0_f64);
+    let bg_gen = RwSignal::new(0u32);
+    let bg: StoredValue<Option<Bg>, LocalStorage> = StoredValue::new_local(None);
+    {
+        let (map, slug) = (map.clone(), slug.clone());
+        if let Ok(img) = web_sys::HtmlImageElement::new() {
+            let start_stage = u8::from(!storm_web_core::aggregates::has_map_art(&map));
+            let stage = Rc::new(Cell::new(start_stage));
+            let urls = [
+                format!("/images/minimaps/{slug}.jpg"),
+                format!("/images/battlegrounds/{slug}.png"),
+            ];
+            let (img2, stage2, slug2) = (img.clone(), stage.clone(), slug.clone());
+            let on_load = Closure::<dyn FnMut()>::new(move || {
+                let _ = bg.try_set_value(Some(Bg {
+                    img: img2.clone(),
+                    slug: slug2.clone(),
+                    minimap: stage2.get() == 0,
+                }));
+                if img2.natural_width() > 0 && img2.natural_height() > 0 {
+                    let _ = bg_aspect.try_set(
+                        f64::from(img2.natural_width()) / f64::from(img2.natural_height()),
+                    );
+                }
+                let _ = bg_gen.try_update(|n| *n = n.wrapping_add(1));
+                let _ = redraw.try_update(|n| *n += 1);
+            });
+            let (img3, stage3, urls3) = (img.clone(), stage.clone(), urls.clone());
+            let on_error = Closure::<dyn FnMut()>::new(move || {
+                if stage3.get() == 0 {
+                    stage3.set(1);
+                    img3.set_src(&urls3[1]);
+                } else {
+                    let _ = bg.try_set_value(None);
+                    let _ = bg_gen.try_update(|n| *n = n.wrapping_add(1));
+                    let _ = redraw.try_update(|n| *n += 1);
+                }
+            });
+            img.set_onload(Some(on_load.as_ref().unchecked_ref()));
+            img.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+            img.set_src(&urls[start_stage as usize]);
+            let handle = StoredValue::new_local((img, on_load, on_error));
+            on_cleanup(move || {
+                handle.with_value(|(img, _, _)| {
+                    img.set_onload(None);
+                    img.set_onerror(None);
+                });
+            });
+        }
+    }
+
+    // Active anchor helper
+    let current_anchor = move || -> Option<Anchor> {
+        let cal_on = calibrating.get_untracked();
+        let edit = edit_anchors.get_untracked();
+        let saved_a = saved_anchor.get_untracked();
+        let live = live_cal.get_untracked();
+        bg.with_value(|bg| {
+            bg.as_ref().filter(|b| b.minimap).and_then(|b| {
+                if cal_on && edit.is_some() {
+                    edit
+                } else {
+                    saved_a
+                        .or_else(|| live.filter(|(s, _)| *s == b.slug).map(|(_, a)| a))
+                        .or_else(|| baked_anchor(&b.slug))
+                }
+            })
+        })
+    };
+
+    // Projection & Director target helper
+    let director_proj_target = {
+        let (data, fights) = (data.clone(), fights.clone());
+        move |now: f64, fpid: Option<i64>| -> (f64, f64, f64) {
+            let (gx, gy, zoom) = data.director_target(now, &fights, fpid);
+            let anchor = current_anchor();
+            let proj = render_cache.try_update_value(|cache| {
+                bg.with_value(|b| cache.get_projection(&data, b.as_ref(), anchor.as_ref()))
+            });
+            let (fx, fy) = proj.map(|p| p.map_norm(gx, gy)).unwrap_or((gx, 1.0 - gy));
+            (fx, fy, zoom)
+        }
+    };
+
+    let ease_gen = Arc::new(AtomicU32::new(0));
+    let start_cam_ease = {
+        let (ease_gen, dpt) = (ease_gen.clone(), director_proj_target.clone());
+        move || {
+            let my = ease_gen.load(Ordering::Relaxed).wrapping_add(1);
+            ease_gen.store(my, Ordering::Relaxed);
+            let gen = ease_gen.clone();
+            let dpt = dpt.clone();
+            raf_loop(move |dt| {
+                if gen.load(Ordering::Relaxed) != my || playing.get_untracked() {
+                    return false;
+                }
+                let mode = cam_mode.get_untracked();
+                if mode == CamMode::Free {
+                    return false;
+                }
+                let fpid = if mode == CamMode::Follow {
+                    followed.get_untracked()
+                } else {
+                    None
+                };
+                let (tx, ty, tz) = dpt(t.get_untracked(), fpid);
+                let mut target = Camera::new(tx, ty, tz);
+                target.clamp();
+                let mut cam = camera.get_untracked();
+                cam.ease_toward(target.cx, target.cy, target.zoom, dt, 6.0);
+                camera.set(cam);
+                (cam.cx - target.cx).abs() > 5e-4
+                    || (cam.cy - target.cy).abs() > 5e-4
+                    || (cam.zoom - target.zoom).abs() > 5e-3
+            });
+        }
+    };
+
+    // Calibration handlers
     let enter_calibration = {
         let slug = slug.clone();
         move |_| {
@@ -870,10 +647,13 @@ fn Viewer(
             }));
             calibrating.set(true);
             cal_saved.set(String::new());
+            camera.set(Camera::default());
+            cam_mode.set(CamMode::Free);
         }
     };
     let on_cal_move = move |e: ev::PointerEvent| {
-        let (Some(color), Some(el)) = (dragging.get_untracked(), cal_ref.get_untracked()) else {
+        let (Some(color), Some(el)) = (cal_dragging.get_untracked(), cal_ref.get_untracked())
+        else {
             return;
         };
         if !calibrating.get_untracked() {
@@ -930,7 +710,7 @@ fn Viewer(
                     Ok((s, _)) if (200..300).contains(&s) => {
                         let _ = minimap_anchors.try_set(Some(all));
                         let _ = calibrating.try_set(false);
-                        let _ = dragging.try_set(None);
+                        let _ = cal_dragging.try_set(None);
                         let _ = cal_saved.try_set(i18n::t("replay.cal_saved"));
                     }
                     _ => {
@@ -942,7 +722,7 @@ fn Viewer(
         }
     };
 
-    // talent names are keyed by PLAYER NAME (unique per match), not by hero: an ARAM mirror has the same hero twice
+    // Talent names keyed by player name (handles ARAM mirrors)
     let talent_names = Memo::new(move |_| -> HashMap<(String, i64), String> {
         let mut out = HashMap::new();
         match_data.with(|res| {
@@ -978,138 +758,25 @@ fn Viewer(
         out
     });
 
-    let t = clock.position;
-    let show_minions = RwSignal::new(false);
-    let canvas_ref = NodeRef::<html::Canvas>::new();
-    let redraw = RwSignal::new(0u32); // bumped when a portrait or the background finishes loading
-    let playing = RwSignal::new(false);
-    // A seek asked for elsewhere on the page: pause and show that moment. The request is cleared
-    // once honoured, so the same timestamp can be pressed again and a later mount does not re-seek.
-    let seek = clock.seek;
-    Effect::new(move |_| {
-        if let Some(at) = seek.get() {
-            playing.set(false);
-            t.set(at.clamp(0.0, duration.max(0.0)));
-            seek.set(None);
-        }
-    });
-    let speed = RwSignal::new(1.0_f64);
-    let clip_start = RwSignal::new(None::<f64>);
-    let clip_end = RwSignal::new(None::<f64>);
-    let recording = RwSignal::new(false);
-
-    let team_color: [String; 2] = [
-        // i18n-ignore
-        resolve_color("var(--tm-blue)"),
-        // i18n-ignore
-        resolve_color("var(--tm-red)"),
-    ];
-    // i18n-ignore
-    let neutral_color = resolve_color("var(--muted-2)");
-    let players: HashMap<i64, PlayerMeta> = data
-        .players
-        .iter()
-        .map(|p| (p.player_id, p.clone()))
-        .collect();
-    let players = Arc::new(players);
-    let hero_styles = {
-        let (data, players) = (data.clone(), players.clone());
-        Memo::new(move |_| {
-            dim.track();
-            let rev = revision.get();
-            dim.with_untracked(|d| {
-                data.heroes
-                    .iter()
-                    .map(|track| {
-                        let meta = players.get(&track.player_id);
-                        let team = usize::from(meta.and_then(|m| m.team) == Some(1));
-                        let hero = meta.and_then(|m| m.hero.as_deref());
-                        HeroStyle {
-                            team,
-                            initials: hero.map(crate::ui::initials),
-                            icon_url: hero
-                                .and_then(|h| d.icon(h).map(|p| portrait_src(p, rev.as_deref()))),
-                            ring_color: resolve_color(d.ring_var(hero)),
-                        }
-                    })
-                    .collect::<Vec<_>>()
-            })
-        })
-    };
-
-    // background: in-game minimap first, painted art second, the container's gradient last
-    let bg_aspect = RwSignal::new(1.0_f64);
-    let bg_gen = RwSignal::new(0u32);
-    let bg: StoredValue<Option<Bg>, LocalStorage> = StoredValue::new_local(None);
-    {
-        let (map, slug) = (map.clone(), slug.clone());
-        let img = web_sys::HtmlImageElement::new().ok();
-        if let Some(img) = img {
-            let start_stage = if storm_web_core::aggregates::has_map_art(&map) {
-                0u8
-            } else {
-                1u8
-            };
-            let stage = Rc::new(Cell::new(start_stage));
-            let urls = [
-                format!("/images/minimaps/{slug}.jpg"),
-                format!("/images/battlegrounds/{slug}.png"),
-            ];
-            let (img2, stage2) = (img.clone(), stage.clone());
-            let slug2 = slug.clone();
-            let on_load = Closure::<dyn FnMut()>::new(move || {
-                let _ = bg.try_set_value(Some(Bg {
-                    img: img2.clone(),
-                    slug: slug2.clone(),
-                    minimap: stage2.get() == 0,
-                }));
-                if img2.natural_width() > 0 && img2.natural_height() > 0 {
-                    let _ = bg_aspect.try_set(
-                        f64::from(img2.natural_width()) / f64::from(img2.natural_height()),
-                    );
-                }
-                let _ = bg_gen.try_update(|n| *n = n.wrapping_add(1));
-                let _ = redraw.try_update(|n| *n += 1);
-            });
-            let (img3, stage3, urls3) = (img.clone(), stage.clone(), urls.clone());
-            let on_error = Closure::<dyn FnMut()>::new(move || {
-                if stage3.get() == 0 {
-                    stage3.set(1);
-                    img3.set_src(&urls3[1]);
-                } else {
-                    let _ = bg.try_set_value(None);
-                    let _ = bg_gen.try_update(|n| *n = n.wrapping_add(1));
-                    let _ = redraw.try_update(|n| *n += 1);
-                }
-            });
-            img.set_onload(Some(on_load.as_ref().unchecked_ref()));
-            img.set_onerror(Some(on_error.as_ref().unchecked_ref()));
-            img.set_src(&urls[start_stage as usize]);
-            let handle = StoredValue::new_local((img, on_load, on_error));
-            on_cleanup(move || {
-                handle.with_value(|(img, _, _)| {
-                    img.set_onload(None);
-                    img.set_onerror(None);
-                });
-            });
-        }
-    }
-
+    // Review stops, copy moment & kill feed
     let review_data = data.clone();
     let stops = Memo::new(move |_| {
         let insights = insights.get().and_then(Result::ok);
         review_stops(&review_data, insights.as_ref())
     });
     let marker = move |next| stops.with(|times| adjacent_review_stop(times, t.get(), next));
-    let jump = move |next| {
+    let jump_stop = move |next| {
         if let Some(time) = marker(next) {
             playing.set(false);
             t.set(time);
         }
     };
     let cast_href = app_href(&format!("/cast?review={id}&moment="));
-    let moment_base = format!("{}{}", net::origin(), app_href(&format!("/match/{id}")));
-    let moment_base = StoredValue::new(moment_base);
+    let moment_base = StoredValue::new(format!(
+        "{}{}",
+        net::origin(),
+        app_href(&format!("/match/{id}"))
+    ));
     let copy_state = RwSignal::new(None::<Result<(), String>>);
     let copy_moment = move |_| {
         let moment = format!(
@@ -1128,29 +795,25 @@ fn Viewer(
         let rows = rows.clone();
         Memo::new(move |_| highlight_idx(&rows, t.get()))
     };
-    let feed_ref = NodeRef::<html::Div>::new();
-    {
-        Effect::new(move |_| {
-            let idx = hl.get();
-            let (Some(container), Some(idx)) = (feed_ref.get(), idx) else {
-                return;
-            };
-            let Some(row) = container
-                .children()
-                .item(idx as u32)
-                .and_then(|r| r.dyn_into::<web_sys::HtmlElement>().ok())
-            else {
-                return;
-            };
-            // scroll confined to the list container (never scrollIntoView, which would move the page during playback)
-            let (top, bottom) = (row.offset_top(), row.offset_top() + row.offset_height());
-            if top < container.scroll_top() {
-                container.set_scroll_top(top);
-            } else if bottom > container.scroll_top() + container.client_height() {
-                container.set_scroll_top(bottom - container.client_height());
-            }
-        });
-    }
+    Effect::new(move |_| {
+        let idx = hl.get();
+        let (Some(container), Some(idx)) = (feed_ref.get(), idx) else {
+            return;
+        };
+        let Some(row) = container
+            .children()
+            .item(idx as u32)
+            .and_then(|r| r.dyn_into::<web_sys::HtmlElement>().ok())
+        else {
+            return;
+        };
+        let (top, bottom) = (row.offset_top(), row.offset_top() + row.offset_height());
+        if top < container.scroll_top() {
+            container.set_scroll_top(top);
+        } else if bottom > container.scroll_top() + container.client_height() {
+            container.set_scroll_top(bottom - container.client_height());
+        }
+    });
     let hero_for = {
         let players = players.clone();
         move |pid: Option<i64>| {
@@ -1187,25 +850,72 @@ fn Viewer(
         }
     };
 
-    // playback: an rAF loop while `playing`, advancing `t` by real dt × speed
+    // Canvas backing dimensions
+    let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio().clamp(1.0, MAX_DPR));
+    let logical_dims = move || -> (f64, f64) {
+        let (w, h) = calc_dims(bg_aspect.get(), CANVAS_SIZE);
+        (f64::from(w), f64::from(h))
+    };
+    let canvas_dims = move || -> (u32, u32) {
+        let max_css = if theater.get() {
+            THEATER_CANVAS_MAX
+        } else {
+            CANVAS_DISPLAY_MAX
+        };
+        let cap = if theater.get() {
+            THEATER_CANVAS_MAX
+        } else {
+            CANVAS_SIZE
+        };
+        let backing_max = (max_css * dpr).round().min(cap);
+        calc_dims(bg_aspect.get(), backing_max)
+    };
+
+    // Playback loop (with auto slow-mo, A-B loop & smooth Director/Follow camera easing)
     let play_gen = Arc::new(AtomicU32::new(0));
     {
-        let play_gen = play_gen.clone();
+        let (play_gen, data, dpt) = (play_gen.clone(), data.clone(), director_proj_target.clone());
         Effect::new(move |_| {
             if !playing.get() {
                 return;
             }
             let my = play_gen.load(Ordering::Relaxed).wrapping_add(1);
             play_gen.store(my, Ordering::Relaxed);
-            let gen = play_gen.clone();
+            let (gen, data, dpt) = (play_gen.clone(), data.clone(), dpt.clone());
             raf_loop(move |dt| {
                 if gen.load(Ordering::Relaxed) != my || !playing.get_untracked() {
                     return false;
                 }
                 let prev_t = t.get_untracked();
-                let (nt, going) = advance(prev_t, dt, speed.get_untracked(), duration);
+                let eff_spd = effective_speed(
+                    speed.get_untracked(),
+                    prev_t,
+                    &data.deaths,
+                    overlays.get_untracked().auto_slowmo,
+                );
+                let (mut nt, mut going) = advance(prev_t, dt, eff_spd, duration);
+                if ab_loop.get_untracked() {
+                    if let (Some(a), Some(b)) = (ab_a.get_untracked(), ab_b.get_untracked()) {
+                        if a < b && nt >= b {
+                            nt = a;
+                            going = true;
+                        }
+                    }
+                }
                 if (nt - prev_t).abs() > f64::EPSILON {
                     t.set(nt);
+                }
+                let mode = cam_mode.get_untracked();
+                if mode != CamMode::Free {
+                    let fpid = if mode == CamMode::Follow {
+                        followed.get_untracked()
+                    } else {
+                        None
+                    };
+                    let (tx, ty, tz) = dpt(nt, fpid);
+                    let mut cam = camera.get_untracked();
+                    cam.ease_toward(tx, ty, tz, dt, 4.5);
+                    camera.set(cam);
                 }
                 if !going {
                     playing.set(false);
@@ -1214,29 +924,27 @@ fn Viewer(
             });
         });
     }
+
+    // WebM clip / fight export
     let export_gen = Arc::new(AtomicU32::new(0));
     let rec_slot: StoredValue<Option<clip::Recording>, LocalStorage> = StoredValue::new_local(None);
     {
-        let (play_gen, export_gen) = (play_gen.clone(), export_gen.clone());
+        let (play_gen, export_gen, ease_gen) =
+            (play_gen.clone(), export_gen.clone(), ease_gen.clone());
         on_cleanup(move || {
             play_gen.fetch_add(1, Ordering::Relaxed);
             export_gen.fetch_add(1, Ordering::Relaxed);
+            ease_gen.fetch_add(1, Ordering::Relaxed);
         });
     }
-    let clip_err = RwSignal::new(None::<String>);
-    let can_export = move || {
-        clip::supported()
-            && matches!((clip_start.get(), clip_end.get()), (Some(a), Some(b)) if a < b)
-            && !recording.get()
-    };
-    let export_clip = {
-        let export_gen = export_gen.clone();
+    let start_export = {
+        let (export_gen, data, dpt) = (
+            export_gen.clone(),
+            data.clone(),
+            director_proj_target.clone(),
+        );
         let id = id.clone();
-        move |_| {
-            let (Some(cs), Some(ce)) = (clip_start.get_untracked(), clip_end.get_untracked())
-            else {
-                return;
-            };
+        move |cs: f64, ce: f64| {
             if recording.get_untracked() || cs >= ce || !clip::supported() {
                 return;
             }
@@ -1244,7 +952,7 @@ fn Viewer(
                 return;
             };
             clip_err.set(None);
-            playing.set(false); // stop any playback before taking over `t`
+            playing.set(false);
             recording.set(true);
             let rec = match clip::Recording::start(&canvas, 30.0) {
                 Ok(r) => r,
@@ -1258,13 +966,31 @@ fn Viewer(
             t.set(cs);
             let my = export_gen.load(Ordering::Relaxed).wrapping_add(1);
             export_gen.store(my, Ordering::Relaxed);
-            let gen = export_gen.clone();
-            let id = id.clone();
+            let (gen, data, dpt, id) = (export_gen.clone(), data.clone(), dpt.clone(), id.clone());
             raf_loop(move |dt| {
                 if gen.load(Ordering::Relaxed) != my {
                     return false;
                 }
-                let next = t.get_untracked() + dt * speed.get_untracked();
+                let prev = t.get_untracked();
+                let eff_spd = effective_speed(
+                    speed.get_untracked(),
+                    prev,
+                    &data.deaths,
+                    overlays.get_untracked().auto_slowmo,
+                );
+                let next = prev + dt * eff_spd;
+                let mode = cam_mode.get_untracked();
+                if mode != CamMode::Free {
+                    let fpid = if mode == CamMode::Follow {
+                        followed.get_untracked()
+                    } else {
+                        None
+                    };
+                    let (tx, ty, tz) = dpt(next.min(ce), fpid);
+                    let mut cam = camera.get_untracked();
+                    cam.ease_toward(tx, ty, tz, dt, 4.5);
+                    camera.set(cam);
+                }
                 if next >= ce {
                     t.set(ce);
                     let rec = rec_slot.try_update_value(Option::take).flatten();
@@ -1273,15 +999,13 @@ fn Viewer(
                         if let Some(rec) = rec {
                             match rec.stop().await {
                                 Ok(blob) => {
-                                    if let Err(e) = clip::download_blob(
-                                        &blob,
-                                        &format!(
-                                            // i18n-ignore
-                                            "replay-{id}-{}-{}.webm",
-                                            cs.round() as i64,
-                                            ce.round() as i64
-                                        ),
-                                    ) {
+                                    let fname = format!(
+                                        // i18n-ignore
+                                        "replay-{id}-{}-{}.webm",
+                                        cs.round() as i64,
+                                        ce.round() as i64
+                                    );
+                                    if let Err(e) = clip::download_blob(&blob, &fname) {
                                         let _ = clip_err.try_set(Some(e));
                                     }
                                 }
@@ -1299,8 +1023,13 @@ fn Viewer(
             });
         }
     };
+    let can_export = move || {
+        clip::supported()
+            && matches!((clip_start.get(), clip_end.get()), (Some(a), Some(b)) if a < b)
+            && !recording.get()
+    };
 
-    // preload hero portraits before the draw effect so cold-cache loads trigger a redraw via onload
+    // Preload hero portraits
     {
         let data = data.clone();
         Effect::new(move |_| {
@@ -1318,79 +1047,29 @@ fn Viewer(
         });
     }
 
-    // Cap canvas backing-store DPR at 1.5 (and logical size <= CANVAS_SIZE) to cut iGPU fill rate on HiDPI screens.
-    let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio().clamp(1.0, MAX_DPR));
-    let backing_max = (CANVAS_DISPLAY_MAX * dpr).round().min(CANVAS_SIZE);
-    let logical_dims = move || {
-        let a = bg_aspect.get();
-        if a >= 1.0 {
-            (CANVAS_SIZE, (CANVAS_SIZE / a).round())
-        } else {
-            ((CANVAS_SIZE * a).round(), CANVAS_SIZE)
-        }
-    };
-    let canvas_dims = move || {
-        let a = bg_aspect.get();
-        if a >= 1.0 {
-            (backing_max as u32, (backing_max / a).round() as u32)
-        } else {
-            ((backing_max * a).round() as u32, backing_max as u32)
-        }
-    };
-
-    // drawing
+    // Main canvas draw effect
     {
-        let (data, slug) = (data.clone(), slug.clone());
+        let (data, fights) = (data.clone(), fights.clone());
         let team_color = team_color.clone();
         let neutral_color = neutral_color.clone();
-        let render_cache = StoredValue::new_local(RenderCache::default());
-        type DrawKey = (
-            u64,
-            u32,
-            u32,
-            bool,
-            bool,
-            AnchorKey,
-            AnchorKey,
-            Option<String>,
-            u32,
-            u32,
-        );
-        let last_key = StoredValue::new_local(None::<DrawKey>);
         Effect::new(move |_| {
             let now = t.get();
-            let red = redraw.get();
+            let _ = redraw.get();
             let bgen = bg_gen.get();
-            let minions_on = show_minions.get();
+            let ov = overlays.get();
+            let cam = camera.get();
+            let fpid = followed.get();
             let (cal_on, edit) = (calibrating.get(), edit_anchors.get());
             let saved_a = saved_anchor.get();
             let live = live_cal.get();
             hero_styles.track();
-            let rev = revision.get();
+            let _ = revision.get();
             let (lw, lh) = logical_dims();
-            let (bw, bh) = canvas_dims();
+            let _ = canvas_dims();
             let Some(canvas) = canvas_ref.get() else {
                 return;
             };
-            let active_edit = if cal_on { edit.clone() } else { None };
-            let active_saved = saved_a.clone().or_else(|| live.clone().map(|(_, a)| a));
-            let key: DrawKey = (
-                now.to_bits(),
-                red,
-                bgen,
-                minions_on,
-                cal_on,
-                anchor_key(active_edit.as_ref()),
-                anchor_key(active_saved.as_ref()),
-                rev.clone(),
-                bw,
-                bh,
-            );
-            if last_key.with_value(|prev| prev.as_ref() == Some(&key)) {
-                return;
-            }
-            last_key.set_value(Some(key));
-            let _ = &slug;
+            let in_fight = fights.iter().any(|f| f.is_active(now));
             render_cache.update_value(|cache| {
                 let Some(ctx) = cache.main_context(&canvas) else {
                     return;
@@ -1410,56 +1089,457 @@ fn Viewer(
                                     .or_else(|| baked_anchor(&b.slug))
                             }
                         });
-                        draw(
-                            &ctx,
-                            cache,
-                            cw,
-                            ch,
-                            lw,
-                            lh,
-                            &Scene {
-                                data: &data,
-                                t: now,
-                                bg: bg.as_ref(),
-                                bg_gen: bgen,
-                                anchor,
-                                show_minions: minions_on,
-                                team_color: &team_color,
-                                neutral_color: &neutral_color,
-                                hero_styles: styles,
-                            },
-                        );
+                        strokes.with_value(|st| {
+                            active_stroke.with_value(|ast| {
+                                ruler.with_value(|rul| {
+                                    draw_frame(
+                                        &ctx,
+                                        cache,
+                                        cw,
+                                        ch,
+                                        lw,
+                                        lh,
+                                        &DrawState {
+                                            data: &data,
+                                            t: now,
+                                            bg: bg.as_ref(),
+                                            bg_gen: bgen,
+                                            anchor,
+                                            camera: cam,
+                                            followed_player: fpid,
+                                            overlays: ov,
+                                            in_fight,
+                                            team_color: &team_color,
+                                            neutral_color: &neutral_color,
+                                            hero_styles: styles,
+                                            strokes: st,
+                                            active_stroke: ast.as_ref(),
+                                            ruler: *rul,
+                                            icon_lookup: cached_icon,
+                                        },
+                                    );
+                                });
+                            });
+                        });
                     });
                 });
             });
         });
     }
-    let warnings = data.warnings.clone();
-    let player_rows = |team: i64| {
+
+    // Pro timeline draw effect
+    {
+        let (data, fights, xp_pts) = (data.clone(), fights.clone(), xp_pts.clone());
+        Effect::new(move |_| {
+            let now = t.get();
+            let loop_rng = if ab_loop.get() {
+                match (ab_a.get(), ab_b.get()) {
+                    (Some(a), Some(b)) if a < b => Some((a, b)),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            let Some(canvas) = tl_ref.get() else {
+                return;
+            };
+            let css_w = canvas.get_bounding_client_rect().width().max(260.0);
+            let bw = (css_w * dpr).round() as u32;
+            let bh = (TIMELINE_CSS_H * dpr).round() as u32;
+            if canvas.width() != bw {
+                canvas.set_width(bw);
+            }
+            if canvas.height() != bh {
+                canvas.set_height(bh);
+            }
+            // i18n-ignore
+            if let Ok(Some(obj)) = canvas.get_context("2d") {
+                if let Ok(ctx) = obj.dyn_into::<web_sys::CanvasRenderingContext2d>() {
+                    draw_timeline(&ctx, &data, &fights, &xp_pts, loop_rng, now, (bw, bh));
+                }
+            }
+        });
+    }
+
+    // Pointer coordinate helper on main canvas (normalized viewport fractions & logical px)
+    let canvas_pt = move |e: &ev::PointerEvent| -> Option<(f64, f64, f64, f64)> {
+        let el = canvas_ref.get_untracked()?;
+        let rect = el.get_bounding_client_rect();
+        if rect.width() <= 0.0 || rect.height() <= 0.0 {
+            return None;
+        }
+        let nx = ((f64::from(e.client_x()) - rect.left()) / rect.width()).clamp(0.0, 1.0);
+        let ny = ((f64::from(e.client_y()) - rect.top()) / rect.height()).clamp(0.0, 1.0);
+        let (lw, lh) = logical_dims();
+        Some((nx, ny, nx * lw, ny * lh))
+    };
+
+    // Wheel zoom-to-cursor
+    let on_wheel = move |e: ev::WheelEvent| {
+        if calibrating.get_untracked() {
+            return;
+        }
+        let Some(el) = canvas_ref.get_untracked() else {
+            return;
+        };
+        let rect = el.get_bounding_client_rect();
+        if rect.width() <= 0.0 || rect.height() <= 0.0 {
+            return;
+        }
+        e.prevent_default();
+        let nx = ((f64::from(e.client_x()) - rect.left()) / rect.width()).clamp(0.0, 1.0);
+        let ny = ((f64::from(e.client_y()) - rect.top()) / rect.height()).clamp(0.0, 1.0);
+        let factor = if e.delta_y() < 0.0 { 1.25 } else { 0.8 };
+        let mut cam = camera.get_untracked();
+        cam.zoom_at(cam.zoom * factor, nx, ny);
+        cam_mode.set(CamMode::Free);
+        camera.set(cam);
+    };
+
+    let on_pointer_down = move |e: ev::PointerEvent| {
+        if calibrating.get_untracked() || e.button() != 0 {
+            return;
+        }
+        let Some((nx, ny, lx, ly)) = canvas_pt(&e) else {
+            return;
+        };
+        let (lw, lh) = logical_dims();
+        let cam = camera.get_untracked();
+        if let Some(el) = canvas_ref.get_untracked() {
+            let _ = el.set_pointer_capture(e.pointer_id());
+        }
+        // Minimap PiP click/drag jump
+        if let Some(pr) = pip_rect(lw, lh, cam.zoom, overlays.get_untracked().pip) {
+            if let Some((fx, fy)) = pip_hit_test(pr, lx, ly) {
+                let mut next = cam;
+                next.cx = fx;
+                next.cy = fy;
+                next.clamp();
+                cam_mode.set(CamMode::Free);
+                camera.set(next);
+                drag_mode.set_value(Some(DragMode::Pip));
+                return;
+            }
+        }
+        let tool = draw_tool.get_untracked();
+        let (mx, my) = cam.screen_to_map(lx, ly, lw, lh);
+        if e.shift_key() || tool == DrawTool::Ruler {
+            ruler.set_value(Some(((mx, my), (mx, my))));
+            drag_mode.set_value(Some(DragMode::Ruler));
+            redraw.update(|n| *n += 1);
+            return;
+        }
+        if let Some(st_tool) = stroke_tool_of(tool) {
+            active_stroke.set_value(Some(WorldStroke::new(
+                st_tool,
+                draw_color.get_untracked(),
+                (mx, my),
+            )));
+            drag_mode.set_value(Some(DragMode::Draw));
+            redraw.update(|n| *n += 1);
+            return;
+        }
+        drag_mode.set_value(Some(DragMode::Pan {
+            last_nx: nx,
+            last_ny: ny,
+            start_x: f64::from(e.client_x()),
+            start_y: f64::from(e.client_y()),
+            moved: false,
+        }));
+    };
+
+    let on_pointer_move = move |e: ev::PointerEvent| {
+        let Some(mode) = drag_mode.get_value() else {
+            return;
+        };
+        let Some((nx, ny, lx, ly)) = canvas_pt(&e) else {
+            return;
+        };
+        let (lw, lh) = logical_dims();
+        let cam = camera.get_untracked();
+        match mode {
+            DragMode::Pip => {
+                if let Some(pr) = pip_rect(lw, lh, cam.zoom, overlays.get_untracked().pip) {
+                    if let Some((fx, fy)) = pip_hit_test(pr, lx, ly) {
+                        let mut next = cam;
+                        next.cx = fx;
+                        next.cy = fy;
+                        next.clamp();
+                        camera.set(next);
+                    }
+                }
+            }
+            DragMode::Ruler => {
+                let (mx, my) = cam.screen_to_map(lx, ly, lw, lh);
+                ruler.update_value(|r| {
+                    if let Some((_, p1)) = r {
+                        *p1 = (mx, my);
+                    }
+                });
+                redraw.update(|n| *n += 1);
+            }
+            DragMode::Draw => {
+                let (mx, my) = cam.screen_to_map(lx, ly, lw, lh);
+                active_stroke.update_value(|s| {
+                    if let Some(st) = s {
+                        st.push_point((mx, my));
+                    }
+                });
+                redraw.update(|n| *n += 1);
+            }
+            DragMode::Pan {
+                last_nx,
+                last_ny,
+                start_x,
+                start_y,
+                mut moved,
+            } => {
+                let dist =
+                    (f64::from(e.client_x()) - start_x).hypot(f64::from(e.client_y()) - start_y);
+                if dist > DRAG_CLICK_PX {
+                    moved = true;
+                }
+                if moved && cam.zoom > 1.01 {
+                    let mut next = cam;
+                    next.pan_by(last_nx - nx, last_ny - ny);
+                    cam_mode.set(CamMode::Free);
+                    camera.set(next);
+                }
+                drag_mode.set_value(Some(DragMode::Pan {
+                    last_nx: nx,
+                    last_ny: ny,
+                    start_x,
+                    start_y,
+                    moved,
+                }));
+            }
+        }
+    };
+
+    let on_pointer_up = {
+        let data = data.clone();
+        let start_ease = start_cam_ease.clone();
+        move |e: ev::PointerEvent| {
+            let Some(mode) = drag_mode.try_update_value(Option::take).flatten() else {
+                return;
+            };
+            match mode {
+                DragMode::Draw => {
+                    if let Some(st) = active_stroke.try_update_value(Option::take).flatten() {
+                        if st.is_valid() {
+                            strokes.update_value(|list| list.push(st));
+                        }
+                    }
+                    redraw.update(|n| *n += 1);
+                }
+                DragMode::Pan { moved: false, .. } => {
+                    if let Some((_, _, lx, ly)) = canvas_pt(&e) {
+                        let (lw, lh) = logical_dims();
+                        let anchor = current_anchor();
+                        let Some(proj) = render_cache.try_update_value(|cache| {
+                            bg.with_value(|b| {
+                                cache.get_projection(&data, b.as_ref(), anchor.as_ref())
+                            })
+                        }) else {
+                            return;
+                        };
+                        if let Some(pid) = hit_test_hero(
+                            &data,
+                            proj,
+                            camera.get_untracked(),
+                            t.get_untracked(),
+                            (lw, lh),
+                            (lx, ly),
+                        ) {
+                            if followed.get_untracked() == Some(pid) {
+                                followed.set(None);
+                                if cam_mode.get_untracked() == CamMode::Follow {
+                                    cam_mode.set(CamMode::Free);
+                                }
+                            } else {
+                                followed.set(Some(pid));
+                                cam_mode.set(CamMode::Follow);
+                                start_ease();
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    };
+
+    // Timeline scrub handlers
+    let scrub_from_event = move |e: &ev::PointerEvent| {
+        if recording.get_untracked() {
+            return;
+        }
+        let Some(el) = tl_ref.get_untracked() else {
+            return;
+        };
+        let rect = el.get_bounding_client_rect();
+        if rect.width() <= 0.0 {
+            return;
+        }
+        let frac = ((f64::from(e.client_x()) - rect.left()) / rect.width()).clamp(0.0, 1.0);
+        playing.set(false);
+        t.set(frac * duration);
+    };
+    let tl_down = {
+        let scrub = tl_scrubbing.clone();
+        move |e: ev::PointerEvent| {
+            if let Some(el) = tl_ref.get_untracked() {
+                let _ = el.set_pointer_capture(e.pointer_id());
+            }
+            scrub.set(true);
+            scrub_from_event(&e);
+        }
+    };
+    let tl_move = {
+        let scrub = tl_scrubbing.clone();
+        move |e: ev::PointerEvent| {
+            if scrub.get() {
+                scrub_from_event(&e);
+            }
+        }
+    };
+    let tl_up = {
+        let scrub = tl_scrubbing.clone();
+        move |_: ev::PointerEvent| scrub.set(false)
+    };
+
+    // Keyboard shortcuts (strictly guarded against inputs/modifiers)
+    let key_handle = window_event_listener(ev::keydown, move |e: web_sys::KeyboardEvent| {
+        if e.ctrl_key() || e.meta_key() || e.alt_key() || event_is_editable(e.target()) {
+            return;
+        }
+        let step = if e.shift_key() { 5.0 } else { 1.0 };
+        match e.key().as_str() {
+            // i18n-ignore
+            " " => {
+                if !recording.get_untracked() {
+                    e.prevent_default();
+                    playing.update(|p| *p = !*p);
+                }
+            }
+            // i18n-ignore
+            "ArrowLeft" | "," => {
+                if !recording.get_untracked() {
+                    e.prevent_default();
+                    playing.set(false);
+                    t.update(|v| *v = (*v - step).max(0.0));
+                }
+            }
+            // i18n-ignore
+            "ArrowRight" | "." => {
+                if !recording.get_untracked() {
+                    e.prevent_default();
+                    playing.set(false);
+                    t.update(|v| *v = (*v + step).min(duration));
+                }
+            }
+            // i18n-ignore
+            "r" | "R" => {
+                cam_mode.set(CamMode::Free);
+                camera.set(Camera::default());
+            }
+            // i18n-ignore
+            "t" | "T" => theater.update(|on| *on = !*on),
+            // i18n-ignore
+            "Escape" => {
+                if theater.get_untracked() {
+                    theater.set(false);
+                } else if draw_tool.get_untracked() != DrawTool::Off {
+                    draw_tool.set(DrawTool::Off);
+                    ruler.set_value(None);
+                    redraw.update(|n| *n += 1);
+                }
+            }
+            // i18n-ignore
+            "l" | "L" => {
+                if matches!((ab_a.get_untracked(), ab_b.get_untracked()), (Some(a), Some(b)) if a < b)
+                {
+                    ab_loop.update(|on| *on = !*on);
+                }
+            }
+            // i18n-ignore
+            "+" | "=" => {
+                let mut cam = camera.get_untracked();
+                cam.zoom_at((cam.zoom * 1.4).min(MAX_ZOOM), 0.5, 0.5);
+                cam_mode.set(CamMode::Free);
+                camera.set(cam);
+            }
+            // i18n-ignore
+            "-" | "_" => {
+                let mut cam = camera.get_untracked();
+                cam.zoom_at((cam.zoom / 1.4).max(MIN_ZOOM), 0.5, 0.5);
+                cam_mode.set(CamMode::Free);
+                camera.set(cam);
+            }
+            // i18n-ignore
+            "1" | "2" | "4" | "8" => {
+                let z = e.key().parse::<f64>().unwrap_or(1.0);
+                let mut cam = camera.get_untracked();
+                cam.zoom_at(z, 0.5, 0.5);
+                cam_mode.set(CamMode::Free);
+                camera.set(cam);
+            }
+            _ => {}
+        }
+    });
+    on_cleanup(move || key_handle.remove());
+
+    // Hero sidebar rows (clickable for Follow + live respawn timer)
+    let hero_rows = |team: i64| {
+        let data_ref = data.clone();
         data.players
             .iter()
             .filter(|p| p.team == Some(team))
             .map(|p| {
+                let pid = p.player_id;
                 let hero_key = p.hero.clone();
+                let name = p.name.clone().unwrap_or_else(|| "—".to_string());
+                let data_r = data_ref.clone();
+                let ease = start_cam_ease.clone();
+                let on_click = move |_| {
+                    if followed.get_untracked() == Some(pid) {
+                        followed.set(None);
+                        if cam_mode.get_untracked() == CamMode::Follow {
+                            cam_mode.set(CamMode::Free);
+                        }
+                    } else {
+                        followed.set(Some(pid));
+                        cam_mode.set(CamMode::Follow);
+                        ease();
+                    }
+                };
                 view! {
-                    <div style="display: flex; align-items: center; gap: 6px; padding: 3px 0">
+                    <button type="button" class=move || if followed.get() == Some(pid) { "r2d-hero-row on" } else { "r2d-hero-row" }
+                        title=i18n::t("replay.cam_follow_hint") on:click=on_click>
                         <Avatar hero=p.hero.clone() size=18 />
-                        <span style="font-size: 11px">{p.name.clone().unwrap_or_else(|| "—".to_string())}</span>
-                        <span class="muted" style="font-size: 10px">{move || hero_key.as_deref().map(|h| dim.with(|d| d.label(h)))}</span>
-                    </div>
+                        <span style="font-size:11px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{name}</span>
+                        <span class="muted" style="font-size:10px">{move || hero_key.as_deref().map(|h| dim.with(|d| d.label(h)))}</span>
+                        {move || {
+                            let now = t.get();
+                            let track = data_r.heroes.iter().find(|h| h.player_id == pid)?;
+                            let rem = data_r.respawn_remaining(track, now)?;
+                            let sec = rem.ceil().max(0.0).to_string();
+                            Some(view! { <span class="r2d-respawn">{i18n::t_args("replay.hud_respawn", &[("sec", sec.as_str())])}</span> })
+                        }}
+                    </button>
                 }
             })
             .collect_view()
     };
-    let (blue_rows, red_rows) = (player_rows(0), player_rows(1));
+    let (blue_rows, red_rows) = (hero_rows(0), hero_rows(1));
+
+    // Kill feed buttons
     let feed_buttons = rows
         .iter()
         .enumerate()
         .map(|(i, row)| {
-            let row_aria = row.clone();
-            let row_lbl = row.clone();
-            let hf_aria = hero_for.clone();
-            let hf_lbl = hero_for.clone();
+            let (row_aria, row_lbl) = (row.clone(), row.clone());
+            let (hf_aria, hf_lbl) = (hero_for.clone(), hero_for.clone());
             let aria = move || match &row_aria {
                 FeedRow::Objective(o) => objective_aria_label(o),
                 FeedRow::Event(e) => feed_aria_label(e, &hf_aria),
@@ -1470,150 +1550,394 @@ fn Viewer(
             };
             let color = row_color(row);
             let (c2, tt) = (color.clone(), row.t());
-            let style = move || {
-                let on = hl.get() == Some(i);
-                format!(
-                    "display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; font-family: inherit; font-size: 11px; padding: 4px 6px; border-radius: 6px; border: 1px solid transparent; border-color: {}; background: {}; color: inherit; cursor: pointer",
-                    // i18n-ignore
-                    if on { c2.as_str() } else { "transparent" },
-                    // i18n-ignore
-                    if on { "var(--hairline-strong)" } else { "transparent" }
-                )
-            };
             view! {
-                <button type="button" aria-label=aria style=style on:click=move |_| { playing.set(false); t.set(tt); }>
-                    <span style=format!("color: {color}")>{label}</span>
-                    <span class="mono muted" style="font-size: 10px; flex-shrink: 0">{fmt_clock(tt)}</span>
+                <button type="button" class=move || if hl.get() == Some(i) { "r2d-feed-btn on" } else { "r2d-feed-btn" }
+                    aria-label=aria
+                    style=move || if hl.get() == Some(i) { format!("border-color:{c2}") } else { String::new() }
+                    on:click=move |_| { playing.set(false); t.set(tt); }>
+                    <span style=format!("color:{color}")>{label}</span>
+                    <span class="mono muted" style="font-size:10px;flex-shrink:0">{fmt_clock(tt)}</span>
                 </button>
             }
         })
         .collect_view();
 
+    // Fights strip pills
+    let fight_pills = {
+        let fights = fights.clone();
+        let (dpt, ease, start_exp) = (
+            director_proj_target.clone(),
+            start_cam_ease.clone(),
+            start_export.clone(),
+        );
+        fights
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(move |(idx, f)| {
+                let (dpt, dpt2, ease, start_exp) = (
+                    dpt.clone(),
+                    dpt.clone(),
+                    ease.clone(),
+                    start_exp.clone(),
+                );
+                let (f_jump, f_exp) = (f.clone(), f.clone());
+                let label = format!(
+                    // i18n-ignore
+                    "{} · {}s · {}-{}",
+                    fmt_clock(f.start_t),
+                    f.duration().round() as i64,
+                    f.team_kills(0),
+                    f.team_kills(1)
+                );
+                let aria = format!("{} #{}", i18n::t("replay.fight_title"), idx + 1);
+                view! {
+                    <div class=move || if f.is_active(t.get()) { "r2d-fight on" } else { "r2d-fight" }>
+                        <button type="button" class="r2d-fight-jump" aria-label=aria
+                            disabled=move || recording.get()
+                            on:click=move |_| {
+                                playing.set(false);
+                                followed.set(None);
+                                cam_mode.set(CamMode::Director);
+                                t.set(f_jump.start_t);
+                                let (fx, fy, fz) = dpt(f_jump.peak_t, None);
+                                camera.set(Camera::new(fx, fy, fz));
+                                ease();
+                            }>
+                            <span class="mono">{label}</span>
+                        </button>
+                        {clip::supported().then(|| view! {
+                            <button type="button" class="r2d-fight-exp"
+                                title=i18n::t("replay.fight_export")
+                                aria-label=i18n::t("replay.fight_export")
+                                disabled=move || recording.get()
+                                on:click=move |_| {
+                                    followed.set(None);
+                                    cam_mode.set(CamMode::Director);
+                                    clip_start.set(Some(f_exp.start_t));
+                                    clip_end.set(Some(f_exp.end_t));
+                                    let (fx, fy, fz) = dpt2(f_exp.peak_t, None);
+                                    camera.set(Camera::new(fx, fy, fz));
+                                    start_exp(f_exp.start_t, f_exp.end_t);
+                                }>{i18n::t("replay.fight_export")}</button>
+                        })}
+                    </div>
+                }
+            })
+            .collect_view()
+    };
+    let has_fights = !fights.is_empty();
+    let warnings = data.warnings.clone();
+    let export_manual = start_export.clone();
+    let set_cam_mode_ease = start_cam_ease.clone();
+
     view! {
-        <div class="card" style="padding: 14px">
+        <div class=move || if theater.get() { "card r2d-card r2d-theater" } else { "card r2d-card" }>
             {(!warnings.is_empty()).then(|| view! {
-                <div style="margin-bottom: 10px">
-                    {warnings.iter().map(|w| view! {
-                        <div style="font-size: 11px; color: var(--muted-2); background: var(--hairline-strong); border-radius: 6px; padding: 5px 8px; margin-bottom: 4px">{format!("⚠️ {}", w)}</div>
-                    }).collect_view()}
+                <div style="margin-bottom:8px">
+                    {warnings.iter().map(|w| view! { <div class="r2d-warn">{format!("⚠️ {w}")}</div> }).collect_view()} // i18n-ignore
                 </div>
             })}
-            <div style="display: flex; gap: 18px; flex-wrap: wrap">
-                <div style="flex: 1 1 360px; min-width: 0">
-                    <div node_ref=cal_ref on:pointermove=on_cal_move on:pointerup=move |_| dragging.set(None) on:pointerleave=move |_| dragging.set(None)
-                        style=move || { let (w, h) = canvas_dims(); format!("position: relative; width: min(100%, 560px); aspect-ratio: {w} / {h}; border-radius: 8px; overflow: hidden; background: linear-gradient(135deg, #1a1d2a, #232636)") }>
-                        <canvas node_ref=canvas_ref width=move || canvas_dims().0 height=move || canvas_dims().1 style="position: absolute; inset: 0; width: 100%; height: 100%"></canvas>
+
+            <div class="r2d-layout">
+                <div class="r2d-main">
+                    <div node_ref=cal_ref
+                        class=move || {
+                            if draw_tool.get() != DrawTool::Off {
+                                "r2d-viewport r2d-tool-draw"
+                            } else {
+                                "r2d-viewport r2d-tool-pan"
+                            }
+                        }
+                        on:pointermove=on_cal_move
+                        on:pointerup=move |_| cal_dragging.set(None)
+                        on:pointerleave=move |_| cal_dragging.set(None)
+                        style=move || {
+                            let (w, h) = canvas_dims();
+                            let ar = f64::from(w) / f64::from(h.max(1));
+                            format!("aspect-ratio:{w}/{h};--r2d-ar:{ar:.3}")
+                        }>
+                        <canvas node_ref=canvas_ref
+                            width=move || canvas_dims().0
+                            height=move || canvas_dims().1
+                            on:wheel=on_wheel
+                            on:pointerdown=on_pointer_down
+                            on:pointermove=on_pointer_move
+                            on:pointerup=on_pointer_up
+                            on:dblclick=move |_| { cam_mode.set(CamMode::Free); camera.set(Camera::default()); }></canvas>
+                        {move || theater.get().then(|| view! {
+                            <button type="button" class="pill on r2d-theater-exit"
+                                aria-label=i18n::t("replay.cam_theater_exit")
+                                on:click=move |_| theater.set(false)>{i18n::t("replay.cam_theater_exit")}</button>
+                        })}
                         // i18n-ignore
                         {move || (calibrating.get() && edit_anchors.get().is_some()).then(|| ["blue", "red"].into_iter().map(|color| {
                             // i18n-ignore
                             let is_blue = color == "blue";
                             let title = if is_blue { i18n::t("replay.cal_core_blue") } else { i18n::t("replay.cal_core_red") };
                             let pos = move || edit_anchors.get().map(|a| if is_blue { a.blue } else { a.red }).unwrap_or([0.0, 0.0]);
+                            let cls = move || {
+                                // i18n-ignore
+                                if is_blue {
+                                    // i18n-ignore
+                                    if cal_dragging.get() == Some(color) { "r2d-cal-dot blue grabbing" } else { "r2d-cal-dot blue grab" }
+                                } else {
+                                    // i18n-ignore
+                                    if cal_dragging.get() == Some(color) { "r2d-cal-dot red grabbing" } else { "r2d-cal-dot red grab" }
+                                }
+                            };
                             view! {
-                                <div title=title on:pointerdown=move |e: ev::PointerEvent| { e.prevent_default(); dragging.set(Some(color)); }
-                                    style=move || format!("position: absolute; left: {}%; top: {}%; transform: translate(-50%, -50%); width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; background: {}; box-shadow: 0 0 0 2px rgba(0,0,0,.55); cursor: {}; z-index: 5; touch-action: none",
-                                        pos()[0] * 100.0, pos()[1] * 100.0, if is_blue { "var(--tm-blue)" } else { "var(--tm-red)" },
-                                        if dragging.get() == Some(color) { "grabbing" } else { "grab" })></div>
+                                <div title=title class=cls
+                                    on:pointerdown=move |e: ev::PointerEvent| { e.prevent_default(); cal_dragging.set(Some(color)); }
+                                    style=move || format!("left:{}%;top:{}%", pos()[0] * 100.0, pos()[1] * 100.0)></div>
                             }
                         }).collect_view())}
                     </div>
-                    <div style="margin-top: 6px; display: flex; gap: 8px; align-items: center; font-size: 11px; flex-wrap: wrap">
-                        {move || if !calibrating.get() {
-                            view! { <button type="button" class="pill" aria-label=i18n::t("replay.cal_aria") on:click=enter_calibration.clone()>{i18n::t("replay.cal_button")}</button> }.into_any()
-                        } else {
-                            let save = save_calibration.clone();
-                            view! {
-                                <span class="muted">{i18n::t("replay.cal_hint")}</span>
-                                <label style="display: flex; align-items: center; gap: 5px">
-                                    {i18n::t("replay.cal_vertical")}
-                                    <input type="range" min="0.5" max="1.6" step="0.02" aria-label=i18n::t("replay.cal_vertical_aria") style="width: 100px"
-                                        prop:value=move || edit_anchors.get().and_then(|a| a.vscale).unwrap_or(1.0).to_string()
-                                        on:input=move |e| { let v = event_target_value(&e).parse::<f64>().unwrap_or(1.0); edit_anchors.update(|a| if let Some(a) = a { a.vscale = Some(v) }); } />
-                                    <span class="mono">{move || format!("{:.2}", edit_anchors.get().and_then(|a| a.vscale).unwrap_or(1.0))}</span>
-                                </label>
-                                <button type="button" class="pill on" aria-label=i18n::t("replay.cal_save_aria")
-                                    disabled=move || cal_saving.get() || minimap_anchors.with(Option::is_none)
-                                    on:click=save>{i18n::t("common.save")}</button>
-                                <button type="button" class="pill" aria-label=i18n::t("replay.cal_cancel_aria") on:click=move |_| { calibrating.set(false); dragging.set(None); }>{i18n::t("replay.cancel")}</button>
-                            }.into_any()
-                        }}
-                        {move || { let s = cal_saved.get(); (!s.is_empty()).then(|| view! { <span class="muted">{s}</span> }) }}
+
+                    // Camera & View Toolbar
+                    <div class="r2d-toolbar">
+                        <div class="r2d-grp">
+                            <button type="button" class=move || pill_cls(cam_mode.get() == CamMode::Free)
+                                on:click=move |_| cam_mode.set(CamMode::Free)>{i18n::t("replay.cam_free")}</button>
+                            <button type="button" class=move || pill_cls(cam_mode.get() == CamMode::Director)
+                                on:click={ let e = set_cam_mode_ease.clone(); move |_| { cam_mode.set(CamMode::Director); e(); } }>{i18n::t("replay.cam_director")}</button>
+                            <button type="button" class=move || pill_cls(cam_mode.get() == CamMode::Follow)
+                                title=i18n::t("replay.cam_follow_hint")
+                                on:click={ let e = set_cam_mode_ease.clone(); move |_| { cam_mode.set(CamMode::Follow); e(); } }>{i18n::t("replay.cam_follow")}</button>
+                        </div>
+                        <div class="r2d-grp">
+                            {ZOOM_PRESETS.into_iter().map(|z| {
+                                let lbl = format!("{z:.0}×");
+                                view! {
+                                    <button type="button"
+                                        class=move || pill_cls((camera.get().zoom - z).abs() < 0.08)
+                                        on:click=move |_| {
+                                            let mut cam = camera.get_untracked();
+                                            cam.zoom_at(z, 0.5, 0.5);
+                                            cam_mode.set(CamMode::Free);
+                                            camera.set(cam);
+                                        }>{lbl}</button>
+                                }
+                            }).collect_view()}
+                            <button type="button" class="pill" aria-label=i18n::t("replay.cam_zoom_reset")
+                                on:click=move |_| { cam_mode.set(CamMode::Free); camera.set(Camera::default()); }>{i18n::t("replay.cam_zoom_reset")}</button>
+                        </div>
+                        <div class="r2d-grp">
+                            <button type="button" class=move || pill_cls(overlays.get().pip)
+                                on:click=move |_| overlays.update(|o| o.pip = !o.pip)>{i18n::t("replay.cam_pip")}</button>
+                            <button type="button" class=move || pill_cls(theater.get())
+                                on:click=move |_| theater.update(|on| *on = !*on)>
+                                {move || if theater.get() { i18n::t("replay.cam_theater_exit") } else { i18n::t("replay.cam_theater") }}
+                            </button>
+                            {move || if !calibrating.get() {
+                                view! { <button type="button" class="pill" aria-label=i18n::t("replay.cal_aria") on:click=enter_calibration.clone()>{i18n::t("replay.cal_button")}</button> }.into_any()
+                            } else {
+                                let save = save_calibration.clone();
+                                view! {
+                                    <label class="r2d-row">
+                                        {i18n::t("replay.cal_vertical")}
+                                        <input type="range" min="0.5" max="1.6" step="0.02" aria-label=i18n::t("replay.cal_vertical_aria") style="width:90px"
+                                            prop:value=move || edit_anchors.get().and_then(|a| a.vscale).unwrap_or(1.0).to_string()
+                                            on:input=move |e| { let v = event_target_value(&e).parse::<f64>().unwrap_or(1.0); edit_anchors.update(|a| if let Some(a) = a { a.vscale = Some(v) }); } />
+                                    </label>
+                                    <button type="button" class="pill on" aria-label=i18n::t("replay.cal_save_aria")
+                                        disabled=move || cal_saving.get() || minimap_anchors.with(Option::is_none)
+                                        on:click=save>{i18n::t("common.save")}</button>
+                                    <button type="button" class="pill" aria-label=i18n::t("replay.cal_cancel_aria") on:click=move |_| { calibrating.set(false); cal_dragging.set(None); }>{i18n::t("replay.cancel")}</button>
+                                }.into_any()
+                            }}
+                            {move || { let s = cal_saved.get(); (!s.is_empty()).then(|| view! { <span class="muted">{s}</span> }) }}
+                        </div>
                     </div>
+                    {move || calibrating.get().then(|| view! { <div class="muted" style="font-size:11px;margin-top:4px">{i18n::t("replay.cal_hint")}</div> })}
                 </div>
-                <div style="min-width: 180px; flex: 0 0 200px">
-                    <p class="cap" style="margin: 0 0 8px">{i18n::t("nav.players")}</p>
-                    <div style="margin-bottom: 10px"><span class="tm-blue" style="font-size: 10px">{i18n::t("card.blue_team")}</span>{blue_rows}</div>
-                    <div style="margin-bottom: 10px"><span class="tm-red" style="font-size: 10px">{i18n::t("card.red_team")}</span>{red_rows}</div>
+
+                <div class="r2d-side">
+                    <p class="cap" style="margin:0 0 6px">{i18n::t("nav.players")}</p>
+                    <div style="margin-bottom:8px"><span class="tm-blue" style="font-size:10px">{i18n::t("card.blue_team")}</span>{blue_rows}</div>
+                    <div><span class="tm-red" style="font-size:10px">{i18n::t("card.red_team")}</span>{red_rows}</div>
                 </div>
-                <div style="min-width: 200px; flex: 1 1 220px; max-width: 280px">
-                    <p class="cap" style="margin: 0 0 8px">{i18n::t("replay.kill_feed")}</p>
-                    <div node_ref=feed_ref style="max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px">{feed_buttons}</div>
+
+                <div class="r2d-feed-col">
+                    <p class="cap" style="margin:0 0 6px">{i18n::t("replay.kill_feed")}</p>
+                    <div node_ref=feed_ref class="r2d-feed">{feed_buttons}</div>
                 </div>
             </div>
-            <div style="display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap">
-                <button type="button" class="pill on" aria-label=move || if playing.get() { i18n::t("replay.pause") } else { i18n::t("replay.play") } disabled=move || recording.get()
+
+            // Pro Interactive Timeline Canvas
+            <div class="r2d-tl-wrap">
+                <canvas node_ref=tl_ref class="r2d-tl"
+                    role="slider" tabindex="0"
+                    aria-label=i18n::t("replay.time_aria")
+                    aria-valuemin="0"
+                    aria-valuemax=duration.to_string()
+                    aria-valuenow=move || format!("{:.1}", t.get())
+                    aria-valuetext=move || fmt_clock(t.get())
+                    on:pointerdown=tl_down
+                    on:pointermove=tl_move
+                    on:pointerup=tl_up.clone()
+                    on:pointercancel=tl_up></canvas>
+            </div>
+
+            // Transport + A-B loop
+            <div class="r2d-transport">
+                <button type="button" class="pill on"
+                    aria-label=move || if playing.get() { i18n::t("replay.pause") } else { i18n::t("replay.play") }
+                    disabled=move || recording.get()
                     on:click=move |_| playing.update(|p| *p = !*p)
-                    style="min-width: 28px; text-align: center; font-family: inherit; line-height: inherit">{move || if playing.get() { "⏸" } else { "▶" }}</button>
-                <select aria-label=i18n::t("replay.speed_aria") disabled=move || recording.get()
+                    style="min-width:32px;text-align:center">{move || if playing.get() { "⏸" } else { "▶" }}</button>
+                <button type="button" class="pill" aria-label=i18n::t("replay.step_back") disabled=move || recording.get()
+                    on:click=move |_| { playing.set(false); t.update(|v| *v = (*v - 1.0).max(0.0)); }>{"<"}</button>
+                <button type="button" class="pill" aria-label=i18n::t("replay.step_fwd") disabled=move || recording.get()
+                    on:click=move |_| { playing.set(false); t.update(|v| *v = (*v + 1.0).min(duration)); }>{">"}</button>
+                <select class="r2d-speed" aria-label=i18n::t("replay.speed_aria") disabled=move || recording.get()
                     prop:value=move || speed.get().to_string()
-                    style="font-size: 11px; background: transparent; color: var(--muted-2); border: 1px solid var(--hairline-strong); border-radius: 12px; padding: 3px 6px"
                     on:change=move |e| speed.set(event_target_value(&e).parse().unwrap_or(1.0))>
                     {SPEEDS.iter().map(|s| { let s = *s; view! { <option value=s.to_string() selected=move || speed.get() == s>{format!("{s}×")}</option> } }).collect_view()}
                 </select>
-                <input type="range" min="0" max=duration.to_string() step="0.1" aria-label=i18n::t("replay.time_aria") style="flex: 1 1 100px; min-width: 0" disabled=move || recording.get()
-                    aria-valuetext=move || fmt_clock(t.get())
-                    prop:value=move || t.get().to_string()
-                    on:input=move |e| { playing.set(false); t.set(event_target_value(&e).parse().unwrap_or(0.0)); } />
-                <span class="mono muted" style="font-size: 11px; min-width: 90px; text-align: right">{move || format!("{} / {}", fmt_clock(t.get()), fmt_clock(duration))}</span>
-                <label style="display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted-2); cursor: pointer">
-                    <input type="checkbox" aria-label=i18n::t("replay.minions_camps") disabled=move || recording.get() prop:checked=move || show_minions.get()
-                        on:change=move |e| show_minions.set(event_target_checked(&e)) />
-                    {i18n::t("replay.minions_camps")}
-                </label>
+                <button type="button" class=move || pill_cls(overlays.get().auto_slowmo)
+                    on:click=move |_| overlays.update(|o| o.auto_slowmo = !o.auto_slowmo)>{i18n::t("replay.ov_slowmo")}</button>
+                <span class="mono muted r2d-clock">{move || format!("{} / {}", fmt_clock(t.get()), fmt_clock(duration))}</span>
+                <div class="r2d-grp">
+                    <button type="button" class="pill" on:click=move |_| ab_a.set(Some(t.get_untracked()))>{i18n::t("replay.fight_ab_set_a")}</button>
+                    <button type="button" class="pill" on:click=move |_| ab_b.set(Some(t.get_untracked()))>{i18n::t("replay.fight_ab_set_b")}</button>
+                    <button type="button" class=move || pill_cls(ab_loop.get())
+                        disabled=move || !matches!((ab_a.get(), ab_b.get()), (Some(a), Some(b)) if a < b)
+                        on:click=move |_| ab_loop.update(|on| *on = !*on)>{i18n::t("replay.fight_ab_loop")}</button>
+                    <button type="button" class="pill"
+                        disabled=move || ab_a.get().is_none() && ab_b.get().is_none()
+                        on:click=move |_| { ab_a.set(None); ab_b.set(None); ab_loop.set(false); }>{i18n::t("replay.fight_ab_clear")}</button>
+                </div>
             </div>
-            <div style="display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap">
+
+            // Fights Strip
+            <div class="r2d-row" style="margin-top:8px">
+                <span class="cap" style="font-size:10px;margin:0">{i18n::t("replay.fight_title")}</span>
+                {if has_fights {
+                    view! { <div class="r2d-fights">{fight_pills}</div> }.into_any()
+                } else {
+                    view! { <span class="muted">{i18n::t("replay.fight_none")}</span> }.into_any()
+                }}
+            </div>
+
+            // Collapsible Overlays & Telestrator Drawer
+            <details class="r2d-drawer">
+                <summary>{format!("{} · {}", i18n::t("replay.ov_title"), i18n::t("replay.draw_title"))}</summary>
+                <div class="r2d-drawer-body">
+                    <div class="r2d-row">
+                        <span class="cap" style="font-size:10px;margin:0">{i18n::t("replay.ov_title")}</span>
+                        <button type="button" class=move || pill_cls(overlays.get().minions)
+                            on:click=move |_| overlays.update(|o| o.minions = !o.minions)>{i18n::t("replay.minions_camps")}</button>
+                        <button type="button" class=move || pill_cls(overlays.get().ranges)
+                            on:click=move |_| overlays.update(|o| o.ranges = !o.ranges)>{i18n::t("replay.ov_ranges")}</button>
+                        <button type="button" class=move || pill_cls(overlays.get().spacing)
+                            on:click=move |_| overlays.update(|o| o.spacing = !o.spacing)>{i18n::t("replay.ov_spacing")}</button>
+                        <button type="button" class=move || pill_cls(overlays.get().pings)
+                            on:click=move |_| overlays.update(|o| o.pings = !o.pings)>{i18n::t("replay.ov_pings")}</button>
+                        <button type="button" class=move || pill_cls(overlays.get().chat)
+                            on:click=move |_| overlays.update(|o| o.chat = !o.chat)>{i18n::t("replay.ov_chat")}</button>
+                        <button type="button" class=move || pill_cls(overlays.get().vectors)
+                            on:click=move |_| overlays.update(|o| o.vectors = !o.vectors)>{i18n::t("replay.ov_vectors")}</button>
+                    </div>
+                    <div class="r2d-row">
+                        <span class="muted">{i18n::t("replay.ov_trails")}</span>
+                        <button type="button" class=move || pill_cls(overlays.get().trails_sec == 0.0)
+                            on:click=move |_| overlays.update(|o| o.trails_sec = 0.0)>{i18n::t("replay.ov_trails_off")}</button>
+                        <button type="button" class=move || pill_cls(overlays.get().trails_sec == 5.0)
+                            on:click=move |_| overlays.update(|o| o.trails_sec = 5.0)>{i18n::t("replay.ov_trails_5s")}</button>
+                        <button type="button" class=move || pill_cls(overlays.get().trails_sec == 30.0)
+                            on:click=move |_| overlays.update(|o| o.trails_sec = 30.0)>{i18n::t("replay.ov_trails_30s")}</button>
+                        <span class="muted" style="margin-left:6px">{i18n::t("replay.ov_fog")}</span>
+                        <button type="button" class=move || pill_cls(overlays.get().fog == FogMode::Off)
+                            on:click=move |_| overlays.update(|o| o.fog = FogMode::Off)>{i18n::t("replay.ov_fog_off")}</button>
+                        <button type="button" class=move || pill_cls(overlays.get().fog == FogMode::Blue)
+                            on:click=move |_| overlays.update(|o| o.fog = FogMode::Blue)>{i18n::t("replay.ov_fog_blue")}</button>
+                        <button type="button" class=move || pill_cls(overlays.get().fog == FogMode::Red)
+                            on:click=move |_| overlays.update(|o| o.fog = FogMode::Red)>{i18n::t("replay.ov_fog_red")}</button>
+                    </div>
+                    <div class="r2d-row">
+                        <span class="cap" style="font-size:10px;margin:0">{i18n::t("replay.draw_title")}</span>
+                        <button type="button" class=move || pill_cls(draw_tool.get() == DrawTool::Off)
+                            on:click=move |_| { draw_tool.set(DrawTool::Off); ruler.set_value(None); redraw.update(|n| *n += 1); }>{i18n::t("replay.draw_off")}</button>
+                        <button type="button" class=move || pill_cls(draw_tool.get() == DrawTool::Pen)
+                            on:click=move |_| draw_tool.set(DrawTool::Pen)>{i18n::t("replay.draw_pen")}</button>
+                        <button type="button" class=move || pill_cls(draw_tool.get() == DrawTool::Arrow)
+                            on:click=move |_| draw_tool.set(DrawTool::Arrow)>{i18n::t("replay.draw_arrow")}</button>
+                        <button type="button" class=move || pill_cls(draw_tool.get() == DrawTool::Circle)
+                            on:click=move |_| draw_tool.set(DrawTool::Circle)>{i18n::t("replay.draw_circle")}</button>
+                        <button type="button" class=move || pill_cls(draw_tool.get() == DrawTool::Ruler)
+                            title=i18n::t("replay.ov_ruler_hint")
+                            on:click=move |_| draw_tool.set(DrawTool::Ruler)>{i18n::t("replay.ov_ruler")}</button>
+                        {DRAW_COLORS.into_iter().map(|col| view! {
+                            <button type="button" aria-label=col
+                                class=move || if draw_color.get() == col { "r2d-swatch on" } else { "r2d-swatch" }
+                                style=format!("background:{col}")
+                                on:click=move |_| draw_color.set(col)></button>
+                        }).collect_view()}
+                        <button type="button" class="pill" on:click=move |_| {
+                            strokes.update_value(|s| { s.pop(); });
+                            redraw.update(|n| *n += 1);
+                        }>{i18n::t("replay.draw_undo")}</button>
+                        <button type="button" class="pill" on:click=move |_| {
+                            strokes.update_value(Vec::clear);
+                            ruler.set_value(None);
+                            redraw.update(|n| *n += 1);
+                        }>{i18n::t("replay.draw_clear")}</button>
+                    </div>
+                </div>
+            </details>
+
+            // Review / Share / Clip Export
+            <div class="r2d-row" style="margin-top:8px">
                 <button type="button" class="pill" disabled=move || recording.get() || marker(false).is_none()
-                    on:click=move |_| jump(false)>{i18n::t("replay.previous_event")}</button>
+                    on:click=move |_| jump_stop(false)>{i18n::t("replay.previous_event")}</button>
                 <button type="button" class="pill" disabled=move || recording.get() || marker(true).is_none()
-                    on:click=move |_| jump(true)>{i18n::t("replay.next_event")}</button>
+                    on:click=move |_| jump_stop(true)>{i18n::t("replay.next_event")}</button>
                 <button type="button" class="pill" on:click=copy_moment>{i18n::t("replay.copy_moment")}</button>
                 <a class="pill" href=move || format!("{cast_href}{}", t.get())>{i18n::t("nexus.cast_review")}</a>
                 <span role="status" class="muted">{move || copy_state.with(|copy| copy.as_ref().map(|copied| {
-                    if copied.is_ok() {
-                        i18n::t("replay.copied_moment")
-                    } else {
-                        i18n::t("replay.copy_failed")
-                    }
+                    if copied.is_ok() { i18n::t("replay.copied_moment") } else { i18n::t("replay.copy_failed") }
                 }))}</span>
                 {move || copy_state.get().and_then(Result::err).map(|url| view! {
                     <input readonly class="ds-input" aria-label=i18n::t("replay.moment_url") value=url />
                 })}
             </div>
-            <div style="display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap">
-                <span class="cap" style="font-size: 10px">{i18n::t("replay.clip_export")}</span>
-                <button type="button" class="pill" aria-label=i18n::t("replay.clip_in_aria") disabled=move || recording.get() on:click=move |_| clip_start.set(Some(t.get_untracked()))>{i18n::t("replay.clip_in")}</button>
-                <button type="button" class="pill" aria-label=i18n::t("replay.clip_out_aria") disabled=move || recording.get() on:click=move |_| clip_end.set(Some(t.get_untracked()))>{i18n::t("replay.clip_out")}</button>
-                <span class="mono muted" style="font-size: 11px">
-                    {move || match (clip_start.get(), clip_end.get()) { (Some(a), Some(b)) => format!("{}–{}", fmt_clock(a), fmt_clock(b)), _ => i18n::t("replay.clip_no_range") }}
+            <div class="r2d-row" style="margin-top:8px">
+                <span class="cap" style="font-size:10px;margin:0">{i18n::t("replay.clip_export")}</span>
+                <button type="button" class="pill" aria-label=i18n::t("replay.clip_in_aria") disabled=move || recording.get()
+                    on:click=move |_| clip_start.set(Some(t.get_untracked()))>{i18n::t("replay.clip_in")}</button>
+                <button type="button" class="pill" aria-label=i18n::t("replay.clip_out_aria") disabled=move || recording.get()
+                    on:click=move |_| clip_end.set(Some(t.get_untracked()))>{i18n::t("replay.clip_out")}</button>
+                <span class="mono muted" style="font-size:11px">
+                    {move || match (clip_start.get(), clip_end.get()) {
+                        (Some(a), Some(b)) => format!("{}–{}", fmt_clock(a), fmt_clock(b)),
+                        _ => i18n::t("replay.clip_no_range"),
+                    }}
                 </span>
                 {move || match (clip_start.get(), clip_end.get()) {
                     (Some(a), Some(b)) if a < b => {
                         let fs = clip_frames(a, b, 30.0).to_string();
-                        Some(view! { <span class="muted" style="font-size: 10px">{i18n::t_args("replay.clip_frames", &[("count", fs.as_str())])}</span> })
+                        Some(view! { <span class="muted" style="font-size:10px">{i18n::t_args("replay.clip_frames", &[("count", fs.as_str())])}</span> })
                     }
                     _ => None,
                 }}
-                <button type="button" class="pill on" aria-label=i18n::t("replay.clip_export_aria") disabled=move || !can_export() on:click=export_clip
-                    title=if clip::supported() { None } else { Some(i18n::t("replay.clip_unsupported")) }>{i18n::t("replay.clip_export_btn")}</button>
+                <button type="button" class="pill on" aria-label=i18n::t("replay.clip_export_aria")
+                    disabled=move || !can_export()
+                    title=if clip::supported() { None } else { Some(i18n::t("replay.clip_unsupported")) }
+                    on:click=move |_| {
+                        if let (Some(a), Some(b)) = (clip_start.get_untracked(), clip_end.get_untracked()) {
+                            export_manual(a, b);
+                        }
+                    }>{i18n::t("replay.clip_export_btn")}</button>
                 {move || recording.get().then(|| view! {
-                    <span role="status" aria-label=i18n::t("replay.clip_recording_aria") style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: #e5484d">
+                    <span role="status" aria-label=i18n::t("replay.clip_recording_aria") class="r2d-rec">
                         <crate::loading::ActivityText label=i18n::t("loading.clip") />
                     </span>
                 })}
-                {move || clip_err.get().map(|e| view! {
-                    <span role="alert" style="font-size: 11px; color: #e5484d">{e}</span>
-                })}
+                {move || clip_err.get().map(|e| view! { <span role="alert" class="r2d-err">{e}</span> })}
             </div>
+
+            <div class="r2d-shortcuts">{i18n::t("replay.hud_shortcuts")}</div>
             <TalentStrip2D data=data.clone() t=t talent_names=talent_names />
         </div>
     }

@@ -25,8 +25,9 @@ pub fn build_model_and_toons(replay: &Replay) -> Result<(ViewerModel, Vec<(i64, 
 }
 
 /// Authoritative mapping `playerId (tracker, 1..=10) → toon_handle` — so that the server
-/// attaches the Postgres player metadata. Derived from `SPlayerSetupEvent` (m_playerId/m_slotId)
-/// cross-referenced with `details().players[*].working_set_slot_id → toon_handle`. Reused by Chunk 2.
+/// attaches the Postgres player metadata. Derived from `SStatGameEvent` `"PlayerInit"` with
+/// `SPlayerSetupEvent` (`details.players[m_slotId]`, then `working_set_slot_id`) fallback.
+/// Reused by Chunk 2.
 pub fn player_toons(replay: &Replay) -> Result<Vec<(i64, String)>, Error> {
     extract::player_toons(replay)
 }
