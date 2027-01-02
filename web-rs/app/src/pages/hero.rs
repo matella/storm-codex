@@ -9,13 +9,11 @@ use leptos_router::{
     hooks::{use_location, use_navigate, use_params_map},
     NavigateOptions,
 };
-use serde_json::json;
 use storm_web_core::{
     aggregates::{agg_to_search, bar_class, has_map_art, search_to_agg, tone, AggFilter},
     herodetail::{
-        best_map, build_picks, decamelize, maps_by_games, selection_to_build_picks,
-        talent_selection_query, DimTalent, DraftMeta, DraftMetaHero, HeroDetail, HeroMatchups,
-        HeroTalents, MatchupEntry,
+        best_map, maps_by_games, selection_from_picks, DimTalent, DraftMeta, DraftMetaHero,
+        HeroDetail, HeroMatchups, MatchupEntry,
     },
     heroes::role_label,
     i18n, net,
@@ -26,35 +24,29 @@ use storm_web_core::{
 
 use crate::{
     patchui::PatchEntries,
+    talents_ui::{fmt_f1, fmt_pct1, render_build_row, TalentTreePanel},
     ui::{
         fetch_operator_stats_json, fetch_reference_json, map_art, use_dim, use_maps, use_talents,
         AggFilterBar, Link, Portrait, SecHead, Tone,
     },
 };
 
-/// Talent build (`TierNChoice` → tree id) as steps in level order. Names come from the reference data once loaded.
+/// Talent build (`TierNChoice` → tree id) as a left-to-right icon + `#num` row with inline Copy.
 #[component]
 fn BuildSteps(
+    hero: String,
     talents: BTreeMap<String, String>,
     dim: RwSignal<HashMap<String, DimTalent>>,
 ) -> impl IntoView {
-    view! {
-        <div class="ds-bsteps">
-            {build_picks(&talents).into_iter().map(|tid| {
-                let lookup = {
-                    let tid = tid.clone();
-                    move || dim.with(|m| m.get(&tid).cloned())
-                };
-                let lookup2 = lookup.clone();
-                let fallback = decamelize(&tid);
-                view! {
-                    <div class="ds-bstep" title=tid>
-                        <span>{i18n::t("hero.level_prefix")}{move || lookup().map_or("?".to_string(), |i| i.tier.to_string())}</span>
-                        <strong>{move || lookup2().map_or(fallback.clone(), |i| i.label().to_string())}</strong>
-                    </div>
-                }
-            }).collect_view()}
-        </div>
+    let hero_dim = use_dim();
+    let rev_sig = crate::reference::use_reference().revision;
+    move || {
+        let rev = rev_sig.get();
+        dim.with(|td| {
+            let sel = selection_from_picks(&talents, td);
+            let picks: Vec<(i64, String)> = sel.into_iter().collect();
+            hero_dim.with(|hd| render_build_row(picks, &hero, td, hd, rev.as_deref(), true, false))
+        })
     }
 }
 
@@ -79,6 +71,15 @@ fn influence_tone(v: f64) -> &'static str {
     }
 }
 
+fn dm_stat(label: String, val: String, pct_suf: bool, cls: &'static str) -> impl IntoView {
+    view! {
+        <div class="ds-stat">
+            <span class="ds-label">{label}</span>
+            <strong class=cls>{val}{pct_suf.then(|| view! { <span>"%"</span> })}</strong>
+        </div>
+    }
+}
+
 /// Compact Draft Meta strip inside the hero cover when draft games include this hero.
 #[component]
 fn DraftMetaStrip(entry: DraftMetaHero) -> impl IntoView {
@@ -92,242 +93,29 @@ fn DraftMetaStrip(entry: DraftMetaHero) -> impl IntoView {
     } else {
         "—".to_string()
     };
-    let inf_cls = influence_tone(entry.influence);
-    let inf_txt = fmt_signed_1(entry.influence);
     view! {
         <div class="ds-statline hero-dmeta">
-            <div class="ds-stat">
-                <span class="ds-label">{i18n::t("hero.draft_meta_ban")}</span>
-                <strong>{format!("{:.1}", entry.ban_rate)}<span>"%"</span></strong>
-            </div>
-            <div class="ds-stat">
-                <span class="ds-label">{i18n::t("hero.draft_meta_pick")}</span>
-                <strong>{format!("{:.1}", entry.pick_rate)}<span>"%"</span></strong>
-            </div>
-            <div class="ds-stat">
-                <span class="ds-label">{i18n::t("hero.draft_meta_pop")}</span>
-                <strong>{format!("{:.1}", entry.popularity)}<span>"%"</span></strong>
-            </div>
-            <div class="ds-stat">
-                <span class="ds-label">{i18n::t("hero.draft_meta_early_wr")}</span>
-                <strong>{early}</strong>
-            </div>
-            <div class="ds-stat">
-                <span class="ds-label">{i18n::t("hero.draft_meta_late_wr")}</span>
-                <strong>{late}</strong>
-            </div>
-            <div class="ds-stat">
-                <span class="ds-label">{i18n::t("hero.draft_meta_influence")}</span>
-                <strong class=inf_cls>{inf_txt}</strong>
-            </div>
+            {dm_stat(i18n::t("hero.draft_meta_ban"), fmt_f1(entry.ban_rate), true, "")}
+            {dm_stat(i18n::t("hero.draft_meta_pick"), fmt_f1(entry.pick_rate), true, "")}
+            {dm_stat(i18n::t("hero.draft_meta_pop"), fmt_f1(entry.popularity), true, "")}
+            {dm_stat(i18n::t("hero.draft_meta_early_wr"), early, false, "")}
+            {dm_stat(i18n::t("hero.draft_meta_late_wr"), late, false, "")}
+            {dm_stat(i18n::t("hero.draft_meta_influence"), fmt_signed_1(entry.influence), false, influence_tone(entry.influence))}
         </div>
     }
 }
 
-/// Interactive per-tier talent analytics and conditional win-rate builder.
+/// Left-to-right 7-column talent tree wrapper matching `/hero/:name` section layout.
 #[component]
 fn TalentBuilderSection(
     hero: Signal<String>,
     filter: RwSignal<AggFilter>,
     num: u32,
 ) -> impl IntoView {
-    let selected = RwSignal::new(BTreeMap::<i64, String>::new());
-    let pin_busy = RwSignal::new(false);
-    let pin_msg = RwSignal::new(None::<(bool, String)>);
-
-    // Reset selected build when switching heroes (skip initial mount so talents aren't fetched twice).
-    Effect::new(move |prev: Option<()>| {
-        let _ = hero.get();
-        if prev.is_some() {
-            if selected.with_untracked(|m| !m.is_empty()) {
-                selected.set(BTreeMap::new());
-            }
-            if pin_msg.with_untracked(Option::is_some) {
-                pin_msg.set(None);
-            }
-        }
-    });
-
-    let data = fetch_operator_stats_json(
-        move || {
-            let mut q = net::agg_params(&filter.get());
-            let lang = i18n::active().code();
-            if !q.is_empty() {
-                q.push('&');
-            }
-            // i18n-ignore
-            q.push_str(&format!("lang={lang}"));
-            let sel_q = talent_selection_query(&selected.get());
-            if !sel_q.is_empty() {
-                q.push('&');
-                q.push_str(&sel_q);
-            }
-            format!("/api/hero/{}/talents?{q}", uri_component(&hero.get()))
-        },
-        HeroTalents::from_json,
-    );
-
-    let on_pin = move |_| {
-        let sel = selected.get_untracked();
-        if sel.is_empty() || pin_busy.get_untracked() {
-            return;
-        }
-        let h = hero.get_untracked();
-        let picks = selection_to_build_picks(&sel);
-        let body = serde_json::to_string(&json!({
-            // i18n-ignore
-            "hero_id": h,
-            // i18n-ignore
-            "name": i18n::t("companion.default_build_name"),
-            // i18n-ignore
-            "picks": picks,
-            // i18n-ignore
-            "is_default": true,
-        }))
-        .unwrap_or_default();
-        pin_busy.set(true);
-        pin_msg.set(None);
-        leptos::task::spawn_local(async move {
-            let tok = net::admin_token();
-            let res = net::write(
-                // i18n-ignore
-                "POST",
-                "/api/builds",
-                Some(body),
-                (!tok.is_empty()).then_some(tok.as_str()),
-            )
-            .await;
-            let _ = pin_busy.try_set(false);
-            match res {
-                Ok((200..=299, _)) => {
-                    let _ = pin_msg.try_set(Some((true, i18n::t("hero.talents_pinned"))));
-                }
-                Ok((_, msg)) => {
-                    let _ = pin_msg.try_set(Some((false, msg)));
-                }
-                Err(e) => {
-                    let _ = pin_msg.try_set(Some((false, e)));
-                }
-            }
-        });
-    };
-
     view! {
         <section class="ds-sec">
             <SecHead num=num title=i18n::t("hero.talents_title") sub=i18n::t("hero.talents_sub") />
-            <div class="ds-panel hero-talents">
-                {move || match data.get() {
-                    None => view! {
-                        <crate::loading::LoadingBlock label=i18n::t("common.loading") shape=crate::loading::Shape::List />
-                    }.into_any(),
-                    Some(Err(_)) => view! {
-                        <div class="ds-empty-row">{i18n::t("error.db")}</div>
-                    }.into_any(),
-                    Some(Ok(d)) => {
-                        let has_tiers = d.tiers.iter().any(|t| !t.talents.is_empty());
-                        let sel_now = selected.get();
-                        let sel_count = sel_now.len();
-                        let wins = d.wins.to_string();
-                        let losses = (d.games - d.wins).max(0).to_string();
-                        let games = d.games.to_string();
-                        let wr = pct(d.wins, d.games);
-                        let wr_cls = wr_tone(wr);
-                        view! {
-                            <div class="hero-talents-hd">
-                                <div class="hero-talents-sum">
-                                    <strong class=wr_cls>{format!("{wr}%")}</strong>
-                                    <span class="muted">{i18n::t_args("common.record_games", &[("wins", &wins), ("losses", &losses), ("games", &games)])}</span>
-                                    {(sel_count > 0).then(|| {
-                                        let c = sel_count.to_string();
-                                        // i18n-ignore
-                                        let tag = format!("{c}/7");
-                                        view! { <span class="ds-tag win">{tag}</span> }
-                                    })}
-                                    {move || pin_msg.get().map(|(ok, msg)| {
-                                        // i18n-ignore
-                                        let cls = if ok { "ds-tag win" } else { "ds-tag loss" };
-                                        view! { <span class=cls>{msg}</span> }
-                                    })}
-                                </div>
-                                <div class="hero-talents-actions">
-                                    {(sel_count > 0).then(|| view! {
-                                        <button type="button" class="ds-pill" on:click=move |_| {
-                                            selected.set(BTreeMap::new());
-                                            pin_msg.set(None);
-                                        }>{i18n::t("hero.talents_clear")}</button>
-                                    })}
-                                    <button type="button" class="ds-btn primary"
-                                        disabled=move || pin_busy.get() || selected.with(BTreeMap::is_empty)
-                                        on:click=on_pin>
-                                        {i18n::t("hero.talents_pin")}
-                                    </button>
-                                </div>
-                            </div>
-                            {if !has_tiers {
-                                view! { <div class="ds-empty-row">{i18n::t("hero.talents_empty")}</div> }.into_any()
-                            } else {
-                                view! {
-                                    <div class="hero-tier-list">
-                                        {d.tiers.into_iter().filter(|t| !t.talents.is_empty()).map(|tier_row| {
-                                            let lvl = tier_row.tier;
-                                            let lvl_str = lvl.to_string();
-                                            view! {
-                                                <div class="hero-tier-row">
-                                                    <div class="hero-tier-lvl">{i18n::t("hero.level_prefix")}{lvl_str}</div>
-                                                    <div class="hero-tier-opts">
-                                                        {tier_row.talents.into_iter().map(|tal| {
-                                                            let tid = tal.tree_id.clone();
-                                                            let tid_cmp = tid.clone();
-                                                            let tid_click = tid.clone();
-                                                            let is_on = Signal::derive(move || {
-                                                                selected.with(|m| {
-                                                                    m.get(&lvl) == Some(&tid_cmp)
-                                                                })
-                                                            });
-                                                            let display = if tal.name.is_empty() {
-                                                                decamelize(&tal.tree_id)
-                                                            } else {
-                                                                tal.name.clone()
-                                                            };
-                                                            let pick_txt = format!("{:.1}", tal.pick_rate);
-                                                            let pick_lbl = i18n::t_args("hero.talents_pick_rate", &[("rate", &pick_txt)]);
-                                                            let wt = tone(tal.win_rate.round() as i64);
-                                                            let bar_w = tal.pick_rate.clamp(0.0, 100.0);
-                                                            view! {
-                                                                <button type="button"
-                                                                    class=move || if is_on.get() { "hero-talent on" } else { "hero-talent" }
-                                                                    aria-pressed=move || is_on.get().to_string()
-                                                                    title=tid
-                                                                    on:click=move |_| {
-                                                                        pin_msg.set(None);
-                                                                        selected.update(|m| {
-                                                                            if m.get(&lvl) == Some(&tid_click) {
-                                                                                m.remove(&lvl);
-                                                                            } else {
-                                                                                m.insert(lvl, tid_click.clone());
-                                                                            }
-                                                                        });
-                                                                    }>
-                                                                    <span class="hero-talent-name">{display}</span>
-                                                                    <span class="hero-talent-meta">
-                                                                        <em class="muted">{pick_lbl}</em>
-                                                                        <strong class=format!("wr {wt}")>{format!("{:.1}%", tal.win_rate)}</strong>
-                                                                    </span>
-                                                                    <i class=bar_class(wt)><b style=format!("width: {bar_w:.1}%")></b></i>
-                                                                </button>
-                                                            }
-                                                        }).collect_view()}
-                                                    </div>
-                                                </div>
-                                            }
-                                        }).collect_view()}
-                                    </div>
-                                }.into_any()
-                            }}
-                        }.into_any()
-                    }
-                }}
-            </div>
+            <TalentTreePanel hero=hero filter=filter show_saved=false />
         </section>
     }
 }
@@ -349,7 +137,7 @@ fn matchup_panel(title: String, rows: Vec<MatchupEntry>) -> AnyView {
                             <Portrait hero=r.hero.clone() size=34 tone=if p < 45 { Tone::Red } else { Tone::Plain } />
                             <span class="nm">{label}</span>
                             <i class="ds-bar"><b style=format!("width: {w_bar}%")></b></i>
-                            <span class=format!("wr {cls}")>{format!("{:.1}%", r.win_rate)}</span>
+                            <span class=format!("wr {cls}")>{fmt_pct1(r.win_rate)}</span>
                             <em>{format!("{}–{}", r.wins, r.games - r.wins)}</em>
                         </Link>
                     }
@@ -567,6 +355,7 @@ pub fn Hero() -> impl IntoView {
                     let hero_label = dim.with(|d| d.label(&name.get()));
                     Some(view! {
                         <div class="ds-empty" style="margin-top: 20px">{i18n::t_args("hero.empty", &[("hero", &hero_label)])}</div>
+                        <TalentBuilderSection hero=name filter=filter num=1 />
                     }.into_any())
                 }
                 _ => None,
@@ -620,7 +409,7 @@ pub fn Hero() -> impl IntoView {
                                     view! {
                                         <div class="ds-build">
                                             <div class="ds-build-hd"><strong class=tone(p)>{p}<i>"%"</i></strong><em>{i18n::t_args("common.wins_of_games", &[("wins", &wins), ("games", &games)])}</em></div>
-                                            <BuildSteps talents=b.talents.clone() dim=talents />
+                                            <BuildSteps hero=hero.clone() talents=b.talents.clone() dim=talents />
                                         </div>
                                     }
                                 }).collect_view()}

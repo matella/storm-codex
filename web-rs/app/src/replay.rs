@@ -217,16 +217,19 @@ enum DragMode {
     Draw,
 }
 
+type TalentInfo = (String, Option<String>, Option<i64>);
+
 #[component]
 fn TalentStrip2D(
     data: Arc<Model>,
     t: RwSignal<f64>,
-    talent_names: Memo<HashMap<(String, i64), String>>,
+    talent_names: Memo<HashMap<(String, i64), TalentInfo>>,
 ) -> impl IntoView {
     if data.heroes.is_empty() {
         return None;
     }
     let dim = use_dim();
+    let rev_sig = crate::reference::use_reference().revision;
     let by_player: HashMap<i64, PlayerMeta> = data
         .players
         .iter()
@@ -291,7 +294,7 @@ fn TalentStrip2D(
                                     if taken.get() {
                                         name2
                                             .as_ref()
-                                            .and_then(|n| talent_names.with(|map| map.get(&(n.clone(), tier)).cloned()))
+                                            .and_then(|n| talent_names.with(|map| map.get(&(n.clone(), tier)).map(|x| x.0.clone())))
                                             .unwrap_or_else(|| i18n::t_args("match.tier_label", &[("tier", tier_s.as_str())]))
                                     } else {
                                         let lvl_s = lvl.to_string();
@@ -299,14 +302,60 @@ fn TalentStrip2D(
                                     }
                                 };
                                 let label2 = label.clone();
+                                let rev_c = rev_sig;
+                                let name3 = name.clone();
+                                let cell_ref = NodeRef::<leptos::html::Div>::new();
+                                Effect::new(move |_| {
+                                    let Some(host) = cell_ref.get() else {
+                                        return;
+                                    };
+                                    host.set_text_content(None);
+                                    if !taken.get() {
+                                        return;
+                                    }
+                                    let rev = rev_c.get();
+                                    let src = name3.as_ref().and_then(|n| {
+                                        talent_names.with(|m| {
+                                            let info = m.get(&(n.clone(), tier))?;
+                                            let url = info.1.as_deref().and_then(|f| {
+                                                storm_web_core::herodetail::talent_icon_src(f, rev.as_deref())
+                                            });
+                                            Some((url, info.2))
+                                        })
+                                    });
+                                    match src {
+                                        Some((Some(url), sort)) => {
+                                            // i18n-ignore
+                                            let wrap = crate::talents_ui::el_attr("span", "ds-ticon", "style", "--ts:20px");
+                                            // i18n-ignore
+                                            let img = crate::talents_ui::el_attr("img", "", "src", &url);
+                                            // i18n-ignore
+                                            crate::talents_ui::attr(&img, "alt", "");
+                                            // i18n-ignore
+                                            crate::talents_ui::attr(&img, "loading", "lazy");
+                                            // i18n-ignore
+                                            crate::talents_ui::attr(&img, "decoding", "async");
+                                            crate::talents_ui::kid(&wrap, &img);
+                                            if let Some(n) = sort.filter(|&n| (1..=9).contains(&n)) {
+                                                // i18n-ignore
+                                                crate::talents_ui::kid(&wrap, &crate::talents_ui::txt("b", "ds-ticon-num", &n.to_string()));
+                                            }
+                                            crate::talents_ui::kid(&host, &wrap);
+                                        }
+                                        _ => {
+                                            // i18n-ignore
+                                            crate::talents_ui::kid(&host, &crate::talents_ui::el_attr("span", "r2d-talent-dot", "style", &format!("background:{team_var}")));
+                                        }
+                                    }
+                                });
                                 view! {
-                                    <div role="img" class="r2d-talent-cell" aria-label=move || {
+                                    <div role="img" node_ref=cell_ref class="r2d-talent-cell" aria-label=move || {
                                         let hero_txt = hero2.as_deref().map_or_else(|| i18n::t("replay.hero_fallback"), |h| dim.with(|d| d.label(h)));
                                         let tier_s = tier.to_string();
                                         let lbl = label();
                                         i18n::t_args("replay.talent_aria", &[("hero", hero_txt.as_str()), ("tier", tier_s.as_str()), ("label", lbl.as_str())])
                                     } title=label2
-                                        style=move || format!("background:{};opacity:{}", if taken.get() { team_var } else { "var(--hairline-strong)" }, if taken.get() { "1" } else { "0.35" })></div>
+                                        style=move || format!("border-color:{};opacity:{}", if taken.get() { team_var } else { "var(--hairline-strong)" }, if taken.get() { "1" } else { "0.35" })></div>
                                 }
                             }).collect_view()}
                         </div>
@@ -722,8 +771,8 @@ fn Viewer(
         }
     };
 
-    // Talent names keyed by player name (handles ARAM mirrors)
-    let talent_names = Memo::new(move |_| -> HashMap<(String, i64), String> {
+    // Talent metadata keyed by player name (handles ARAM mirrors)
+    let talent_names = Memo::new(move |_| -> HashMap<(String, i64), TalentInfo> {
         let mut out = HashMap::new();
         match_data.with(|res| {
             let Some(Ok(m)) = res.as_ref() else {
@@ -748,7 +797,10 @@ fn Viewer(
                         let key = format!("Tier{tier}Choice");
                         if let Some(tree) = picked.get(&key).and_then(Value::as_str) {
                             if let Some(dt) = dim_talents.get(tree) {
-                                out.insert((name.to_string(), tier), dt.label().to_string());
+                                out.insert(
+                                    (name.to_string(), tier),
+                                    (dt.label().to_string(), dt.icon.clone(), dt.sort),
+                                );
                             }
                         }
                     }

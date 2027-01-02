@@ -577,6 +577,10 @@ pub struct TalentMeta {
     pub tier: i32,
     pub name: String,
     pub icon: Option<String>,
+    pub sort: Option<i32>,
+    pub ability_type: Option<String>,
+    pub description: Option<String>,
+    pub is_quest: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -584,6 +588,10 @@ pub struct TalentStatRow {
     pub tree_id: String,
     pub name: String,
     pub icon: Option<String>,
+    pub sort: Option<i32>,
+    pub ability_type: Option<String>,
+    pub description: Option<String>,
+    pub is_quest: bool,
     pub picks: i64,
     pub wins: i64,
     pub pick_rate: f64,
@@ -666,6 +674,13 @@ pub fn aggregate_talents(
     let mut games: i64 = 0;
     let mut wins: i64 = 0;
     let mut tier_counts: [HashMap<String, (i64, i64)>; 7] = Default::default();
+    if hero.is_some() {
+        for (tree_id, meta) in dim_meta {
+            if let Some(idx) = tier_level_to_slot(meta.tier) {
+                tier_counts[idx].entry(tree_id.clone()).or_default();
+            }
+        }
+    }
 
     for (win, talents_json) in rows {
         let picked = extract_player_talents(talents_json, dim_meta);
@@ -706,6 +721,10 @@ pub fn aggregate_talents(
                             .map(|m| m.name.clone())
                             .unwrap_or_else(|| decamelize(tree_id)),
                         icon: meta.and_then(|m| m.icon.clone()),
+                        sort: meta.and_then(|m| m.sort),
+                        ability_type: meta.and_then(|m| m.ability_type.clone()),
+                        description: meta.and_then(|m| m.description.clone()),
+                        is_quest: meta.is_some_and(|m| m.is_quest),
                         picks,
                         wins: t_wins,
                         pick_rate: pct1(picks, total_picks),
@@ -714,8 +733,10 @@ pub fn aggregate_talents(
                 })
                 .collect();
             talents.sort_by(|a, b| {
-                b.picks
-                    .cmp(&a.picks)
+                a.sort
+                    .unwrap_or(99)
+                    .cmp(&b.sort.unwrap_or(99))
+                    .then_with(|| b.picks.cmp(&a.picks))
                     .then_with(|| b.win_rate.total_cmp(&a.win_rate))
                     .then_with(|| a.tree_id.cmp(&b.tree_id))
             });
@@ -742,6 +763,10 @@ struct DimTalentRow {
     tier: i32,
     name: String,
     icon: Option<String>,
+    sort: Option<i32>,
+    ability_type: Option<String>,
+    description: Option<String>,
+    is_quest: bool,
 }
 
 async fn load_talent_meta(
@@ -750,7 +775,10 @@ async fn load_talent_meta(
     hero: Option<&str>,
 ) -> Result<HashMap<String, TalentMeta>, sqlx::Error> {
     let rows: Vec<DimTalentRow> = sqlx::query_as(
-        "SELECT e.tree_id, e.tier, COALESCE(l.name, e.name) AS name, e.data->>'icon' AS icon
+        "SELECT e.tree_id, e.tier, COALESCE(l.name, e.name) AS name, e.data->>'icon' AS icon,
+                (e.data->>'sort')::int AS sort, e.data->>'type' AS ability_type,
+                e.data->>'description' AS description,
+                COALESCE((e.data->>'isQuest')::boolean, false) AS is_quest
          FROM dim_talents e
          LEFT JOIN dim_talents l
            ON l.locale = $1 AND l.hero_id = e.hero_id AND l.tier = e.tier AND l.tree_id = e.tree_id
@@ -770,6 +798,10 @@ async fn load_talent_meta(
                     tier: r.tier,
                     name: r.name,
                     icon: r.icon,
+                    sort: r.sort,
+                    ability_type: r.ability_type,
+                    description: r.description,
+                    is_quest: r.is_quest,
                 },
             )
         })
@@ -3040,6 +3072,13 @@ mod tests {
                     tier,
                     name: name.to_owned(),
                     icon: Some(format!("{id}.png")),
+                    sort: Some(match id {
+                        "VallaCreed" | "VallaPuncturing" | "VallaStrafe" => 1,
+                        _ => 2,
+                    }),
+                    ability_type: Some("Q".into()),
+                    description: Some(format!("{name} description")),
+                    is_quest: id == "VallaCreed",
                 },
             );
         }
@@ -3100,6 +3139,45 @@ mod tests {
         assert_eq!(t4.talents[1].tree_id, "VallaArsenal");
         assert_eq!(t4.talents[1].picks, 1);
         assert_eq!(t4.talents[1].win_rate, 0.0);
+    }
+
+    #[test]
+    fn talent_tree_seeds_zero_pick_talents_in_sort_order() {
+        let mut dim = HashMap::new();
+        for (id, tier, sort, abil, is_quest) in [
+            ("ThrallThird", 1, 3, "D", false),
+            ("ThrallFirst", 1, 1, "Q", true),
+            ("ThrallSecond", 1, 2, "W", false),
+        ] {
+            dim.insert(
+                id.to_owned(),
+                TalentMeta {
+                    tier,
+                    name: id.to_owned(),
+                    icon: Some(format!("{id}.png")),
+                    sort: Some(sort),
+                    ability_type: Some(abil.into()),
+                    description: Some(format!("Desc {id}")),
+                    is_quest,
+                },
+            );
+        }
+
+        // Even with 0 matches played, a hero's full talent tree is returned in exact slot order.
+        let out = aggregate_talents(Some("Thrall".into()), &[], &dim, TalentSelection::default());
+        assert_eq!(out.games, 0);
+        let t1 = &out.tiers[0].talents;
+        assert_eq!(t1.len(), 3);
+        assert_eq!(
+            t1.iter().map(|r| r.tree_id.as_str()).collect::<Vec<_>>(),
+            vec!["ThrallFirst", "ThrallSecond", "ThrallThird"]
+        );
+        assert_eq!(t1[0].sort, Some(1));
+        assert_eq!(t1[0].ability_type.as_deref(), Some("Q"));
+        assert!(t1[0].is_quest);
+        assert_eq!(t1[0].description.as_deref(), Some("Desc ThrallFirst"));
+        assert_eq!(t1[0].picks, 0);
+        assert_eq!(t1[0].pick_rate, 0.0);
     }
 
     #[test]

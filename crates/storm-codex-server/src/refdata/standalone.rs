@@ -23,6 +23,7 @@ use uuid::Uuid;
 const ENABLED: &str = "standalone_reference_enabled";
 const ACTIVE: &str = "standalone_reference_active";
 const LOCALE: &str = "standalone_reference_locale";
+const ASSET_LAYOUT: u32 = load::ASSET_LAYOUT;
 const DAILY: Duration = Duration::from_secs(24 * 3600);
 /// The startup hash of the active generation stands in for the first network check's own hash
 /// only while it is this recent (sync can be off at startup and turned on much later).
@@ -79,6 +80,8 @@ struct Active {
     locales: Vec<String>,
     #[serde(default)]
     missing: BTreeMap<String, u64>,
+    #[serde(default)]
+    asset_layout: u32,
 }
 
 impl Active {
@@ -295,6 +298,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/standalone/reference/refresh", post(refresh))
         .route("/images/heroes/{name}", get(hero_image))
         .route("/images/battlegrounds/{name}", get(map_image))
+        .route("/images/talents/{name}", get(talent_image))
 }
 
 async fn status(State(app): State<AppState>) -> Response {
@@ -409,6 +413,14 @@ async fn map_image(
     req: Request,
 ) -> Response {
     image(&app, "battlegrounds", &name, req).await
+}
+
+async fn talent_image(
+    State(app): State<AppState>,
+    RoutePath(name): RoutePath<String>,
+    req: Request,
+) -> Response {
+    image(&app, "talents", &name, req).await
 }
 
 async fn image(app: &AppState, group: &str, name: &str, mut req: Request) -> Response {
@@ -689,6 +701,9 @@ fn stage(
                 )));
             }
             let path = dir.join(&image.dest);
+            if image.optional && !path.is_file() {
+                continue;
+            }
             load::check_file_hash(&path, &image.sha256)?;
             fs::OpenOptions::new()
                 .write(true)
@@ -703,6 +718,7 @@ fn stage(
         for path in [
             dir.join("heroes"),
             dir.join("battlegrounds"),
+            dir.join("talents"),
             dir.clone(),
             root.to_owned(),
             root.parent()
@@ -724,6 +740,7 @@ fn stage(
                 bundle_hash,
                 locales: rows.locales.clone(),
                 missing: rows.missing.clone(),
+                asset_layout: ASSET_LAYOUT,
             },
             rows,
             dir: dir.clone(),
@@ -899,7 +916,9 @@ async fn round_with(
                 let same_version = generation
                     .as_ref()
                     .filter(|a| a.version == manifest.dataset_version);
-                if let Some(a) = same_version.filter(|a| a.same_locales(&expected_locales)) {
+                if let Some(a) = same_version
+                    .filter(|a| a.same_locales(&expected_locales) && a.asset_layout == ASSET_LAYOUT)
+                {
                     let complete = checked.unwrap_or_else(|| a.complete(&root));
                     verified = Some(complete);
                     if complete {

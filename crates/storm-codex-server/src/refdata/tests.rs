@@ -291,6 +291,19 @@ fn fixture_images_map_portraits_and_map_art_to_the_slugs_the_front_requests() {
     assert!(dest("battlegrounds/garden-of-terror.png").is_some());
     assert!(dest("battlegrounds/silver-city.png").is_some());
     assert!(rows.images.iter().all(|i| i.sha256.len() == 64));
+    assert!(rows
+        .images
+        .iter()
+        .filter(|i| i.dest.starts_with("heroes/") || i.dest.starts_with("battlegrounds/"))
+        .all(|i| !i.optional));
+    assert!(rows
+        .images
+        .iter()
+        .filter(|i| i.dest.starts_with("talents/"))
+        .all(|i| i.optional));
+    // hyperlinkId is propagated on hero rows for HotS [T...,Hero] clipboard codes.
+    let cassia = rows.heroes.iter().find(|h| h.id == "Cassia").unwrap();
+    assert_eq!(cassia.data["hyperlinkId"], "Cassia");
 }
 
 #[test]
@@ -1298,14 +1311,23 @@ async fn endpoints_keep_their_shape_and_old_ids_resolve() {
     let heroes = get("/api/dim/heroes").await;
     assert_eq!(
         keys(&heroes["Abathur"]),
-        ["displayName", "icon", "role", "universe"]
+        ["displayName", "hyperlinkId", "icon", "role", "universe"]
     );
     assert_eq!(heroes["Abathur"]["icon"], "/images/heroes/abathur.png");
     assert_eq!(heroes["Abathur"]["displayName"], "Abathur");
     let talents = get("/api/dim/talents").await;
     assert_eq!(
         keys(&talents["AbathurMasteryPressurizedGlands"]),
-        ["displayName", "hero", "icon", "name", "tier"]
+        [
+            "abilityType",
+            "displayName",
+            "hero",
+            "icon",
+            "isQuest",
+            "name",
+            "sort",
+            "tier",
+        ]
     );
     let maps = get("/api/dim/maps").await;
     assert_eq!(keys(&maps["Silver City"]), ["displayName", "slug"]);

@@ -322,8 +322,11 @@ pub struct ImageCopy {
     pub source: String,
     /// SHA-256 listed by `assets.json` for that file.
     pub sha256: String,
-    /// Path under `images_dir` (`heroes/<slug>.png`, `battlegrounds/<slug>.png`), served on `/images`.
+    /// Path under `images_dir` (`heroes/<slug>.png`, `battlegrounds/<slug>.png`, `talents/<file>.png`), served on `/images`.
     pub dest: String,
+    /// Optional assets (talent icons) are copied and verified when present in the archive,
+    /// but do not fail legacy trimmed bundles or test fixtures that omit them.
+    pub optional: bool,
 }
 
 /// Everything one dataset turns into.
@@ -519,6 +522,7 @@ pub fn build(ds: &Dataset) -> Result<Rows, RefdataError> {
             source: (*path).to_string(),
             sha256: sha.to_ascii_lowercase(),
             dest,
+            optional: false,
         }))
     };
     let attr = storm_stats::constants::hero_attribute();
@@ -574,6 +578,7 @@ pub fn build(ds: &Dataset) -> Result<Rows, RefdataError> {
             universe: franchise.map(universe),
             data: json!({
                 "key": key,
+                "hyperlinkId": h.get("hyperlinkId"),
                 "attributeId": attribute_id,
                 "shortName": slug,
                 "name": english,
@@ -607,6 +612,19 @@ pub fn build(ds: &Dataset) -> Result<Rows, RefdataError> {
                                 tree_id: tree_id.to_string(),
                                 name,
                             });
+                        }
+                    }
+                    if let Some(icon_file) = t.get("icon").and_then(J::as_str) {
+                        let dest = format!("talents/{icon_file}");
+                        if safe_image_dest(&dest) {
+                            if let Some(&(path, sha)) = by_file.get(icon_file) {
+                                images.insert(ImageCopy {
+                                    source: path.to_string(),
+                                    sha256: sha.to_ascii_lowercase(),
+                                    dest,
+                                    optional: true,
+                                });
+                            }
                         }
                     }
                     talents.push(TalentRow {

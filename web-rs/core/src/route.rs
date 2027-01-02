@@ -284,7 +284,7 @@ pub fn uri_component(s: &str) -> String {
 /// Top-bar tabs of the app: (path, label catalog key). Same order as `Layout.tsx`. Labels are `nav.*`
 /// catalog keys marked with `t_key`, never display text: the catalog is resolved at runtime, so the render
 /// site calls `t(key)`.
-pub const TABS: [(&str, Key); 17] = [
+pub const TABS: [(&str, Key); 18] = [
     ("/", t_key("nav.session")),
     ("/companion", t_key("nav.companion")),
     ("/live", t_key("nav.live")),
@@ -292,6 +292,7 @@ pub const TABS: [(&str, Key); 17] = [
     ("/chat", t_key("nav.chat")),
     ("/players", t_key("nav.players")),
     ("/heroes", t_key("nav.heroes")),
+    ("/talents", t_key("nav.talents")),
     ("/maps", t_key("nav.maps")),
     ("/records", t_key("nav.records")),
     ("/synergies", t_key("nav.synergies")),
@@ -322,10 +323,11 @@ const NAV_STATS: [(&str, Key); 7] = [
 ];
 
 /// Main destinations in the rail. Secondary research pages share a disclosure.
-pub const NAV: [NavEntry; 14] = [
+pub const NAV: [NavEntry; 15] = [
     NavEntry::Section(t_key("nexus.analysis")),
     NavEntry::Top("/", t_key("nav.session")),
     NavEntry::Top("/companion", t_key("nav.companion")),
+    NavEntry::Top("/talents", t_key("nav.talents")),
     NavEntry::Top("/live", t_key("nav.live")),
     NavEntry::Top("/matches", t_key("nav.matches")),
     NavEntry::Top("/players", t_key("nav.players")),
@@ -575,6 +577,7 @@ mod tests {
         assert_eq!(page_title("/match/2746").as_str(), "nav.match");
         assert_eq!(page_title("/player/matella#1234").as_str(), "nav.player");
         assert_eq!(page_title("/hero/Li-Ming").as_str(), "nav.hero");
+        assert_eq!(page_title("/talents").as_str(), "nav.talents");
         assert_eq!(page_title("/patch/abc").as_str(), "nav.patch");
         assert_eq!(page_title("/scouting/3").as_str(), "nav.scouting_report");
         assert_eq!(page_title("/scouting").as_str(), "nav.scouting");

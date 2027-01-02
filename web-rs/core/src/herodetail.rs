@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::json::{j_f64, j_i64, j_opt_str, j_str, j_vec};
+use crate::json::{j_bool, j_f64, j_i64, j_opt_str, j_str, j_vec};
 use serde_json::Value as J;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -120,6 +120,11 @@ impl HeroDetail {
 pub struct DimTalent {
     pub name: String,
     pub tier: i64,
+    pub hero: Option<String>,
+    pub icon: Option<String>,
+    pub sort: Option<i64>,
+    pub ability_type: Option<String>,
+    pub is_quest: bool,
     pub display_name: Option<String>,
 }
 
@@ -131,6 +136,16 @@ impl DimTalent {
             name: j_str(v, "name"),
             // i18n-ignore
             tier: j_i64(v, "tier"),
+            // i18n-ignore
+            hero: j_opt_str(v, "hero"),
+            // i18n-ignore
+            icon: j_opt_str(v, "icon"),
+            // i18n-ignore
+            sort: v.get("sort").and_then(J::as_i64).filter(|&n| n > 0),
+            // i18n-ignore
+            ability_type: j_opt_str(v, "abilityType"),
+            // i18n-ignore
+            is_quest: j_bool(v, "isQuest"),
             // i18n-ignore
             display_name: j_opt_str(v, "displayName"),
         }
@@ -240,6 +255,10 @@ pub struct TalentStat {
     pub tree_id: String,
     pub name: String,
     pub icon: Option<String>,
+    pub sort: Option<i64>,
+    pub ability_type: Option<String>,
+    pub description: Option<String>,
+    pub is_quest: bool,
     pub picks: i64,
     pub wins: i64,
     pub pick_rate: f64,
@@ -255,6 +274,14 @@ impl TalentStat {
             name: j_str(v, "name"),
             // i18n-ignore
             icon: j_opt_str(v, "icon"),
+            // i18n-ignore
+            sort: v.get("sort").and_then(J::as_i64).filter(|&n| n > 0),
+            // i18n-ignore
+            ability_type: j_opt_str(v, "ability_type"),
+            // i18n-ignore
+            description: j_opt_str(v, "description"),
+            // i18n-ignore
+            is_quest: j_bool(v, "is_quest"),
             // i18n-ignore
             picks: j_i64(v, "picks"),
             // i18n-ignore
@@ -324,6 +351,284 @@ impl HeroTalents {
             selected,
         }
     }
+}
+
+/// One saved build returned by `GET /api/builds?hero=...`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SavedBuild {
+    pub id: i64,
+    pub hero_id: String,
+    pub name: String,
+    pub picks: BTreeMap<String, String>,
+    pub notes: Option<String>,
+    pub is_default: bool,
+}
+
+impl SavedBuild {
+    #[must_use]
+    pub fn from_json(v: &J) -> SavedBuild {
+        let mut picks = BTreeMap::new();
+        // i18n-ignore
+        if let Some(obj) = v.get("picks").and_then(J::as_object) {
+            for (k, val) in obj {
+                if let Some(s) = val.as_str().filter(|s| !s.is_empty()) {
+                    picks.insert(k.clone(), s.to_owned());
+                }
+            }
+        }
+        SavedBuild {
+            // i18n-ignore
+            id: j_i64(v, "id"),
+            // i18n-ignore
+            hero_id: j_str(v, "hero_id"),
+            // i18n-ignore
+            name: j_str(v, "name"),
+            picks,
+            // i18n-ignore
+            notes: j_opt_str(v, "notes"),
+            // i18n-ignore
+            is_default: j_bool(v, "is_default"),
+        }
+    }
+
+    #[must_use]
+    pub fn list_from_json(v: &J) -> Vec<SavedBuild> {
+        v.as_array()
+            .map(|arr| arr.iter().map(SavedBuild::from_json).collect())
+            .unwrap_or_default()
+    }
+}
+
+/// Safe `/images/talents/<file>.png` URL (with optional `?ref=<rev>`), rejecting path traversal.
+#[must_use]
+pub fn talent_icon_src(icon: &str, rev: Option<&str>) -> Option<String> {
+    let name = icon.trim();
+    if name.len() <= 4
+        // i18n-ignore
+        || !name.ends_with(".png")
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+        || name.contains("..")
+    {
+        return None;
+    }
+    Some(match rev.filter(|r| !r.is_empty()) {
+        // i18n-ignore
+        Some(r) => format!(
+            "/images/talents/{name}?ref={}",
+            crate::route::uri_component(r)
+        ),
+        // i18n-ignore
+        None => format!("/images/talents/{name}"),
+    })
+}
+
+/// Converts a `TierNChoice -> tree_id` map into canonical level (`1,4,7,10,13,16,20`) -> `tree_id`.
+#[must_use]
+pub fn selection_from_picks(
+    picks: &BTreeMap<String, String>,
+    talents: &HashMap<String, DimTalent>,
+) -> BTreeMap<i64, String> {
+    let mut out = BTreeMap::new();
+    for (k, tid) in picks {
+        if tid.is_empty() {
+            continue;
+        }
+        let tier = talents
+            .get(tid)
+            .map(|d| d.tier)
+            .filter(|t| TALENT_TIER_LEVELS.contains(t))
+            .or_else(|| {
+                let n: usize = k
+                    // i18n-ignore
+                    .strip_prefix("Tier")?
+                    // i18n-ignore
+                    .strip_suffix("Choice")?
+                    .parse()
+                    .ok()?;
+                match n {
+                    1..=7 => Some(TALENT_TIER_LEVELS[n - 1]),
+                    10 | 13 | 16 | 20 => Some(n as i64),
+                    _ => None,
+                }
+            });
+        if let Some(t) = tier {
+            out.insert(t, tid.clone());
+        }
+    }
+    out
+}
+
+/// Encodes a tier (`1..=20`) -> `tree_id` map as an in-game HotS build code (`[T2312113,Thrall]`).
+/// Returns `None` if no selected talent resolves to a `1..=9` slot digit.
+#[must_use]
+pub fn encode_hots_build(
+    selected: &BTreeMap<i64, String>,
+    hero_code: &str,
+    talents: &HashMap<String, DimTalent>,
+) -> Option<String> {
+    let mut digits = [b'0'; 7];
+    let mut any = false;
+    for (idx, &tier) in TALENT_TIER_LEVELS.iter().enumerate() {
+        if let Some(tid) = selected.get(&tier) {
+            if let Some(sort) = talents
+                .get(tid)
+                .and_then(|d| d.sort)
+                .filter(|&s| (1..=9).contains(&s))
+            {
+                digits[idx] = b'0' + sort as u8;
+                any = true;
+            }
+        }
+    }
+    if !any {
+        return None;
+    }
+    let clean_hero: String = hero_code
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    if clean_hero.is_empty() {
+        return None;
+    }
+    let d_str = std::str::from_utf8(&digits).ok()?;
+    // i18n-ignore
+    Some(format!("[T{d_str},{clean_hero}]"))
+}
+
+/// Encodes a `TierNChoice -> tree_id` map as `[T...,Hero]`.
+#[must_use]
+pub fn encode_picks_hots_build(
+    picks: &BTreeMap<String, String>,
+    hero_code: &str,
+    talents: &HashMap<String, DimTalent>,
+) -> Option<String> {
+    encode_hots_build(&selection_from_picks(picks, talents), hero_code, talents)
+}
+
+/// Encodes an ordered slice of talent `tree_id`s (from a match row) as `[T...,Hero]`.
+#[must_use]
+pub fn encode_vec_hots_build(
+    picks: &[String],
+    hero_code: &str,
+    talents: &HashMap<String, DimTalent>,
+) -> Option<String> {
+    let mut sel = BTreeMap::new();
+    for (i, tid) in picks.iter().enumerate() {
+        if tid.is_empty() {
+            continue;
+        }
+        let tier = talents
+            .get(tid)
+            .map(|d| d.tier)
+            .filter(|t| TALENT_TIER_LEVELS.contains(t))
+            .or_else(|| TALENT_TIER_LEVELS.get(i).copied());
+        if let Some(t) = tier {
+            sel.insert(t, tid.clone());
+        }
+    }
+    encode_hots_build(&sel, hero_code, talents)
+}
+
+/// Parses an in-game HotS build code (`[T1231214,Thrall]`, `[T1201204,Thrall]`, or `T1231214`)
+/// against a hero's ordered `tiers`. Returns `(optional_hero_hint, selected_by_tier)`.
+#[must_use]
+pub fn decode_hots_build(
+    raw: &str,
+    tiers: &[TalentTier],
+) -> Option<(Option<String>, BTreeMap<i64, String>)> {
+    let s = raw.trim();
+    let inner = s
+        .strip_prefix('[')
+        .and_then(|x| x.strip_suffix(']'))
+        .unwrap_or(s);
+    let (code_part, hero_part) = match inner.split_once(',') {
+        Some((c, h)) => {
+            let h = h.trim();
+            (c.trim(), (!h.is_empty()).then(|| h.to_owned()))
+        }
+        None => (inner.trim(), None),
+    };
+    let digits = code_part
+        .strip_prefix('T')
+        .or_else(|| code_part.strip_prefix('t'))?;
+    if digits.len() != 7 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let mut out = BTreeMap::new();
+    for (idx, b) in digits.bytes().enumerate() {
+        let slot = i64::from(b - b'0');
+        if slot == 0 {
+            continue;
+        }
+        let tier_lvl = TALENT_TIER_LEVELS[idx];
+        let Some(row) = tiers.iter().find(|t| t.tier == tier_lvl) else {
+            continue;
+        };
+        let pick = row
+            .talents
+            .iter()
+            .find(|t| t.sort == Some(slot))
+            .or_else(|| row.talents.get((slot - 1) as usize));
+        if let Some(p) = pick {
+            out.insert(tier_lvl, p.tree_id.clone());
+        }
+    }
+    (!out.is_empty()).then_some((hero_part, out))
+}
+
+/// Picks the highest-pick-rate talent in each tier that has recorded picks.
+#[must_use]
+pub fn most_picked_selection(data: &HeroTalents) -> BTreeMap<i64, String> {
+    let mut out = BTreeMap::new();
+    for t in &data.tiers {
+        if let Some(best) = t.talents.iter().filter(|x| x.picks > 0).max_by(|a, b| {
+            a.picks
+                .cmp(&b.picks)
+                .then_with(|| a.win_rate.total_cmp(&b.win_rate))
+        }) {
+            out.insert(t.tier, best.tree_id.clone());
+        }
+    }
+    out
+}
+
+/// Picks the highest-win-rate talent in each tier that has recorded picks.
+#[must_use]
+pub fn highest_wr_selection(data: &HeroTalents) -> BTreeMap<i64, String> {
+    let mut out = BTreeMap::new();
+    for t in &data.tiers {
+        if let Some(best) = t.talents.iter().filter(|x| x.picks > 0).max_by(|a, b| {
+            a.win_rate
+                .total_cmp(&b.win_rate)
+                .then_with(|| a.picks.cmp(&b.picks))
+        }) {
+            out.insert(t.tier, best.tree_id.clone());
+        }
+    }
+    out
+}
+
+/// Resolves the hero's default build: saved `is_default` build, else first saved build, else
+/// most-picked archive talents. Returns `(optional_saved_name, selection)`.
+#[must_use]
+pub fn default_or_top_build(
+    saved: &[SavedBuild],
+    data: Option<&HeroTalents>,
+    talents: &HashMap<String, DimTalent>,
+) -> (Option<String>, BTreeMap<i64, String>) {
+    if let Some(b) = saved
+        .iter()
+        .find(|b| b.is_default && !b.picks.is_empty())
+        .or_else(|| saved.iter().find(|b| !b.picks.is_empty()))
+    {
+        return (
+            Some(b.name.clone()),
+            selection_from_picks(&b.picks, talents),
+        );
+    }
+    (None, data.map(most_picked_selection).unwrap_or_default())
 }
 
 /// One row of `GET /api/hero/{hero}/matchups`.
@@ -776,5 +1081,120 @@ mod tests {
         assert_eq!(comps[0].roles.len(), 5);
         assert_eq!(comps[0].win_rate, 66.7);
         assert_eq!(comps[0].avg_length, 1140.0);
+    }
+
+    #[test]
+    fn talent_icon_src_and_hots_build_codec() {
+        assert_eq!(
+            talent_icon_src("storm_ui_icon_thrall_chainlightning.png", Some("rev-1")).as_deref(),
+            Some("/images/talents/storm_ui_icon_thrall_chainlightning.png?ref=rev-1")
+        );
+        assert_eq!(talent_icon_src("../evil.png", None), None);
+        assert_eq!(talent_icon_src("icon.jpg", None), None);
+
+        let dim = DimTalent::map_from_json(&serde_json::json!({
+            "T1A": { "name": "A1", "tier": 1, "sort": 2, "icon": "a1.png", "abilityType": "Q", "isQuest": true },
+            "T4B": { "name": "B4", "tier": 4, "sort": 1, "icon": "b4.png", "abilityType": "W" },
+            "T10R": { "name": "R10", "tier": 10, "sort": 2, "icon": "r10.png", "abilityType": "R" },
+            "T20Z": { "name": "Z20", "tier": 20, "sort": 4, "icon": "z20.png", "abilityType": "D" }
+        }));
+        assert!(dim["T1A"].is_quest);
+        assert_eq!(dim["T1A"].sort, Some(2));
+        assert_eq!(dim["T1A"].icon.as_deref(), Some("a1.png"));
+
+        let sel: BTreeMap<i64, String> = [
+            (1, "T1A".into()),
+            (4, "T4B".into()),
+            (10, "T10R".into()),
+            (20, "T20Z".into()),
+        ]
+        .into();
+        let code = encode_hots_build(&sel, "Li-Ming", &dim).unwrap();
+        assert_eq!(code, "[T2102004,LiMing]");
+
+        let tiers = vec![
+            TalentTier {
+                tier: 1,
+                total_picks: 10,
+                talents: vec![
+                    TalentStat {
+                        tree_id: "T1X".into(),
+                        sort: Some(1),
+                        picks: 2,
+                        win_rate: 50.0,
+                        ..Default::default()
+                    },
+                    TalentStat {
+                        tree_id: "T1A".into(),
+                        sort: Some(2),
+                        picks: 8,
+                        win_rate: 62.5,
+                        ..Default::default()
+                    },
+                ],
+            },
+            TalentTier {
+                tier: 4,
+                total_picks: 10,
+                talents: vec![TalentStat {
+                    tree_id: "T4B".into(),
+                    sort: Some(1),
+                    picks: 7,
+                    win_rate: 55.0,
+                    ..Default::default()
+                }],
+            },
+            TalentTier {
+                tier: 10,
+                total_picks: 10,
+                talents: vec![
+                    TalentStat {
+                        tree_id: "T10A".into(),
+                        sort: Some(1),
+                        picks: 3,
+                        win_rate: 40.0,
+                        ..Default::default()
+                    },
+                    TalentStat {
+                        tree_id: "T10R".into(),
+                        sort: Some(2),
+                        picks: 7,
+                        win_rate: 60.0,
+                        ..Default::default()
+                    },
+                ],
+            },
+            TalentTier {
+                tier: 20,
+                total_picks: 10,
+                talents: vec![TalentStat {
+                    tree_id: "T20Z".into(),
+                    sort: Some(4),
+                    picks: 5,
+                    win_rate: 70.0,
+                    ..Default::default()
+                }],
+            },
+        ];
+        let (hint, decoded) = decode_hots_build(&code, &tiers).unwrap();
+        assert_eq!(hint.as_deref(), Some("LiMing"));
+        assert_eq!(decoded, sel);
+        assert!(decode_hots_build("not-a-build", &tiers).is_none());
+
+        let saved = SavedBuild::list_from_json(&serde_json::json!([{
+            "id": 4,
+            "hero_id": "Li-Ming",
+            "name": "Orb",
+            "picks": { "Tier1Choice": "T1A", "Tier4Choice": "T10R" },
+            "is_default": true
+        }]));
+        let (lbl, def_sel) = default_or_top_build(&saved, None, &dim);
+        assert_eq!(lbl.as_deref(), Some("Orb"));
+        assert_eq!(def_sel.get(&1).map(String::as_str), Some("T1A"));
+        assert_eq!(def_sel.get(&10).map(String::as_str), Some("T10R"));
+        assert_eq!(
+            encode_picks_hots_build(&saved[0].picks, "LiMing", &dim).as_deref(),
+            Some("[T2002000,LiMing]")
+        );
     }
 }

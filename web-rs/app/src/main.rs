@@ -15,6 +15,7 @@ mod replay;
 mod replay_draw;
 mod safehtml;
 mod standalone;
+mod talents_ui;
 mod ui;
 
 use leptos::{mount::mount_to, prelude::*, wasm_bindgen::JsCast, web_sys};
@@ -30,7 +31,8 @@ use pages::{
     hero_changes::HeroChanges, heroes::Heroes, leagues::Leagues, live::Live, maps::Maps,
     match_detail::MatchDetail, matches::Matches, patch::Patch, patches::Patches, player::Player,
     players::Players, records::RecordsPage, scouting::Scouting, scouting_report::ScoutingReport,
-    session::Session, setup::Setup, synergies::Synergies, trends::Trends, welcome::Welcome,
+    session::Session, setup::Setup, synergies::Synergies, talents::Talents, trends::Trends,
+    welcome::Welcome,
 };
 
 /// Redirect of an old page (`legacyRoutes.ts`), kept for bookmarks.
@@ -62,6 +64,8 @@ fn App() -> impl IntoView {
                     <Route path=path!("player/:toon") view=Player />
                     // i18n-ignore
                     <Route path=path!("heroes") view=Heroes />
+                    // i18n-ignore
+                    <Route path=path!("talents") view=Talents />
                     // i18n-ignore
                     <Route path=path!("hero/:name") view=Hero />
                     // i18n-ignore

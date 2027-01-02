@@ -221,7 +221,8 @@ Replay-search paging follow-up (2026-11-19): the app bundle measured **1,010,441
 | `/players` | Players | **player search**: single field (250 ms debounce, `?q=` in the URL, ≥ 2 characters; pressing `/` focuses it via `ui::use_slash_focus`), current name **and former names** ("was "…"" label, fragment highlighted literally), medallion rows: roles, games, last game, winrate. Coverage = players seen in replays (excluding scouting) |
 | `/chat` | Chat | **cross-match chat search** (`GET /api/chat`): one field, `?q=` in the URL (back button and shared links safe, 250 ms debounce, ≥ 2 characters), results **grouped by game** in the order the server returned them (newest first) — one panel per game with its mode tag, map, date and hit count. Each hit shows the message with the matched fragment in `<mark>` (case- and accent-insensitive, `core::chatsearch::highlight`; the whole line unhighlighted rather than a wrong highlight), its author team-coloured, and the messages **before and after** it in the same game, muted. The clock links to `/match/:id#msg-<loop>`, which the match page's chat feed scrolls to on arrival. When `X-Total-Count` exceeds the page (100), the counter says how many are hidden instead of letting the page look complete. States: "Type at least 2 characters", "Searching…", "Nobody ever said that in your games.", and the server's error code. Wire types, grouping and highlight in `core/chatsearch.rs` (tests). Reachable from the **Stats** group of the top nav (`NAV_STATS`), which is the point of the page: a feature with no entry in the top bar is invisible |
 | `/player/:toon` | Player | **dossier**: cover with the portrait of the most-played hero (universe ring), aliases (first 3 + "+N more"), "Also plays as X →" line **only** for a confirmed link or a HIGH suggestion; filter bar (`mode`, `map`, `from`, `to`, `hero`); **Deep Summary** (`GET /api/players/{toon}/deep`: KPIs, Roles, Battlegrounds, Friends & Foes, Awards & medals, Party sizes) and **Player Talents** (`GET /api/players/{toon}/talents`); **Insights** tab (`?tab=insights`, `GET /api/players/{toon}/insights`: thrown leads, comebacks, deaths outside fights, nemesis, best/worst maps and heroes, small-sample warning), "Compare ›" link; **Stats** tabs (winrate / K/D/T / hero tiles; hero pool as bars (top 18, "show all"); recent games) and **Identity** (`?tab=identity`): dated names (3 recent + "show all N", scrolling list), **Hotkey profiles** (non-generic profile names, dated, only if there are any), **Avg APM** tile (mean of measured games) and APM pip per recent game, **Chat** section of the Stats tab (messages per game, team/all share, early/mid/late, recurring words; "not enough games" under 5 games; never the text), guessed accounts (HIGH/LOW badge + score + reasons, top 5 + "show all"), Confirm / Not the same person buttons (admin Bearer; 401 → message pointing to Admin), confirmed links. Permanent "estimate" banner; **no merge button** |
-| `/heroes` · `/hero/:name` | Heroes / Hero | **dossier**: `/heroes` offers `Table`/`Wall` toggle, compact hero name search (`/` shortcut via `ui::use_slash_focus`, matching localized + English key), `?map=` filter, role filter, aggregate filters, Draft Meta columns (`Ban %`, `Pop %`, `Influence` from `GET /api/draft-meta`), and **Role Compositions** panel (`GET /api/compositions`); `/hero/:name` shows large portrait with universe halo, tiles (winrate, K/D/T, best map ≥ 5 games), "See games" (hidden when `games == 0`), **Draft Meta** strip, interactive **Per-Tier Talent Builder** (`GET /api/hero/{hero}/talents` with conditional tier filtering + 1-click **Pin to Companion**), 2×2 **Matchups** (`GET /api/hero/{hero}/matchups`: Strong/Weak against, Best/Worst with), maps as minimap tiles (green ≥ 55 %, red < 45 %), winning builds as talent steps, expandable patch history (content via `SafeHtml`) |
+| `/heroes` · `/hero/:name` | Heroes / Hero | **dossier**: `/heroes` offers `Table`/`Wall` toggle, compact hero name search (`/` shortcut via `ui::use_slash_focus`, matching localized + English key), `?map=` filter, role filter, aggregate filters, Draft Meta columns (`Ban %`, `Pop %`, `Influence` from `GET /api/draft-meta`), and **Role Compositions** panel (`GET /api/compositions`); `/hero/:name` shows large portrait with universe halo, tiles (winrate, K/D/T, best map ≥ 5 games), "See games" (hidden when `games == 0`), **Draft Meta** strip, shared **`TalentTreePanel`** (left-to-right 7-column tree with icons, `#1..#5` corner slot numbers, conditional tier filtering, HotS `[T...,Hero]` codes, presets, description inspector, **Pin to Companion**, and link to `/talents?hero=`), 2×2 **Matchups** (`GET /api/hero/{hero}/matchups`: Strong/Weak against, Best/Worst with), maps as minimap tiles (green ≥ 55 %, red < 45 %), winning builds as horizontal icon strips (`render_build_row`), expandable patch history (content via `SafeHtml`) |
+| `/talents` | Talents | **dossier**: dedicated Talent Builder (`web-rs/app/src/pages/talents.rs`) across all 91 heroes — searchable hero rail (`/` focuses search via `ui::use_slash_focus`), `AggFilterBar`, `?hero=` / `?code=` share-link hydration, shared **`TalentTreePanel`** (`show_saved=true`) with Saved Builds CRUD (`GET`/`POST /api/builds`, `PUT`/`DELETE /api/builds/{id}`: Load, Copy build, Make default, Delete) |
 | `/synergies` | Synergies | **dossier**: 4-panel breakdown (`Teammates`, `Against heroes`, `Ally heroes`, `Recurring opponents`) with aggregate filters (`mode`, `map`, `from`, `to`, `account`) and sort by winrate / games |
 | `/patches` · `/patch/:id` | Patches / Patch | **dossier**: dated list (date block, type, "Community notes" tag when `communityOnly`, heroes/maps), type filter, "Changes by hero" access; detail (`:id` = dataset id or an old HotsPatchNotes id, resolved by the server): cover (kicker adds "· Community notes" when `communityOnly`), sticky table of contents (classifications, hero links), content as styled prose — headings converted by `patchHeadings` (`src/patchHtml.ts`, tests) then sanitised by `SafeHtml` (`keepIds`); lazy chunk |
 | `/hero-changes` | HeroChanges | **dossier**: per-hero view (portrait, number of changes, latest classification, expandable history) or chronological (offset-based pagination); hero / type / live-patch (PTR excluded) filters; shared `PatchEntry` entries (`components/ds/patch.tsx`) |
@@ -775,6 +776,38 @@ deserialisation, `progress_percent`, `phase_message`, `redirects_to_welcome`, `p
   (Traditional); Malgun Gothic, Apple SD Gothic Neo, Noto Sans CJK KR (Korean). No CJK file is downloaded, so the bundle,
   `app/fonts/` and the size gate are unchanged apart from a few hundred bytes of CSS. A device with none of those faces falls back to
   the browser's own CJK default.
+
+## Talent Builder, icons & HotS build codes (`ASSET_LAYOUT = 2`, 2027-01-02)
+
+- **Talent icons & fallback**: `crates/storm-codex-server/src/refdata/{load,mod,standalone}.rs` bumps
+  `ASSET_LAYOUT = 2` (`refdata_asset_layout` setting) and marks talent icon entries with
+  `ImageCopy::optional = true`. `GET /images/talents/{name}` serves `abilitytalents/*.png` copied
+  from `HeroesOfTheStormPatchNotes` when present in `assets.json`; missing optional files never fail
+  refdata staging, and the UI (`web-rs/app/src/talents_ui.rs`) validates paths via
+  `talent_icon_src` (rejecting traversal/non-`.png`) and reveals an ability-type/initial fallback
+  glyph from a single capture-phase `error` listener when an icon fails to load.
+- **Corner slot numbers (`#1..#5`)**: `/api/dim/talents` and `/api/hero/{hero}/talents` expose
+  `sort`, `abilityType`/`ability_type`, `isQuest`/`is_quest` (plus `description` on hero talents),
+  and `aggregate_talents` seeds 0-pick hero talents sorted by `sort`. Each icon renders its `sort`
+  slot badge in the corner (`1..=9`).
+- **7-column tree & inspector (`TalentTreePanel`)**: renders `Lv 1 | 4 | 7 | 10 | 13 | 16 | 20`
+  left to right (`TALENT_TIER_LEVELS`), an **`All talents` | `Selected only`** toggle, presets
+  (**Default**, **Most picked**, **Highest WR**, **Clear**), quest badge (`!`), and a hover/click
+  description inspector using safe `web_sys` DOM builders (`create_element` + `set_text_content`,
+  zero `inner_html`). `render_build_row` and `copy_code_btn` are shared across `pages/hero.rs`,
+  `pages/companion.rs`, and `pages/match_detail.rs`.
+- **HotS `[T...,Hero]` clipboard codes**: `/api/dim/heroes` exposes `hyperlinkId`
+  (`Dim::hyperlink_id`); `web-rs/core/src/herodetail.rs` provides `encode_hots_build`,
+  `encode_picks_hots_build`, `decode_hots_build`, and `default_or_top_build` to power **Copy
+  default build**, **Copy build**, **Import `[T...]`**, and share links (`/talents?hero=&code=`).
+- **Dedicated `/talents` page & Saved Builds CRUD**: `pages/talents.rs` pairs a 91-hero rail (`/`
+  search shortcut) and `AggFilterBar` with `TalentTreePanel` (`show_saved=true`) backed by
+  `GET`/`POST /api/builds` and `PUT`/`DELETE /api/builds/{id}` (Load, Copy build, Make default,
+  Delete).
+- **Verified release bundles (`#214`, top-level `web-rs/dist/`)**: `app` **`1,347,225 B br`**
+  (cap `1,350,000`), `overlay` **`215,454 B gz`** (cap `300,000`), `sources` **`251,670 B gz`**
+  (cap `300,000`), all `wasmValid=true`. Localization adds 29 `talents.*` keys (`2,134/2,134` =
+  100% across all 10 best-effort locales).
 
 ## Loading feedback
 

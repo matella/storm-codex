@@ -33,6 +33,13 @@ pub const LOCALES_KEY: &str = "refdata_locales";
 /// [`Rows::missing`]).
 pub const MISSING_KEY: &str = "refdata_missing";
 
+/// `app_settings` key holding the extracted asset layout version (bumped when new optional
+/// asset classes like talent icons are added so existing installs pull them once).
+pub const ASSET_LAYOUT_KEY: &str = "refdata_asset_layout";
+
+/// Current extracted asset layout version (`2`: includes `talents/*.png`).
+pub const ASSET_LAYOUT: u32 = 2;
+
 /// Default `REFDATA_URL`: the producer's latest validated release.
 pub const DEFAULT_URL: &str =
     "https://github.com/matella/HeroesOfTheStormPatchNotes/releases/latest/download/";
@@ -235,12 +242,16 @@ pub(super) async fn refresh_with(
 ) -> Vec<(String, String)> {
     let last = last_version(db).await;
     let stored = stored_locales(db).await;
+    let layout = stored_asset_layout(db).await;
     let wanted: Vec<String> = wanted.iter().map(|c| c.to_string()).collect();
     let prepared = tokio::task::spawn_blocking({
         let src = src.clone();
         move || -> Result<Option<Rows>, RefdataError> {
             let wanted: Vec<&str> = wanted.iter().map(String::as_str).collect();
-            match prepare(src.as_ref(), last.as_deref(), &stored, &wanted)? {
+            let check_last = (layout == ASSET_LAYOUT)
+                .then_some(last.as_deref())
+                .flatten();
+            match prepare(src.as_ref(), check_last, &stored, &wanted)? {
                 Some(ds) => build(&ds).map(Some),
                 None => Ok(None),
             }
@@ -545,7 +556,11 @@ fn copy_images(
             Ok(())
         },
     )?;
-    if let Some(missing) = wanted.keys().find(|p| !found.contains(**p)) {
+    if let Some(missing) = wanted
+        .iter()
+        .find(|(p, targets)| !found.contains(**p) && targets.iter().any(|img| !img.optional))
+        .map(|(p, _)| p)
+    {
         return Err(RefdataError::Io(format!(
             "{missing} missing from the archive"
         )));
@@ -579,6 +594,18 @@ pub async fn stored_locales(db: &PgPool) -> Vec<String> {
     .flatten()
     .map(|sqlx::types::Json(v)| v)
     .unwrap_or_default()
+}
+
+/// Asset layout version last extracted ([`ASSET_LAYOUT_KEY`]); `0` if not yet recorded.
+pub async fn stored_asset_layout(db: &PgPool) -> u32 {
+    sqlx::query_scalar::<_, sqlx::types::Json<u32>>("SELECT value FROM app_settings WHERE key = $1")
+        .bind(ASSET_LAYOUT_KEY)
+        .fetch_optional(db)
+        .await
+        .ok()
+        .flatten()
+        .map(|sqlx::types::Json(v)| v)
+        .unwrap_or(0)
 }
 
 /// Writes `rows` in one transaction (full refresh: rows the dataset no longer has are removed) and
@@ -828,6 +855,14 @@ pub(super) async fn write_rows(
     )
     .bind(MISSING_KEY)
     .bind(sqlx::types::Json(&rows.missing))
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO app_settings (key, value) VALUES ($1, $2)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .bind(ASSET_LAYOUT_KEY)
+    .bind(sqlx::types::Json(ASSET_LAYOUT))
     .execute(&mut **tx)
     .await?;
     tracing::info!(

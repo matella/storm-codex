@@ -597,6 +597,7 @@ mod tests {
                     icon: None,
                     universe: None,
                     role: Some(r.into()),
+                    hyperlink_id: None,
                     display_name: None,
                 },
             );

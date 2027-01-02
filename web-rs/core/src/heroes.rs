@@ -11,6 +11,8 @@ pub struct DimHero {
     pub universe: Option<String>,
     #[serde(default)]
     pub role: Option<String>,
+    #[serde(default, rename = "hyperlinkId")]
+    pub hyperlink_id: Option<String>,
     #[serde(default, rename = "displayName")]
     pub display_name: Option<String>,
 }
@@ -35,6 +37,8 @@ impl DimHero {
                         universe: s("universe"),
                         // i18n-ignore
                         role: s("role"),
+                        // i18n-ignore
+                        hyperlink_id: s("hyperlinkId"),
                         // i18n-ignore
                         display_name: s("displayName"),
                     },
@@ -201,6 +205,15 @@ impl Dim {
             .filter(|i| !i.is_empty())
     }
 
+    /// In-game HotS hyperlink identifier for `[T...,Hero]` clipboard codes.
+    pub fn hyperlink_id(&self, hero: &str) -> String {
+        self.get(hero)
+            .and_then(|d| d.hyperlink_id.as_deref())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| hero.chars().filter(char::is_ascii_alphanumeric).collect())
+    }
+
     /// Localized hero name, falling back to the English key when unknown or absent.
     pub fn label(&self, hero: &str) -> String {
         self.get(hero)
@@ -224,6 +237,7 @@ mod tests {
                 icon: Some("/i/liming.png".into()),
                 universe: Some("Warcraft".into()),
                 role: Some("Ranged Assassin".into()),
+                hyperlink_id: Some("LiMing".into()),
                 display_name: None,
             },
         );
@@ -233,6 +247,7 @@ mod tests {
                 icon: Some("".into()),
                 universe: Some("Nexus".into()),
                 role: None,
+                hyperlink_id: None,
                 display_name: None,
             },
         );
@@ -248,6 +263,8 @@ mod tests {
         assert_eq!(d.ring_var(Some("Unknown")), "var(--u-nexus)");
         assert_eq!(d.role("Li-Ming"), Some("Ranged Assassin"));
         assert_eq!(d.role("The Lost Vikings"), None);
+        assert_eq!(d.hyperlink_id("Li-Ming"), "LiMing");
+        assert_eq!(d.hyperlink_id("Lt. Morales"), "LtMorales");
     }
 
     #[test]

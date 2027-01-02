@@ -12,7 +12,7 @@ use serde_json::Value;
 use storm_web_core::{
     aggregates::{has_map_art, minimap_image},
     card::{build_card, CardInput},
-    herodetail::{decamelize, DimTalent},
+    herodetail::{DimTalent, TALENT_TIER_LEVELS},
     i18n,
     insights::MatchInsights,
     matchdetail::{
@@ -31,6 +31,7 @@ use storm_web_core::{
 use crate::{
     matchui::{AwardTag, ModeTag},
     pages::match_insights::{MatchInsightsSections, Who},
+    talents_ui::{attr, el, el_attr, kid, svg_el, txt},
     ui::{
         fetch_opt_reference_json, fetch_reference, fetch_reference_json, map_art,
         pill_class as pill, portrait_src, use_dim, use_maps, use_operator, use_owner_toons,
@@ -62,32 +63,37 @@ fn tone_of(team: i64) -> Tone {
     }
 }
 
-/// Talent build of a player as chips in level order.
+/// Talent build of a player as a left-to-right icon + `#num` strip with inline `[T...]` Copy.
 #[component]
-fn TalentStrip(picks: Vec<String>, talents: RwSignal<HashMap<String, DimTalent>>) -> impl IntoView {
-    (!picks.is_empty()).then(|| {
-        view! {
-            <div class="ds-talents">
-                {picks.into_iter().enumerate().map(|(i, tid)| {
-                    let info = {
-                        let tid = tid.clone();
-                        move || talents.with(|m| m.get(&tid).cloned())
-                    };
-                    let (title_info, tier_info, name_info) = (info.clone(), info.clone(), info);
-                    let fallback = decamelize(&tid);
-                    view! {
-                        <span class="ds-talent" title=move || {
-                            let tier_s = (i + 1).to_string();
-                            let base = i18n::t_args("match.tier_label", &[("tier", tier_s.as_str())]);
-                            format!("{}{}", base, title_info().map(|t| format!(" · {}", t.label())).unwrap_or_default())
-                        }>
-                            <b>{move || tier_info().map_or(i as i64 + 1, |t| t.tier)}</b>
-                            {move || name_info().map_or(fallback.clone(), |t| t.label().to_string())}
-                        </span>
-                    }
-                }).collect_view()}
-            </div>
-        }
+fn TalentStrip(
+    hero: String,
+    picks: Vec<String>,
+    talents: RwSignal<HashMap<String, DimTalent>>,
+) -> impl IntoView {
+    let dim = use_dim();
+    let rev_sig = crate::reference::use_reference().revision;
+    (!picks.is_empty()).then_some(move || {
+        let rev = rev_sig.get();
+        talents.with(|td| {
+            let items: Vec<(i64, String)> = picks
+                .iter()
+                .enumerate()
+                .filter(|(_, tid)| !tid.is_empty())
+                .map(|(i, tid)| {
+                    let tier = td
+                        .get(tid)
+                        .map(|d| d.tier)
+                        .filter(|t| TALENT_TIER_LEVELS.contains(t))
+                        .unwrap_or_else(|| {
+                            TALENT_TIER_LEVELS.get(i).copied().unwrap_or(i as i64 + 1)
+                        });
+                    (tier, tid.clone())
+                })
+                .collect();
+            dim.with(|d| {
+                crate::talents_ui::render_build_row(items, &hero, td, d, rev.as_deref(), true, true)
+            })
+        })
     })
 }
 
@@ -136,54 +142,89 @@ fn xp_source_color(src: &str) -> &'static str {
 #[component]
 fn XpSourcesPanel(xp: XpBreakdown) -> impl IntoView {
     let max_total = xp.max_total();
-    let team_row = |label: String,
-                    side_cls: &'static str,
-                    totals: storm_web_core::matchdetail::TeamXpTotals| {
-        let bar_pct = (totals.total / max_total * 100.0).clamp(0.0, 100.0);
-        let denom = totals.total.max(1.0);
-        view! {
-            <div class="ds-xp-row">
-                <span class=format!("ds-xp-side {side_cls}")>{label}</span>
-                <div class="ds-xp-bar-track">
-                    <div class="ds-xp-bar" style=format!("width: {bar_pct:.1}%")>
-                        {totals.segments().into_iter().filter(|(_, v)| *v > 0.0).map(|(k, v)| {
-                            let pct = v / denom * 100.0;
-                            let title = format!("{}: {}", xp_source_label(k), fmt_k(v));
-                            view! {
-                                <span class=format!("ds-xp-seg {k}") title=title
-                                    style=format!("width: {pct:.2}%; background: {}", xp_source_color(k))></span>
-                            }
-                        }).collect_view()}
-                    </div>
-                </div>
-                <strong class="ds-num">{fmt_k(totals.total)}</strong>
-            </div>
+    let title = i18n::t("match.xp_sources_title");
+    let blue_lbl = i18n::t("match.side_blue_upper");
+    let red_lbl = i18n::t("match.side_red_upper");
+    let host_ref = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        let Some(host) = host_ref.get() else {
+            return;
+        };
+        host.set_text_content(None);
+        // i18n-ignore
+        let stack = el("div", "ds-xp-stack");
+        // i18n-ignore
+        let lbl = txt("div", "ds-label", &title);
+        // i18n-ignore
+        attr(&lbl, "style", "margin-bottom:8px");
+        kid(&stack, &lbl);
+        for (side_lbl, side_cls, totals) in [
+            // i18n-ignore
+            (&blue_lbl, "ds-xp-side ds-us", &xp.team0),
+            // i18n-ignore
+            (&red_lbl, "ds-xp-side ds-them", &xp.team1),
+        ] {
+            let bar_pct = (totals.total / max_total * 100.0).clamp(0.0, 100.0);
+            let denom = totals.total.max(1.0);
+            // i18n-ignore
+            let row = el("div", "ds-xp-row");
+            // i18n-ignore
+            kid(&row, &txt("span", side_cls, side_lbl));
+            // i18n-ignore
+            let track = el("div", "ds-xp-bar-track");
+            // i18n-ignore
+            let bar = el_attr("div", "ds-xp-bar", "style", &format!("width:{bar_pct:.1}%"));
+            for (k, v) in totals.segments().into_iter().filter(|(_, v)| *v > 0.0) {
+                let seg_p = v / denom * 100.0;
+                let seg = el_attr(
+                    "span", // i18n-ignore
+                    // i18n-ignore
+                    &format!("ds-xp-seg {k}"),
+                    // i18n-ignore
+                    "title",
+                    &format!("{}: {}", xp_source_label(k), fmt_k(v)),
+                );
+                attr(
+                    &seg,
+                    // i18n-ignore
+                    "style",
+                    // i18n-ignore
+                    &format!("width:{seg_p:.2}%;background:{}", xp_source_color(k)),
+                );
+                kid(&bar, &seg);
+            }
+            kid(&track, &bar);
+            kid(&row, &track);
+            // i18n-ignore
+            kid(&row, &txt("strong", "ds-num", &fmt_k(totals.total)));
+            kid(&stack, &row);
         }
-    };
-    view! {
-        <div class="ds-xp-stack">
-            <div class="ds-label" style="margin-bottom: 8px">{i18n::t("match.xp_sources_title")}</div>
-            {
-                // i18n-ignore
-                team_row(i18n::t("match.side_blue_upper"), "ds-us", xp.team0)
-            }
-            {
-                // i18n-ignore
-                team_row(i18n::t("match.side_red_upper"), "ds-them", xp.team1)
-            }
-            <div class="ds-xp-legend">
-                {xp.team0.segments().into_iter().zip(xp.team1.segments()).map(|((k, v0), (_, v1))| {
-                    view! {
-                        <span class="ds-xp-leg-item">
-                            <i style=format!("background: {}", xp_source_color(k))></i>
-                            <span>{xp_source_label(k)}</span>
-                            <em class="ds-num">{format!("{} / {}", fmt_k(v0), fmt_k(v1))}</em>
-                        </span>
-                    }
-                }).collect_view()}
-            </div>
-        </div>
-    }
+        // i18n-ignore
+        let leg = el("div", "ds-xp-legend");
+        for ((k, v0), (_, v1)) in xp.team0.segments().into_iter().zip(xp.team1.segments()) {
+            // i18n-ignore
+            let item = el("span", "ds-xp-leg-item");
+            kid(
+                &item,
+                &el_attr(
+                    "i", // i18n-ignore
+                    "",
+                    "style",                                       // i18n-ignore
+                    &format!("background:{}", xp_source_color(k)), // i18n-ignore
+                ),
+            );
+            // i18n-ignore
+            kid(&item, &txt("span", "", &xp_source_label(k)));
+            kid(
+                &item,
+                &txt("em", "ds-num", &format!("{} / {}", fmt_k(v0), fmt_k(v1))), // i18n-ignore
+            );
+            kid(&leg, &item);
+        }
+        kid(&stack, &leg);
+        kid(&host, &stack);
+    });
+    view! { <div node_ref=host_ref></div> }
 }
 
 #[component]
@@ -233,6 +274,59 @@ fn MatchDeathHeatmap(
             {move || open.get().then(|| {
                 let pts = projected.clone();
                 let bg = bg_href.clone();
+                let svg_ref = NodeRef::<leptos::svg::Svg>::new();
+                Effect::new(move |_| {
+                    let Some(svg) = svg_ref.get() else {
+                        return;
+                    };
+                    let sf = side_filter.get();
+                    svg.set_text_content(None);
+                    if art {
+                        kid(
+                            &svg,
+                            // i18n-ignore
+                            &svg_el("image", &[("href", &bg), ("x", "0"), ("y", "0"), ("width", "100"), ("height", "100"), ("preserveAspectRatio", "xMidYMid slice")]),
+                        );
+                        kid(
+                            &svg,
+                            // i18n-ignore
+                            &svg_el("rect", &[("x", "0"), ("y", "0"), ("width", "100"), ("height", "100"), ("fill", "rgba(10,12,20,0.38)")]),
+                        );
+                    }
+                    for d in pts.iter().filter(|d| sf.is_none_or(|t| t == d.team)) {
+                        let h_lbl = dim.with(|dm| dm.label(&d.hero));
+                        let tip = format!("{h_lbl} · {}", fmt_clock(d.time_s));
+                        // i18n-ignore
+                        let fill = if d.team == 0 { "var(--tm-blue)" } else { "var(--tm-red)" };
+                        let cx = format!("{:.2}", d.x);
+                        let cy = format!("{:.2}", d.y);
+                        let c = svg_el(
+                            // i18n-ignore
+                            "circle",
+                            &[
+                                // i18n-ignore
+                                ("cx", &cx),
+                                // i18n-ignore
+                                ("cy", &cy),
+                                // i18n-ignore
+                                ("r", "1.8"),
+                                // i18n-ignore
+                                ("fill", fill),
+                                // i18n-ignore
+                                ("fill-opacity", "0.88"),
+                                // i18n-ignore
+                                ("stroke", "#0b0d14"),
+                                // i18n-ignore
+                                ("stroke-width", "0.4"),
+                            ],
+                        );
+                        // i18n-ignore
+                        let t = svg_el("title", &[]);
+                        t.set_text_content(Some(&tip));
+                        kid(&c, &t);
+                        kid(&svg, &c);
+                    }
+                });
                 view! {
                     <div class="ds-panel">
                         <div class="ds-pills" style="margin-bottom: 10px">
@@ -248,31 +342,8 @@ fn MatchDeathHeatmap(
                             </button>
                         </div>
                         <div class="ds-heatmap-wrap">
-                            <svg class="ds-heatmap-svg" viewBox="0 0 100 100" role="img"
-                                aria-label=i18n::t("match.deaths_aria")>
-                                {art.then(|| view! {
-                                    <image href=bg x="0" y="0" width="100" height="100" preserveAspectRatio="xMidYMid slice"></image>
-                                    <rect x="0" y="0" width="100" height="100" fill="rgba(10,12,20,0.38)"></rect>
-                                })}
-                                {move || {
-                                    let sf = side_filter.get();
-                                    pts.iter()
-                                        .filter(|d| sf.is_none_or(|t| t == d.team))
-                                        .map(|d| {
-                                            let h_lbl = dim.with(|dm| dm.label(&d.hero));
-                                            let tip = format!("{h_lbl} · {}", fmt_clock(d.time_s));
-                                            // i18n-ignore
-                                            let fill = if d.team == 0 { "var(--tm-blue)" } else { "var(--tm-red)" };
-                                            view! {
-                                                <circle cx=format!("{:.2}", d.x) cy=format!("{:.2}", d.y) r="1.8"
-                                                    fill=fill fill-opacity="0.88" stroke="#0b0d14" stroke-width="0.4">
-                                                    <title>{tip}</title>
-                                                </circle>
-                                            }
-                                        })
-                                        .collect_view()
-                                }}
-                            </svg>
+                            <svg node_ref=svg_ref class="ds-heatmap-svg" viewBox="0 0 100 100" role="img"
+                                aria-label=i18n::t("match.deaths_aria")></svg>
                         </div>
                     </div>
                 }
@@ -354,10 +425,11 @@ fn ScoreTable(
                                 view! { <td><span class="ds-num">{net::fmt_n(v)}</span></td> }.into_any()
                             }
                         }).collect_view();
+                        let hero_tal = r.hero.clone();
                         let tal = r.talents.clone().map(|picks| {
                             view! {
                                 <tr class=if me { "me tal" } else { "tal" }>
-                                    <td colspan=move || (cols().len() + fixed_cols).to_string()><TalentStrip picks=picks talents=talents /></td>
+                                    <td colspan=move || (cols().len() + fixed_cols).to_string()><TalentStrip hero=hero_tal.clone() picks=picks talents=talents /></td>
                                 </tr>
                             }
                         });
@@ -452,16 +524,54 @@ fn MatchTimeline(m: Arc<Value>, players: Arc<Value>, n: u32) -> impl IntoView {
     };
     let ev_count = evs.len().to_string();
     let sub = i18n::t_args("match.timeline_sub", &[("count", ev_count.as_str())]);
-    let marks = evs.iter().map(|e| {
-        let left = format!("{}%", (e.t / max_t) * 100.0);
-        let title = format!("{} · {}", fmt_dur(Some(e.t)), e.label);
-        match e.kind {
-            EvKind::Kill => view! { <span class="k" title=title style=format!("left: {left}; background: {}", col(e.team))></span> }.into_any(),
-            k => view! {
-                <span class="pin" title=title style=format!("left: {left}; top: {}px; border-bottom: 2px solid {}", if k == EvKind::Obj { 0 } else { 12 }, col(e.team))>{if k == EvKind::Obj { "🎯" } else { "🏰" }}</span>
-            }.into_any(),
+    let track_ref = NodeRef::<leptos::html::Div>::new();
+    let marks_data: Vec<(String, String, EvKind, i64)> = evs
+        .iter()
+        .map(|e| {
+            (
+                format!("{}%", (e.t / max_t) * 100.0),
+                format!("{} · {}", fmt_dur(Some(e.t)), e.label),
+                e.kind,
+                e.team,
+            )
+        })
+        .collect();
+    Effect::new(move |_| {
+        let Some(host) = track_ref.get() else {
+            return;
+        };
+        host.set_text_content(None);
+        // i18n-ignore
+        kid(&host, &el("div", "base"));
+        for (left, title, kind, team) in &marks_data {
+            let c = col(*team);
+            match kind {
+                EvKind::Kill => {
+                    // i18n-ignore
+                    let sp = el_attr("span", "k", "title", title);
+                    // i18n-ignore
+                    attr(&sp, "style", &format!("left:{left};background:{c}"));
+                    kid(&host, &sp);
+                }
+                k => {
+                    let top = if *k == EvKind::Obj { 0 } else { 12 };
+                    let glyph = if *k == EvKind::Obj { "🎯" } else { "🏰" };
+                    // i18n-ignore
+                    let sp = txt("span", "pin", glyph);
+                    // i18n-ignore
+                    attr(&sp, "title", title);
+                    attr(
+                        &sp,
+                        // i18n-ignore
+                        "style",
+                        // i18n-ignore
+                        &format!("left:{left};top:{top}px;border-bottom:2px solid {c}"),
+                    );
+                    kid(&host, &sp);
+                }
+            }
         }
-    }).collect_view();
+    });
     let rows = evs.iter().map(|e| {
         let icon = match e.kind {
             EvKind::Kill => "⚔️",
@@ -483,7 +593,7 @@ fn MatchTimeline(m: Arc<Value>, players: Arc<Value>, n: u32) -> impl IntoView {
         <section class="ds-sec" id="sec-timeline">
             <SecHead num=n title=i18n::t("match.timeline_title") sub=sub />
             <div class="ds-panel">
-                <div class="ds-track"><div class="base"></div>{marks}</div>
+                <div class="ds-track" node_ref=track_ref></div>
                 <div class="ds-lvl-legend"><span>"0:00"</span><span>{fmt_dur(Some(max_t))}</span></div>
             </div>
             <div class="ds-panel flush ds-evlist" style="margin-top: 12px">{rows}</div>
@@ -835,27 +945,160 @@ fn BmTable(players: Arc<Vec<Value>>, m: Arc<Value>, n: u32) -> impl IntoView {
 
 #[component]
 fn LevelAdvantage(svg: storm_web_core::matchdetail::LevelAdvSvg) -> impl IntoView {
-    let (w, h, mid) = (svg.w, svg.h, svg.mid);
-    view! {
-        <svg class="ds-lvl" viewBox=format!("0 0 {w} {h}") preserveAspectRatio="none" role="img" aria-label=i18n::t("match.level_adv_aria")>
-            <defs>
-                <clipPath id="lvl-up"><rect x="0" y="0" width=w height=mid></rect></clipPath>
-                <clipPath id="lvl-dn"><rect x="0" y=mid width=w height=mid></rect></clipPath>
-            </defs>
-            <line x1="0" x2=w y1=mid y2=mid class="axis"></line>
-            {svg.ticks.iter().map(|x| view! { <line x1=*x x2=*x y1=h - 6.0 y2=h class="axis"></line> }).collect_view()}
-            <path d=format!("{} Z", svg.d) class="up" clip-path="url(#lvl-up)"></path>
-            <path d=format!("{} Z", svg.d) class="dn" clip-path="url(#lvl-dn)"></path>
-            <path d=svg.d.clone() class="line"></path>
-            {svg.marks.iter().map(|(x, mk)| view! { <line x1=*x x2=*x y1="4" y2=h - 4.0 class="mark"><title>{mk.label.clone()}</title></line> }).collect_view()}
-            {svg.rects.iter().map(|(x, rw, title)| view! { <rect x=*x width=*rw y="0" height=h fill="transparent"><title>{title.clone()}</title></rect> }).collect_view()}
-        </svg>
-        <div class="ds-lvl-legend">
-            <span>"0:00"</span>
-            {svg.marks.iter().map(|(_, mk)| view! { <span><b>"┆"</b>{format!(" {} · {}", mk.label, fmt_dur(Some(mk.t)))}</span> }).collect_view()}
-            <span>{fmt_dur(Some(svg.length))}</span>
-        </div>
-    }
+    let host_ref = NodeRef::<leptos::html::Div>::new();
+    let aria = i18n::t("match.level_adv_aria");
+    Effect::new(move |_| {
+        let Some(host) = host_ref.get() else {
+            return;
+        };
+        host.set_text_content(None);
+        let (w, h, mid) = (svg.w, svg.h, svg.mid);
+        let (ws, hs, mids) = (w.to_string(), h.to_string(), mid.to_string());
+        let h4 = (h - 4.0).to_string();
+        let h6 = (h - 6.0).to_string();
+        let root = svg_el(
+            // i18n-ignore
+            "svg",
+            &[
+                // i18n-ignore
+                ("class", "ds-lvl"),
+                // i18n-ignore
+                ("viewBox", &format!("0 0 {ws} {hs}")),
+                // i18n-ignore
+                ("preserveAspectRatio", "none"),
+                // i18n-ignore
+                ("role", "img"),
+                // i18n-ignore
+                ("aria-label", &aria),
+            ],
+        );
+        // i18n-ignore
+        let defs = svg_el("defs", &[]);
+        // i18n-ignore
+        let cu = svg_el("clipPath", &[("id", "lvl-up")]);
+        // i18n-ignore
+        kid(
+            &cu,
+            &svg_el(
+                "rect",                                                       // i18n-ignore
+                &[("x", "0"), ("y", "0"), ("width", &ws), ("height", &mids)], // i18n-ignore
+            ),
+        );
+        // i18n-ignore
+        let cd = svg_el("clipPath", &[("id", "lvl-dn")]);
+        kid(
+            &cd,
+            &svg_el(
+                "rect",                                                         // i18n-ignore
+                &[("x", "0"), ("y", &mids), ("width", &ws), ("height", &mids)], // i18n-ignore
+            ),
+        );
+        kid(&defs, &cu);
+        kid(&defs, &cd);
+        kid(&root, &defs);
+        kid(
+            &root,
+            &svg_el(
+                "line", // i18n-ignore
+                &[
+                    ("x1", "0"),       // i18n-ignore
+                    ("x2", &ws),       // i18n-ignore
+                    ("y1", &mids),     // i18n-ignore
+                    ("y2", &mids),     // i18n-ignore
+                    ("class", "axis"), // i18n-ignore
+                ],
+            ),
+        );
+        for x in &svg.ticks {
+            let xs = x.to_string();
+            kid(
+                &root,
+                &svg_el(
+                    "line", // i18n-ignore
+                    &[
+                        ("x1", &xs),       // i18n-ignore
+                        ("x2", &xs),       // i18n-ignore
+                        ("y1", &h6),       // i18n-ignore
+                        ("y2", &hs),       // i18n-ignore
+                        ("class", "axis"), // i18n-ignore
+                    ],
+                ),
+            );
+        }
+        // i18n-ignore
+        let dz = format!("{} Z", svg.d);
+        kid(
+            &root,
+            &svg_el(
+                "path",                                                        // i18n-ignore
+                &[("d", &dz), ("class", "up"), ("clip-path", "url(#lvl-up)")], // i18n-ignore
+            ),
+        );
+        kid(
+            &root,
+            &svg_el(
+                "path",                                                        // i18n-ignore
+                &[("d", &dz), ("class", "dn"), ("clip-path", "url(#lvl-dn)")], // i18n-ignore
+            ),
+        );
+        // i18n-ignore
+        kid(&root, &svg_el("path", &[("d", &svg.d), ("class", "line")]));
+        for (x, mk) in &svg.marks {
+            let xs = x.to_string();
+            let ln = svg_el(
+                "line", // i18n-ignore
+                &[
+                    ("x1", &xs),       // i18n-ignore
+                    ("x2", &xs),       // i18n-ignore
+                    ("y1", "4"),       // i18n-ignore
+                    ("y2", &h4),       // i18n-ignore
+                    ("class", "mark"), // i18n-ignore
+                ],
+            );
+            // i18n-ignore
+            let t = svg_el("title", &[]);
+            t.set_text_content(Some(&mk.label));
+            kid(&ln, &t);
+            kid(&root, &ln);
+        }
+        for (x, rw, title) in &svg.rects {
+            let rc = svg_el(
+                "rect", // i18n-ignore
+                &[
+                    ("x", &x.to_string()),      // i18n-ignore
+                    ("width", &rw.to_string()), // i18n-ignore
+                    ("y", "0"),                 // i18n-ignore
+                    ("height", &hs),            // i18n-ignore
+                    ("fill", "transparent"),    // i18n-ignore
+                ],
+            );
+            // i18n-ignore
+            let t = svg_el("title", &[]);
+            t.set_text_content(Some(title));
+            kid(&rc, &t);
+            kid(&root, &rc);
+        }
+        kid(&host, &root);
+        // i18n-ignore
+        let leg = el("div", "ds-lvl-legend");
+        // i18n-ignore
+        kid(&leg, &txt("span", "", "0:00"));
+        for (_, mk) in &svg.marks {
+            // i18n-ignore
+            let sp = el("span", "");
+            // i18n-ignore
+            kid(&sp, &txt("b", "", "┆"));
+            // i18n-ignore
+            let tail =
+                document().create_text_node(&format!(" {} · {}", mk.label, fmt_dur(Some(mk.t))));
+            let _ = sp.append_child(&tail);
+            kid(&leg, &sp);
+        }
+        // i18n-ignore
+        kid(&leg, &txt("span", "", &fmt_dur(Some(svg.length))));
+        kid(&host, &leg);
+    });
+    view! { <div node_ref=host_ref></div> }
 }
 
 /// What the page reads of the match, computed once.

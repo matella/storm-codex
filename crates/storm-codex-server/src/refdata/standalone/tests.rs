@@ -114,6 +114,7 @@ async fn platform_only_matching_managed_image_bytes_are_immutable() {
         bundle_hash: None,
         locales: default_locales(),
         missing: BTreeMap::new(),
+        asset_layout: ASSET_LAYOUT,
     });
     let file = active.dir(&asset_root(&app)).join(path);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -193,6 +194,7 @@ async fn platform_unverified_restored_artwork_is_not_immutable() {
         bundle_hash: None,
         locales: default_locales(),
         missing: BTreeMap::new(),
+        asset_layout: ASSET_LAYOUT,
     });
     let file = active.dir(&asset_root(&app)).join(path);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -1586,6 +1588,7 @@ fn startup_hash_stops_when_asked_and_expires() {
         bundle_hash: None,
         locales: default_locales(),
         missing: BTreeMap::new(),
+        asset_layout: ASSET_LAYOUT,
     };
     fs::create_dir_all(active.dir(tmp.path()).join("heroes")).unwrap();
     assert_eq!(active.complete_unless(tmp.path(), || true), None);

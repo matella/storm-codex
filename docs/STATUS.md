@@ -1,5 +1,48 @@
 # STATUS — read first, update last
 
+## Talent Icons, 7-Column Builder & HotS Build Codes (`ASSET_LAYOUT = 2`, 2027-01-02)
+
+Added optional talent icon extraction and serving, enriched talent/hero dimension metadata, HotS `[T...,Hero]` clipboard build codes, a shared left-to-right 7-column `TalentTreePanel` (safe `web_sys` DOM builders, zero `inner_html`), and a dedicated `/talents` Talent Builder page with Saved Builds CRUD — with **zero DB migrations** and **zero lockfile/cap changes**.
+
+### What Shipped
+
+- **Backend refdata & optional talent icons (`crates/storm-codex-server/src/refdata/{load,mod,standalone}.rs`)**:
+  - Bumped `ASSET_LAYOUT = 2` (`app_settings` key `refdata_asset_layout`, plus `Active.asset_layout`) so existing installs pull newly added optional assets once.
+  - Added `ImageCopy::optional`: `heroes/*` and `battlegrounds/*` remain required; `talents/<file>.png` (from `abilitytalents/*.png` in `HeroesOfTheStormPatchNotes` via `assets.json`) is copied and SHA-256 verified when present without failing trimmed bundles or fixtures that omit it.
+  - Added `GET /images/talents/{name}` (same validation and cache handling as hero/map images).
+- **Enriched API metadata (`crates/storm-codex-server/src/{read,analytics}.rs`)**:
+  - `/api/dim/heroes` adds `hyperlinkId` (`COALESCE(e.data->>'hyperlinkId', e.data->>'key', e.name)`).
+  - `/api/dim/talents` adds `sort`, `abilityType`, and `isQuest`.
+  - `analytics::aggregate_talents` seeds 0-pick hero talents from `dim_talents`, adds `sort`, `ability_type`, `description`, and `is_quest` to `TalentStatRow`, and orders each tier by `sort` (fallback `99`), then picks, win rate, and `tree_id`.
+- **Core codec & routing (`web-rs/core/src/{herodetail,heroes,route}.rs`)**:
+  - Added `Dim::hyperlink_id`, `DimTalent::{hero, icon, sort, ability_type, is_quest}`, `TalentStat::{sort, ability_type, description, is_quest}`, `SavedBuild`, `TALENT_TIER_LEVELS = [1, 4, 7, 10, 13, 16, 20]`, `talent_icon_src` (rejecting traversal/non-`.png`), `selection_from_picks`, `encode_hots_build`, `encode_picks_hots_build`, `decode_hots_build`, and `default_or_top_build`.
+  - Added `/talents` (`nav.talents`) to `TABS`, `NAV`, and `page_title`.
+- **Frontend UI & WASM trim (`web-rs/app/src/{talents_ui.rs,pages/talents.rs,pages/hero.rs,pages/companion.rs,pages/match_detail.rs,replay.rs,main.rs,pages/mod.rs}`, `web-rs/app/ds.css`)**:
+  - Shared `talents_ui.rs`: talent icon squares with `#1..#5` corner slot numbers (ordered by `sort`) and a capture-phase `error` fallback glyph when optional icon files are absent; horizontal `render_build_row` strips (`hero.rs`, `companion.rs`, `match_detail.rs`); `copy_code_btn` (`companion.rs`); and `TalentTreePanel` (left-to-right 7-column `Lv 1 | 4 | 7 | 10 | 13 | 16 | 20` tree, `All talents` | `Selected only` toggle, presets `Default` / `Most picked` / `Highest WR` / `Clear`, quest badge, hover/click description inspector, HotS `[T...,Hero]` Copy Default Build / Copy Build / Import `[T...]` / share link `?hero=&code=`).
+  - Dedicated `/talents` page (`pages/talents.rs`): 91-hero rail with `/` search focus, `AggFilterBar`, and Saved Builds CRUD (`GET`/`POST /api/builds`, `PUT`/`DELETE /api/builds/{id}` — Load, Copy build, Make default, Delete).
+  - WASM size diet (`#214`, `tal-wasm-trim`): replaced `serde_json::json!` bodies with `#[derive(Serialize)]` structs, switched reactive form/strip regions to shared `#[inline(never)]` `web_sys` DOM/SVG helpers and delegated handlers (`talents_ui.rs`, `pages/talents.rs`, `pages/hero.rs`, `pages/companion.rs`, `pages/match_detail.rs`, `replay.rs`) — shaving **9,242 B br** (`1,356,467 -> 1,347,225 B br`) with zero `inner_html`.
+  - Added **29** `talents.*` keys across all 12 `web-rs/i18n/*.json` catalogs (**`2,134/2,134 (100%)`** across all 10 best-effort locales).
+- **Compressed WASM sizes** (top-level `web-rs/dist/`, verified by `tal-wasm-trim` `#214`):
+  - `web-rs/dist/app`: **`1,347,233 B br`** (cap `1,350,000 B br`, margin **`+2,767 B`**, `wasmValid=true`; post-CSS fix for `.ds-build` / `.ds-brow` overflow at `1280px`)
+  - `web-rs/dist/overlay`: **`215,454 B gz`** (cap `300,000 B gz`, margin **`+84,546 B`**, `wasmValid=true`, `storm-web-overlay-b8494f5339379ddd_bg.wasm`)
+  - `web-rs/dist/sources`: **`251,670 B gz`** (cap `300,000 B gz`, margin **`+48,330 B`**, `wasmValid=true`, `storm-web-sources-8ae4560b368b1614_bg.wasm`)
+- **Release status**: `desktop-v0.4.2` (`db164f221e92c998c5fc9e4ee5a88a07cebd9307`) GitHub Actions run `53229395208` — **`success`** (`build-web` `6m0s`, `build-macos` `22m9s`, `build-windows` `12m41s`, `publish` `32s`).
+
+### Verification Matrix
+
+| Gate | Command / Scope | Status / Result |
+|---|---|---|
+| Root fmt | `cargo +1.99.1 fmt --all -- --check` | **passed** (exit `0`) |
+| Desktop fmt | `cargo +1.99.1 fmt --manifest-path desktop/Cargo.toml --all -- --check` | **passed** (exit `0`) |
+| Web fmt | `cargo +stable fmt --manifest-path web-rs/Cargo.toml --all -- --check` | **passed** (exit `0`) |
+| Root clippy | `cargo +1.99.1 clippy --locked --workspace --all-targets -- -D warnings` | **passed** (exit `0`) |
+| Desktop clippy | `cargo +1.99.1 clippy --locked --manifest-path desktop/Cargo.toml --all-targets -- -D warnings` | **passed** (exit `0`) |
+| Web clippy (wasm32) | `cargo +stable clippy --locked --manifest-path web-rs/Cargo.toml --target wasm32-unknown-unknown --workspace -- -D warnings` | **passed** (exit `0`) |
+| Prose baseline | `python scripts/prose-baseline-check.py` | **passed** (unlisted `[]`, lost `[]`, exit `0`) |
+| Prose i18n lint | `python scripts/prose-scan.py --mode lint web-rs/core/src web-rs/app/src web-rs/overlay/src web-rs/sources/src --manifest web-rs/i18n/manifest.json --allowlist web-rs/i18n-allowlist.txt` | **passed** (`2134/2134 (100%)` across all 10 locales, `i18n lint: ok`, exit `0`) |
+| Release build & precompress | `trunk build --release`, `node scripts/precompress-web.mjs web-rs/dist`, `node --test scripts/test-precompress-web.mjs` | **passed** (`app` `1,347,233 B br`, `overlay` `215,454 B gz`, `sources` `251,670 B gz`, precompress `1/1`, all `wasmValid=true`) |
+| `desktop-v0.4.2` CI | `gh run view 53229395208` | **passed** (`conclusion: success`, `headSha: db164f2`) |
+
 ## Replay 2D Pro Expansion (`VIEWER_VERSION = 8`, 2027-01-02)
 
 Expanded the 2D replay viewer end-to-end across telemetry extraction (`crates/storm-replay-viewer`), pure WASM/native engine (`web-rs/core`), crisp Canvas 2D renderer & broadcast UI (`web-rs/app`), and all 12 locale catalogs, with **zero DB migrations** and **zero changes to `Cargo.lock` files**.

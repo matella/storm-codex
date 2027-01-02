@@ -787,6 +787,7 @@ pub async fn dim_heroes(State(s): State<AppState>, Query(q): Query<DimQuery>) ->
         let v: J = sqlx::query_scalar(
             "SELECT COALESCE(jsonb_object_agg(e.name, jsonb_build_object(
                 'universe', e.universe, 'role', e.role, 'icon', e.data->'icon',
+                'hyperlinkId', COALESCE(e.data->>'hyperlinkId', e.data->>'key', e.name),
                 'displayName', COALESCE(l.name, e.name))), '{}'::jsonb)
              FROM dim_heroes e
              LEFT JOIN dim_heroes l ON l.id = e.id AND l.locale = $1
@@ -818,6 +819,8 @@ pub async fn dim_talents(State(s): State<AppState>, Query(q): Query<DimQuery>) -
         let v: J = sqlx::query_scalar(
             "SELECT COALESCE(jsonb_object_agg(e.tree_id, jsonb_build_object(
                 'name', e.name, 'tier', e.tier, 'hero', e.hero_id, 'icon', e.data->'icon',
+                'sort', (e.data->>'sort')::int, 'abilityType', e.data->>'type',
+                'isQuest', COALESCE((e.data->>'isQuest')::boolean, false),
                 'displayName', COALESCE(l.name, e.name))), '{}'::jsonb)
              FROM dim_talents e
              LEFT JOIN dim_talents l

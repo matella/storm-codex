@@ -1,18 +1,20 @@
 //! Minimalist `/companion` page: Draft helper (map picks, alternate builds, enemy matchups,
 //! player scout) and Loading-screen 5v5 companion fed by `GET /api/lobby` + `/ws`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use leptos::prelude::*;
-use serde_json::{json, Value as J};
+use serde::Serialize;
+use serde_json::Value as J;
 use storm_web_core::{
     aggregates::has_map_art,
     castctl::CAST_MAPS,
     companion::{
         active_build_tiers, party_group_class, rank_map_heroes, split_hero_matchups,
-        split_lobby_teams, split_matchups, talent_fallback_label, win_pct, wr_class, HeroBuilds,
-        HeroCount, LobbyPlayer, LobbyView, ScoutHit,
+        split_lobby_teams, split_matchups, win_pct, wr_class, HeroBuilds, HeroCount, LobbyPlayer,
+        LobbyView, ScoutHit,
     },
+    herodetail::encode_hots_build,
     i18n,
     nemesis::is_grudge,
     net,
@@ -21,6 +23,7 @@ use storm_web_core::{
 
 use crate::{
     layout::LiveBus,
+    talents_ui::{copy_code_btn, render_build_row},
     ui::{map_art, use_dim, use_maps, use_talents, Link, Portrait},
 };
 
@@ -104,20 +107,41 @@ fn stat_span(w: u32, g: u32) -> AnyView {
 
 fn map_pills(active: String, on_pick: Callback<String>) -> AnyView {
     let maps = use_maps();
-    view! {
-        <div class="cmp-maps">
-            {CAST_MAPS.iter().map(|m| {
-                let mv = (*m).to_string();
+    let host_ref = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        let Some(host) = host_ref.get() else {
+            return;
+        };
+        host.set_text_content(None);
+        maps.with(|ml| {
+            for m in CAST_MAPS {
+                let b = crate::talents_ui::txt(
+                    "button", // i18n-ignore
+                    if active == *m {
+                        "ds-pill on" // i18n-ignore
+                    } else {
+                        "ds-pill" // i18n-ignore
+                    },
+                    &ml.label(m),
+                );
                 // i18n-ignore
-                let cls = if active == mv { "ds-pill on" } else { "ds-pill" };
-                let lbl = maps.with(|ml| ml.label(m));
-                view! {
-                    <button type="button" class=cls on:click=move |_| on_pick.run(mv.clone())>{lbl}</button>
-                }
-            }).collect_view()}
-        </div>
-    }
-    .into_any()
+                crate::talents_ui::attr(&b, "type", "button");
+                // i18n-ignore
+                crate::talents_ui::attr(&b, "data-map", m);
+                crate::talents_ui::kid(&host, &b);
+            }
+        });
+    });
+    let on_click = move |ev: leptos::web_sys::MouseEvent| {
+        // i18n-ignore
+        if let Some(m) = crate::talents_ui::closest_el(&ev, "[data-map]")
+            // i18n-ignore
+            .and_then(|e| e.get_attribute("data-map"))
+        {
+            on_pick.run(m);
+        }
+    };
+    view! { <div class="cmp-maps" node_ref=host_ref on:click=on_click></div> }.into_any()
 }
 
 fn hero_select(names: Vec<String>, current: String, on_pick: Callback<String>) -> AnyView {
@@ -374,10 +398,13 @@ pub fn Companion() -> impl IntoView {
     let on_lobby_hero = Callback::new(move |hero: String| {
         clear_flash();
         alt_idx.set(None);
-        let body = serde_json::to_string(&json!({
-            // i18n-ignore
-            "hero": if hero.is_empty() { None } else { Some(hero) }
-        }))
+        #[derive(Serialize)]
+        struct Req<'a> {
+            hero: Option<&'a str>,
+        }
+        let body = serde_json::to_string(&Req {
+            hero: (!hero.is_empty()).then_some(hero.as_str()),
+        })
         .unwrap_or_default();
         run_write(
             // i18n-ignore
@@ -390,8 +417,11 @@ pub fn Companion() -> impl IntoView {
         );
     });
     let on_lobby_map = Callback::new(move |map: String| {
-        // i18n-ignore
-        let body = serde_json::to_string(&json!({ "map": map })).unwrap_or_default();
+        #[derive(Serialize)]
+        struct Req<'a> {
+            map: &'a str,
+        }
+        let body = serde_json::to_string(&Req { map: &map }).unwrap_or_default();
         run_write(
             // i18n-ignore
             "POST",
@@ -403,8 +433,13 @@ pub fn Companion() -> impl IntoView {
         );
     });
     let on_swap_team = Callback::new(move |(btag, team): (String, u8)| {
-        // i18n-ignore
-        let body = serde_json::to_string(&json!({ "teams": { btag: team } })).unwrap_or_default();
+        #[derive(Serialize)]
+        struct Req<'a> {
+            teams: BTreeMap<&'a str, u8>,
+        }
+        let mut teams = BTreeMap::new();
+        teams.insert(btag.as_str(), team);
+        let body = serde_json::to_string(&Req { teams }).unwrap_or_default();
         run_write(
             // i18n-ignore
             "POST",
@@ -464,6 +499,7 @@ pub fn Companion() -> impl IntoView {
         fetch_json(url, gens, GEN_SCOUT, on_scout_done);
     };
 
+    let rev_sig = crate::reference::use_reference().revision;
     let render_talent_section = move |hero: String,
                                       build_opt: Option<HeroBuilds>,
                                       picker: Option<AnyView>| {
@@ -477,6 +513,22 @@ pub fn Companion() -> impl IntoView {
         };
         let has_tiers = !tiers.is_empty();
         let has_alts = !alts.is_empty();
+        let rev = rev_sig.get();
+        let picks_by_tier: std::collections::BTreeMap<i64, String> = tiers
+            .iter()
+            .map(|(lvl, tid)| (i64::from(*lvl), tid.clone()))
+            .collect();
+        let copy_code = (!hero.is_empty() && has_tiers)
+            .then(|| {
+                let hero_code = dim.with(|d| d.hyperlink_id(&hero));
+                talents.with(|td| encode_hots_build(&picks_by_tier, &hero_code, td))
+            })
+            .flatten();
+        let open_builder = (!hero.is_empty()).then(|| {
+            // i18n-ignore
+            let to = format!("/talents?hero={}", uri_component(&hero));
+            view! { <Link to=to class="ds-btn small">{i18n::t("talents.open_builder")}</Link> }
+        });
         view! {
             <section class="ds-sec cmp-sec">
                 <div class="ds-sec-hd cmp-hd">
@@ -495,22 +547,34 @@ pub fn Companion() -> impl IntoView {
                         <span class="ds-tag win">{i18n::t("companion.pinned_ok")}</span>
                     })}
                     <div class="cmp-hd-tools">
+                        {copy_code.map(|c| {
+                            let lbl = if is_saved && sel.is_none() {
+                                i18n::t("talents.copy_default")
+                            } else {
+                                i18n::t("talents.copy_build")
+                            };
+                            copy_code_btn(c, lbl, true)
+                        })}
+                        {open_builder}
                         {(has_tiers && !is_saved).then(|| {
                             let h = hero.clone();
                             let hp = hist_picks;
                             view! {
-                                <button type="button" class="ds-btn primary" disabled=move || busy.get()
+                                <button type="button" class="ds-btn small" disabled=move || busy.get()
                                     on:click=move |_| {
-                                        let body = serde_json::to_string(&json!({
-                                            // i18n-ignore
-                                            "hero_id": h,
-                                            // i18n-ignore
-                                            "name": i18n::t("companion.default_build_name"),
-                                            // i18n-ignore
-                                            "picks": hp,
-                                            // i18n-ignore
-                                            "is_default": true,
-                                        }))
+                                        #[derive(Serialize)]
+                                        struct Req<'a> {
+                                            hero_id: &'a str,
+                                            name: String,
+                                            picks: &'a HashMap<String, String>,
+                                            is_default: bool,
+                                        }
+                                        let body = serde_json::to_string(&Req {
+                                            hero_id: &h,
+                                            name: i18n::t("companion.default_build_name"),
+                                            picks: &hp,
+                                            is_default: true,
+                                        })
                                         .unwrap_or_default();
                                         // i18n-ignore
                                         run_write("POST", "/api/builds", Some(body), busy, err, on_pinned);
@@ -545,23 +609,11 @@ pub fn Companion() -> impl IntoView {
                 } else if !has_tiers {
                     view! { <p class="muted cmp-note">{i18n::t("companion.no_build")}</p> }.into_any()
                 } else {
-                    view! {
-                        <div class="ds-panel flush cmp-tiers">
-                            {tiers.into_iter().map(|(lvl, tid)| {
-                                let label = talents.with(|t| {
-                                    t.get(&tid)
-                                        .map(|d| d.label().to_string())
-                                        .unwrap_or_else(|| talent_fallback_label(&hero, &tid))
-                                });
-                                view! {
-                                    <div class="cmp-tier">
-                                        <span class="mono muted">{lvl}</span>
-                                        <span>{label}</span>
-                                    </div>
-                                }
-                            }).collect_view()}
-                        </div>
-                    }.into_any()
+                    let picks_vec: Vec<(i64, String)> = tiers.into_iter().map(|(lvl, tid)| (i64::from(lvl), tid)).collect();
+                    let row = talents.with(|td| {
+                        dim.with(|dm| render_build_row(picks_vec, &hero, td, dm, rev.as_deref(), false, false))
+                    });
+                    view! { <div class="ds-panel cmp-brow">{row}</div> }.into_any()
                 }}
             </section>
         }
